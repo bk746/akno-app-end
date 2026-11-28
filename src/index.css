@@ -60,17 +60,48 @@ body {
 }
 
 .sheet-handle {
+  flex-shrink: 0;
   width: 36px;
   height: 5px;
   margin-top: 8px;
   border-radius: 3px;
   background: #d1d1d6;
+  touch-action: none;
 }
 
-.sheet--dragging,
+.sheet-content {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  align-self: stretch;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
+}
+
+.sheet-content--locked {
+  overflow: hidden;
+}
+
+.sheet-line {
+  display: flex;
+  align-items: center;
+  height: 56px;
+  padding: 0 20px;
+  border-bottom: 1px solid #e5e5ea;
+  color: #000;
+  font-size: 17px;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.sheet--dragging {
+  will-change: transform;
+}
+
 .sheet--dragging .sheet-handle {
   transition: none;
-  will-change: transform;
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
