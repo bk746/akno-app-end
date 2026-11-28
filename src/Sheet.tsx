@@ -141,6 +141,7 @@ export function Sheet() {
     pendingStartY: 0,
   });
 
+  const [rootHeight, setRootHeight] = useState(0);
   const [translateY, setTranslateY] = useState(0);
   const [veilOpacity, setVeilOpacity] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -171,6 +172,7 @@ export function Sheet() {
     const root = sheetRef.current?.parentElement;
     if (!root) return;
     const height = root.getBoundingClientRect().height;
+    setRootHeight(height);
     const lowTop = height * 0.45;
     const midTop = height * 0.2;
     const highTop = readSafeAreaInsetTop() + 12;
@@ -453,12 +455,18 @@ export function Sheet() {
         className={sheetClass}
         style={{
           transform: `translateY(${translateY}px)`,
-          transition: animating ? SNAP_TRANSITION : "none",
+          transition: animating
+            ? `${SNAP_TRANSITION}, height ${SNAP_EASING}`
+            : "none",
+          height:
+            rootHeight > 0
+              ? `${rootHeight - rootHeight * 0.45 - translateY}px`
+              : undefined,
         }}
       >
         <div ref={handleRef} className="sheet-handle" />
+        <h2 className="recall-title">À rappeler</h2>
         <div ref={contentRef} className={contentClass}>
-          <h2 className="recall-title">À rappeler</h2>
           <ul className="recall-list">
             {RECALL_ITEMS.map((item) => (
               <li key={`${item.name}-${item.time}`} className="recall-row">
