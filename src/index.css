@@ -136,6 +136,21 @@ body {
   pointer-events: none;
 }
 
+.sheet-grabber {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.sheet--dragging .sheet-grabber {
+  cursor: grabbing;
+}
+
 .sheet-handle {
   flex: none;
   align-self: center;
@@ -144,7 +159,7 @@ body {
   margin-top: 8px;
   border-radius: 3px;
   background: #d1d1d6;
-  touch-action: none;
+  pointer-events: none;
 }
 
 .sheet-content {
@@ -162,6 +177,7 @@ body {
 }
 
 .recall-title {
+  align-self: stretch;
   flex: none;
   margin: 0;
   padding: 16px 20px 8px;
@@ -266,8 +282,7 @@ body {
   will-change: transform;
 }
 
-.sheet--dragging .sheet-handle {
-  transition: none;
+.sheet--dragging .sheet-grabber {
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
