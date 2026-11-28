@@ -79,21 +79,111 @@ body {
   overscroll-behavior: contain;
   touch-action: pan-y;
   padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
+  font-family: -apple-system, system-ui, sans-serif;
 }
 
 .sheet-content--locked {
   overflow: hidden;
 }
 
-.sheet-line {
+.recall-title {
+  margin: 0;
+  padding: 16px 20px 8px;
+  font-size: 22px;
+  font-weight: 700;
+  color: #000;
+}
+
+.recall-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recall-row {
+  position: relative;
   display: flex;
   align-items: center;
-  height: 56px;
+  gap: 12px;
+  height: 64px;
   padding: 0 20px;
-  border-bottom: 1px solid #e5e5ea;
-  color: #000;
+}
+
+.recall-row::after {
+  content: "";
+  position: absolute;
+  right: 20px;
+  bottom: 0;
+  left: 72px;
+  height: 0.5px;
+  background: #e5e5ea;
+}
+
+.recall-avatar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #8e8e93;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.recall-body {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.recall-name {
+  margin: 0;
+  overflow: hidden;
+  color: #ff3b30;
   font-size: 17px;
-  font-family: system-ui, -apple-system, sans-serif;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recall-motif {
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: #8e8e93;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recall-side {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.recall-time {
+  color: #8e8e93;
+  font-size: 15px;
+}
+
+.recall-info {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #e5e5ea;
+  color: #8e8e93;
+  font-size: 13px;
+  font-weight: 600;
+  font-style: italic;
+  pointer-events: none;
+  user-select: none;
 }
 
 .sheet--dragging {
