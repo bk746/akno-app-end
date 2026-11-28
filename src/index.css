@@ -46,6 +46,25 @@ body {
   background: #d1d1d6;
 }
 
+.sheet--dragging,
+.sheet--dragging .sheet-handle {
+  transition: none;
+  will-change: transform;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.sheet--animating {
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet--animating {
+    transition: none !important;
+  }
+}
+
 html,
 body,
 #root,
