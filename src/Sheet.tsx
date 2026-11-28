@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 const SNAP_EASING = "0.5s cubic-bezier(0.32, 0.72, 0, 1)";
 const SNAP_TRANSITION = `transform ${SNAP_EASING}`;
@@ -125,8 +125,10 @@ const RECALL_ITEMS: {
 
 export function Sheet() {
   const sheetRef = useRef<HTMLDivElement>(null);
+  const veilRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const rootHeightRef = useRef(0);
   const limitsRef = useRef<SnapLimits>({ minY: 0, midY: 0, maxY: 0 });
   const translateRef = useRef(0);
   const snapIndexRef = useRef(2);
@@ -140,13 +142,6 @@ export function Sheet() {
     mode: "idle" as "idle" | "pending" | "scroll",
     pendingStartY: 0,
   });
-
-  const [rootHeight, setRootHeight] = useState(0);
-  const [translateY, setTranslateY] = useState(0);
-  const [veilOpacity, setVeilOpacity] = useState(0);
-  const [dragging, setDragging] = useState(false);
-  const [animating, setAnimating] = useState(false);
-  const [contentLocked, setContentLocked] = useState(true);
   const reducedMotionRef = useRef(false);
 
   const snapPositions = useCallback((): [number, number, number] => {
@@ -154,50 +149,92 @@ export function Sheet() {
     return [minY, midY, maxY];
   }, []);
 
-  const refreshSnapIndex = useCallback(
+  const getRoot = () => sheetRef.current?.parentElement ?? null;
+
+  const applyVeilPosition = useCallback((y: number, transition: string) => {
+    const veil = veilRef.current;
+    if (!veil) return;
+    const { midY, minY } = limitsRef.current;
+    veil.style.opacity = String(computeVeilOpacity(y, midY, minY));
+    veil.style.transition = transition;
+  }, []);
+
+  const applySheetPosition = useCallback((y: number, transition: string) => {
+    const sheet = sheetRef.current;
+    if (!sheet) return;
+    const rootHeight = rootHeightRef.current;
+    sheet.style.transform = `translateY(${y}px)`;
+    if (rootHeight > 0) {
+      sheet.style.height = `${rootHeight - rootHeight * 0.45 - y}px`;
+    }
+    sheet.style.transition = transition;
+  }, []);
+
+  const updateContentLock = useCallback(
     (y: number) => {
       const index = nearestSnapIndex(y, snapPositions());
       snapIndexRef.current = index;
-      setContentLocked(index !== 0);
+      contentRef.current?.classList.toggle(
+        "sheet-content--locked",
+        index !== 0,
+      );
     },
     [snapPositions],
   );
 
-  const syncVeil = useCallback((y: number) => {
-    const { midY, minY } = limitsRef.current;
-    setVeilOpacity(computeVeilOpacity(y, midY, minY));
+  const setDraggingUi = useCallback((dragging: boolean) => {
+    const root = getRoot();
+    if (dragging) {
+      root?.classList.add("dragging");
+      sheetRef.current?.classList.add("sheet--dragging");
+    } else {
+      root?.classList.remove("dragging");
+      sheetRef.current?.classList.remove("sheet--dragging");
+    }
   }, []);
 
-  const measureLimits = useCallback(() => {
-    const root = sheetRef.current?.parentElement;
-    if (!root) return;
-    const height = root.getBoundingClientRect().height;
-    setRootHeight(height);
-    const lowTop = height * 0.45;
-    const midTop = height * 0.2;
-    const highTop = readSafeAreaInsetTop() + 12;
-    limitsRef.current = {
-      minY: highTop - lowTop,
-      midY: midTop - lowTop,
-      maxY: 0,
-    };
-    syncVeil(translateRef.current);
-    refreshSnapIndex(translateRef.current);
-  }, [refreshSnapIndex, syncVeil]);
+  const clearSnapAnimation = useCallback(() => {
+    sheetRef.current?.classList.remove("sheet--animating");
+    veilRef.current?.classList.remove("sheet-veil--animating");
+  }, []);
 
   const applyTransform = useCallback(
     (y: number, animate: boolean) => {
-      const reduced = reducedMotionRef.current;
       translateRef.current = y;
-      setTranslateY(y);
-      syncVeil(y);
-      refreshSnapIndex(y);
-      setAnimating(animate && !reduced);
-      if (!animate || reduced) {
-        setAnimating(false);
+      applySheetPosition(
+        y,
+        animate && !reducedMotionRef.current
+          ? `${SNAP_TRANSITION}, height ${SNAP_EASING}`
+          : "none",
+      );
+      applyVeilPosition(
+        y,
+        animate && !reducedMotionRef.current ? VEIL_TRANSITION : "none",
+      );
+      updateContentLock(y);
+
+      if (animate && !reducedMotionRef.current) {
+        const sheet = sheetRef.current;
+        if (!sheet) return;
+        sheet.classList.add("sheet--animating");
+        veilRef.current?.classList.add("sheet-veil--animating");
+
+        const onEnd = (e: TransitionEvent) => {
+          if (e.propertyName !== "transform") return;
+          clearSnapAnimation();
+          sheet.removeEventListener("transitionend", onEnd);
+        };
+        sheet.addEventListener("transitionend", onEnd);
+      } else {
+        clearSnapAnimation();
       }
     },
-    [refreshSnapIndex, syncVeil],
+    [
+      applySheetPosition,
+      applyVeilPosition,
+      clearSnapAnimation,
+      updateContentLock,
+    ],
   );
 
   const snapTo = useCallback(
@@ -207,17 +244,32 @@ export function Sheet() {
     [applyTransform],
   );
 
-  const beginSheetDrag = useCallback((clientY: number) => {
-    dragRef.current = {
-      active: true,
-      startY: clientY,
-      startTranslate: translateRef.current,
-      samples: [{ y: clientY, t: performance.now() }],
+  const measureLimits = useCallback(() => {
+    const root = sheetRef.current?.parentElement;
+    if (!root) return;
+    const height = root.getBoundingClientRect().height;
+    rootHeightRef.current = height;
+    const lowTop = height * 0.45;
+    const midTop = height * 0.2;
+    const highTop = readSafeAreaInsetTop() + 12;
+    limitsRef.current = {
+      minY: highTop - lowTop,
+      midY: midTop - lowTop,
+      maxY: 0,
     };
-    gestureRef.current.mode = "idle";
-    setDragging(true);
-    setAnimating(false);
-  }, []);
+    applyVeilPosition(translateRef.current, "none");
+    updateContentLock(translateRef.current);
+    applySheetPosition(translateRef.current, "none");
+  }, [applySheetPosition, applyVeilPosition, updateContentLock]);
+
+  const beginSheetDrag = useCallback(() => {
+    clearSnapAnimation();
+    setDraggingUi(true);
+    const sheet = sheetRef.current;
+    const veil = veilRef.current;
+    sheet?.style.setProperty("transition", "none");
+    veil?.style.setProperty("transition", "none");
+  }, [clearSnapAnimation, setDraggingUi]);
 
   const moveSheetDrag = useCallback(
     (clientY: number) => {
@@ -226,21 +278,21 @@ export function Sheet() {
       const { minY, maxY } = limitsRef.current;
       const y = withRubberBand(raw, minY, maxY);
       translateRef.current = y;
-      setTranslateY(y);
-      syncVeil(y);
+      applySheetPosition(y, "none");
+      applyVeilPosition(y, "none");
 
       const now = performance.now();
       const samples = dragRef.current.samples.filter((s) => now - s.t < 120);
       samples.push({ y: clientY, t: now });
       dragRef.current.samples = samples;
     },
-    [syncVeil],
+    [applySheetPosition, applyVeilPosition],
   );
 
   const finishSheetDrag = useCallback(() => {
     if (!dragRef.current.active) return;
     dragRef.current.active = false;
-    setDragging(false);
+    setDraggingUi(false);
 
     const positions = snapPositions();
     const samples = dragRef.current.samples;
@@ -266,7 +318,7 @@ export function Sheet() {
     }
 
     snapTo(target);
-  }, [snapPositions, snapTo]);
+  }, [setDraggingUi, snapPositions, snapTo]);
 
   const resetGesture = useCallback(() => {
     gestureRef.current.mode = "idle";
@@ -299,7 +351,13 @@ export function Sheet() {
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return;
       measureLimits();
-      beginSheetDrag(e.touches[0].clientY);
+      dragRef.current = {
+        active: true,
+        startY: e.touches[0].clientY,
+        startTranslate: translateRef.current,
+        samples: [{ y: e.touches[0].clientY, t: performance.now() }],
+      };
+      beginSheetDrag();
     };
 
     const onTouchMove = (e: TouchEvent) => {
@@ -334,7 +392,13 @@ export function Sheet() {
       measureLimits();
 
       if (snapIndexRef.current !== 0) {
-        beginSheetDrag(e.touches[0].clientY);
+        dragRef.current = {
+          active: true,
+          startY: e.touches[0].clientY,
+          startTranslate: translateRef.current,
+          samples: [{ y: e.touches[0].clientY, t: performance.now() }],
+        };
+        beginSheetDrag();
         return;
       }
 
@@ -362,7 +426,13 @@ export function Sheet() {
         const dy = e.touches[0].clientY - gestureRef.current.pendingStartY;
         if (dy > SHEET_DRAG_SLOP) {
           e.preventDefault();
-          beginSheetDrag(gestureRef.current.pendingStartY);
+          dragRef.current = {
+            active: true,
+            startY: gestureRef.current.pendingStartY,
+            startTranslate: translateRef.current,
+            samples: [{ y: e.touches[0].clientY, t: performance.now() }],
+          };
+          beginSheetDrag();
           moveSheetDrag(e.touches[0].clientY);
           return;
         }
@@ -376,7 +446,13 @@ export function Sheet() {
       if (snapIndexRef.current !== 0) {
         e.preventDefault();
         if (!dragRef.current.active) {
-          beginSheetDrag(e.touches[0].clientY);
+          dragRef.current = {
+            active: true,
+            startY: e.touches[0].clientY,
+            startTranslate: translateRef.current,
+            samples: [{ y: e.touches[0].clientY, t: performance.now() }],
+          };
+          beginSheetDrag();
         }
         moveSheetDrag(e.touches[0].clientY);
       }
@@ -407,66 +483,16 @@ export function Sheet() {
     moveSheetDrag,
   ]);
 
-  useEffect(() => {
-    const el = sheetRef.current;
-    if (!el || !animating) return;
-    const onEnd = (e: TransitionEvent) => {
-      if (e.propertyName !== "transform") return;
-      setAnimating(false);
-    };
-    el.addEventListener("transitionend", onEnd);
-    return () => el.removeEventListener("transitionend", onEnd);
-  }, [animating]);
-
-  const sheetClass = [
-    "sheet",
-    dragging ? "sheet--dragging" : "",
-    animating ? "sheet--animating" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  const veilClass = [
-    "sheet-veil",
-    dragging ? "sheet-veil--dragging" : "",
-    animating ? "sheet-veil--animating" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  const contentClass = [
-    "sheet-content",
-    contentLocked ? "sheet-content--locked" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
   return (
     <>
-      <div
-        className={veilClass}
-        style={{
-          opacity: veilOpacity,
-          transition: animating ? VEIL_TRANSITION : "none",
-        }}
-      />
-      <div
-        ref={sheetRef}
-        className={sheetClass}
-        style={{
-          transform: `translateY(${translateY}px)`,
-          transition: animating
-            ? `${SNAP_TRANSITION}, height ${SNAP_EASING}`
-            : "none",
-          height:
-            rootHeight > 0
-              ? `${rootHeight - rootHeight * 0.45 - translateY}px`
-              : undefined,
-        }}
-      >
+      <div ref={veilRef} className="sheet-veil" />
+      <div ref={sheetRef} className="sheet">
         <div ref={handleRef} className="sheet-handle" />
         <h2 className="recall-title">À rappeler</h2>
-        <div ref={contentRef} className={contentClass}>
+        <div
+          ref={contentRef}
+          className="sheet-content sheet-content--locked"
+        >
           <ul className="recall-list">
             {RECALL_ITEMS.map((item) => (
               <li key={`${item.name}-${item.time}`} className="recall-row">
