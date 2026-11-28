@@ -1,3 +1,12 @@
+html {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  -webkit-text-size-adjust: 100%;
+}
+
 html,
 body,
 #root {
@@ -76,7 +85,6 @@ body {
   overscroll-behavior: contain;
   touch-action: pan-y;
   padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
-  font-family: -apple-system, system-ui, sans-serif;
 }
 
 .sheet-content--locked {
