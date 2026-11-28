@@ -54,21 +54,21 @@ body {
 .top-bar__pill {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 0;
   height: 44px;
-  padding: 0 6px;
+  padding: 0 4px;
   border-radius: 22px;
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(120, 120, 128, 0.24);
   transform: translateZ(0);
   isolation: isolate;
   contain: paint;
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
 }
 
 .root.dragging .top-bar__pill {
-  background: rgba(255, 255, 255, 0.95);
+  background: rgba(120, 120, 128, 0.48);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -84,18 +84,21 @@ body {
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: #000;
-  transition: opacity 0.15s;
+  color: #fff;
+  transition:
+    transform 0.2s cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 0.2s cubic-bezier(0.32, 0.72, 0, 1);
   -webkit-tap-highlight-color: transparent;
 }
 
 .top-bar__btn:active {
-  opacity: 0.5;
+  opacity: 0.6;
+  transform: scale(0.92);
 }
 
 .top-bar__icon {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
 }
 
 .sheet-veil {
