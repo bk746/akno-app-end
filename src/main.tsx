@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Sheet } from "./Sheet";
+import { TopBar } from "./TopBar";
 import "./index.css";
 
 const standalone =
@@ -19,6 +20,7 @@ window.addEventListener("resize", setH);
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <div className="root">
+      <TopBar />
       <Sheet />
     </div>
   </StrictMode>,
