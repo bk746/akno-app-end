@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 
 const SNAP_EASING = "0.5s cubic-bezier(0.32, 0.72, 0, 1)";
 const SNAP_TRANSITION = `transform ${SNAP_EASING}`;
 const VEIL_TRANSITION = `opacity ${SNAP_EASING}`;
+const BAR_TRANSITION = `opacity ${SNAP_EASING}, transform ${SNAP_EASING}`;
 const VELOCITY_THRESHOLD = 0.5;
-const GRABBER_DRAG_SLOP = 4;
-const SHEET_DRAG_SLOP = 6;
+const GESTURE_SLOP = 4;
+const HIGH_SNAP_TOLERANCE = 2;
 
 type SnapLimits = {
   minY: number;
@@ -34,6 +35,18 @@ function computeVeilOpacity(y: number, midY: number, minY: number): number {
   const span = midY - minY;
   if (span === 0) return y <= minY ? 0.4 : 0;
   return 0.4 * ((midY - y) / span);
+}
+
+function isAtHighSnap(y: number, minY: number): boolean {
+  return Math.abs(y - minY) <= HIGH_SNAP_TOLERANCE;
+}
+
+function computeBarProgress(y: number, midY: number, minY: number): number {
+  if (y >= midY) return 0;
+  if (y <= minY) return 1;
+  const span = midY - minY;
+  if (span === 0) return 0;
+  return (midY - y) / span;
 }
 
 function nearestSnapIndex(y: number, positions: [number, number, number]): number {
@@ -124,15 +137,14 @@ const RECALL_ITEMS: {
   },
 ];
 
-export function Sheet() {
+type SheetProps = {
+  topBarRef: RefObject<HTMLElement | null>;
+};
+
+export function Sheet({ topBarRef }: SheetProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
   const veilRef = useRef<HTMLDivElement>(null);
   const grabberRef = useRef<HTMLDivElement>(null);
-  const grabberGestureRef = useRef({
-    tracking: false,
-    startY: 0,
-    startTranslate: 0,
-  });
   const contentRef = useRef<HTMLDivElement>(null);
   const rootHeightRef = useRef(0);
   const limitsRef = useRef<SnapLimits>({ minY: 0, midY: 0, maxY: 0 });
@@ -145,8 +157,11 @@ export function Sheet() {
     samples: [] as { y: number; t: number }[],
   });
   const gestureRef = useRef({
-    mode: "idle" as "idle" | "pending" | "scroll",
-    pendingStartY: 0,
+    tracking: false,
+    mode: null as null | "scroll" | "sheet-drag",
+    fromGrabber: false,
+    startY: 0,
+    startScrollTop: 0,
   });
   const reducedMotionRef = useRef(false);
 
@@ -165,27 +180,43 @@ export function Sheet() {
     veil.style.transition = transition;
   }, []);
 
+  const applyTopBarPosition = useCallback(
+    (y: number, transition: string) => {
+      const bar = topBarRef.current;
+      if (!bar) return;
+      const { midY, minY } = limitsRef.current;
+      const p = computeBarProgress(y, midY, minY);
+      bar.style.opacity = String(1 - p);
+      bar.style.transform = `translateY(${-8 * p}px) scale(${1 - 0.04 * p})`;
+      bar.style.transition = transition;
+      bar.style.pointerEvents = p >= 1 ? "none" : "";
+    },
+    [topBarRef],
+  );
+
   const applySheetPosition = useCallback((y: number, transition: string) => {
     const sheet = sheetRef.current;
     if (!sheet) return;
-    const rootHeight = rootHeightRef.current;
     sheet.style.transform = `translateY(${y}px)`;
-    if (rootHeight > 0) {
-      sheet.style.height = `${rootHeight - rootHeight * 0.45 - y}px`;
-    }
     sheet.style.transition = transition;
   }, []);
 
   const updateContentLock = useCallback(
     (y: number) => {
-      const index = nearestSnapIndex(y, snapPositions());
-      snapIndexRef.current = index;
+      snapIndexRef.current = nearestSnapIndex(y, snapPositions());
       contentRef.current?.classList.toggle(
         "sheet-content--locked",
-        index !== 0,
+        snapIndexRef.current !== 0,
       );
     },
     [snapPositions],
+  );
+
+  const isSheetAtHigh = useCallback(
+    () =>
+      snapIndexRef.current === 0 &&
+      isAtHighSnap(translateRef.current, limitsRef.current.minY),
+    [],
   );
 
   const setDraggingUi = useCallback((dragging: boolean) => {
@@ -209,13 +240,15 @@ export function Sheet() {
       translateRef.current = y;
       applySheetPosition(
         y,
-        animate && !reducedMotionRef.current
-          ? `${SNAP_TRANSITION}, height ${SNAP_EASING}`
-          : "none",
+        animate && !reducedMotionRef.current ? SNAP_TRANSITION : "none",
       );
       applyVeilPosition(
         y,
         animate && !reducedMotionRef.current ? VEIL_TRANSITION : "none",
+      );
+      applyTopBarPosition(
+        y,
+        animate && !reducedMotionRef.current ? BAR_TRANSITION : "none",
       );
       updateContentLock(y);
 
@@ -237,6 +270,7 @@ export function Sheet() {
     },
     [
       applySheetPosition,
+      applyTopBarPosition,
       applyVeilPosition,
       clearSnapAnimation,
       updateContentLock,
@@ -255,7 +289,7 @@ export function Sheet() {
     if (!root) return;
     const height = root.getBoundingClientRect().height;
     rootHeightRef.current = height;
-    const lowTop = height * 0.45;
+    const lowTop = height * 0.65;
     const midTop = height * 0.2;
     const highTop = readSafeAreaInsetTop() + 12;
     limitsRef.current = {
@@ -263,10 +297,20 @@ export function Sheet() {
       midY: midTop - lowTop,
       maxY: 0,
     };
-    applyVeilPosition(translateRef.current, "none");
-    updateContentLock(translateRef.current);
-    applySheetPosition(translateRef.current, "none");
-  }, [applySheetPosition, applyVeilPosition, updateContentLock]);
+    if (dragRef.current.active) return;
+    const y = snapPositions()[snapIndexRef.current];
+    translateRef.current = y;
+    applyVeilPosition(y, "none");
+    applyTopBarPosition(y, "none");
+    updateContentLock(y);
+    applySheetPosition(y, "none");
+  }, [
+    snapPositions,
+    applySheetPosition,
+    applyTopBarPosition,
+    applyVeilPosition,
+    updateContentLock,
+  ]);
 
   const beginSheetDrag = useCallback(() => {
     clearSnapAnimation();
@@ -275,7 +319,8 @@ export function Sheet() {
     const veil = veilRef.current;
     sheet?.style.setProperty("transition", "none");
     veil?.style.setProperty("transition", "none");
-  }, [clearSnapAnimation, setDraggingUi]);
+    topBarRef.current?.style.setProperty("transition", "none");
+  }, [clearSnapAnimation, setDraggingUi, topBarRef]);
 
   const moveSheetDrag = useCallback(
     (clientY: number) => {
@@ -286,13 +331,14 @@ export function Sheet() {
       translateRef.current = y;
       applySheetPosition(y, "none");
       applyVeilPosition(y, "none");
+      applyTopBarPosition(y, "none");
 
       const now = performance.now();
       const samples = dragRef.current.samples.filter((s) => now - s.t < 120);
       samples.push({ y: clientY, t: now });
       dragRef.current.samples = samples;
     },
-    [applySheetPosition, applyVeilPosition],
+    [applySheetPosition, applyTopBarPosition, applyVeilPosition],
   );
 
   const finishSheetDrag = useCallback(() => {
@@ -345,31 +391,48 @@ export function Sheet() {
   }, [measureLimits]);
 
   useEffect(() => {
-    const grabber = grabberRef.current;
-    if (!grabber) return;
+    const sheet = sheetRef.current;
+    const content = contentRef.current;
+    if (!sheet || !content) return;
 
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return;
-      measureLimits();
-      const y = e.touches[0].clientY;
-      grabberGestureRef.current = {
+      const target = e.target as Node;
+      gestureRef.current = {
         tracking: true,
-        startY: y,
-        startTranslate: translateRef.current,
+        mode: null,
+        fromGrabber: !content.contains(target),
+        startY: e.touches[0].clientY,
+        startScrollTop: content.scrollTop,
       };
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      if (!grabberGestureRef.current.tracking || e.touches.length !== 1) return;
-      const touchY = e.touches[0].clientY;
-      const dy = touchY - grabberGestureRef.current.startY;
+      const gesture = gestureRef.current;
+      if (!gesture.tracking || e.touches.length !== 1) return;
+      if (gesture.mode === "scroll") return;
 
-      if (!dragRef.current.active) {
-        if (Math.abs(dy) < GRABBER_DRAG_SLOP) return;
+      const touchY = e.touches[0].clientY;
+
+      if (gesture.mode === null) {
+        const dy = touchY - gesture.startY;
+        if (Math.abs(dy) <= GESTURE_SLOP) return;
+
+        const sheetDrag =
+          gesture.fromGrabber ||
+          !isSheetAtHigh() ||
+          (content.scrollTop <= 0 && dy > 0);
+
+        if (!sheetDrag) {
+          gesture.mode = "scroll";
+          return;
+        }
+
+        gesture.mode = "sheet-drag";
         dragRef.current = {
           active: true,
-          startY: grabberGestureRef.current.startY,
-          startTranslate: grabberGestureRef.current.startTranslate,
+          startY: gesture.startY,
+          startTranslate: translateRef.current,
           samples: [{ y: touchY, t: performance.now() }],
         };
         beginSheetDrag();
@@ -380,124 +443,26 @@ export function Sheet() {
     };
 
     const onTouchEnd = () => {
-      grabberGestureRef.current.tracking = false;
-      if (dragRef.current.active) {
+      const wasDragging = gestureRef.current.mode === "sheet-drag";
+      gestureRef.current.tracking = false;
+      gestureRef.current.mode = null;
+      if (wasDragging && dragRef.current.active) {
         finishSheetDrag();
       }
     };
 
-    grabber.addEventListener("touchstart", onTouchStart, { passive: false });
-    grabber.addEventListener("touchmove", onTouchMove, { passive: false });
-    grabber.addEventListener("touchend", onTouchEnd, { passive: false });
-    grabber.addEventListener("touchcancel", onTouchEnd, { passive: false });
+    sheet.addEventListener("touchstart", onTouchStart, { passive: false });
+    sheet.addEventListener("touchmove", onTouchMove, { passive: false });
+    sheet.addEventListener("touchend", onTouchEnd, { passive: false });
+    sheet.addEventListener("touchcancel", onTouchEnd, { passive: false });
 
     return () => {
-      grabber.removeEventListener("touchstart", onTouchStart);
-      grabber.removeEventListener("touchmove", onTouchMove);
-      grabber.removeEventListener("touchend", onTouchEnd);
-      grabber.removeEventListener("touchcancel", onTouchEnd);
+      sheet.removeEventListener("touchstart", onTouchStart);
+      sheet.removeEventListener("touchmove", onTouchMove);
+      sheet.removeEventListener("touchend", onTouchEnd);
+      sheet.removeEventListener("touchcancel", onTouchEnd);
     };
-  }, [beginSheetDrag, finishSheetDrag, measureLimits, moveSheetDrag]);
-
-  useEffect(() => {
-    const content = contentRef.current;
-    if (!content) return;
-
-    const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return;
-      measureLimits();
-
-      if (snapIndexRef.current !== 0) {
-        dragRef.current = {
-          active: true,
-          startY: e.touches[0].clientY,
-          startTranslate: translateRef.current,
-          samples: [{ y: e.touches[0].clientY, t: performance.now() }],
-        };
-        beginSheetDrag();
-        return;
-      }
-
-      if (content.scrollTop > 0) {
-        gestureRef.current.mode = "scroll";
-        return;
-      }
-
-      gestureRef.current.mode = "pending";
-      gestureRef.current.pendingStartY = e.touches[0].clientY;
-    };
-
-    const onTouchMove = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return;
-
-      if (dragRef.current.active) {
-        e.preventDefault();
-        moveSheetDrag(e.touches[0].clientY);
-        return;
-      }
-
-      if (gestureRef.current.mode === "scroll") return;
-
-      if (gestureRef.current.mode === "pending") {
-        const dy = e.touches[0].clientY - gestureRef.current.pendingStartY;
-        if (dy > SHEET_DRAG_SLOP) {
-          e.preventDefault();
-          dragRef.current = {
-            active: true,
-            startY: gestureRef.current.pendingStartY,
-            startTranslate: translateRef.current,
-            samples: [{ y: e.touches[0].clientY, t: performance.now() }],
-          };
-          beginSheetDrag();
-          moveSheetDrag(e.touches[0].clientY);
-          return;
-        }
-        if (dy < -SHEET_DRAG_SLOP) {
-          gestureRef.current.mode = "scroll";
-          return;
-        }
-        return;
-      }
-
-      if (snapIndexRef.current !== 0) {
-        e.preventDefault();
-        if (!dragRef.current.active) {
-          dragRef.current = {
-            active: true,
-            startY: e.touches[0].clientY,
-            startTranslate: translateRef.current,
-            samples: [{ y: e.touches[0].clientY, t: performance.now() }],
-          };
-          beginSheetDrag();
-        }
-        moveSheetDrag(e.touches[0].clientY);
-      }
-    };
-
-    const onTouchEnd = () => {
-      if (dragRef.current.active) {
-        finishSheetDrag();
-      }
-      gestureRef.current.mode = "idle";
-    };
-
-    content.addEventListener("touchstart", onTouchStart, { passive: false });
-    content.addEventListener("touchmove", onTouchMove, { passive: false });
-    content.addEventListener("touchend", onTouchEnd, { passive: false });
-    content.addEventListener("touchcancel", onTouchEnd, { passive: false });
-
-    return () => {
-      content.removeEventListener("touchstart", onTouchStart);
-      content.removeEventListener("touchmove", onTouchMove);
-      content.removeEventListener("touchend", onTouchEnd);
-      content.removeEventListener("touchcancel", onTouchEnd);
-    };
-  }, [
-    beginSheetDrag,
-    finishSheetDrag,
-    measureLimits,
-    moveSheetDrag,
-  ]);
+  }, [beginSheetDrag, finishSheetDrag, isSheetAtHigh, moveSheetDrag]);
 
   return (
     <>

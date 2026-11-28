@@ -1,10 +1,11 @@
+import { forwardRef } from "react";
 import EllipsisIcon from "./assets/icons/ellipsis.svg?react";
 import Person2Icon from "./assets/icons/person.2.svg?react";
 import PlusIcon from "./assets/icons/plus.svg?react";
 
-export function TopBar() {
+export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
   return (
-    <header className="top-bar">
+    <header ref={ref} className="top-bar">
       <h1 className="top-bar__title">Réception</h1>
       <div className="top-bar__pill">
         <button type="button" className="top-bar__btn" aria-label="Ajouter">
@@ -19,4 +20,4 @@ export function TopBar() {
       </div>
     </header>
   );
-}
+});

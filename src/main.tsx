@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { StrictMode, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { Sheet } from "./Sheet";
 import { TopBar } from "./TopBar";
@@ -17,11 +17,18 @@ const setH = () => {
 setH();
 window.addEventListener("resize", setH);
 
+function App() {
+  const topBarRef = useRef<HTMLElement>(null);
+  return (
+    <div className="root">
+      <TopBar ref={topBarRef} />
+      <Sheet topBarRef={topBarRef} />
+    </div>
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <div className="root">
-      <TopBar />
-      <Sheet />
-    </div>
+    <App />
   </StrictMode>,
 );
