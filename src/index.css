@@ -45,3 +45,15 @@ body {
   border-radius: 3px;
   background: #d1d1d6;
 }
+
+html,
+body,
+#root,
+.root {
+  height: var(--app-h, 100%) !important;
+}
+
+.root {
+  top: 0;
+  bottom: auto !important;
+}
