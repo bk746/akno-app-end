@@ -87,9 +87,19 @@ export function ClientFiche(props: ClientFicheProps) {
   const noop = () => {}
 
   const acts: FAct[] = [
+    {
+      I: MessageSquareText,
+      l: "Message",
+      on: raw ? noop : undefined,
+      dis: !raw,
+    },
     { I: Phone, l: "Appeler", on: raw ? noop : undefined, dis: !raw },
-    { I: MessageSquareText, l: "SMS", on: raw ? noop : undefined, dis: !raw },
-    { I: Navigation, l: "Itinéraire", on: addr ? noop : undefined, dis: !addr },
+    {
+      I: Navigation,
+      l: "Itinéraire",
+      on: addr ? noop : undefined,
+      dis: !addr,
+    },
     { I: Receipt, l: "Devis", on: noop },
   ]
 
@@ -125,12 +135,8 @@ export function ClientFiche(props: ClientFicheProps) {
         )}
         {(raw || email || addr) ? (
           <DBlk>
-            {raw && (
-              <DRow first l="Téléphone" v={ph} on={noop} link />
-            )}
-            {email && (
-              <DRow first={!raw} l="E-mail" v={email} on={noop} link />
-            )}
+            {raw && <DRow first l="Téléphone" v={ph} on={noop} />}
+            {email && <DRow first={!raw} l="E-mail" v={email} on={noop} />}
             {addr && <DRow first={!raw && !email} l="Adresse" v={addr} on={noop} />}
           </DBlk>
         ) : (
@@ -152,7 +158,7 @@ export function ClientFiche(props: ClientFicheProps) {
       <FicheShell
         name={c.name}
         status={statusOf(c)}
-        avatar={<DarkAvatar name={c.name} size={96} />}
+        avatar={<DarkAvatar name={c.name} size={120} />}
         acts={acts}
         tab={tab}
         onTab={setTab}
