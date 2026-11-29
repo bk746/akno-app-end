@@ -1,7 +1,6 @@
-import { StrictMode, useRef } from "react";
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { Reception } from "./Reception";
-import { TopBar } from "./TopBar";
+import { App } from "./App";
 import "./index.css";
 
 const standalone =
@@ -16,17 +15,6 @@ const setH = () => {
 };
 setH();
 window.addEventListener("resize", setH);
-
-function App() {
-  const topBarRef = useRef<HTMLElement>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
-  return (
-    <div ref={rootRef} className="root">
-      <TopBar ref={topBarRef} />
-      <Reception headerRef={topBarRef} />
-    </div>
-  );
-}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
