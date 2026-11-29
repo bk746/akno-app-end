@@ -8,8 +8,44 @@ import { createPortal } from "react-dom";
 import "./ModalSheet.css";
 
 const OPEN_MS = 500;
+const OPEN_SPRING_MS = 600;
 const CLOSE_MS = 400;
 const EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
+const SPRING_DAMPING = 0.86;
+const SPRING_RESPONSE_S = 0.5;
+const SPRING_OVERSHOOT_PX = 3;
+const SPRING_TRAVEL_PX = 700;
+const OPEN_SPRING_EASING = buildOpenSpringEasing();
+
+function supportsCssLinearEasing(): boolean {
+  if (typeof CSS === "undefined" || !CSS.supports) return false;
+  return CSS.supports("transition-timing-function", "linear(0, 1)");
+}
+
+function buildOpenSpringEasing(): string {
+  if (!supportsCssLinearEasing()) return EASING;
+
+  const steps = 40;
+  const duration = OPEN_SPRING_MS / 1000;
+  const maxY = 1 + SPRING_OVERSHOOT_PX / SPRING_TRAVEL_PX;
+  const omega0 = (2 * Math.PI) / SPRING_RESPONSE_S;
+  const wd = omega0 * Math.sqrt(1 - SPRING_DAMPING * SPRING_DAMPING);
+  const dampScale = (SPRING_DAMPING * omega0) / wd;
+
+  const parts: string[] = ["0"];
+  for (let i = 1; i < steps; i++) {
+    const u = i / steps;
+    const t = u * duration;
+    const envelope = Math.exp(-SPRING_DAMPING * omega0 * t);
+    let y =
+      1 -
+      envelope * (Math.cos(wd * t) + dampScale * Math.sin(wd * t));
+    y = Math.min(maxY, Math.max(0, y));
+    parts.push(`${u.toFixed(4)} ${y.toFixed(4)}`);
+  }
+  parts.push("1");
+  return `linear(${parts.join(", ")})`;
+}
 const BACKDROP_SCALE = 0.92;
 const BACKDROP_RADIUS = 12;
 const OVERLAY_OPACITY = 0.4;
@@ -75,31 +111,37 @@ export function ModalSheet({ backdropRef, onClosed }: ModalSheetProps) {
   );
 
   const clearMotion = useCallback(
-    (target: "open" | "closed") => {
+    (target: "open" | "closed", springOpen = false) => {
       const sheet = sheetRef.current;
       const overlay = overlayRef.current;
       const root = backdropRef.current;
       if (!sheet || !overlay || !root) return;
 
-      const duration = target === "open" ? OPEN_MS : CLOSE_MS;
-      const ease = EASING;
-      sheet.style.transition = `transform ${duration}ms ${ease}`;
-      root.style.transition = `transform ${duration}ms ${ease}, border-radius ${duration}ms ${ease}`;
-      overlay.style.transition = `opacity ${duration}ms ${ease}`;
-
       if (target === "open") {
+        const duration = springOpen ? OPEN_SPRING_MS : OPEN_MS;
+        const ease = springOpen ? OPEN_SPRING_EASING : EASING;
+        sheet.style.transition = `transform ${duration}ms ${ease}`;
+        root.style.transition = `transform ${duration}ms ${ease}, border-radius ${duration}ms ${ease}`;
+        overlay.style.transition = `opacity ${duration}ms ${ease}`;
+        if (springOpen) {
+          sheet.classList.add("modal-sheet--opening");
+        }
         sheet.style.transform = "translate3d(0, 0, 0)";
         root.style.transform = `scale(${BACKDROP_SCALE})`;
         root.style.borderRadius = `${BACKDROP_RADIUS}px`;
         overlay.style.opacity = String(OVERLAY_OPACITY);
         translateYRef.current = 0;
-      } else {
-        sheet.style.transform = "translate3d(0, 100%, 0)";
-        root.style.transform = "scale(1)";
-        root.style.borderRadius = "0px";
-        overlay.style.opacity = "0";
-        translateYRef.current = sheetHeightRef.current;
+        return;
       }
+
+      sheet.style.transition = `transform ${CLOSE_MS}ms ${EASING}`;
+      root.style.transition = `transform ${CLOSE_MS}ms ${EASING}, border-radius ${CLOSE_MS}ms ${EASING}`;
+      overlay.style.transition = `opacity ${CLOSE_MS}ms ${EASING}`;
+      sheet.style.transform = "translate3d(0, 100%, 0)";
+      root.style.transform = "scale(1)";
+      root.style.borderRadius = "0px";
+      overlay.style.opacity = "0";
+      translateYRef.current = sheetHeightRef.current;
     },
     [backdropRef],
   );
@@ -240,7 +282,7 @@ export function ModalSheet({ backdropRef, onClosed }: ModalSheetProps) {
     portalRef.current?.classList.add("modal-sheet-portal--active");
 
     requestAnimationFrame(() => {
-      clearMotion("open");
+      clearMotion("open", true);
     });
 
     const onSheetTransitionEnd = (e: TransitionEvent) => {
@@ -248,7 +290,9 @@ export function ModalSheet({ backdropRef, onClosed }: ModalSheetProps) {
       if (e.propertyName !== "transform") return;
       if (closingRef.current) {
         finishClose();
+        return;
       }
+      sheet.classList.remove("modal-sheet--opening");
     };
 
     const onPointerDown = (e: PointerEvent) => {

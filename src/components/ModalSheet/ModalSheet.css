@@ -26,6 +26,10 @@ html.modal-sheet-open body {
   -webkit-tap-highlight-color: transparent;
 }
 
+.modal-sheet--opening {
+  will-change: transform;
+}
+
 .modal-sheet {
   position: fixed;
   left: 0;
