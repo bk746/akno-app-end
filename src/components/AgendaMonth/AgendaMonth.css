@@ -1,0 +1,90 @@
+.agenda-month {
+  box-sizing: border-box;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+}
+
+.agenda-month__block {
+  padding: 0 20px 28px;
+}
+
+.agenda-month__title {
+  margin: 8px 0 16px;
+  padding: 0;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-align: left;
+  color: #000;
+}
+
+.agenda-month__dow {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
+.agenda-month__dow span {
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1;
+  text-align: center;
+  color: #8e8e93;
+}
+
+.agenda-month__week {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  height: 64px;
+  box-sizing: border-box;
+  border-top: 0.5px solid rgba(60, 60, 67, 0.29);
+}
+
+.agenda-month__day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.agenda-month__day:disabled {
+  cursor: default;
+  pointer-events: none;
+}
+
+.agenda-month__num {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1;
+  color: #000;
+}
+
+.agenda-month__num--muted {
+  color: rgba(60, 60, 67, 0.3);
+}
+
+.agenda-month__num--weekend:not(.agenda-month__num--today) {
+  color: #8e8e93;
+}
+
+.agenda-month__num--today {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #ff3b30;
+  color: #fff;
+  font-weight: 600;
+}

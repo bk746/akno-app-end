@@ -1,0 +1,155 @@
+.agenda-week {
+  box-sizing: border-box;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+}
+
+.agenda-week__header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #fff;
+}
+
+.agenda-week__week {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 16px 12px;
+}
+
+.agenda-week__day {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.agenda-week__letter {
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1;
+  color: #8e8e93;
+}
+
+.agenda-week__num {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1;
+  color: #000;
+}
+
+.agenda-week__letter--weekend,
+.agenda-week__num--weekend:not(.agenda-week__num--today) {
+  color: #8e8e93;
+}
+
+.agenda-week__num--today {
+  background: #ff3b30;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 600;
+}
+
+.agenda-week__rule {
+  height: 0.5px;
+  margin: 0;
+  border: none;
+  background: rgba(60, 60, 67, 0.29);
+}
+
+.agenda-week__scroll {
+  position: relative;
+  box-sizing: border-box;
+  padding-bottom: 24px;
+}
+
+.agenda-week__row {
+  display: flex;
+  align-items: stretch;
+  height: 60px;
+  box-sizing: border-box;
+}
+
+.agenda-week__hour-label {
+  flex: none;
+  width: 56px;
+  padding: 0 8px 0 20px;
+  box-sizing: border-box;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1;
+  color: #8e8e93;
+  transform: translateY(-6px);
+}
+
+.agenda-week__cols {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: stretch;
+}
+
+.agenda-week__col {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-left: 0.5px solid rgba(60, 60, 67, 0.29);
+}
+
+.agenda-week__col:first-child {
+  border-left: none;
+}
+
+.agenda-week__hline {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 0.5px;
+  background: rgba(60, 60, 67, 0.29);
+  pointer-events: none;
+}
+
+.agenda-week__now {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 0;
+  pointer-events: none;
+}
+
+.agenda-week__now-pill {
+  flex: none;
+  width: 56px;
+  margin-left: 12px;
+  padding: 3px 8px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  transform: translateY(-50%);
+}
+
+.agenda-week__now-line {
+  flex: none;
+  height: 1px;
+  background: #ff3b30;
+  transform: translateY(-0.5px);
+}

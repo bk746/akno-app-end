@@ -80,16 +80,27 @@ function minutesSinceMidnight(date: Date): number {
   return date.getHours() * 60 + date.getMinutes();
 }
 
-export function AgendaDay() {
+export type AgendaDayProps = {
+  selected: Date;
+  onSelectedChange: (date: Date) => void;
+  weekOffset: number;
+  onWeekOffsetChange: (offset: number) => void;
+};
+
+export function AgendaDay({
+  selected,
+  onSelectedChange,
+  weekOffset,
+  onWeekOffsetChange,
+}: AgendaDayProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
-  const [weekOffset, setWeekOffset] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const today = useMemo(() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
     return d;
   }, []);
-  const [selected, setSelected] = useState<Date>(() => new Date(today));
   const [now, setNow] = useState(() => new Date());
 
   const weekStart = useMemo(
@@ -110,25 +121,34 @@ export function AgendaDay() {
     return () => window.clearInterval(id);
   }, []);
 
-  const scrollToNow = useCallback(() => {
-    if (!selectedIsToday) return;
+  const syncScrollLayout = useCallback(() => {
     const root = rootRef.current;
     const header = headerRef.current;
-    if (!root || !header) return;
-    const scrollEl = root.closest(".sheet-content") as HTMLElement | null;
-    if (!scrollEl) return;
+    const scrollEl = scrollRef.current;
+    if (!root || !scrollEl) return;
+
+    const sheetContent = root.closest(".sheet-content") as HTMLElement | null;
+    if (sheetContent) {
+      const available =
+        sheetContent.clientHeight - (header?.offsetHeight ?? 0) - 8;
+      scrollEl.style.maxHeight = `${Math.max(180, available)}px`;
+    }
+
+    if (!selectedIsToday) return;
 
     const minutes = minutesSinceMidnight(now);
     const yInGrid = (minutes / 60) * HOUR_HEIGHT;
-    const target =
-      header.offsetHeight + yInGrid - scrollEl.clientHeight / 3;
-
-    scrollEl.scrollTo({ top: Math.max(0, target) });
+    scrollEl.scrollTop = Math.max(0, yInGrid - scrollEl.clientHeight / 3);
   }, [now, selectedIsToday]);
 
   useLayoutEffect(() => {
-    scrollToNow();
-  }, [scrollToNow]);
+    syncScrollLayout();
+  }, [syncScrollLayout]);
+
+  useLayoutEffect(() => {
+    window.addEventListener("resize", syncScrollLayout);
+    return () => window.removeEventListener("resize", syncScrollLayout);
+  }, [syncScrollLayout]);
 
   const nowTopPx = (minutesSinceMidnight(now) / 60) * HOUR_HEIGHT;
 
@@ -158,7 +178,7 @@ export function AgendaDay() {
       Math.abs(dx) >= SWIPE_WEEK_PX &&
       Math.abs(dx) > Math.abs(dy) + SWIPE_SLOP_PX
     ) {
-      setWeekOffset((w) => w + (dx < 0 ? 1 : -1));
+      onWeekOffsetChange(weekOffset + (dx < 0 ? 1 : -1));
       s.didSwipe = true;
     }
     try {
@@ -179,7 +199,7 @@ export function AgendaDay() {
       weekSwipeRef.current.didSwipe = false;
       return;
     }
-    setSelected(date);
+    onSelectedChange(date);
   };
 
   return (
@@ -227,21 +247,23 @@ export function AgendaDay() {
         <p className="agenda-day__date">{formatFullDate(selected)}</p>
       </div>
 
-      <div className="agenda-day__grid">
-        {selectedIsToday && (
-          <div className="agenda-day__now" style={{ top: nowTopPx }}>
-            <span className="agenda-day__now-pill">{formatClock(now)}</span>
-            <div className="agenda-day__now-line" />
-          </div>
-        )}
-        {Array.from({ length: 24 }, (_, hour) => (
-          <div key={hour} className="agenda-day__hour">
-            <span className="agenda-day__hour-label">
-              {String(hour).padStart(2, "0")}:00
-            </span>
-            <div className="agenda-day__hour-line" />
-          </div>
-        ))}
+      <div ref={scrollRef} className="agenda-day__scroll">
+        <div className="agenda-day__grid">
+          {selectedIsToday && (
+            <div className="agenda-day__now" style={{ top: nowTopPx }}>
+              <span className="agenda-day__now-pill">{formatClock(now)}</span>
+              <div className="agenda-day__now-line" />
+            </div>
+          )}
+          {Array.from({ length: 24 }, (_, hour) => (
+            <div key={hour} className="agenda-day__hour">
+              <span className="agenda-day__hour-label">
+                {String(hour).padStart(2, "0")}:00
+              </span>
+              <div className="agenda-day__hour-line" />
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

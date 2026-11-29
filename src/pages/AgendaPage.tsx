@@ -2,6 +2,7 @@ import {
   forwardRef,
   useCallback,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type RefObject,
@@ -14,10 +15,27 @@ import "../components/BotHeader/BotHeader.css";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
 import { AgendaDay } from "../components/AgendaDay/AgendaDay";
+import { AgendaMonth } from "../components/AgendaMonth/AgendaMonth";
+import { AgendaWeek } from "../components/AgendaWeek/AgendaWeek";
 import "./AgendaPage.css";
 
 const SEGMENTS = ["Jour", "Semaine", "Mois", "Équipe"] as const;
 const SEG_SPRING = { stiffness: 400, damping: 32 };
+
+function startOfWeekMonday(anchor: Date): Date {
+  const d = new Date(anchor);
+  const w = d.getDay();
+  const delta = w === 0 ? -6 : 1 - w;
+  d.setDate(d.getDate() + delta);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function weekOffsetForDate(date: Date, today: Date): number {
+  const a = startOfWeekMonday(date).getTime();
+  const b = startOfWeekMonday(today).getTime();
+  return Math.round((a - b) / (7 * 86_400_000));
+}
 
 export const AgendaTopBar = forwardRef<HTMLElement>(function AgendaTopBar(
   _props,
@@ -142,6 +160,19 @@ type AgendaPageProps = {
 
 export function AgendaPage({ headerRef }: AgendaPageProps) {
   const [segment, setSegment] = useState(0);
+  const today = useMemo(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }, []);
+  const [selectedDate, setSelectedDate] = useState(() => new Date(today));
+  const [weekOffset, setWeekOffset] = useState(0);
+
+  const goToDay = (date: Date) => {
+    setSelectedDate(date);
+    setWeekOffset(weekOffsetForDate(date, today));
+    setSegment(0);
+  };
 
   return (
     <>
@@ -152,7 +183,34 @@ export function AgendaPage({ headerRef }: AgendaPageProps) {
       />
       <AgendaSegmented active={segment} onChange={setSegment} />
       <AppleSheet title="Aujourd'hui" headerRef={headerRef}>
-        {segment === 0 ? <AgendaDay /> : null}
+        {segment === 0 && (
+          <AgendaDay
+            selected={selectedDate}
+            onSelectedChange={setSelectedDate}
+            weekOffset={weekOffset}
+            onWeekOffsetChange={setWeekOffset}
+          />
+        )}
+        {segment === 1 && (
+          <AgendaWeek
+            weekOffset={weekOffset}
+            onWeekOffsetChange={setWeekOffset}
+          />
+        )}
+        {segment === 2 && <AgendaMonth onPickDay={goToDay} />}
+        {segment === 3 && (
+          <p
+            style={{
+              margin: "48px 20px",
+              textAlign: "center",
+              color: "#8e8e93",
+              fontSize: 15,
+              fontWeight: 400,
+            }}
+          >
+            Bientôt disponible
+          </p>
+        )}
       </AppleSheet>
     </>
   );

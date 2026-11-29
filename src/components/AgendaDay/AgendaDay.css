@@ -1,13 +1,24 @@
 .agenda-day {
+  display: flex;
+  flex-direction: column;
   box-sizing: border-box;
+  min-height: 0;
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
 }
 
 .agenda-day__header {
-  position: sticky;
-  top: 0;
-  z-index: 3;
+  flex: none;
+  z-index: 1;
   background: #fff;
+}
+
+.agenda-day__scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .agenda-day__week {
