@@ -14,6 +14,7 @@ import ChMap, {
   type MapApi,
   type MapLayer,
 } from "../components/ChantierMap/ChMap";
+import AppleMap from "../components/ChantierMap/AppleMap";
 import {
   ChantierFicheProvider,
   useOpenChantierFiche,
@@ -129,6 +130,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [layer, setLayer] = useState<MapLayer>("plan");
   const [attribOpen, setAttribOpen] = useState(false);
+  const [mapkitFailed, setMapkitFailed] = useState(false);
   const fittedRef = useRef(false);
 
   const mapItems = useMemo(
@@ -153,7 +155,12 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       fittedRef.current = true;
     });
     return () => cancelAnimationFrame(id);
-  }, [chantiers]);
+  }, [chantiers, mapkitFailed]);
+
+  const handleMapkitUnavailable = useCallback(() => {
+    fittedRef.current = false;
+    setMapkitFailed(true);
+  }, []);
 
   const openChantier = useCallback(
     (c: Chantier) => {
@@ -178,15 +185,28 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   return (
     <>
       <div className="chantier-map-root">
-        <ChMap
-          ref={mapRef}
-          items={mapItems}
-          selected={selectedId}
-          layer={layer}
-          me={null}
-          initial={{ lat: 45.8992, lng: 6.1294, zoom: 12 }}
-          onSelect={onMapSelect}
-        />
+        {mapkitFailed ? (
+          <ChMap
+            ref={mapRef}
+            items={mapItems}
+            selected={selectedId}
+            layer={layer}
+            me={null}
+            initial={{ lat: 45.8992, lng: 6.1294, zoom: 12 }}
+            onSelect={onMapSelect}
+          />
+        ) : (
+          <AppleMap
+            ref={mapRef}
+            items={mapItems}
+            selected={selectedId}
+            layer={layer}
+            me={null}
+            initial={{ lat: 45.8992, lng: 6.1294, zoom: 12 }}
+            onSelect={onMapSelect}
+            onUnavailable={handleMapkitUnavailable}
+          />
+        )}
       </div>
       <button
         type="button"
