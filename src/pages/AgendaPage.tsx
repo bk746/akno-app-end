@@ -19,7 +19,7 @@ import { AgendaDay } from "../components/AgendaDay/AgendaDay";
 import { AgendaMonth } from "../components/AgendaMonth/AgendaMonth";
 import { AgendaWeek } from "../components/AgendaWeek/AgendaWeek";
 import { AgendaTeam } from "../components/AgendaTeam/AgendaTeam";
-import { AgendaPlusMenu } from "../components/AgendaPlusMenu/AgendaPlusMenu";
+import { MorphMenu } from "../components/MorphMenu/MorphMenu";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
 import { NewAppointment } from "../components/NewAppointment/NewAppointment";
 import { NewTask } from "../components/NewTask/NewTask";
@@ -30,12 +30,17 @@ const SEGMENTS = ["Jour", "Semaine", "Mois", "Équipe"] as const;
 const SEG_SPRING = { stiffness: 400, damping: 32 };
 
 let agendaPlusOpenHandler: (() => void) | undefined;
+let agendaPlusButtonEl: HTMLButtonElement | null = null;
 
 function registerAgendaPlusOpenHandler(handler: () => void) {
   agendaPlusOpenHandler = handler;
   return () => {
     if (agendaPlusOpenHandler === handler) agendaPlusOpenHandler = undefined;
   };
+}
+
+function registerAgendaPlusButton(el: HTMLButtonElement | null) {
+  agendaPlusButtonEl = el;
 }
 
 function startOfWeekMonday(anchor: Date): Date {
@@ -62,6 +67,7 @@ export const AgendaTopBar = forwardRef<HTMLElement>(function AgendaTopBar(
       <h1 className="top-bar__title">Agenda</h1>
       <div className="top-bar__pill">
         <button
+          ref={(node) => registerAgendaPlusButton(node)}
           type="button"
           className="top-bar__btn"
           aria-label="Ajouter"
@@ -234,9 +240,10 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
         {segment === 2 && <AgendaMonth onPickDay={goToDay} />}
         {segment === 3 && <AgendaTeam />}
       </AppleSheet>
-      <AgendaPlusMenu
+      <MorphMenu
         open={plusOpen}
         onClose={() => setPlusOpen(false)}
+        getAnchor={() => agendaPlusButtonEl}
         onNewAppointment={() => setAppointmentOpen(true)}
         onNewTask={() => setTaskOpen(true)}
       />
