@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import ClientFiche, { clientFromRow } from "../ClientFiche/ClientFiche";
 import { hapticTap } from "../ClientFiche/haptics";
@@ -88,6 +88,11 @@ export function ContactsList() {
   }, [query]);
 
   const sections = useMemo(() => groupByLetter(filtered), [filtered]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = 0;
+  }, []);
 
   const scrollToLetter = (letter: string) => {
     const root = scrollRef.current;
