@@ -1,0 +1,86 @@
+import { MapPin } from "lucide-react";
+
+export type MonthAppointmentType = "devis" | "chantier" | "depannage";
+
+export type MonthAppointment = {
+  id: string;
+  date: string;
+  start: string;
+  end: string;
+  client: string;
+  address: string;
+  type: MonthAppointmentType;
+};
+
+export const MONTH_TYPE_COLOR: Record<MonthAppointmentType, string> = {
+  devis: "#007AFF",
+  chantier: "#FF9500",
+  depannage: "#FF3B30",
+};
+
+export const MONTH_TYPE_LABEL: Record<MonthAppointmentType, string> = {
+  devis: "Devis",
+  chantier: "Chantier",
+  depannage: "Dépannage",
+};
+
+type MonthAppointmentCardProps = {
+  rdv: MonthAppointment;
+  inProgress?: boolean;
+};
+
+export function MonthAppointmentCard({
+  rdv,
+  inProgress = false,
+}: MonthAppointmentCardProps) {
+  const color = MONTH_TYPE_COLOR[rdv.type];
+
+  return (
+    <li
+      className={`agenda-day__card${inProgress ? " agenda-day__card--live" : ""}`}
+      style={
+        inProgress ? ({ "--rdv-accent": color } as React.CSSProperties) : undefined
+      }
+    >
+      <span
+        className="agenda-day__card-bar"
+        style={{ background: color }}
+        aria-hidden
+      />
+      <div className="agenda-day__card-body">
+        <div className="agenda-day__card-top">
+          <p className="agenda-day__card-time">
+            {rdv.start} – {rdv.end}
+          </p>
+          {inProgress && (
+            <span
+              className="agenda-day__live-badge"
+              style={{ color, borderColor: color }}
+            >
+              En cours
+            </span>
+          )}
+        </div>
+        <p className="agenda-day__card-client">{rdv.client}</p>
+        <p className="agenda-day__card-address">
+          <MapPin
+            className="agenda-day__card-pin"
+            size={14}
+            strokeWidth={2}
+            aria-hidden
+          />
+          {rdv.address}
+        </p>
+        <span
+          className="agenda-day__type-pill"
+          style={{
+            color,
+            background: `color-mix(in srgb, ${color} 14%, transparent)`,
+          }}
+        >
+          {MONTH_TYPE_LABEL[rdv.type]}
+        </span>
+      </div>
+    </li>
+  );
+}
