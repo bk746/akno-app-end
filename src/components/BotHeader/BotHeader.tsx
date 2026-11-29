@@ -56,7 +56,7 @@ export function BotHeader({
 
     const triggerBlink = () => {
       setBlinking(true);
-      pushTimeout(() => setBlinking(false), 150);
+      pushTimeout(() => setBlinking(false), 120);
     };
 
     const scheduleBlink = () => {
@@ -86,7 +86,7 @@ export function BotHeader({
           return;
         }
         const angle = Math.random() * Math.PI * 2;
-        const dist = Math.random() * 6;
+        const dist = Math.random() * 4;
         setLook({
           x: Math.cos(angle) * dist,
           y: Math.sin(angle) * dist,
@@ -114,17 +114,15 @@ export function BotHeader({
       <div className="bot-header__image-wrap" aria-hidden>
         <div className="bot-header__sphere">
           <div className="bot-header__blobs">
-            <div className="bot-header__blob bot-header__blob--1" />
-            <div className="bot-header__blob bot-header__blob--2" />
-            <div className="bot-header__blob bot-header__blob--3" />
-            <div className="bot-header__blob bot-header__blob--4" />
+            <div className="bot-header__blob bot-header__blob--lavande" />
+            <div className="bot-header__blob bot-header__blob--peche" />
+            <div className="bot-header__blob bot-header__blob--bleu" />
           </div>
           <div className="bot-header__sphere-highlight" />
-          <div className="bot-header__sphere-shade" />
           <div
             className="bot-header__eyes"
             style={{
-              transform: `translate(calc(-50% + ${look.x}px), calc(-58% + ${look.y}px))`,
+              transform: `translate(calc(-50% + ${look.x}px), calc(-50% + ${look.y}px))`,
             }}
           >
             <span
