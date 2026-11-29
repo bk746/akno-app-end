@@ -12,20 +12,30 @@ import type { Chantier } from "../../store/chantiers";
 import { CHANTIER_STATUS_COLOR } from "../../store/chantiers";
 import "./ChantierMap.css";
 
-const CARTO_RASTER_STYLE: StyleSpecification = {
+const ESRI_RASTER_STYLE: StyleSpecification = {
   version: 8,
   sources: {
-    carto: {
+    sat: {
       type: "raster",
       tileSize: 256,
-      tiles: ["a", "b", "c", "d"].map(
-        (s) =>
-          `https://${s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png`,
-      ),
-      attribution: "© OpenStreetMap © CARTO",
+      maxzoom: 19,
+      tiles: [
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      ],
+    },
+    labels: {
+      type: "raster",
+      tileSize: 256,
+      maxzoom: 19,
+      tiles: [
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+      ],
     },
   },
-  layers: [{ id: "carto", type: "raster", source: "carto" }],
+  layers: [
+    { id: "sat", type: "raster", source: "sat" },
+    { id: "labels", type: "raster", source: "labels" },
+  ],
 };
 
 const DEFAULT_CENTER: [number, number] = [6.1294, 45.8992];
@@ -159,7 +169,7 @@ export const ChantierMap = forwardRef<ChantierMapHandle, ChantierMapProps>(
 
       const map = new maplibregl.Map({
         container,
-        style: CARTO_RASTER_STYLE,
+        style: ESRI_RASTER_STYLE,
         center: DEFAULT_CENTER,
         zoom: DEFAULT_ZOOM,
         pixelRatio: window.devicePixelRatio,
@@ -244,24 +254,7 @@ export const ChantierMap = forwardRef<ChantierMapHandle, ChantierMapProps>(
             role="dialog"
             aria-label="Attribution"
           >
-            <p>
-              ©{" "}
-              <a
-                href="https://www.openstreetmap.org/copyright"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                OpenStreetMap
-              </a>{" "}
-              · ©{" "}
-              <a
-                href="https://carto.com/attributions"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                CARTO
-              </a>
-            </p>
+            <p>Esri, Maxar, Earthstar Geographics</p>
           </div>
         ) : null}
       </>
