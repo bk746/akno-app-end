@@ -1,6 +1,6 @@
 import { StrictMode, useRef } from "react";
 import { createRoot } from "react-dom/client";
-import { Sheet } from "./Sheet";
+import { Reception } from "./Reception";
 import { TopBar } from "./TopBar";
 import "./index.css";
 
@@ -22,7 +22,7 @@ function App() {
   return (
     <div className="root">
       <TopBar ref={topBarRef} />
-      <Sheet topBarRef={topBarRef} />
+      <Reception headerRef={topBarRef} />
     </div>
   );
 }

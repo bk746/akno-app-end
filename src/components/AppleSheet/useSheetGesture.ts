@@ -1,3 +1,5 @@
+/* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026. Ne pas modifier sans son accord explicite. */
+
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 
 const SNAP_EASING = "0.45s cubic-bezier(0.32, 0.72, 0, 1)";
