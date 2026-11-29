@@ -1,16 +1,19 @@
 import {
   forwardRef,
   useCallback,
+  useEffect,
+  useMemo,
   useRef,
   useState,
   type RefObject,
 } from "react";
-import { ChevronRight, HardHat, Search } from "lucide-react";
+import { ChevronRight, HardHat, Layers, Search } from "lucide-react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
-import {
-  ChantierMap,
-  type ChantierMapHandle,
-} from "../components/ChantierMap/ChantierMap";
+import ChMap, {
+  TILES,
+  type MapApi,
+  type MapLayer,
+} from "../components/ChantierMap/ChMap";
 import {
   ChantierFicheProvider,
   useOpenChantierFiche,
@@ -23,7 +26,12 @@ import {
 } from "../store/chantiers";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
+import "../components/ChantierMap/ChantierMap.css";
 import "./ChantierPage.css";
+
+function sheetBottomPaddingPx() {
+  return Math.round(window.innerHeight * 0.35 + 24);
+}
 
 export const ChantierTopBar = forwardRef<HTMLElement>(
   function ChantierTopBar(_props, ref) {
@@ -117,19 +125,47 @@ function ChantierSheetList({
 function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const { chantiers } = useChantiers();
   const openFiche = useOpenChantierFiche();
-  const mapRef = useRef<ChantierMapHandle>(null);
+  const mapRef = useRef<MapApi>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [layer, setLayer] = useState<MapLayer>("plan");
+  const [attribOpen, setAttribOpen] = useState(false);
+  const fittedRef = useRef(false);
+
+  const mapItems = useMemo(
+    () =>
+      chantiers.map((c) => ({
+        id: c.id,
+        lat: c.lat,
+        lng: c.lng,
+        color: CHANTIER_STATUS_COLOR[c.status],
+        label: c.title,
+      })),
+    [chantiers],
+  );
+
+  useEffect(() => {
+    if (fittedRef.current || chantiers.length === 0) return;
+    const id = requestAnimationFrame(() => {
+      mapRef.current?.fit(
+        chantiers.map((c) => ({ lat: c.lat, lng: c.lng })),
+        { top: 100, bottom: sheetBottomPaddingPx() },
+      );
+      fittedRef.current = true;
+    });
+    return () => cancelAnimationFrame(id);
+  }, [chantiers]);
 
   const openChantier = useCallback(
     (c: Chantier) => {
       setSelectedId(c.id);
-      mapRef.current?.flyToChantier(c, 15);
+      const offsetY = Math.round(window.innerHeight * 0.12);
+      mapRef.current?.flyTo(c.lat, c.lng, { zoom: 15, offsetY });
       openFiche(c.id);
     },
     [openFiche],
   );
 
-  const onPinClick = useCallback(
+  const onMapSelect = useCallback(
     (id: string) => {
       const c = chantiers.find((x) => x.id === id);
       if (c) openChantier(c);
@@ -137,14 +173,47 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     [chantiers, openChantier],
   );
 
+  const attributionText = TILES[layer].attr;
+
   return (
     <>
-      <ChantierMap
-        ref={mapRef}
-        chantiers={chantiers}
-        selectedId={selectedId}
-        onPinClick={onPinClick}
-      />
+      <div className="chantier-map-root">
+        <ChMap
+          ref={mapRef}
+          items={mapItems}
+          selected={selectedId}
+          layer={layer}
+          me={null}
+          initial={{ lat: 45.8992, lng: 6.1294, zoom: 12 }}
+          onSelect={onMapSelect}
+        />
+      </div>
+      <button
+        type="button"
+        className="chantier-map__layers-btn"
+        aria-label={layer === "plan" ? "Passer en vue Satellite" : "Passer en vue Plan"}
+        onClick={() => setLayer((l) => (l === "plan" ? "sat" : "plan"))}
+      >
+        <Layers size={20} strokeWidth={2} aria-hidden />
+      </button>
+      <button
+        type="button"
+        className="chantier-map__attrib-btn"
+        aria-label="Attribution carte"
+        aria-expanded={attribOpen}
+        onClick={() => setAttribOpen((o) => !o)}
+      >
+        i
+      </button>
+      {attribOpen ? (
+        <div
+          className="chantier-map__attrib-panel"
+          role="dialog"
+          aria-label="Attribution"
+        >
+          <p>{attributionText}</p>
+        </div>
+      ) : null}
       <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
         <ChantierSheetList chantiers={chantiers} onSelect={openChantier} />
       </AppleSheet>
