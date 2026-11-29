@@ -92,7 +92,7 @@ type Props = {
 };
 
 const AppleMap = forwardRef<MapApi, Props>(function AppleMap(
-  { items, selected, layer, initial, onSelect, onMoveStart, className = "", onUnavailable },
+  { items, selected, initial, onSelect, onMoveStart, className = "", onUnavailable },
   ref,
 ) {
   const el = useRef<HTMLDivElement>(null);
@@ -167,7 +167,7 @@ const AppleMap = forwardRef<MapApi, Props>(function AppleMap(
         if (cancelled || !el.current) return;
         const m = new mk.Map(el.current, {
           colorScheme: mk.Map.ColorSchemes.Light,
-          mapType: layer === "sat" ? mk.Map.MapTypes.Satellite : mk.Map.MapTypes.Standard,
+          mapType: mk.Map.MapTypes.Hybrid,
           showsCompass: mk.FeatureVisibility.Hidden,
           showsZoomControl: false,
           showsMapTypeControl: false,
@@ -196,13 +196,6 @@ const AppleMap = forwardRef<MapApi, Props>(function AppleMap(
       annotations.current.clear();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    run((m) => {
-      const mk = window.mapkit;
-      m.mapType = layer === "sat" ? mk.Map.MapTypes.Satellite : mk.Map.MapTypes.Standard;
-    });
-  }, [layer]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     run((m) => {

@@ -8,12 +8,11 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { ChevronRight, HardHat, Layers, Search } from "lucide-react";
+import { ChevronRight, HardHat, Search } from "lucide-react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import ChMap, {
   TILES,
   type MapApi,
-  type MapLayer,
 } from "../components/ChantierMap/ChMap";
 import AppleMap from "../components/ChantierMap/AppleMap";
 import {
@@ -129,7 +128,6 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const openFiche = useOpenChantierFiche();
   const mapRef = useRef<MapApi>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [layer, setLayer] = useState<MapLayer>("plan");
   const [attribOpen, setAttribOpen] = useState(false);
   const [mapkitFailed, setMapkitFailed] = useState(false);
   const fittedRef = useRef(false);
@@ -169,14 +167,9 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     ) as HTMLElement | null;
     if (!title) return;
     title.style.transition = "color .25s ease, text-shadow .25s ease";
-    if (layer === "sat") {
-      title.style.color = "#ffffff";
-      title.style.textShadow = "0 1px 4px rgba(0,0,0,.45)";
-    } else {
-      title.style.color = "#1c1c1e";
-      title.style.textShadow = "none";
-    }
-  }, [layer, headerRef]);
+    title.style.color = "#ffffff";
+    title.style.textShadow = "0 1px 4px rgba(0,0,0,.45)";
+  }, [headerRef]);
 
   const openChantier = useCallback(
     (c: Chantier) => {
@@ -196,7 +189,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     [chantiers, openChantier],
   );
 
-  const attributionText = TILES[layer].attr;
+  const attributionText = TILES.sat.attr;
 
   return (
     <>
@@ -206,7 +199,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
             ref={mapRef}
             items={mapItems}
             selected={selectedId}
-            layer={layer}
+            layer="sat"
             me={null}
             initial={{ lat: 45.8992, lng: 6.1294, zoom: 12 }}
             onSelect={onMapSelect}
@@ -216,7 +209,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
             ref={mapRef}
             items={mapItems}
             selected={selectedId}
-            layer={layer}
+            layer="sat"
             me={null}
             initial={{ lat: 45.8992, lng: 6.1294, zoom: 12 }}
             onSelect={onMapSelect}
@@ -224,14 +217,6 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           />
         )}
       </div>
-      <button
-        type="button"
-        className="chantier-map__layers-btn"
-        aria-label={layer === "plan" ? "Passer en vue Satellite" : "Passer en vue Plan"}
-        onClick={() => setLayer((l) => (l === "plan" ? "sat" : "plan"))}
-      >
-        <Layers size={20} strokeWidth={2} aria-hidden />
-      </button>
       <button
         type="button"
         className="chantier-map__attrib-btn"
