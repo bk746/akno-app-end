@@ -1,0 +1,237 @@
+.new-appointment {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 100%;
+  height: 100%;
+  color: #000;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.new-appointment__title {
+  position: absolute;
+  top: -44px;
+  right: 56px;
+  left: 20px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: #000;
+  pointer-events: none;
+}
+
+.new-appointment__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 20px 16px 16px;
+  background: #f2f2f7;
+}
+
+.new-appointment__card {
+  margin-bottom: 20px;
+  border-radius: 12px;
+  background: #fff;
+  padding: 14px 16px;
+  overflow: hidden;
+}
+
+.new-appointment__card--segmented {
+  padding: 12px 12px 14px;
+}
+
+.new-appointment__card--team {
+  padding: 0;
+}
+
+.new-appointment__label {
+  display: block;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #8e8e93;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.new-appointment__field {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #000;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.35;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.new-appointment__field--strong {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.new-appointment__field::placeholder {
+  color: rgba(60, 60, 67, 0.35);
+}
+
+.new-appointment__sep {
+  height: 0.5px;
+  margin: 10px 0;
+  background: rgba(60, 60, 67, 0.18);
+}
+
+.new-appointment__textarea {
+  display: block;
+  width: 100%;
+  min-height: calc(1.35em * 3);
+  margin: 0;
+  padding: 0;
+  border: none;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: #000;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.35;
+  outline: none;
+}
+
+.new-appointment__type-seg {
+  display: flex;
+  gap: 0;
+  padding: 2px;
+  border-radius: 10px;
+  background: rgba(120, 120, 128, 0.12);
+}
+
+.new-appointment__type-btn {
+  flex: 1;
+  margin: 0;
+  padding: 8px 6px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #000;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.new-appointment__type-btn--active {
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.new-appointment__member {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 16px;
+  border: none;
+  background: transparent;
+  color: #000;
+  font-family: inherit;
+  font-size: 17px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.new-appointment__member:active {
+  background: rgba(60, 60, 67, 0.06);
+}
+
+.new-appointment__member--picked {
+  background: rgba(0, 122, 255, 0.08);
+}
+
+.new-appointment__avatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.new-appointment__avatar--none {
+  background: rgba(120, 120, 128, 0.35);
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.new-appointment__member-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.new-appointment__check {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #c7c7cc;
+}
+
+.new-appointment__member--picked .new-appointment__check {
+  border-color: #007aff;
+  background: #007aff;
+  box-shadow: inset 0 0 0 3px #fff;
+}
+
+.new-appointment__footer {
+  flex: none;
+  padding: 12px 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  background: #f2f2f7;
+}
+
+.new-appointment__save {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 26px;
+  height: 52px;
+  background: #007aff;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.new-appointment__save:disabled {
+  background: #c7c7cc;
+  cursor: default;
+}
+
+.new-appointment__save:not(:disabled):active {
+  transform: scale(0.98);
+}

@@ -1,4 +1,5 @@
 import { MapPin } from "lucide-react";
+import { memberInitials, useTeam } from "../../store/team";
 
 export type WeekAppointmentType = "devis" | "chantier" | "depannage";
 
@@ -10,6 +11,7 @@ export type WeekAppointment = {
   client: string;
   address: string;
   type: WeekAppointmentType;
+  employeeId?: string | null;
 };
 
 export const WEEK_TYPE_COLOR: Record<WeekAppointmentType, string> = {
@@ -34,6 +36,10 @@ export function WeekAppointmentCard({
   inProgress = false,
 }: WeekAppointmentCardProps) {
   const color = WEEK_TYPE_COLOR[rdv.type];
+  const { members } = useTeam();
+  const assignee = rdv.employeeId
+    ? members.find((m) => m.id === rdv.employeeId)
+    : undefined;
 
   return (
     <li
@@ -48,6 +54,15 @@ export function WeekAppointmentCard({
         aria-hidden
       />
       <div className="agenda-day__card-body">
+        {assignee && (
+          <span
+            className="agenda-day__card-assignee"
+            style={{ background: assignee.color }}
+            aria-hidden
+          >
+            {memberInitials(assignee)}
+          </span>
+        )}
         <div className="agenda-day__card-top">
           <p className="agenda-day__card-time">
             {rdv.start} – {rdv.end}

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useAgenda } from "../../store/agenda";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   MonthAppointmentCard,
@@ -49,108 +50,6 @@ const MONTHS_TITLE = [
 
 const SWIPE_MONTH_PX = 48;
 const SWIPE_SLOP_PX = 10;
-
-/** Données de démo — jour du mois + créneau (mois affiché : jour calendaire). */
-const DEMO_MONTH_SLOTS: {
-  day: number;
-  id: string;
-  start: string;
-  end: string;
-  client: string;
-  address: string;
-  type: MonthAppointmentType;
-}[] = [
-  {
-    day: 3,
-    id: "m-1",
-    start: "10:00",
-    end: "11:00",
-    client: "Sophie Bernard",
-    address: "5 rue Garibaldi, Lyon",
-    type: "depannage",
-  },
-  {
-    day: 8,
-    id: "m-2",
-    start: "09:00",
-    end: "10:30",
-    client: "Isabelle Roche",
-    address: "12 rue des Lilas, Lyon",
-    type: "devis",
-  },
-  {
-    day: 8,
-    id: "m-3",
-    start: "15:00",
-    end: "16:00",
-    client: "Marc Legrand",
-    address: "22 cours Vitton, Lyon",
-    type: "chantier",
-  },
-  {
-    day: 12,
-    id: "m-4",
-    start: "11:30",
-    end: "12:30",
-    client: "Claire Dubois",
-    address: "17 quai Perrache, Lyon",
-    type: "devis",
-  },
-  {
-    day: 18,
-    id: "m-5",
-    start: "14:00",
-    end: "16:00",
-    client: "Julien Morel",
-    address: "8 avenue Jean Jaurès, Villeurbanne",
-    type: "chantier",
-  },
-  {
-    day: 22,
-    id: "m-6",
-    start: "08:30",
-    end: "09:30",
-    client: "Paul Garnier",
-    address: "4 place Bellecour, Lyon",
-    type: "devis",
-  },
-  {
-    day: 22,
-    id: "m-7",
-    start: "16:00",
-    end: "17:00",
-    client: "Léa Bonnet",
-    address: "9 rue Sully, Villeurbanne",
-    type: "depannage",
-  },
-  {
-    day: 29,
-    id: "m-8",
-    start: "09:00",
-    end: "10:30",
-    client: "Isabelle Roche",
-    address: "12 rue des Lilas, Lyon",
-    type: "devis",
-  },
-  {
-    day: 29,
-    id: "m-9",
-    start: "14:00",
-    end: "16:00",
-    client: "Julien Morel",
-    address: "8 avenue Jean Jaurès, Villeurbanne",
-    type: "chantier",
-  },
-  {
-    day: 29,
-    id: "m-10",
-    start: "17:00",
-    end: "18:00",
-    client: "Karim Haddad",
-    address: "3 impasse du Moulin, Caluire",
-    type: "depannage",
-  },
-];
 
 function startOfWeekMonday(date: Date): Date {
   const d = new Date(date);
@@ -236,6 +135,7 @@ export function AgendaMonth({ onPickDay: _onPickDay }: AgendaMonthProps) {
   const [viewMonth, setViewMonth] = useState(today.getMonth());
   const [selected, setSelected] = useState(() => new Date(today));
   const [now, setNow] = useState(() => new Date());
+  const { appointments: storedAppointments } = useAgenda();
 
   const weeks = useMemo(
     () => weeksForMonth(viewYear, viewMonth),
@@ -244,19 +144,25 @@ export function AgendaMonth({ onPickDay: _onPickDay }: AgendaMonthProps) {
 
   const appointmentsForViewMonth = useMemo(() => {
     const map = new Map<string, MonthAppointment[]>();
-    for (const slot of DEMO_MONTH_SLOTS) {
-      const date = new Date(viewYear, viewMonth, slot.day);
-      if (date.getMonth() !== viewMonth) continue;
-      const key = dateKey(date);
+    for (const rdv of storedAppointments) {
+      const date = new Date(`${rdv.date}T12:00:00`);
+      if (
+        date.getFullYear() !== viewYear ||
+        date.getMonth() !== viewMonth
+      ) {
+        continue;
+      }
+      const key = rdv.date;
       const list = map.get(key) ?? [];
       list.push({
-        id: `${viewYear}-${viewMonth}-${slot.id}`,
+        id: rdv.id,
         date: key,
-        start: slot.start,
-        end: slot.end,
-        client: slot.client,
-        address: slot.address,
-        type: slot.type,
+        start: rdv.start,
+        end: rdv.end,
+        client: rdv.client,
+        address: rdv.address,
+        type: rdv.type,
+        employeeId: rdv.employeeId,
       });
       map.set(key, list);
     }
@@ -265,17 +171,25 @@ export function AgendaMonth({ onPickDay: _onPickDay }: AgendaMonthProps) {
       map.set(key, list);
     }
     return map;
-  }, [viewYear, viewMonth]);
+  }, [viewYear, viewMonth, storedAppointments]);
 
   const dotTypesByDay = useMemo(() => {
     const map = new Map<number, MonthAppointmentType[]>();
-    for (const slot of DEMO_MONTH_SLOTS) {
-      const types = map.get(slot.day) ?? [];
-      if (!types.includes(slot.type)) types.push(slot.type);
-      map.set(slot.day, types.slice(0, 3));
+    for (const rdv of storedAppointments) {
+      const date = new Date(`${rdv.date}T12:00:00`);
+      if (
+        date.getFullYear() !== viewYear ||
+        date.getMonth() !== viewMonth
+      ) {
+        continue;
+      }
+      const day = date.getDate();
+      const types = map.get(day) ?? [];
+      if (!types.includes(rdv.type)) types.push(rdv.type);
+      map.set(day, types.slice(0, 3));
     }
     return map;
-  }, []);
+  }, [viewYear, viewMonth, storedAppointments]);
 
   const selectedRdvs = useMemo(() => {
     if (selected.getMonth() !== viewMonth || selected.getFullYear() !== viewYear)

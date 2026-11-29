@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useAgenda } from "../../store/agenda";
 import {
   WeekAppointmentCard,
   type WeekAppointment,
@@ -32,77 +33,6 @@ const MONTHS_SHORT = [
 
 const SWIPE_WEEK_PX = 48;
 const SWIPE_SLOP_PX = 10;
-
-/** Données de démo — une entrée par index de jour (0 = lundi … 6 = dimanche). */
-const DEMO_WEEK_APPOINTMENTS: Omit<WeekAppointment, "date">[] = [
-  {
-    id: "wk-1",
-    start: "08:30",
-    end: "10:00",
-    client: "Sophie Bernard",
-    address: "5 rue Garibaldi, Lyon",
-    type: "depannage",
-  },
-  {
-    id: "wk-2",
-    start: "11:00",
-    end: "12:00",
-    client: "Marc Legrand",
-    address: "22 cours Vitton, Lyon",
-    type: "devis",
-  },
-  {
-    id: "wk-3",
-    start: "14:30",
-    end: "16:00",
-    client: "Claire Dubois",
-    address: "17 quai Perrache, Lyon",
-    type: "chantier",
-  },
-  {
-    id: "wk-4",
-    start: "09:00",
-    end: "10:30",
-    client: "Isabelle Roche",
-    address: "12 rue des Lilas, Lyon",
-    type: "devis",
-  },
-  {
-    id: "wk-5",
-    start: "14:00",
-    end: "16:00",
-    client: "Julien Morel",
-    address: "8 avenue Jean Jaurès, Villeurbanne",
-    type: "chantier",
-  },
-  {
-    id: "wk-6",
-    start: "10:00",
-    end: "11:00",
-    client: "Paul Garnier",
-    address: "4 place Bellecour, Lyon",
-    type: "devis",
-  },
-  {
-    id: "wk-7",
-    start: "16:00",
-    end: "17:30",
-    client: "Léa Bonnet",
-    address: "9 rue Sully, Villeurbanne",
-    type: "depannage",
-  },
-  {
-    id: "wk-8",
-    start: "17:00",
-    end: "18:00",
-    client: "Karim Haddad",
-    address: "3 impasse du Moulin, Caluire",
-    type: "depannage",
-  },
-];
-
-/** Index du jour dans la semaine (lundi = 0) pour chaque entrée démo. */
-const DEMO_DAY_INDEX = [0, 0, 1, 3, 3, 4, 5, 6] as const;
 
 function startOfWeekMonday(anchor: Date, weekOffset: number): Date {
   const d = new Date(anchor);
@@ -174,6 +104,7 @@ export function AgendaWeek({ weekOffset, onWeekOffsetChange }: AgendaWeekProps) 
   }, []);
 
   const [now, setNow] = useState(() => new Date());
+  const { appointments: storedAppointments } = useAgenda();
 
   const weekStart = useMemo(
     () => startOfWeekMonday(today, weekOffset),
@@ -187,25 +118,31 @@ export function AgendaWeek({ weekOffset, onWeekOffsetChange }: AgendaWeekProps) 
 
   const appointmentsByDay = useMemo(() => {
     const map = new Map<string, WeekAppointment[]>();
-    for (const day of weekDays) {
-      map.set(dateKey(day), []);
+    const weekKeys = new Set(weekDays.map((d) => dateKey(d)));
+    for (const key of weekKeys) {
+      map.set(key, []);
     }
-    DEMO_WEEK_APPOINTMENTS.forEach((rdv, i) => {
-      const dayIndex = DEMO_DAY_INDEX[i];
-      if (dayIndex === undefined) return;
-      const day = weekDays[dayIndex];
-      if (!day) return;
-      const key = dateKey(day);
-      const list = map.get(key) ?? [];
-      list.push({ ...rdv, date: key });
-      map.set(key, list);
-    });
+    for (const rdv of storedAppointments) {
+      if (!weekKeys.has(rdv.date)) continue;
+      const list = map.get(rdv.date) ?? [];
+      list.push({
+        id: rdv.id,
+        date: rdv.date,
+        start: rdv.start,
+        end: rdv.end,
+        client: rdv.client,
+        address: rdv.address,
+        type: rdv.type,
+        employeeId: rdv.employeeId,
+      });
+      map.set(rdv.date, list);
+    }
     for (const [key, list] of map) {
       list.sort((a, b) => parseMinutes(a.start) - parseMinutes(b.start));
       map.set(key, list);
     }
     return map;
-  }, [weekDays]);
+  }, [weekDays, storedAppointments]);
 
   useLayoutEffect(() => {
     const root = rootRef.current;

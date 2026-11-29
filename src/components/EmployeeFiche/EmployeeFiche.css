@@ -292,6 +292,31 @@
   color: #8e8e93;
 }
 
+.employee-fiche__task-list {
+  margin: 12px 0 0;
+  padding: 0 16px 8px;
+  list-style: none;
+}
+
+.employee-fiche__task-item {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f2f2f7;
+  font-size: 15px;
+  line-height: 1.35;
+  color: #000;
+}
+
+.employee-fiche__task-item--done {
+  text-decoration: line-through;
+  color: #8e8e93;
+}
+
+.employee-fiche__task-item--urgent {
+  border-left: 3px solid #ff3b30;
+}
+
 .employee-fiche__schedule-summary {
   margin: 12px 4px 0;
   font-size: 15px;

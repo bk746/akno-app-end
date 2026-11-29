@@ -14,8 +14,10 @@ import {
   buildDemoAppointments,
   dateKey,
   parseMinutes,
+  weekDayKeys,
   type ScheduleAppointment,
 } from "./employeeScheduleDemo";
+import { useAgenda } from "../../store/agenda";
 
 const DOW_LETTERS = ["L", "M", "M", "J", "V", "S", "D"] as const;
 const WEEKS_AROUND = 4;
@@ -74,14 +76,27 @@ export function EmployeeSchedule({ employeeId }: EmployeeScheduleProps) {
 
   const [weekOffset, setWeekOffset] = useState(0);
   const [selected, setSelected] = useState(() => new Date(today));
+  const { appointments: storedAppointments, tasks: storedTasks } = useAgenda();
 
-  const weekAppointments = useMemo(
-    () =>
-      buildDemoAppointments(today, weekOffset).filter(
-        (a) => a.employeeId === employeeId,
-      ),
-    [today, weekOffset, employeeId],
-  );
+  const weekAppointments = useMemo(() => {
+    const weekKeys = new Set(weekDayKeys(today, weekOffset));
+    const demo = buildDemoAppointments(today, weekOffset).filter(
+      (a) => a.employeeId === employeeId,
+    );
+    const fromStore: ScheduleAppointment[] = storedAppointments
+      .filter((a) => a.employeeId === employeeId && weekKeys.has(a.date))
+      .map((a) => ({
+        id: a.id,
+        employeeId: a.employeeId!,
+        date: a.date,
+        start: a.start,
+        end: a.end,
+        client: a.client,
+        address: a.address,
+        type: a.type,
+      }));
+    return [...demo, ...fromStore];
+  }, [today, weekOffset, employeeId, storedAppointments]);
 
   const dayAppointments = useMemo(
     () =>
@@ -89,6 +104,14 @@ export function EmployeeSchedule({ employeeId }: EmployeeScheduleProps) {
         .filter((a) => a.date === dateKey(selected))
         .sort((a, b) => parseMinutes(a.start) - parseMinutes(b.start)),
     [weekAppointments, selected],
+  );
+
+  const dayTasks = useMemo(
+    () =>
+      storedTasks.filter(
+        (t) => t.employeeId === employeeId && t.dueDate === dateKey(selected),
+      ),
+    [storedTasks, employeeId, selected],
   );
 
   const weekHours = useMemo(
@@ -206,6 +229,18 @@ export function EmployeeSchedule({ employeeId }: EmployeeScheduleProps) {
             ))}
           </ul>
         )}
+        {dayTasks.length > 0 ? (
+          <ul className="employee-fiche__task-list" aria-label="Tâches du jour">
+            {dayTasks.map((task) => (
+              <li
+                key={task.id}
+                className={`employee-fiche__task-item${task.done ? " employee-fiche__task-item--done" : ""}${task.urgent ? " employee-fiche__task-item--urgent" : ""}`}
+              >
+                {task.title}
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
 
       <p className="employee-fiche__schedule-summary">

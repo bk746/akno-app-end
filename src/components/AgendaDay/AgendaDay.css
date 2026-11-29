@@ -155,10 +155,28 @@
 }
 
 .agenda-day__card-body {
+  position: relative;
   flex: 1;
   min-width: 0;
   padding: 14px;
   box-sizing: border-box;
+}
+
+.agenda-day__card-assignee {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  color: #fff;
 }
 
 .agenda-day__card-top {

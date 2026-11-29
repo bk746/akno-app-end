@@ -1,6 +1,7 @@
 import {
   forwardRef,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -18,10 +19,24 @@ import { AgendaDay } from "../components/AgendaDay/AgendaDay";
 import { AgendaMonth } from "../components/AgendaMonth/AgendaMonth";
 import { AgendaWeek } from "../components/AgendaWeek/AgendaWeek";
 import { AgendaTeam } from "../components/AgendaTeam/AgendaTeam";
+import { AgendaPlusMenu } from "../components/AgendaPlusMenu/AgendaPlusMenu";
+import { ModalSheet } from "../components/ModalSheet/ModalSheet";
+import { NewAppointment } from "../components/NewAppointment/NewAppointment";
+import { NewTask } from "../components/NewTask/NewTask";
+import { AgendaProvider } from "../store/agenda";
 import "./AgendaPage.css";
 
 const SEGMENTS = ["Jour", "Semaine", "Mois", "Équipe"] as const;
 const SEG_SPRING = { stiffness: 400, damping: 32 };
+
+let agendaPlusOpenHandler: (() => void) | undefined;
+
+function registerAgendaPlusOpenHandler(handler: () => void) {
+  agendaPlusOpenHandler = handler;
+  return () => {
+    if (agendaPlusOpenHandler === handler) agendaPlusOpenHandler = undefined;
+  };
+}
 
 function startOfWeekMonday(anchor: Date): Date {
   const d = new Date(anchor);
@@ -46,7 +61,16 @@ export const AgendaTopBar = forwardRef<HTMLElement>(function AgendaTopBar(
     <header ref={ref} className="top-bar">
       <h1 className="top-bar__title">Agenda</h1>
       <div className="top-bar__pill">
-        <button type="button" className="top-bar__btn" aria-label="Ajouter">
+        <button
+          type="button"
+          className="top-bar__btn"
+          aria-label="Ajouter"
+          aria-haspopup="menu"
+          onClick={(e) => {
+            e.stopPropagation();
+            agendaPlusOpenHandler?.();
+          }}
+        >
           <PlusIcon
             className="top-bar__icon top-bar__icon--plus"
             aria-hidden
@@ -159,8 +183,17 @@ type AgendaPageProps = {
   headerRef: RefObject<HTMLElement | null>;
 };
 
-export function AgendaPage({ headerRef }: AgendaPageProps) {
+function AgendaPageContent({ headerRef }: AgendaPageProps) {
   const [segment, setSegment] = useState(0);
+  const [plusOpen, setPlusOpen] = useState(false);
+  const [appointmentOpen, setAppointmentOpen] = useState(false);
+  const [taskOpen, setTaskOpen] = useState(false);
+
+  useEffect(() => {
+    return registerAgendaPlusOpenHandler(() => {
+      setPlusOpen((o) => !o);
+    });
+  }, []);
   const today = useMemo(() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -201,6 +234,38 @@ export function AgendaPage({ headerRef }: AgendaPageProps) {
         {segment === 2 && <AgendaMonth onPickDay={goToDay} />}
         {segment === 3 && <AgendaTeam />}
       </AppleSheet>
+      <AgendaPlusMenu
+        open={plusOpen}
+        onClose={() => setPlusOpen(false)}
+        onNewAppointment={() => setAppointmentOpen(true)}
+        onNewTask={() => setTaskOpen(true)}
+      />
+      <ModalSheet
+        open={appointmentOpen}
+        onClose={() => setAppointmentOpen(false)}
+        title=""
+        headerBackground="#F2F2F7"
+      >
+        {appointmentOpen ? (
+          <NewAppointment onClose={() => setAppointmentOpen(false)} />
+        ) : null}
+      </ModalSheet>
+      <ModalSheet
+        open={taskOpen}
+        onClose={() => setTaskOpen(false)}
+        title=""
+        headerBackground="#F2F2F7"
+      >
+        {taskOpen ? <NewTask onClose={() => setTaskOpen(false)} /> : null}
+      </ModalSheet>
     </>
+  );
+}
+
+export function AgendaPage({ headerRef }: AgendaPageProps) {
+  return (
+    <AgendaProvider>
+      <AgendaPageContent headerRef={headerRef} />
+    </AgendaProvider>
   );
 }

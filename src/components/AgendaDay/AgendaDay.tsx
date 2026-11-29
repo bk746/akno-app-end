@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MapPin } from "lucide-react";
+import { useAgenda } from "../../store/agenda";
+import { memberInitials, useTeam } from "../../store/team";
 import "./AgendaDay.css";
 
 const DOW_LETTERS = ["L", "M", "M", "J", "V", "S", "D"] as const;
@@ -33,72 +35,7 @@ const WEEK_OFFSETS = Array.from(
   (_, i) => i - WEEKS_AROUND,
 );
 
-/** Données de démo — à retirer quand l’API sera branchée. */
 type AppointmentType = "devis" | "chantier" | "depannage";
-
-type DemoAppointment = {
-  id: string;
-  date: string;
-  start: string;
-  end: string;
-  client: string;
-  address: string;
-  type: AppointmentType;
-};
-
-type DemoTask = {
-  id: string;
-  date: string;
-  text: string;
-};
-
-const DEMO_APPOINTMENTS: DemoAppointment[] = [
-  {
-    id: "rdv-1",
-    date: "2026-11-29",
-    start: "09:00",
-    end: "10:30",
-    client: "Isabelle Roche",
-    address: "12 rue des Lilas, Lyon",
-    type: "devis",
-  },
-  {
-    id: "rdv-2",
-    date: "2026-11-29",
-    start: "14:00",
-    end: "16:00",
-    client: "Julien Morel",
-    address: "8 avenue Jean Jaurès, Villeurbanne",
-    type: "chantier",
-  },
-  {
-    id: "rdv-3",
-    date: "2026-11-29",
-    start: "17:00",
-    end: "18:00",
-    client: "Karim Haddad",
-    address: "3 impasse du Moulin, Caluire",
-    type: "depannage",
-  },
-];
-
-const DEMO_TASKS: DemoTask[] = [
-  {
-    id: "task-1",
-    date: "2026-11-29",
-    text: "Rappeler Mme Fontaine pour confirmer le créneau",
-  },
-  {
-    id: "task-2",
-    date: "2026-11-29",
-    text: "Préparer le devis salle de bain — Morel",
-  },
-  {
-    id: "task-3",
-    date: "2026-11-29",
-    text: "Commander pièces chauffe-eau Haddad",
-  },
-];
 
 const TYPE_COLOR: Record<AppointmentType, string> = {
   devis: "#007AFF",
@@ -187,13 +124,21 @@ export function AgendaDay({
     return d;
   }, []);
   const [now, setNow] = useState(() => new Date());
-  const [doneTasks, setDoneTasks] = useState<Set<string>>(() => new Set());
   const stripRef = useRef<HTMLDivElement>(null);
   const scrollSyncRef = useRef(false);
+  const { appointments: storedAppointments, tasks: storedTasks, toggleTaskDone } =
+    useAgenda();
+  const { members } = useTeam();
 
   const key = dateKey(selected);
-  const appointments = DEMO_APPOINTMENTS.filter((a) => a.date === key);
-  const tasks = DEMO_TASKS.filter((t) => t.date === key);
+  const appointments = useMemo(
+    () => storedAppointments.filter((a) => a.date === key),
+    [storedAppointments, key],
+  );
+  const tasks = useMemo(
+    () => storedTasks.filter((t) => t.dueDate === key),
+    [storedTasks, key],
+  );
 
   useEffect(() => {
     const tick = () => setNow(new Date());
@@ -254,12 +199,7 @@ export function AgendaDay({
   };
 
   const toggleTask = (id: string) => {
-    setDoneTasks((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    toggleTaskDone(id);
   };
 
   return (
@@ -330,6 +270,9 @@ export function AgendaDay({
           <ul className="agenda-day__cards">
             {appointments.map((rdv) => {
               const color = TYPE_COLOR[rdv.type];
+              const assignee = rdv.employeeId
+                ? members.find((m) => m.id === rdv.employeeId)
+                : undefined;
               const inProgress = isAppointmentInProgress(
                 rdv.start,
                 rdv.end,
@@ -353,6 +296,16 @@ export function AgendaDay({
                     aria-hidden
                   />
                   <div className="agenda-day__card-body">
+                    {assignee && (
+                      <span
+                        className="agenda-day__card-assignee"
+                        style={{ background: assignee.color }}
+                        title={`${assignee.firstName} ${assignee.lastName}`}
+                        aria-hidden
+                      >
+                        {memberInitials(assignee)}
+                      </span>
+                    )}
                     <div className="agenda-day__card-top">
                       <p className="agenda-day__card-time">
                         {rdv.start} – {rdv.end}
@@ -402,7 +355,7 @@ export function AgendaDay({
         ) : (
           <ul className="agenda-day__tasks">
             {tasks.map((task) => {
-              const done = doneTasks.has(task.id);
+              const done = task.done;
               return (
                 <li key={task.id} className="agenda-day__task">
                   <button
@@ -417,7 +370,7 @@ export function AgendaDay({
                   <span
                     className={`agenda-day__task-text${done ? " agenda-day__task-text--done" : ""}`}
                   >
-                    {task.text}
+                    {task.title}
                   </span>
                 </li>
               );
