@@ -1,7 +1,7 @@
 .agenda-team {
   box-sizing: border-box;
   padding: 8px 20px calc(110px + env(safe-area-inset-bottom, 0px));
-  background: #f2f2f7;
+  background: transparent;
   min-height: 200px;
 }
 
@@ -16,7 +16,7 @@
   padding: 12px 16px;
   border: none;
   border-radius: 12px;
-  background: #fff;
+  background: #f2f2f7;
   color: #007aff;
   font-size: 17px;
   font-weight: 400;
@@ -43,7 +43,7 @@
   padding: 0;
   border-radius: 12px;
   overflow: hidden;
-  background: #fff;
+  background: #f2f2f7;
   list-style: none;
 }
 
@@ -57,7 +57,7 @@
   padding: 10px 12px 10px 16px;
   border: none;
   border-top: 0.5px solid rgba(60, 60, 67, 0.12);
-  background: #fff;
+  background: transparent;
   text-align: left;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
