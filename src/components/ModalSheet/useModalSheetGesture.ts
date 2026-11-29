@@ -62,7 +62,6 @@ const OVERLAY_OPACITY = 0.4;
 const DISMISS_FRACTION = 0.25;
 const VELOCITY_WINDOW_MS = 80;
 const DISMISS_VELOCITY = 0.6;
-const DISMISS_DRAG_SLOP_PX = 6;
 
 function readSafeAreaInsetTop(): number {
   const probe = document.createElement("div");
@@ -100,7 +99,6 @@ function findSheetScrollable(
 
 type DragState = {
   active: boolean;
-  pending: boolean;
   pointerId: number;
   startY: number;
   startTranslate: number;
@@ -132,7 +130,6 @@ export function useModalSheetGesture({
   const finishedRef = useRef(false);
   const dragRef = useRef<DragState>({
     active: false,
-    pending: false,
     pointerId: -1,
     startY: 0,
     startTranslate: 0,
@@ -264,7 +261,6 @@ export function useModalSheetGesture({
 
       const drag = dragRef.current;
       drag.active = true;
-      drag.pending = false;
       drag.startTranslate = translateYRef.current;
       drag.samples = [{ y: drag.startY, t: performance.now() }];
 
@@ -397,7 +393,6 @@ export function useModalSheetGesture({
 
       dragRef.current = {
         active: false,
-        pending: !!scrollEl,
         pointerId: e.pointerId,
         startY: e.clientY,
         startTranslate: translateYRef.current,
@@ -406,46 +401,26 @@ export function useModalSheetGesture({
         samples: [{ y: e.clientY, t: performance.now() }],
       };
 
-      if (!scrollEl) {
-        activateDismissDrag(e.pointerId);
-      }
+      activateDismissDrag(e.pointerId);
     };
 
     const onPointerMove = (e: PointerEvent) => {
       const drag = dragRef.current;
       if (e.pointerId !== drag.pointerId) return;
-
-      if (drag.pending && !drag.active) {
-        const dy = e.clientY - drag.startY;
-        if (drag.scrollEl && drag.scrollEl.scrollTop > 0) {
-          drag.pending = false;
-          return;
-        }
-        if (dy > DISMISS_DRAG_SLOP_PX) {
-          activateDismissDrag(e.pointerId);
-          moveDrag(e.clientY);
-          e.preventDefault();
-        } else if (dy < -DISMISS_DRAG_SLOP_PX) {
-          drag.pending = false;
-          drag.pointerId = -1;
-        }
-        return;
-      }
-
       if (!drag.active) return;
       e.preventDefault();
       moveDrag(e.clientY);
     };
 
+    const onTouchMove = (e: TouchEvent) => {
+      const drag = dragRef.current;
+      if (!drag.active) return;
+      e.preventDefault();
+    };
+
     const onPointerUp = (e: PointerEvent) => {
       const drag = dragRef.current;
       if (e.pointerId !== drag.pointerId) return;
-
-      if (drag.pending && !drag.active) {
-        drag.pending = false;
-        drag.pointerId = -1;
-        return;
-      }
 
       if (!drag.active) return;
       try {
@@ -458,6 +433,10 @@ export function useModalSheetGesture({
 
     sheet.addEventListener("pointerdown", onPointerDown);
     sheet.addEventListener("pointermove", onPointerMove, { passive: false });
+    sheet.addEventListener("touchmove", onTouchMove, {
+      passive: false,
+      capture: true,
+    });
     sheet.addEventListener("pointerup", onPointerUp);
     sheet.addEventListener("pointercancel", onPointerUp);
     sheet.addEventListener("transitionend", onSheetTransitionEnd);
@@ -466,6 +445,7 @@ export function useModalSheetGesture({
     return () => {
       sheet.removeEventListener("pointerdown", onPointerDown);
       sheet.removeEventListener("pointermove", onPointerMove);
+      sheet.removeEventListener("touchmove", onTouchMove, true);
       sheet.removeEventListener("pointerup", onPointerUp);
       sheet.removeEventListener("pointercancel", onPointerUp);
       sheet.removeEventListener("transitionend", onSheetTransitionEnd);
