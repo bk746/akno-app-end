@@ -164,3 +164,48 @@ html.modal-sheet-open body {
   overscroll-behavior: contain;
   touch-action: pan-y;
 }
+
+.modal-sheet--blur-header {
+  --modal-sheet-header-height: 88px;
+}
+
+.modal-sheet--blur-header .modal-sheet-header-float {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  border-radius: 38px 38px 0 0;
+  background: rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  pointer-events: auto;
+}
+
+.modal-sheet--blur-header .modal-sheet-content {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding-top: 0;
+}
+
+.modal-sheet--blur-header .modal-sheet-content:not(:has(.contacts-list)) {
+  overflow-y: auto;
+  padding-top: var(--modal-sheet-header-height);
+}
+
+.modal-sheet--blur-header .contacts-list__scroll {
+  box-sizing: border-box;
+  height: calc(100% + var(--modal-sheet-header-height));
+  margin-top: calc(-1 * var(--modal-sheet-header-height));
+  padding-top: var(--modal-sheet-header-height);
+}
+
+.modal-sheet--blur-header .contacts-list__section-title {
+  top: var(--modal-sheet-header-height);
+  background: rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}

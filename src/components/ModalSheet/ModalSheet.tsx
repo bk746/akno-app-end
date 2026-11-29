@@ -11,6 +11,7 @@ export type ModalSheetProps = {
   title: string;
   children?: ReactNode;
   headerBackground?: string;
+  blurHeader?: boolean;
 };
 
 export function ModalSheet({
@@ -19,6 +20,7 @@ export function ModalSheet({
   title,
   children,
   headerBackground,
+  blurHeader = false,
 }: ModalSheetProps) {
   const headerZoneStyle = headerBackground
     ? { background: headerBackground }
@@ -37,6 +39,32 @@ export function ModalSheet({
     portalRef,
   });
 
+  const headerChrome = (
+    <>
+      <div className="modal-sheet-grabber" style={headerZoneStyle}>
+        <div className="modal-sheet-handle" />
+      </div>
+      <header className="modal-sheet-header" style={headerZoneStyle}>
+        <h2 className="modal-sheet-title">{title}</h2>
+        <button
+          type="button"
+          className="modal-sheet-close"
+          aria-label="Fermer"
+          onClick={startClose}
+        >
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden>
+            <path
+              d="M4 4L12 12M12 4L4 12"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+      </header>
+    </>
+  );
+
   if (!open) return null;
 
   return createPortal(
@@ -48,28 +76,19 @@ export function ModalSheet({
         aria-label="Fermer"
         onClick={startClose}
       />
-      <div ref={sheetRef} className="modal-sheet" role="dialog" aria-modal>
-        <div className="modal-sheet-grabber" style={headerZoneStyle}>
-          <div className="modal-sheet-handle" />
-        </div>
-        <header className="modal-sheet-header" style={headerZoneStyle}>
-          <h2 className="modal-sheet-title">{title}</h2>
-          <button
-            type="button"
-            className="modal-sheet-close"
-            aria-label="Fermer"
-            onClick={startClose}
-          >
-            <svg viewBox="0 0 16 16" fill="none" aria-hidden>
-              <path
-                d="M4 4L12 12M12 4L4 12"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-        </header>
+      <div
+        ref={sheetRef}
+        className={
+          blurHeader ? "modal-sheet modal-sheet--blur-header" : "modal-sheet"
+        }
+        role="dialog"
+        aria-modal
+      >
+        {blurHeader ? (
+          <div className="modal-sheet-header-float">{headerChrome}</div>
+        ) : (
+          headerChrome
+        )}
         <div className="modal-sheet-content">{children}</div>
       </div>
     </div>,

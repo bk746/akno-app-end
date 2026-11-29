@@ -70,6 +70,7 @@ export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
         open={isContactsOpen}
         onClose={() => setIsContactsOpen(false)}
         title="Contacts"
+        blurHeader
       >
         {isContactsOpen ? <ContactsList /> : null}
       </ModalSheet>
