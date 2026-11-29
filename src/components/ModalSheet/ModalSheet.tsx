@@ -104,6 +104,16 @@ export function ModalSheet({ backdropRef, onClosed }: ModalSheetProps) {
     [backdropRef],
   );
 
+  const prepareRootForRecess = useCallback(() => {
+    const root = backdropRef.current;
+    if (!root) return;
+    root.style.transformOrigin = "center center";
+    root.style.overflow = "hidden";
+    root.style.border = "none";
+    root.style.outline = "none";
+    root.style.boxShadow = "none";
+  }, [backdropRef]);
+
   const cleanupBackdrop = useCallback(() => {
     const root = backdropRef.current;
     if (!root) return;
@@ -112,6 +122,10 @@ export function ModalSheet({ backdropRef, onClosed }: ModalSheetProps) {
     root.style.overflow = "";
     root.style.transition = "";
     root.style.transformOrigin = "";
+    root.style.border = "";
+    root.style.outline = "";
+    root.style.boxShadow = "";
+    document.documentElement.classList.remove("modal-sheet-open");
   }, [backdropRef]);
 
   const finishClose = useCallback(() => {
@@ -211,8 +225,8 @@ export function ModalSheet({ backdropRef, onClosed }: ModalSheetProps) {
     const overlay = overlayRef.current;
     if (!root || !sheet || !overlay) return;
 
-    root.style.transformOrigin = "center center";
-    root.style.overflow = "hidden";
+    prepareRootForRecess();
+    document.documentElement.classList.add("modal-sheet-open");
 
     sheet.style.transition = "none";
     sheet.style.transform = "translate3d(0, 100%, 0)";
@@ -287,6 +301,7 @@ export function ModalSheet({ backdropRef, onClosed }: ModalSheetProps) {
     finishClose,
     measureSheetHeight,
     moveDrag,
+    prepareRootForRecess,
   ]);
 
   return createPortal(
@@ -299,7 +314,9 @@ export function ModalSheet({ backdropRef, onClosed }: ModalSheetProps) {
         onClick={startClose}
       />
       <div ref={sheetRef} className="modal-sheet" role="dialog" aria-modal>
-        <div className="modal-sheet-grabber" />
+        <div className="modal-sheet-grabber">
+          <div className="modal-sheet-handle" />
+        </div>
         <header className="modal-sheet-header">
           <h2 className="modal-sheet-title">Keryan</h2>
           <button
