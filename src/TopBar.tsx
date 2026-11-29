@@ -1,7 +1,7 @@
 import { forwardRef } from "react";
-import EllipsisIcon from "./assets/icons/ellipsis.svg?react";
-import Person2Icon from "./assets/icons/person.2.svg?react";
-import PlusIcon from "./assets/icons/plus.svg?react";
+import ellipsisIcon from "./assets/icons/ellipsis.png";
+import person2Icon from "./assets/icons/person.2.png";
+import plusIcon from "./assets/icons/plus.png";
 
 export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
   return (
@@ -9,13 +9,31 @@ export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
       <h1 className="top-bar__title">Réception</h1>
       <div className="top-bar__pill">
         <button type="button" className="top-bar__btn" aria-label="Ajouter">
-          <PlusIcon className="top-bar__icon" aria-hidden />
+          <img
+            src={plusIcon}
+            className="top-bar__icon"
+            alt=""
+            aria-hidden
+            draggable={false}
+          />
         </button>
         <button type="button" className="top-bar__btn" aria-label="Contacts">
-          <Person2Icon className="top-bar__icon" aria-hidden />
+          <img
+            src={person2Icon}
+            className="top-bar__icon"
+            alt=""
+            aria-hidden
+            draggable={false}
+          />
         </button>
         <button type="button" className="top-bar__btn" aria-label="Plus">
-          <EllipsisIcon className="top-bar__icon" aria-hidden />
+          <img
+            src={ellipsisIcon}
+            className="top-bar__icon"
+            alt=""
+            aria-hidden
+            draggable={false}
+          />
         </button>
       </div>
     </header>
