@@ -2,6 +2,7 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -161,6 +162,21 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     fittedRef.current = false;
     setMapkitFailed(true);
   }, []);
+
+  useLayoutEffect(() => {
+    const title = headerRef.current?.querySelector(
+      ".top-bar__title",
+    ) as HTMLElement | null;
+    if (!title) return;
+    title.style.transition = "color .25s ease, text-shadow .25s ease";
+    if (layer === "sat") {
+      title.style.color = "#ffffff";
+      title.style.textShadow = "0 1px 4px rgba(0,0,0,.45)";
+    } else {
+      title.style.color = "#1c1c1e";
+      title.style.textShadow = "none";
+    }
+  }, [layer, headerRef]);
 
   const openChantier = useCallback(
     (c: Chantier) => {
