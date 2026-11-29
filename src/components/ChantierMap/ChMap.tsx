@@ -14,22 +14,35 @@ export type MapApi = {
   view: (lat: number, lng: number, zoom: number) => void
   zoom: () => number
 }
-// Fonds sans clé : Esri World Imagery (satellite) et Esri Dark Gray Canvas (plan sombre + noms des rues).
-// (Les fonds CARTO exigent désormais une clé API : non utilisés.)
+// Fonds sans clé : Esri World Imagery (satellite) et Esri Light Gray Canvas (plan clair type Plans).
 export const TILES: Record<MapLayer, { url: string; attr: string; max: number; sub?: string; ref?: string }> = {
   sat: { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", attr: "Esri, Maxar, Earthstar Geographics", max: 19 },
-  plan: { url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", ref: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", attr: "Esri, HERE, Garmin, © OpenStreetMap", max: 16 },
+  plan: {
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    ref: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+    attr: "Esri, HERE, Garmin, © OpenStreetMap",
+    max: 16,
+  },
 }
 const tileLayer = (t: (typeof TILES)[MapLayer]) => {
   const o = { maxZoom: 20, maxNativeZoom: t.max, subdomains: t.sub || "abc", keepBuffer: 3, updateWhenIdle: false, crossOrigin: true } as L.TileLayerOptions
   const base = L.tileLayer(t.url, o)
   return { base, group: t.ref ? L.layerGroup([base, L.tileLayer(t.ref, { ...o, pane: "overlayPane" })]) : base }
 }
-const HELMET = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5" /><path d="M14 6a6 6 0 0 1 6 6v3" /><path d="M4 15v-3a6 6 0 0 1 6-6" /><rect x="2" y="15" width="20" height="4" rx="1" fill="#fff" /></svg>`
+const HELMET = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5" /><path d="M14 6a6 6 0 0 1 6 6v3" /><path d="M4 15v-3a6 6 0 0 1 6-6" /><rect x="2" y="15" width="20" height="4" rx="1" fill="#fff" /></svg>`
+const HELMET_BIG = HELMET.replace('width="15" height="15"', 'width="20" height="20"')
 const esc = (t: string) => t.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!))
 const dotIcon = (c: string) => L.divIcon({ className: "ch-pin", iconSize: [22, 22], iconAnchor: [11, 11], html: `<span class="ch-dot" style="background:${c}"></span>` })
-const bigIcon = (c: string, label: string) => L.divIcon({ className: "ch-pin", iconSize: [48, 56], iconAnchor: [24, 54], html: `<span class="ch-big" style="--c:${c}"><span class="ch-big-in">${HELMET}</span></span><span class="ch-label">${esc(label)}</span>` })
-const pinIcon = (c: string, label: string, on: boolean) => L.divIcon({ className: "ch-pin", iconSize: [40, 52], iconAnchor: [20, 17], html: `<span class="ch-p${on ? " on" : ""}">${HELMET.replace('width="20" height="20"', 'width="17" height="17"').replace(/#fff/g, on ? "#fff" : "#000")}<i style="background:${c}"></i></span><span class="ch-p-l">${esc(label)}</span>` })
+const bigIcon = (c: string, label: string) => L.divIcon({ className: "ch-pin", iconSize: [48, 56], iconAnchor: [24, 54], html: `<span class="ch-big" style="--c:${c}"><span class="ch-big-in">${HELMET_BIG}</span></span><span class="ch-label">${esc(label)}</span>` })
+const pinIcon = (c: string, label: string, on: boolean, isSat: boolean) => {
+  const anchorY = on ? 36 : 24
+  return L.divIcon({
+    className: "ch-pin",
+    iconSize: [140, anchorY + 18],
+    iconAnchor: [70, anchorY],
+    html: `<span class="ch-ap${on ? " ch-ap--sel" : ""}"><span class="ch-ap-drop" style="--c:${c}"><span class="ch-ap-helm">${HELMET}</span><span class="ch-ap-tip" style="background:${c}"></span></span><span class="ch-ap-l${isSat ? " ch-ap-l--sat" : ""}">${esc(label)}</span></span>`,
+  })
+}
 const meIcon = () => L.divIcon({ className: "ch-pin", iconSize: [22, 22], iconAnchor: [11, 11], html: `<span class="ch-me"><span class="ch-me-halo"></span></span>` })
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
 
@@ -113,22 +126,23 @@ const ChMap = forwardRef<MapApi, Props>(function ChMap({ items, selected, layer,
   // repères
   useEffect(() => {
     const m = map.current; if (!m) return
+    const isSat = layer === "sat"
     const seen = new Set<string>()
     for (const it of items) {
       seen.add(it.id)
-      const sel = it.id === selected, key = `${sel}|${it.color}|${it.label}`
+      const sel = it.id === selected, key = `${sel}|${it.color}|${it.label}|${layer}`
       const cur = marks.current.get(it.id)
       if (cur) {
         cur.m.setLatLng([it.lat, it.lng])
-        if (cur.key !== key) { cur.m.setIcon(pinIcon(it.color, it.label, sel)); cur.m.setZIndexOffset(sel ? 1000 : 0); cur.key = key }
+        if (cur.key !== key) { cur.m.setIcon(pinIcon(it.color, it.label, sel, isSat)); cur.m.setZIndexOffset(sel ? 1000 : 0); cur.key = key }
       } else {
-        const mk = L.marker([it.lat, it.lng], { icon: pinIcon(it.color, it.label, sel), keyboard: true, title: it.label, zIndexOffset: sel ? 1000 : 0, riseOnHover: false })
+        const mk = L.marker([it.lat, it.lng], { icon: pinIcon(it.color, it.label, sel, isSat), keyboard: true, title: it.label, zIndexOffset: sel ? 1000 : 0, riseOnHover: false })
         mk.on("click", () => cb.current.onSelect(it.id))
         mk.addTo(m); marks.current.set(it.id, { m: mk, key })
       }
     }
     for (const [id, v] of marks.current) if (!seen.has(id)) { m.removeLayer(v.m); marks.current.delete(id) }
-  }, [items, selected])
+  }, [items, selected, layer])
 
   // ma position
   useEffect(() => {
