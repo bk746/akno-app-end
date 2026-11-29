@@ -1,8 +1,8 @@
 .agenda-team {
   box-sizing: border-box;
   padding: 8px 20px calc(110px + env(safe-area-inset-bottom, 0px));
-  background: transparent;
-  min-height: 200px;
+  background: #ffffff;
+  min-height: 100dvh;
 }
 
 .agenda-team__add {
