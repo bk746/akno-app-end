@@ -173,8 +173,6 @@ export function Sheet({ topBarRef }: SheetProps) {
     return [minY, midY, maxY];
   }, []);
 
-  const getRoot = () => sheetRef.current?.parentElement ?? null;
-
   const paintMotionFrame = useCallback(
     (
       y: number,
@@ -254,12 +252,9 @@ export function Sheet({ topBarRef }: SheetProps) {
   );
 
   const setDraggingUi = useCallback((dragging: boolean) => {
-    const root = getRoot();
     if (dragging) {
-      root?.classList.add("dragging");
       sheetRef.current?.classList.add("sheet--dragging");
     } else {
-      root?.classList.remove("dragging");
       sheetRef.current?.classList.remove("sheet--dragging");
     }
   }, []);
@@ -281,23 +276,19 @@ export function Sheet({ topBarRef }: SheetProps) {
       });
       updateContentLock(y);
 
-      const root = getRoot();
       if (useMotion) {
         const sheet = sheetRef.current;
         if (!sheet) return;
-        root?.classList.add("animating-sheet");
         sheet.classList.add("sheet--animating");
         veilRef.current?.classList.add("sheet-veil--animating");
 
         const onEnd = (e: TransitionEvent) => {
           if (e.propertyName !== "transform") return;
-          root?.classList.remove("animating-sheet");
           clearSnapAnimation();
           sheet.removeEventListener("transitionend", onEnd);
         };
         sheet.addEventListener("transitionend", onEnd);
       } else {
-        root?.classList.remove("animating-sheet");
         clearSnapAnimation();
       }
     },
