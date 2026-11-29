@@ -1,14 +1,8 @@
-html.push-page-open,
-html.push-page-open body {
-  background: #000;
-}
-
 .push-page-portal {
   --device-radius: 55px;
   position: fixed;
   inset: 0;
-  z-index: 15000;
-  background: #000;
+  z-index: 25000;
   pointer-events: none;
 }
 
@@ -49,17 +43,6 @@ html.push-page-open body {
   overflow: hidden;
   border-radius: 0;
   box-shadow: none;
-}
-
-.push-page-root--device-corners {
-  overflow: hidden;
-  isolation: isolate;
-  border-radius: var(--device-radius);
-}
-
-.push-page-root--flat {
-  overflow: hidden;
-  border-radius: 0;
 }
 
 .push-page-nav {

@@ -42,25 +42,13 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
     samples: [] as { x: number; t: number }[],
   });
 
-  const setCornerPresentation = useCallback(
-    (mode: "device" | "flat") => {
-      const page = pageRef.current;
-      const root = backdropRef.current;
-      if (!page || !root) return;
+  const setCornerPresentation = useCallback((mode: "device" | "flat") => {
+    const page = pageRef.current;
+    if (!page) return;
 
-      page.classList.toggle(
-        "push-page--device-corners",
-        mode === "device",
-      );
-      page.classList.toggle("push-page--flat", mode === "flat");
-      root.classList.toggle(
-        "push-page-root--device-corners",
-        mode === "device",
-      );
-      root.classList.toggle("push-page-root--flat", mode === "flat");
-    },
-    [],
-  );
+    page.classList.toggle("push-page--device-corners", mode === "device");
+    page.classList.toggle("push-page--flat", mode === "flat");
+  }, []);
 
   const applyPresented = useCallback((progress: number) => {
     const page = pageRef.current;
@@ -134,13 +122,8 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
     if (root) {
       root.style.transform = "";
       root.style.transition = "";
-      root.classList.remove(
-        "push-page-root--device-corners",
-        "push-page-root--flat",
-      );
     }
     page?.classList.remove("push-page--device-corners", "push-page--flat");
-    document.documentElement.classList.remove("push-page-open");
   }, []);
 
   const finishClose = useCallback(() => {
@@ -177,7 +160,6 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
     const root = backdropRef.current;
     if (!page || !veil || !root) return;
 
-    document.documentElement.classList.add("push-page-open");
     root.style.transformOrigin = "center center";
 
     setCornerPresentation("device");
