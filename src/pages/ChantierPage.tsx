@@ -1,5 +1,11 @@
-import { forwardRef, useCallback, useRef, type RefObject } from "react";
-import { Search } from "lucide-react";
+import {
+  forwardRef,
+  useCallback,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import { ChevronRight, HardHat, Search } from "lucide-react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import {
   ChantierMap,
@@ -17,12 +23,12 @@ import {
 } from "../store/chantiers";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
-import "../components/ChantierFiche/ChantierFiche.css";
+import "./ChantierPage.css";
 
 export const ChantierTopBar = forwardRef<HTMLElement>(
   function ChantierTopBar(_props, ref) {
     return (
-      <header ref={ref} className="top-bar">
+      <header ref={ref} className="top-bar chantier-page__top-bar">
         <h1 className="top-bar__title">Chantier</h1>
         <div className="top-bar__pill">
           <button
@@ -72,40 +78,34 @@ function ChantierSheetList({
   });
 
   return (
-    <ul className="chantier-sheet-list">
+    <ul className="chantier-ios-list">
       {sorted.map((c) => {
         const color = CHANTIER_STATUS_COLOR[c.status];
         return (
-          <li key={c.id} className="chantier-sheet-list__item">
+          <li key={c.id} className="chantier-ios-list__item">
             <button
               type="button"
-              className="chantier-sheet-list__btn"
+              className="chantier-ios-list__row"
               onClick={() => onSelect(c)}
             >
-              <div className="chantier-sheet-list__top">
-                <span
-                  className="chantier-sheet-list__dot"
-                  style={{ background: color }}
-                  aria-hidden
-                />
-                <div className="chantier-sheet-list__main">
-                  <p className="chantier-sheet-list__title">{c.title}</p>
-                  <p className="chantier-sheet-list__meta">{c.client}</p>
-                  <p className="chantier-sheet-list__meta">{c.address}</p>
-                  <div className="chantier-sheet-list__progress">
-                    <div className="chantier-sheet-list__track">
-                      <div
-                        className="chantier-sheet-list__fill"
-                        style={{
-                          width: `${Math.min(100, Math.max(0, c.progress))}%`,
-                          background: color,
-                        }}
-                      />
-                    </div>
-                    <span className="chantier-sheet-list__pct">{c.progress} %</span>
-                  </div>
-                </div>
-              </div>
+              <span
+                className="chantier-ios-list__icon"
+                style={{ background: color }}
+                aria-hidden
+              >
+                <HardHat size={16} strokeWidth={2.2} color="#fff" />
+              </span>
+              <span className="chantier-ios-list__body">
+                <span className="chantier-ios-list__title">{c.title}</span>
+                <span className="chantier-ios-list__client">{c.client}</span>
+              </span>
+              <span className="chantier-ios-list__pct">{c.progress} %</span>
+              <ChevronRight
+                className="chantier-ios-list__chevron"
+                size={20}
+                strokeWidth={2}
+                aria-hidden
+              />
             </button>
           </li>
         );
@@ -118,9 +118,11 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const { chantiers } = useChantiers();
   const openFiche = useOpenChantierFiche();
   const mapRef = useRef<ChantierMapHandle>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const openChantier = useCallback(
     (c: Chantier) => {
+      setSelectedId(c.id);
       mapRef.current?.flyToChantier(c, 15);
       openFiche(c.id);
     },
@@ -140,6 +142,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       <ChantierMap
         ref={mapRef}
         chantiers={chantiers}
+        selectedId={selectedId}
         onPinClick={onPinClick}
       />
       <AppleSheet title="Chantiers en cours" headerRef={headerRef}>

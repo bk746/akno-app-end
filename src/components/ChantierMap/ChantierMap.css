@@ -3,7 +3,7 @@
   inset: 0;
   z-index: -2;
   overflow: hidden;
-  background: #0d1117;
+  background: #e8e8ed;
 }
 
 .chantier-map__canvas {
@@ -15,91 +15,58 @@
   outline: none;
 }
 
-.chantier-pin {
-  position: relative;
+.chantier-map__layers-btn {
+  position: fixed;
+  z-index: 2;
+  top: calc(env(safe-area-inset-top, 0px) + 6px + 44px + 8px);
+  right: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   margin: 0;
   padding: 0;
-  border: 3px solid #fff;
-  border-radius: 50%;
-  background: var(--pin-color, #ff9500);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  border: none;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.8);
+  color: #000;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
   cursor: pointer;
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
   -webkit-tap-highlight-color: transparent;
 }
 
-.chantier-pin__dot {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 0;
-}
-
-.chantier-pin__halo {
-  position: absolute;
-  inset: -10px;
-  border-radius: 50%;
-  background: var(--pin-color, #ff9500);
-  opacity: 0.35;
-  animation: chantier-pin-pulse 2.4s ease-in-out infinite;
-  pointer-events: none;
-}
-
-@keyframes chantier-pin-pulse {
-  0%,
-  100% {
-    transform: scale(0.85);
-    opacity: 0.2;
-  }
-  50% {
-    transform: scale(1.15);
-    opacity: 0.45;
-  }
-}
-
-.chantier-map__top-fade {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: -1;
-  height: 140px;
-  pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0.55) 0%,
-    rgba(0, 0, 0, 0) 100%
-  );
+.chantier-map__layers-btn:active {
+  opacity: 0.85;
 }
 
 .chantier-map__attrib-btn {
   position: fixed;
-  z-index: 2;
+  z-index: 0;
   left: 16px;
-  bottom: calc(35% + 12px);
+  bottom: calc(35% + 10px);
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   margin: 0;
   padding: 0;
   border: none;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.88);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.8);
   color: rgba(60, 60, 67, 0.75);
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   font-style: italic;
   font-family: inherit;
   line-height: 1;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  pointer-events: auto;
 }
 
 .chantier-map__attrib-btn:active {
@@ -108,9 +75,9 @@
 
 .chantier-map__attrib-panel {
   position: fixed;
-  z-index: 3;
+  z-index: 0;
   left: 16px;
-  bottom: calc(35% + 48px);
+  bottom: calc(35% + 40px);
   max-width: min(280px, calc(100vw - 32px));
   margin: 0;
   padding: 10px 12px;
@@ -121,9 +88,80 @@
   font-weight: 400;
   line-height: 1.4;
   color: rgba(60, 60, 67, 0.9);
+  pointer-events: auto;
 }
 
-.chantier-map__attrib-panel a {
-  color: #007aff;
-  text-decoration: none;
+.chantier-pin {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 34px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transform: scale(1);
+  transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transform-origin: center bottom;
+}
+
+.chantier-pin--selected {
+  transform: scale(1.25);
+  z-index: 2;
+}
+
+.chantier-pin__drop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  background: var(--pin-color, #ff9500);
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.22);
+}
+
+.chantier-pin__drop svg {
+  transform: rotate(45deg);
+}
+
+.chantier-pin__shadow {
+  width: 14px;
+  height: 4px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.22);
+  filter: blur(1px);
+  pointer-events: none;
+}
+
+.chantier-pin__pulse-dot {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: var(--pin-color, #ff9500);
+  opacity: 0.85;
+  animation: chantier-pin-dot-pulse 2.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes chantier-pin-dot-pulse {
+  0%,
+  100% {
+    transform: scale(0.85);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 0.75;
+  }
 }

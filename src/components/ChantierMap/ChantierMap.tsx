@@ -1,16 +1,33 @@
 import {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useRef,
   useState,
 } from "react";
+import { Layers } from "lucide-react";
 import * as maplibregl from "maplibre-gl";
 import type { StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Chantier } from "../../store/chantiers";
 import { CHANTIER_STATUS_COLOR } from "../../store/chantiers";
 import "./ChantierMap.css";
+
+const CARTO_RASTER_STYLE: StyleSpecification = {
+  version: 8,
+  sources: {
+    carto: {
+      type: "raster",
+      tileSize: 256,
+      tiles: ["a", "b", "c", "d"].map(
+        (s) =>
+          `https://${s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png`,
+      ),
+    },
+  },
+  layers: [{ id: "carto", type: "raster", source: "carto" }],
+};
 
 const ESRI_RASTER_STYLE: StyleSpecification = {
   version: 8,
@@ -38,6 +55,8 @@ const ESRI_RASTER_STYLE: StyleSpecification = {
   ],
 };
 
+type BasemapMode = "plan" | "satellite";
+
 const DEFAULT_CENTER: [number, number] = [6.1294, 45.8992];
 const DEFAULT_ZOOM = 12;
 
@@ -45,11 +64,11 @@ function sheetBottomPaddingPx() {
   return Math.round(window.innerHeight * 0.35 + 24);
 }
 
-function hardHatSvg() {
+function hardHatSvg(size = 16) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("width", "18");
-  svg.setAttribute("height", "18");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("fill", "none");
   svg.setAttribute("stroke", "#fff");
@@ -69,10 +88,12 @@ function hardHatSvg() {
   return svg;
 }
 
-function createPinElement(chantier: Chantier) {
+function createPinElement(chantier: Chantier, selected: boolean) {
   const root = document.createElement("button");
   root.type = "button";
-  root.className = `chantier-pin chantier-pin--${statusClass(chantier.status)}`;
+  root.className = `chantier-pin chantier-pin--${statusClass(chantier.status)}${
+    selected ? " chantier-pin--selected" : ""
+  }`;
   root.style.setProperty(
     "--pin-color",
     CHANTIER_STATUS_COLOR[chantier.status],
@@ -80,16 +101,21 @@ function createPinElement(chantier: Chantier) {
   root.setAttribute("aria-label", chantier.title);
 
   if (chantier.status === "En cours") {
-    const halo = document.createElement("span");
-    halo.className = "chantier-pin__halo";
-    halo.setAttribute("aria-hidden", "true");
-    root.appendChild(halo);
+    const pulse = document.createElement("span");
+    pulse.className = "chantier-pin__pulse-dot";
+    pulse.setAttribute("aria-hidden", "true");
+    root.appendChild(pulse);
   }
 
-  const dot = document.createElement("span");
-  dot.className = "chantier-pin__dot";
-  dot.appendChild(hardHatSvg());
-  root.appendChild(dot);
+  const drop = document.createElement("span");
+  drop.className = "chantier-pin__drop";
+  drop.appendChild(hardHatSvg(16));
+  root.appendChild(drop);
+
+  const shadow = document.createElement("span");
+  shadow.className = "chantier-pin__shadow";
+  shadow.setAttribute("aria-hidden", "true");
+  root.appendChild(shadow);
 
   return root;
 }
@@ -100,6 +126,10 @@ function statusClass(status: Chantier["status"]) {
   return "termine";
 }
 
+function styleForMode(mode: BasemapMode) {
+  return mode === "plan" ? CARTO_RASTER_STYLE : ESRI_RASTER_STYLE;
+}
+
 export type ChantierMapHandle = {
   flyToChantier: (c: Chantier, zoom?: number) => void;
   fitAllChantiers: (items: Chantier[]) => void;
@@ -107,11 +137,12 @@ export type ChantierMapHandle = {
 
 export type ChantierMapProps = {
   chantiers: Chantier[];
+  selectedId?: string | null;
   onPinClick: (id: string) => void;
 };
 
 export const ChantierMap = forwardRef<ChantierMapHandle, ChantierMapProps>(
-  function ChantierMap({ chantiers, onPinClick }, ref) {
+  function ChantierMap({ chantiers, selectedId = null, onPinClick }, ref) {
     const rootRef = useRef<HTMLDivElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const mapRef = useRef<maplibregl.Map | null>(null);
@@ -119,6 +150,8 @@ export const ChantierMap = forwardRef<ChantierMapHandle, ChantierMapProps>(
     const fittedRef = useRef(false);
     const onPinClickRef = useRef(onPinClick);
     const [attribOpen, setAttribOpen] = useState(false);
+    const [basemap, setBasemap] = useState<BasemapMode>("plan");
+    const skipBasemapEffect = useRef(true);
 
     useEffect(() => {
       onPinClickRef.current = onPinClick;
@@ -157,6 +190,26 @@ export const ChantierMap = forwardRef<ChantierMapHandle, ChantierMapProps>(
       });
     };
 
+    const syncMarkers = useCallback(() => {
+      const map = mapRef.current;
+      if (!map) return;
+
+      for (const m of markersRef.current) m.remove();
+      markersRef.current = [];
+
+      for (const c of chantiers) {
+        const el = createPinElement(c, c.id === selectedId);
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();
+          onPinClickRef.current(c.id);
+        });
+        const marker = new maplibregl.Marker({ element: el, anchor: "bottom" })
+          .setLngLat([c.lng, c.lat])
+          .addTo(map);
+        markersRef.current.push(marker);
+      }
+    }, [chantiers, selectedId]);
+
     useImperativeHandle(ref, () => ({
       flyToChantier,
       fitAllChantiers,
@@ -169,7 +222,7 @@ export const ChantierMap = forwardRef<ChantierMapHandle, ChantierMapProps>(
 
       const map = new maplibregl.Map({
         container,
-        style: ESRI_RASTER_STYLE,
+        style: styleForMode("plan"),
         center: DEFAULT_CENTER,
         zoom: DEFAULT_ZOOM,
         pixelRatio: window.devicePixelRatio,
@@ -186,6 +239,7 @@ export const ChantierMap = forwardRef<ChantierMapHandle, ChantierMapProps>(
       map.on("load", () => {
         map.resize();
         map.touchZoomRotate.disableRotation();
+        syncMarkers();
         if (!fittedRef.current && chantiers.length > 0) {
           fittedRef.current = true;
           fitAllChantiers(chantiers);
@@ -209,36 +263,48 @@ export const ChantierMap = forwardRef<ChantierMapHandle, ChantierMapProps>(
     }, []);
 
     useEffect(() => {
+      if (skipBasemapEffect.current) {
+        skipBasemapEffect.current = false;
+        return;
+      }
       const map = mapRef.current;
       if (!map) return;
+      map.setStyle(styleForMode(basemap));
+      map.once("style.load", () => {
+        map.resize();
+        map.touchZoomRotate.disableRotation();
+        syncMarkers();
+      });
+    }, [basemap, syncMarkers]);
 
-      for (const m of markersRef.current) m.remove();
-      markersRef.current = [];
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map || !map.isStyleLoaded()) return;
+      syncMarkers();
+    }, [syncMarkers]);
 
-      for (const c of chantiers) {
-        const el = createPinElement(c);
-        el.addEventListener("click", (e) => {
-          e.stopPropagation();
-          onPinClickRef.current(c.id);
-        });
-        const marker = new maplibregl.Marker({ element: el, anchor: "center" })
-          .setLngLat([c.lng, c.lat])
-          .addTo(map);
-        markersRef.current.push(marker);
-      }
+    const attributionText =
+      basemap === "plan"
+        ? "© OpenStreetMap · © CARTO"
+        : "Esri, Maxar, Earthstar Geographics";
 
-      if (map.loaded() && !fittedRef.current && chantiers.length > 0) {
-        fittedRef.current = true;
-        fitAllChantiers(chantiers);
-      }
-    }, [chantiers]);
+    const toggleBasemap = () => {
+      setBasemap((m) => (m === "plan" ? "satellite" : "plan"));
+    };
 
     return (
       <>
         <div ref={rootRef} className="chantier-map-root">
           <div ref={containerRef} className="chantier-map__canvas" aria-hidden />
         </div>
-        <div className="chantier-map__top-fade" aria-hidden />
+        <button
+          type="button"
+          className="chantier-map__layers-btn"
+          aria-label={basemap === "plan" ? "Passer en vue Satellite" : "Passer en vue Plan"}
+          onClick={toggleBasemap}
+        >
+          <Layers size={20} strokeWidth={2} aria-hidden />
+        </button>
         <button
           type="button"
           className="chantier-map__attrib-btn"
@@ -254,7 +320,7 @@ export const ChantierMap = forwardRef<ChantierMapHandle, ChantierMapProps>(
             role="dialog"
             aria-label="Attribution"
           >
-            <p>Esri, Maxar, Earthstar Geographics</p>
+            <p>{attributionText}</p>
           </div>
         ) : null}
       </>
