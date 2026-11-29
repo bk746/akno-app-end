@@ -22,7 +22,7 @@ function App() {
   const rootRef = useRef<HTMLDivElement>(null);
   return (
     <div ref={rootRef} className="root">
-      <TopBar ref={topBarRef} backdropRef={rootRef} />
+      <TopBar ref={topBarRef} />
       <Reception headerRef={topBarRef} />
     </div>
   );

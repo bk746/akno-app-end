@@ -1,17 +1,10 @@
-import { forwardRef, useState, type RefObject } from "react";
+import { forwardRef, useState } from "react";
 import { ModalSheet } from "./components/ModalSheet/ModalSheet";
 import EllipsisIcon from "./assets/icons/ellipsis.svg?react";
 import Person2Icon from "./assets/icons/person.2.svg?react";
 import PlusIcon from "./assets/icons/plus.svg?react";
 
-type TopBarProps = {
-  backdropRef: RefObject<HTMLElement | null>;
-};
-
-export const TopBar = forwardRef<HTMLElement, TopBarProps>(function TopBar(
-  { backdropRef },
-  ref,
-) {
+export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
   const [modalOpen, setModalOpen] = useState(false);
 
   return (
@@ -42,12 +35,11 @@ export const TopBar = forwardRef<HTMLElement, TopBarProps>(function TopBar(
           />
         </button>
       </div>
-      {modalOpen ? (
-        <ModalSheet
-          backdropRef={backdropRef}
-          onClosed={() => setModalOpen(false)}
-        />
-      ) : null}
+      <ModalSheet
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title="Keryan"
+      />
     </header>
   );
 });
