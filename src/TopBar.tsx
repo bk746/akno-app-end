@@ -19,7 +19,6 @@ export const TopBar = forwardRef<HTMLElement, TopBarProps>(function TopBar(
       <h1 className="top-bar__title">Réception</h1>
       <div className="top-bar__pill">
         <button
-          ref={plusBtnRef}
           type="button"
           className="top-bar__btn"
           aria-label="Ajouter"
