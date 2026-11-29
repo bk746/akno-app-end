@@ -1,5 +1,7 @@
 import type { RefObject } from "react";
 import { AppleSheet } from "./components/AppleSheet/AppleSheet";
+import { BotHeader } from "./components/BotHeader/BotHeader";
+import botReceptionImage from "./assets/bot-reception.png";
 
 const RECALL_ITEMS: {
   name: string;
@@ -82,7 +84,15 @@ type ReceptionProps = {
 
 export function Reception({ headerRef }: ReceptionProps) {
   return (
-    <AppleSheet title="À rappeler" headerRef={headerRef}>
+    <>
+      <BotHeader
+        image={botReceptionImage}
+        label="Réceptionniste"
+        status="En ligne"
+        value={8}
+        caption="appels reçus cette semaine"
+      />
+      <AppleSheet title="À rappeler" headerRef={headerRef}>
       <ul className="recall-list">
         {RECALL_ITEMS.map((item) => (
           <li key={`${item.name}-${item.time}`} className="recall-row">
@@ -103,5 +113,6 @@ export function Reception({ headerRef }: ReceptionProps) {
         ))}
       </ul>
     </AppleSheet>
+    </>
   );
 }
