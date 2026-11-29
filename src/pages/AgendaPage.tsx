@@ -17,6 +17,7 @@ import PlusIcon from "../assets/icons/plus.svg?react";
 import { AgendaDay } from "../components/AgendaDay/AgendaDay";
 import { AgendaMonth } from "../components/AgendaMonth/AgendaMonth";
 import { AgendaWeek } from "../components/AgendaWeek/AgendaWeek";
+import { AgendaTeam } from "../components/AgendaTeam/AgendaTeam";
 import "./AgendaPage.css";
 
 const SEGMENTS = ["Jour", "Semaine", "Mois", "Équipe"] as const;
@@ -198,19 +199,7 @@ export function AgendaPage({ headerRef }: AgendaPageProps) {
           />
         )}
         {segment === 2 && <AgendaMonth onPickDay={goToDay} />}
-        {segment === 3 && (
-          <p
-            style={{
-              margin: "48px 20px",
-              textAlign: "center",
-              color: "#8e8e93",
-              fontSize: 15,
-              fontWeight: 400,
-            }}
-          >
-            Bientôt disponible
-          </p>
-        )}
+        {segment === 3 && <AgendaTeam />}
       </AppleSheet>
     </>
   );
