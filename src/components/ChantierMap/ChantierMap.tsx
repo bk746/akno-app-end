@@ -6,12 +6,28 @@ import {
   useState,
 } from "react";
 import * as maplibregl from "maplibre-gl";
+import type { StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Chantier } from "../../store/chantiers";
 import { CHANTIER_STATUS_COLOR } from "../../store/chantiers";
 import "./ChantierMap.css";
 
-const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+const CARTO_RASTER_STYLE: StyleSpecification = {
+  version: 8,
+  sources: {
+    carto: {
+      type: "raster",
+      tileSize: 256,
+      tiles: ["a", "b", "c", "d"].map(
+        (s) =>
+          `https://${s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png`,
+      ),
+      attribution: "© OpenStreetMap © CARTO",
+    },
+  },
+  layers: [{ id: "carto", type: "raster", source: "carto" }],
+};
+
 const DEFAULT_CENTER: [number, number] = [6.1294, 45.8992];
 const DEFAULT_ZOOM = 12;
 
@@ -143,7 +159,7 @@ export const ChantierMap = forwardRef<ChantierMapHandle, ChantierMapProps>(
 
       const map = new maplibregl.Map({
         container,
-        style: STYLE_URL,
+        style: CARTO_RASTER_STYLE,
         center: DEFAULT_CENTER,
         zoom: DEFAULT_ZOOM,
         pixelRatio: window.devicePixelRatio,
@@ -154,7 +170,7 @@ export const ChantierMap = forwardRef<ChantierMapHandle, ChantierMapProps>(
       mapRef.current = map;
 
       map.on("error", (e) => {
-        console.error("[ChantierMap]", e.error ?? e);
+        console.error("map", e);
       });
 
       map.on("load", () => {
@@ -237,13 +253,13 @@ export const ChantierMap = forwardRef<ChantierMapHandle, ChantierMapProps>(
               >
                 OpenStreetMap
               </a>{" "}
-              ·{" "}
+              · ©{" "}
               <a
-                href="https://openfreemap.org"
+                href="https://carto.com/attributions"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                OpenFreeMap
+                CARTO
               </a>
             </p>
           </div>
