@@ -18,6 +18,7 @@ const MAPKIT_SRC = "https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.js";
 const LOAD_TIMEOUT_MS = 8000;
 const TOKEN_STORAGE_KEY = "akno_mapkit_token";
 const TOKEN_REFRESH_MARGIN_S = 60;
+const TAB_BAR_CLEARANCE_PX = 96;
 
 const HELMET_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"/><path d="M14 6a6 6 0 0 1 6 6v3"/><path d="M4 15v-3a6 6 0 0 1 6-6"/><rect x="2" y="15" width="20" height="4" rx="1" fill="#fff"/></svg>`;
 const HELMET_URL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(HELMET_SVG)}`;
@@ -30,6 +31,47 @@ let memoryToken: TokenCache | null = null;
 
 let sharedMap: any = null;
 let mapMountEl: HTMLDivElement | null = null;
+let preloadMountNode: HTMLDivElement | null = null;
+
+export const APPLE_MAP_PRELOAD_INITIAL = {
+  lat: 45.8992,
+  lng: 6.1294,
+  zoom: 12,
+} as const;
+
+export function setAppleMapPreloadMount(node: HTMLDivElement | null) {
+  preloadMountNode = node;
+}
+
+function readSafeAreaBottom(): number {
+  if (typeof document === "undefined") return 0;
+  const probe = document.createElement("div");
+  probe.style.cssText =
+    "position:fixed;visibility:hidden;padding-bottom:env(safe-area-inset-bottom);";
+  document.body.appendChild(probe);
+  const px = parseFloat(getComputedStyle(probe).paddingBottom) || 0;
+  probe.remove();
+  return px;
+}
+
+function mapPaddingBottomPx() {
+  return TAB_BAR_CLEARANCE_PX + readSafeAreaBottom();
+}
+
+function applyMapPadding(m: any) {
+  const mk = window.mapkit;
+  if (!mk || !m) return;
+  const bottom = mapPaddingBottomPx();
+  try {
+    if (mk.Padding) {
+      m.padding = new mk.Padding({ top: 0, right: 0, bottom, left: 0 });
+    } else {
+      m.padding = { top: 0, right: 0, bottom, left: 0 };
+    }
+  } catch {
+    /* ignore */
+  }
+}
 
 function parseJwtExp(token: string): number | null {
   try {
@@ -176,6 +218,66 @@ function degPerPixel(zoom: number) {
   return 360 / (256 * 2 ** zoom);
 }
 
+function measureMapViewport(
+  el: HTMLDivElement | null,
+  host: HTMLDivElement | null,
+) {
+  const h = el?.clientHeight || host?.clientHeight || window.innerHeight;
+  const w = el?.clientWidth || host?.clientWidth || window.innerWidth;
+  return { h, w };
+}
+
+function currentZoom(m: any, w: number) {
+  if (!m?.region?.span?.longitudeDelta) return 12;
+  return Math.log2((360 * w) / (256 * m.region.span.longitudeDelta));
+}
+
+function centerAnimated(
+  m: any,
+  lat: number,
+  lng: number,
+  offsetY: number,
+  animate: boolean,
+  viewport: { h: number; w: number },
+) {
+  const mk = window.mapkit;
+  const zoom = currentZoom(m, viewport.w);
+  const dpp = degPerPixel(zoom);
+  const latDpp = dpp * Math.cos((lat * Math.PI) / 180);
+  const center = new mk.Coordinate(lat - offsetY * latDpp, lng);
+  if (typeof m.setCenterAnimated === "function") {
+    m.setCenterAnimated(center, animate);
+    return;
+  }
+  const latSpan = m.region?.span?.latitudeDelta ?? latDpp * viewport.h;
+  const lngSpan = m.region?.span?.longitudeDelta ?? dpp * viewport.w;
+  m.setRegionAnimated(
+    new mk.CoordinateRegion(center, new mk.CoordinateSpan(latSpan, lngSpan)),
+    animate,
+  );
+}
+
+function setView(
+  m: any,
+  lat: number,
+  lng: number,
+  zoom: number,
+  offsetY: number,
+  animate: boolean,
+  viewport: { h: number; w: number },
+) {
+  const mk = window.mapkit;
+  const { h, w } = viewport;
+  const dpp = degPerPixel(zoom);
+  const latDpp = dpp * Math.cos((lat * Math.PI) / 180);
+  const center = new mk.Coordinate(lat - offsetY * latDpp, lng);
+  const span = new mk.CoordinateSpan(latDpp * h, dpp * w);
+  m.setRegionAnimated(new mk.CoordinateRegion(center, span), animate);
+}
+
+const VIGNETTE =
+  "linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0) 180px), linear-gradient(0deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 260px)";
+
 type Props = {
   items: MapItem[];
   selected: string | null;
@@ -188,10 +290,27 @@ type Props = {
   draft?: { lat: number; lng: number } | null;
   className?: string;
   onUnavailable?: () => void;
+  preload?: boolean;
+};
+
+const noopApi: MapApi = {
+  flyTo: () => {},
+  fit: () => {},
+  view: () => {},
+  zoom: () => 12,
 };
 
 const AppleMap = forwardRef<MapApi, Props>(function AppleMap(
-  { items, selected, initial, onSelect, onMoveStart, className = "", onUnavailable },
+  {
+    items,
+    selected,
+    initial,
+    onSelect,
+    onMoveStart,
+    className = "",
+    onUnavailable,
+    preload = false,
+  },
   ref,
 ) {
   const el = useRef<HTMLDivElement>(null);
@@ -203,7 +322,7 @@ const AppleMap = forwardRef<MapApi, Props>(function AppleMap(
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const mapListenersAttached = useRef(false);
-  const [mapDisplayed, setMapDisplayed] = useState(!!sharedMap);
+  const [mapDisplayed, setMapDisplayed] = useState(preload);
 
   const run = (fn: (m: any) => void) => {
     const m = sharedMap ?? map.current;
@@ -211,120 +330,154 @@ const AppleMap = forwardRef<MapApi, Props>(function AppleMap(
     else pending.current.push(fn);
   };
 
-  const setView = (m: any, lat: number, lng: number, zoom: number, offsetY: number, animate: boolean) => {
-    const mk = window.mapkit;
-    const h = el.current?.clientHeight || mapMountEl?.clientHeight || window.innerHeight;
-    const w = el.current?.clientWidth || mapMountEl?.clientWidth || window.innerWidth;
-    const dpp = degPerPixel(zoom);
-    const latDpp = dpp * Math.cos((lat * Math.PI) / 180);
-    const center = new mk.Coordinate(lat - offsetY * latDpp, lng);
-    const span = new mk.CoordinateSpan(latDpp * h, dpp * w);
-    m.setRegionAnimated(new mk.CoordinateRegion(center, span), animate);
-  };
-
-  useImperativeHandle(ref, () => ({
-    flyTo: (lat, lng, o = {}) =>
-      run((m) => setView(m, lat, lng, Math.round(o.zoom ?? 15), o.offsetY || 0, !o.instant)),
-    fit: (pts, pad = { top: 140, bottom: 260 }) =>
-      run((m) => {
-        if (!pts.length) return;
-        if (pts.length === 1) {
-          setView(m, pts[0].lat, pts[0].lng, 15, 0, false);
-          return;
-        }
-        const mk = window.mapkit;
-        const lats = pts.map((p) => p.lat);
-        const lngs = pts.map((p) => p.lng);
-        const north = Math.max(...lats);
-        const south = Math.min(...lats);
-        const east = Math.max(...lngs);
-        const west = Math.min(...lngs);
-        const h = el.current?.clientHeight || mapMountEl?.clientHeight || window.innerHeight;
-        const w = el.current?.clientWidth || mapMountEl?.clientWidth || window.innerWidth;
-        const usableH = Math.max(80, h - pad.top - pad.bottom);
-        const usableW = Math.max(80, w - 80);
-        const latSpan = ((north - south) || 0.01) * (h / usableH);
-        const lngSpan = ((east - west) || 0.01) * (w / usableW);
-        const latPerPx = latSpan / h;
-        const midLat = (north + south) / 2 + ((pad.bottom - pad.top) / 2) * latPerPx;
-        const center = new mk.Coordinate(midLat, (east + west) / 2);
-        m.setRegionAnimated(
-          new mk.CoordinateRegion(center, new mk.CoordinateSpan(latSpan, lngSpan)),
-          true,
-        );
-      }),
-    view: (lat, lng, zoom) => run((m) => setView(m, lat, lng, zoom, 0, false)),
-    zoom: () => {
-      const m = sharedMap ?? map.current;
-      if (!m) return initial.zoom;
-      const w = el.current?.clientWidth || mapMountEl?.clientWidth || window.innerWidth;
-      return Math.log2((360 * w) / (256 * m.region.span.longitudeDelta));
+  useImperativeHandle(
+    ref,
+    () => {
+      if (preload) return noopApi;
+      return {
+        flyTo: (lat, lng, o = {}) =>
+          run((m) => {
+            const vp = measureMapViewport(el.current, mapMountEl);
+            centerAnimated(
+              m,
+              lat,
+              lng,
+              o.offsetY || 0,
+              !o.instant,
+              vp,
+            );
+          }),
+        fit: (pts, pad = { top: 140, bottom: 260 }) =>
+          run((m) => {
+            if (!pts.length) return;
+            const vp = measureMapViewport(el.current, mapMountEl);
+            if (pts.length === 1) {
+              setView(m, pts[0].lat, pts[0].lng, 15, 0, false, vp);
+              return;
+            }
+            const mk = window.mapkit;
+            const lats = pts.map((p) => p.lat);
+            const lngs = pts.map((p) => p.lng);
+            const north = Math.max(...lats);
+            const south = Math.min(...lats);
+            const east = Math.max(...lngs);
+            const west = Math.min(...lngs);
+            const { h, w } = vp;
+            const usableH = Math.max(80, h - pad.top - pad.bottom);
+            const usableW = Math.max(80, w - 80);
+            const latSpan = ((north - south) || 0.01) * (h / usableH);
+            const lngSpan = ((east - west) || 0.01) * (w / usableW);
+            const latPerPx = latSpan / h;
+            const midLat = (north + south) / 2 + ((pad.bottom - pad.top) / 2) * latPerPx;
+            const center = new mk.Coordinate(midLat, (east + west) / 2);
+            m.setRegionAnimated(
+              new mk.CoordinateRegion(center, new mk.CoordinateSpan(latSpan, lngSpan)),
+              true,
+            );
+          }),
+        view: (lat, lng, zoom) =>
+          run((m) => {
+            const vp = measureMapViewport(el.current, mapMountEl);
+            setView(m, lat, lng, zoom, 0, false, vp);
+          }),
+        zoom: () => {
+          const m = sharedMap ?? map.current;
+          if (!m) return initial.zoom;
+          const vp = measureMapViewport(el.current, mapMountEl);
+          return currentZoom(m, vp.w);
+        },
+      };
     },
-  }), [initial.zoom]);
+    [initial.zoom, preload],
+  );
 
   useEffect(() => {
     let cancelled = false;
     const mount = el.current;
     if (!mount) return undefined;
 
-    loadMapkit()
-      .then((mk) => {
-        if (cancelled) return;
-        const host = getMapHost();
+    if (!preload) setMapDisplayed(false);
+
+    const ensureMap = (mk: any) => {
+      const host = getMapHost();
+      if (host.parentElement !== mount) {
+        mount.appendChild(host);
+      }
+
+      let m = sharedMap;
+      if (!m) {
+        m = new mk.Map(host, {
+          colorScheme: mk.Map.ColorSchemes.Light,
+          mapType: mk.Map.MapTypes.Hybrid,
+          showsCompass: mk.FeatureVisibility.Hidden,
+          showsZoomControl: false,
+          showsMapTypeControl: false,
+          showsScale: mk.FeatureVisibility.Hidden,
+          isRotationEnabled: false,
+        });
+        sharedMap = m;
+        const vp = measureMapViewport(mount, host);
+        setView(m, initial.lat, initial.lng, initial.zoom, 0, false, vp);
+        applyMapPadding(m);
+      } else {
         if (host.parentElement !== mount) {
           mount.appendChild(host);
         }
+        applyMapPadding(m);
+        if (typeof m.resize === "function") m.resize();
+      }
 
-        let m = sharedMap;
-        if (!m) {
-          m = new mk.Map(host, {
-            colorScheme: mk.Map.ColorSchemes.Light,
-            mapType: mk.Map.MapTypes.Hybrid,
-            showsCompass: mk.FeatureVisibility.Hidden,
-            showsZoomControl: false,
-            showsMapTypeControl: false,
-            showsScale: mk.FeatureVisibility.Hidden,
-            isRotationEnabled: false,
-          });
-          sharedMap = m;
-          setView(m, initial.lat, initial.lng, initial.zoom, 0, false);
-        } else if (typeof m.resize === "function") {
-          requestAnimationFrame(() => m.resize());
-        }
+      map.current = m;
 
-        map.current = m;
-
-        if (!mapListenersAttached.current) {
-          mapListenersAttached.current = true;
-          m.addEventListener("select", (e: any) => {
-            const id = e?.annotation?.data?.id;
-            if (id && id !== selectedRef.current) cb.current.onSelect(id);
-          });
-          m.addEventListener("region-change-start", () => cb.current.onMoveStart?.());
-        }
-
-        const queue = pending.current;
-        pending.current = [];
-        for (const fn of queue) fn(m);
-
-        requestAnimationFrame(() => {
-          if (!cancelled) setMapDisplayed(true);
+      if (!mapListenersAttached.current) {
+        mapListenersAttached.current = true;
+        m.addEventListener("select", (e: any) => {
+          const id = e?.annotation?.data?.id;
+          if (id && id !== selectedRef.current) cb.current.onSelect(id);
         });
+        m.addEventListener("region-change-start", () => cb.current.onMoveStart?.());
+      }
+
+      const queue = pending.current;
+      pending.current = [];
+      for (const fn of queue) fn(m);
+    };
+
+    loadMapkit()
+      .then((mk) => {
+        if (cancelled) return;
+        ensureMap(mk);
+        const tick = () => {
+          if (cancelled) return;
+          if (preload) setMapDisplayed(true);
+          else setMapDisplayed(true);
+        };
+        requestAnimationFrame(() => requestAnimationFrame(tick));
       })
       .catch((err) => {
         console.error("mapkit", err);
         if (!cancelled) cb.current.onUnavailable?.();
       });
 
+  const onPadResize = () => {
+      if (sharedMap) applyMapPadding(sharedMap);
+    };
+    window.addEventListener("resize", onPadResize);
+
     return () => {
       cancelled = true;
+      window.removeEventListener("resize", onPadResize);
       const host = mapMountEl;
-      if (host?.parentElement) host.parentElement.removeChild(host);
+      if (!preload && host?.parentElement) {
+        host.parentElement.removeChild(host);
+        if (preloadMountNode) preloadMountNode.appendChild(host);
+      }
       map.current = sharedMap;
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [preload]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    if (preload) return;
     run((m) => {
       const mk = window.mapkit;
       const seen = new Set<string>();
@@ -358,36 +511,54 @@ const AppleMap = forwardRef<MapApi, Props>(function AppleMap(
       if (sel && !sel.selected) sel.selected = true;
       if (!sel && m.selectedAnnotation) m.selectedAnnotation = null;
     });
-  }, [items, selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [items, selected, preload]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div
       className={`ch-map ${className}`}
-      style={{ position: "relative", width: "100%", height: "100%" }}
-      role="application"
-      aria-label="Carte des chantiers"
+      style={{
+        position: "relative",
+        width: "100%",
+        height: "100%",
+        visibility: preload ? "hidden" : undefined,
+      }}
+      role={preload ? undefined : "application"}
+      aria-label={preload ? undefined : "Carte des chantiers"}
+      aria-hidden={preload || undefined}
     >
-      {!mapDisplayed && (
+      {!preload && !mapDisplayed ? (
         <div
           aria-hidden
           style={{
             position: "absolute",
             inset: 0,
-            zIndex: 2,
-            background:
-              "linear-gradient(165deg, #1C1C1E 0%, #2A2A2C 48%, #1C1C1E 100%)",
+            zIndex: 3,
+            background: "#0B0B0C",
           }}
         />
-      )}
+      ) : null}
       <div
-        ref={el}
         style={{
           width: "100%",
           height: "100%",
+          filter: preload ? undefined : "brightness(0.82) saturate(1.1)",
           opacity: mapDisplayed ? 1 : 0,
-          transition: mapDisplayed ? "opacity 0.35s ease" : undefined,
+          transition: preload ? undefined : "opacity 0.3s ease",
         }}
-      />
+      >
+        <div ref={el} style={{ width: "100%", height: "100%" }} />
+      </div>
+      {!preload ? (
+        <div
+          aria-hidden
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            background: VIGNETTE,
+          }}
+        />
+      ) : null}
     </div>
   );
 });

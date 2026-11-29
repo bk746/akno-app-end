@@ -1,4 +1,8 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import AppleMap, {
+  APPLE_MAP_PRELOAD_INITIAL,
+  setAppleMapPreloadMount,
+} from "./components/ChantierMap/AppleMap";
 import { Reception } from "./Reception";
 import { TopBar } from "./TopBar";
 import { AgendaPage, AgendaTopBar } from "./pages/AgendaPage";
@@ -15,9 +19,37 @@ export function App() {
   const chantierTopBarRef = useRef<HTMLElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<TabId>("reception");
+  const appleMapPreloadRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    setAppleMapPreloadMount(appleMapPreloadRef.current);
+    return () => setAppleMapPreloadMount(null);
+  }, []);
 
   return (
     <div ref={rootRef} className="root">
+      <div
+        ref={appleMapPreloadRef}
+        style={{
+          position: "fixed",
+          inset: 0,
+          visibility: "hidden",
+          pointerEvents: "none",
+          zIndex: -1,
+          overflow: "hidden",
+        }}
+        aria-hidden
+      >
+        <AppleMap
+          preload
+          items={[]}
+          selected={null}
+          layer="sat"
+          me={null}
+          initial={APPLE_MAP_PRELOAD_INITIAL}
+          onSelect={() => {}}
+        />
+      </div>
       <div className="app-pages">
         {tab === "reception" && (
           <>

@@ -268,9 +268,9 @@ function ChantierFloatingCarousel({
   const scrollRaf = useRef<number | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const pickCentered = useCallback(() => {
+  const measureCentered = useCallback(() => {
     const root = scrollRef.current;
-    if (!root) return;
+    if (!root) return null;
     const mid = root.scrollLeft + root.clientWidth / 2;
     let bestId: string | null = null;
     let bestDist = Number.POSITIVE_INFINITY;
@@ -286,25 +286,68 @@ function ChantierFloatingCarousel({
         bestIndex = index;
       }
     });
-    setActiveIndex(bestIndex);
-    if (!bestId || bestId === centeredIdRef.current) return;
-    centeredIdRef.current = bestId;
-    const ch = sorted.find((x) => x.id === bestId);
-    if (ch) onCentered(ch);
-  }, [onCentered, sorted]);
+    return { bestId, bestIndex };
+  }, [sorted]);
 
-  const onScroll = useCallback(() => {
-    if (scrollRaf.current != null) return;
-    scrollRaf.current = requestAnimationFrame(() => {
-      scrollRaf.current = null;
-      pickCentered();
-    });
-  }, [pickCentered]);
+  const updatePagination = useCallback(() => {
+    const hit = measureCentered();
+    if (hit) setActiveIndex(hit.bestIndex);
+  }, [measureCentered]);
+
+  const commitCentered = useCallback(() => {
+    const hit = measureCentered();
+    if (!hit?.bestId) return;
+    setActiveIndex(hit.bestIndex);
+    if (hit.bestId === centeredIdRef.current) return;
+    centeredIdRef.current = hit.bestId;
+    const ch = sorted.find((x) => x.id === hit.bestId);
+    if (ch) onCentered(ch);
+  }, [measureCentered, onCentered, sorted]);
 
   useEffect(() => {
-    const id = requestAnimationFrame(() => pickCentered());
-    return () => cancelAnimationFrame(id);
-  }, [pickCentered]);
+    const root = scrollRef.current;
+    if (!root) return undefined;
+
+    const supportsScrollEnd = "onscrollend" in root;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const onScrollForDots = () => {
+      if (scrollRaf.current != null) return;
+      scrollRaf.current = requestAnimationFrame(() => {
+        scrollRaf.current = null;
+        updatePagination();
+      });
+    };
+
+    const onScrollEnd = () => {
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      commitCentered();
+    };
+
+    const onScrollFallback = () => {
+      onScrollForDots();
+      if (supportsScrollEnd) return;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(onScrollEnd, 180);
+    };
+
+    root.addEventListener("scroll", onScrollFallback, { passive: true });
+    if (supportsScrollEnd) {
+      root.addEventListener("scrollend", onScrollEnd, { passive: true });
+    }
+
+    const boot = window.setTimeout(onScrollEnd, 0);
+
+    return () => {
+      window.clearTimeout(boot);
+      if (debounceTimer) clearTimeout(debounceTimer);
+      root.removeEventListener("scroll", onScrollFallback);
+      if (supportsScrollEnd) root.removeEventListener("scrollend", onScrollEnd);
+    };
+  }, [commitCentered, updatePagination]);
 
   const sidePad = `${(100 - CARD_WIDTH_VW) / 2}vw`;
 
@@ -321,7 +364,6 @@ function ChantierFloatingCarousel({
     >
       <div
         ref={scrollRef}
-        onScroll={onScroll}
         style={{
           display: "flex",
           gap: 12,
@@ -435,16 +477,13 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
 
   const flyToChantier = useCallback((c: Chantier) => {
     setSelectedId(c.id);
-    mapRef.current?.flyTo(c.lat, c.lng, {
-      zoom: 15,
-      offsetY: carouselFlyOffsetY(),
-    });
+    mapRef.current?.flyTo(c.lat, c.lng, { offsetY: carouselFlyOffsetY() });
   }, []);
 
   const openChantier = useCallback(
     (c: Chantier) => {
       setSelectedId(c.id);
-      mapRef.current?.flyTo(c.lat, c.lng, { zoom: 15, offsetY: detailOffsetY() });
+      mapRef.current?.flyTo(c.lat, c.lng, { offsetY: detailOffsetY() });
       openFiche(c.id);
     },
     [openFiche],
