@@ -1,4 +1,10 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import type { MapApi, MapItem, MapLayer } from "./ChMap";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -10,11 +16,90 @@ declare global {
 
 const MAPKIT_SRC = "https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.js";
 const LOAD_TIMEOUT_MS = 8000;
+const TOKEN_STORAGE_KEY = "akno_mapkit_token";
+const TOKEN_REFRESH_MARGIN_S = 60;
 
 const HELMET_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"/><path d="M14 6a6 6 0 0 1 6 6v3"/><path d="M4 15v-3a6 6 0 0 1 6-6"/><rect x="2" y="15" width="20" height="4" rx="1" fill="#fff"/></svg>`;
 const HELMET_URL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(HELMET_SVG)}`;
 
+type TokenCache = { token: string; expiresAt: number };
+
 let mapkitReady: Promise<any> | null = null;
+let mapkitInitialized = false;
+let memoryToken: TokenCache | null = null;
+
+let sharedMap: any = null;
+let mapMountEl: HTMLDivElement | null = null;
+
+function parseJwtExp(token: string): number | null {
+  try {
+    const b64 = token.split(".")[1];
+    if (!b64) return null;
+    const json = atob(b64.replace(/-/g, "+").replace(/_/g, "/"));
+    const payload = JSON.parse(json) as { exp?: number };
+    return typeof payload.exp === "number" ? payload.exp : null;
+  } catch {
+    return null;
+  }
+}
+
+function tokenStillValid(cache: TokenCache): boolean {
+  const now = Math.floor(Date.now() / 1000);
+  return cache.expiresAt - TOKEN_REFRESH_MARGIN_S > now;
+}
+
+function readTokenCache(): TokenCache | null {
+  if (memoryToken && tokenStillValid(memoryToken)) return memoryToken;
+  try {
+    const raw = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as TokenCache;
+    if (!parsed?.token || !parsed?.expiresAt || !tokenStillValid(parsed)) {
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      return null;
+    }
+    memoryToken = parsed;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function storeTokenCache(token: string, expiresAt: number) {
+  memoryToken = { token, expiresAt };
+  try {
+    sessionStorage.setItem(
+      TOKEN_STORAGE_KEY,
+      JSON.stringify(memoryToken),
+    );
+  } catch {
+    /* quota / private mode */
+  }
+}
+
+async function getMapkitToken(): Promise<string> {
+  const cached = readTokenCache();
+  if (cached) return cached.token;
+  const r = await fetch("/api/mapkit-token");
+  if (!r.ok) throw new Error(`token ${r.status}`);
+  const token = (await r.text()).trim();
+  const exp = parseJwtExp(token);
+  const expiresAt = exp ?? Math.floor(Date.now() / 1000) + 1800;
+  storeTokenCache(token, expiresAt);
+  return token;
+}
+
+function appendMapkitScript(): void {
+  const existing = document.querySelector(
+    `script[src="${MAPKIT_SRC}"]`,
+  ) as HTMLScriptElement | null;
+  if (existing) return;
+  const script = document.createElement("script");
+  script.src = MAPKIT_SRC;
+  script.crossOrigin = "anonymous";
+  script.async = true;
+  document.head.appendChild(script);
+}
 
 function loadMapkit(): Promise<any> {
   if (mapkitReady) return mapkitReady;
@@ -27,6 +112,10 @@ function loadMapkit(): Promise<any> {
       window.clearTimeout(timer);
       reject(err);
     };
+    const succeed = (mk: any) => {
+      window.clearTimeout(timer);
+      resolve(mk);
+    };
 
     const init = () => {
       const mk = window.mapkit;
@@ -34,23 +123,23 @@ function loadMapkit(): Promise<any> {
         fail(new Error("MapKit absent"));
         return;
       }
-      mk.addEventListener("error", (e: any) => fail(new Error(e?.status ?? "MapKit error")));
+      if (mapkitInitialized) {
+        succeed(mk);
+        return;
+      }
+      mk.addEventListener("error", (e: any) =>
+        fail(new Error(e?.status ?? "MapKit error")),
+      );
       mk.addEventListener("configuration-change", (e: any) => {
         if (e?.status === "Initialized" || e?.status === "Refreshed") {
-          window.clearTimeout(timer);
-          resolve(mk);
+          mapkitInitialized = true;
+          succeed(mk);
         }
       });
       mk.init({
         language: "fr",
         authorizationCallback: (done: (token: string) => void) => {
-          fetch("/api/mapkit-token", { cache: "no-store" })
-            .then((r) => {
-              if (!r.ok) throw new Error(`token ${r.status}`);
-              return r.text();
-            })
-            .then(done)
-            .catch(fail);
+          getMapkitToken().then(done).catch(fail);
         },
       });
     };
@@ -59,18 +148,28 @@ function loadMapkit(): Promise<any> {
       init();
       return;
     }
-    const script = document.createElement("script");
-    script.src = MAPKIT_SRC;
-    script.crossOrigin = "anonymous";
-    script.async = true;
-    script.onload = init;
-    script.onerror = () => fail(new Error("MapKit script"));
-    document.head.appendChild(script);
+
+    appendMapkitScript();
+    const script = document.querySelector(
+      `script[src="${MAPKIT_SRC}"]`,
+    ) as HTMLScriptElement;
+    script.addEventListener("load", init);
+    script.addEventListener("error", () => fail(new Error("MapKit script")));
   });
   mapkitReady.catch(() => {
     mapkitReady = null;
+    mapkitInitialized = false;
   });
   return mapkitReady;
+}
+
+function getMapHost(): HTMLDivElement {
+  if (!mapMountEl) {
+    mapMountEl = document.createElement("div");
+    mapMountEl.style.width = "100%";
+    mapMountEl.style.height = "100%";
+  }
+  return mapMountEl;
 }
 
 function degPerPixel(zoom: number) {
@@ -96,23 +195,26 @@ const AppleMap = forwardRef<MapApi, Props>(function AppleMap(
   ref,
 ) {
   const el = useRef<HTMLDivElement>(null);
-  const map = useRef<any>(null);
+  const map = useRef<any>(sharedMap);
   const annotations = useRef(new Map<string, any>());
   const pending = useRef<((m: any) => void)[]>([]);
   const cb = useRef({ onSelect, onMoveStart, onUnavailable });
   cb.current = { onSelect, onMoveStart, onUnavailable };
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  const mapListenersAttached = useRef(false);
+  const [mapDisplayed, setMapDisplayed] = useState(!!sharedMap);
 
   const run = (fn: (m: any) => void) => {
-    if (map.current) fn(map.current);
+    const m = sharedMap ?? map.current;
+    if (m) fn(m);
     else pending.current.push(fn);
   };
 
   const setView = (m: any, lat: number, lng: number, zoom: number, offsetY: number, animate: boolean) => {
     const mk = window.mapkit;
-    const h = el.current?.clientHeight || window.innerHeight;
-    const w = el.current?.clientWidth || window.innerWidth;
+    const h = el.current?.clientHeight || mapMountEl?.clientHeight || window.innerHeight;
+    const w = el.current?.clientWidth || mapMountEl?.clientWidth || window.innerWidth;
     const dpp = degPerPixel(zoom);
     const latDpp = dpp * Math.cos((lat * Math.PI) / 180);
     const center = new mk.Coordinate(lat - offsetY * latDpp, lng);
@@ -137,8 +239,8 @@ const AppleMap = forwardRef<MapApi, Props>(function AppleMap(
         const south = Math.min(...lats);
         const east = Math.max(...lngs);
         const west = Math.min(...lngs);
-        const h = el.current?.clientHeight || window.innerHeight;
-        const w = el.current?.clientWidth || window.innerWidth;
+        const h = el.current?.clientHeight || mapMountEl?.clientHeight || window.innerHeight;
+        const w = el.current?.clientWidth || mapMountEl?.clientWidth || window.innerWidth;
         const usableH = Math.max(80, h - pad.top - pad.bottom);
         const usableW = Math.max(80, w - 80);
         const latSpan = ((north - south) || 0.01) * (h / usableH);
@@ -153,47 +255,72 @@ const AppleMap = forwardRef<MapApi, Props>(function AppleMap(
       }),
     view: (lat, lng, zoom) => run((m) => setView(m, lat, lng, zoom, 0, false)),
     zoom: () => {
-      const m = map.current;
+      const m = sharedMap ?? map.current;
       if (!m) return initial.zoom;
-      const w = el.current?.clientWidth || window.innerWidth;
+      const w = el.current?.clientWidth || mapMountEl?.clientWidth || window.innerWidth;
       return Math.log2((360 * w) / (256 * m.region.span.longitudeDelta));
     },
   }), [initial.zoom]);
 
   useEffect(() => {
     let cancelled = false;
+    const mount = el.current;
+    if (!mount) return undefined;
+
     loadMapkit()
       .then((mk) => {
-        if (cancelled || !el.current) return;
-        const m = new mk.Map(el.current, {
-          colorScheme: mk.Map.ColorSchemes.Light,
-          mapType: mk.Map.MapTypes.Hybrid,
-          showsCompass: mk.FeatureVisibility.Hidden,
-          showsZoomControl: false,
-          showsMapTypeControl: false,
-          showsScale: mk.FeatureVisibility.Hidden,
-          isRotationEnabled: false,
-        });
+        if (cancelled) return;
+        const host = getMapHost();
+        if (host.parentElement !== mount) {
+          mount.appendChild(host);
+        }
+
+        let m = sharedMap;
+        if (!m) {
+          m = new mk.Map(host, {
+            colorScheme: mk.Map.ColorSchemes.Light,
+            mapType: mk.Map.MapTypes.Hybrid,
+            showsCompass: mk.FeatureVisibility.Hidden,
+            showsZoomControl: false,
+            showsMapTypeControl: false,
+            showsScale: mk.FeatureVisibility.Hidden,
+            isRotationEnabled: false,
+          });
+          sharedMap = m;
+          setView(m, initial.lat, initial.lng, initial.zoom, 0, false);
+        } else if (typeof m.resize === "function") {
+          requestAnimationFrame(() => m.resize());
+        }
+
         map.current = m;
-        setView(m, initial.lat, initial.lng, initial.zoom, 0, false);
-        m.addEventListener("select", (e: any) => {
-          const id = e?.annotation?.data?.id;
-          if (id && id !== selectedRef.current) cb.current.onSelect(id);
-        });
-        m.addEventListener("region-change-start", () => cb.current.onMoveStart?.());
+
+        if (!mapListenersAttached.current) {
+          mapListenersAttached.current = true;
+          m.addEventListener("select", (e: any) => {
+            const id = e?.annotation?.data?.id;
+            if (id && id !== selectedRef.current) cb.current.onSelect(id);
+          });
+          m.addEventListener("region-change-start", () => cb.current.onMoveStart?.());
+        }
+
         const queue = pending.current;
         pending.current = [];
         for (const fn of queue) fn(m);
+
+        requestAnimationFrame(() => {
+          if (!cancelled) setMapDisplayed(true);
+        });
       })
       .catch((err) => {
         console.error("mapkit", err);
         if (!cancelled) cb.current.onUnavailable?.();
       });
+
     return () => {
       cancelled = true;
-      map.current?.destroy();
-      map.current = null;
-      annotations.current.clear();
+      const host = mapMountEl;
+      if (host?.parentElement) host.parentElement.removeChild(host);
+      map.current = sharedMap;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -235,11 +362,33 @@ const AppleMap = forwardRef<MapApi, Props>(function AppleMap(
 
   return (
     <div
-      ref={el}
       className={`ch-map ${className}`}
+      style={{ position: "relative", width: "100%", height: "100%" }}
       role="application"
       aria-label="Carte des chantiers"
-    />
+    >
+      {!mapDisplayed && (
+        <div
+          aria-hidden
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 2,
+            background:
+              "linear-gradient(165deg, #1C1C1E 0%, #2A2A2C 48%, #1C1C1E 100%)",
+          }}
+        />
+      )}
+      <div
+        ref={el}
+        style={{
+          width: "100%",
+          height: "100%",
+          opacity: mapDisplayed ? 1 : 0,
+          transition: mapDisplayed ? "opacity 0.35s ease" : undefined,
+        }}
+      />
+    </div>
   );
 });
 

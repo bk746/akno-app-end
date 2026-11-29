@@ -8,7 +8,8 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { ChevronRight, HardHat, Search } from "lucide-react";
+import { Search } from "lucide-react";
+import { ChantierCard } from "../components/ChantierCard";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import ChMap, {
   TILES,
@@ -74,52 +75,97 @@ type ChantierPageProps = {
   headerRef: RefObject<HTMLElement | null>;
 };
 
-function ChantierSheetList({
-  chantiers,
-  onSelect,
-}: {
-  chantiers: Chantier[];
-  onSelect: (c: Chantier) => void;
-}) {
-  const sorted = [...chantiers].sort((a, b) => {
+function sortChantiers(chantiers: Chantier[]) {
+  return [...chantiers].sort((a, b) => {
     const order = { "En cours": 0, "À venir": 1, Terminé: 2 };
     return order[a.status] - order[b.status] || a.title.localeCompare(b.title, "fr");
   });
+}
+
+function ChantierCardCarousel({
+  chantiers,
+  onSelect,
+  onCentered,
+}: {
+  chantiers: Chantier[];
+  onSelect: (c: Chantier) => void;
+  onCentered: (c: Chantier) => void;
+}) {
+  const sorted = sortChantiers(chantiers);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const cardRefs = useRef(new Map<string, HTMLDivElement>());
+  const centeredIdRef = useRef<string | null>(null);
+  const scrollRaf = useRef<number | null>(null);
+
+  const pickCentered = useCallback(() => {
+    const root = scrollRef.current;
+    if (!root) return;
+    const mid = root.scrollLeft + root.clientWidth / 2;
+    let bestId: string | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const c of sorted) {
+      const el = cardRefs.current.get(c.id);
+      if (!el) continue;
+      const cardMid = el.offsetLeft + el.offsetWidth / 2;
+      const dist = Math.abs(cardMid - mid);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestId = c.id;
+      }
+    }
+    if (!bestId || bestId === centeredIdRef.current) return;
+    centeredIdRef.current = bestId;
+    const ch = sorted.find((x) => x.id === bestId);
+    if (ch) onCentered(ch);
+  }, [onCentered, sorted]);
+
+  const onScroll = useCallback(() => {
+    if (scrollRaf.current != null) return;
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = null;
+      pickCentered();
+    });
+  }, [pickCentered]);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => pickCentered());
+    return () => cancelAnimationFrame(id);
+  }, [pickCentered]);
 
   return (
-    <ul className="chantier-ios-list">
-      {sorted.map((c) => {
-        const color = CHANTIER_STATUS_COLOR[c.status];
-        return (
-          <li key={c.id} className="chantier-ios-list__item">
-            <button
-              type="button"
-              className="chantier-ios-list__row"
-              onClick={() => onSelect(c)}
-            >
-              <span
-                className="chantier-ios-list__icon"
-                style={{ background: color }}
-                aria-hidden
-              >
-                <HardHat size={16} strokeWidth={2.2} color="#fff" />
-              </span>
-              <span className="chantier-ios-list__body">
-                <span className="chantier-ios-list__title">{c.title}</span>
-                <span className="chantier-ios-list__client">{c.client}</span>
-              </span>
-              <span className="chantier-ios-list__pct">{c.progress} %</span>
-              <ChevronRight
-                className="chantier-ios-list__chevron"
-                size={20}
-                strokeWidth={2}
-                aria-hidden
-              />
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <div
+      ref={scrollRef}
+      onScroll={onScroll}
+      style={{
+        display: "flex",
+        gap: 12,
+        overflowX: "auto",
+        overflowY: "hidden",
+        scrollSnapType: "x mandatory",
+        WebkitOverflowScrolling: "touch",
+        padding: "4px 7.5vw 12px",
+        margin: "0 -7.5vw",
+        scrollbarWidth: "none",
+      }}
+    >
+      {sorted.map((c) => (
+        <div
+          key={c.id}
+          ref={(node) => {
+            if (node) cardRefs.current.set(c.id, node);
+            else cardRefs.current.delete(c.id);
+          }}
+          style={{
+            flex: "0 0 85vw",
+            width: "85vw",
+            scrollSnapAlign: "center",
+            scrollSnapStop: "always",
+          }}
+        >
+          <ChantierCard chantier={c} onClick={() => onSelect(c)} />
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -171,14 +217,18 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     title.style.textShadow = "0 1px 4px rgba(0,0,0,.45)";
   }, [headerRef]);
 
+  const flyToChantier = useCallback((c: Chantier) => {
+    setSelectedId(c.id);
+    const offsetY = Math.round(window.innerHeight * 0.12);
+    mapRef.current?.flyTo(c.lat, c.lng, { zoom: 15, offsetY });
+  }, []);
+
   const openChantier = useCallback(
     (c: Chantier) => {
-      setSelectedId(c.id);
-      const offsetY = Math.round(window.innerHeight * 0.12);
-      mapRef.current?.flyTo(c.lat, c.lng, { zoom: 15, offsetY });
+      flyToChantier(c);
       openFiche(c.id);
     },
-    [openFiche],
+    [flyToChantier, openFiche],
   );
 
   const onMapSelect = useCallback(
@@ -236,7 +286,11 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
         </div>
       ) : null}
       <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
-        <ChantierSheetList chantiers={chantiers} onSelect={openChantier} />
+        <ChantierCardCarousel
+          chantiers={chantiers}
+          onSelect={openChantier}
+          onCentered={flyToChantier}
+        />
       </AppleSheet>
     </>
   );
