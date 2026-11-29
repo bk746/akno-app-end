@@ -62,6 +62,9 @@ const OVERLAY_OPACITY = 0.4;
 const DISMISS_FRACTION = 0.25;
 const VELOCITY_WINDOW_MS = 80;
 const DISMISS_VELOCITY = 0.6;
+const GESTURE_DECISION_PX = 8;
+
+type GestureMode = "none" | "undecided" | "scroll" | "dismiss";
 
 function readSafeAreaInsetTop(): number {
   const probe = document.createElement("div");
@@ -98,11 +101,12 @@ function findSheetScrollable(
 }
 
 type DragState = {
+  mode: GestureMode;
   active: boolean;
   pointerId: number;
   startY: number;
   startTranslate: number;
-  canDismiss: boolean;
+  scrollTopAtStart: number;
   scrollEl: HTMLElement | null;
   samples: { y: number; t: number }[];
 };
@@ -129,11 +133,12 @@ export function useModalSheetGesture({
   const closingRef = useRef(false);
   const finishedRef = useRef(false);
   const dragRef = useRef<DragState>({
+    mode: "none",
     active: false,
     pointerId: -1,
     startY: 0,
     startTranslate: 0,
-    canDismiss: false,
+    scrollTopAtStart: 0,
     scrollEl: null,
     samples: [],
   });
@@ -392,43 +397,98 @@ export function useModalSheetGesture({
       if (scrollEl && scrollEl.scrollTop > 0) return;
 
       dragRef.current = {
+        mode: "undecided",
         active: false,
         pointerId: e.pointerId,
         startY: e.clientY,
         startTranslate: translateYRef.current,
-        canDismiss: true,
+        scrollTopAtStart: scrollEl?.scrollTop ?? 0,
         scrollEl,
         samples: [{ y: e.clientY, t: performance.now() }],
       };
+    };
 
-      activateDismissDrag(e.pointerId);
+    const resolveUndecidedGesture = (
+      drag: DragState,
+      clientY: number,
+      pointerId: number,
+    ) => {
+      const dy = clientY - drag.startY;
+      if (Math.abs(dy) < GESTURE_DECISION_PX) return;
+
+      if (dy < 0 || drag.scrollTopAtStart > 0) {
+        drag.mode = "scroll";
+        return;
+      }
+
+      if (dy > 0 && drag.scrollTopAtStart <= 0) {
+        drag.mode = "dismiss";
+        activateDismissDrag(pointerId);
+        moveDrag(clientY);
+      }
     };
 
     const onPointerMove = (e: PointerEvent) => {
       const drag = dragRef.current;
-      if (e.pointerId !== drag.pointerId) return;
-      if (!drag.active) return;
-      e.preventDefault();
-      moveDrag(e.clientY);
+      if (e.pointerId !== drag.pointerId || drag.mode === "none") return;
+
+      if (drag.mode === "undecided") {
+        resolveUndecidedGesture(drag, e.clientY, e.pointerId);
+        if (dragRef.current.mode === "dismiss" && dragRef.current.active) {
+          e.preventDefault();
+        }
+        return;
+      }
+
+      if (drag.mode === "scroll") return;
+
+      if (drag.mode === "dismiss" && drag.active) {
+        const dy = e.clientY - drag.startY;
+        if (drag.scrollTopAtStart <= 0 && dy > 0) {
+          e.preventDefault();
+        }
+        moveDrag(e.clientY);
+      }
     };
 
     const onTouchMove = (e: TouchEvent) => {
       const drag = dragRef.current;
-      if (!drag.active) return;
-      e.preventDefault();
+      if (drag.mode !== "dismiss" || !drag.active) return;
+      if (drag.scrollTopAtStart > 0) return;
+
+      const touch = e.touches[0];
+      if (!touch) return;
+      const dy = touch.clientY - drag.startY;
+      if (dy > 0) e.preventDefault();
+    };
+
+    const resetGesture = () => {
+      dragRef.current = {
+        mode: "none",
+        active: false,
+        pointerId: -1,
+        startY: 0,
+        startTranslate: 0,
+        scrollTopAtStart: 0,
+        scrollEl: null,
+        samples: [],
+      };
     };
 
     const onPointerUp = (e: PointerEvent) => {
       const drag = dragRef.current;
       if (e.pointerId !== drag.pointerId) return;
 
-      if (!drag.active) return;
-      try {
-        sheet.releasePointerCapture(e.pointerId);
-      } catch {
-        /* ignore */
+      if (drag.mode === "dismiss" && drag.active) {
+        try {
+          sheet.releasePointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+        endDrag();
       }
-      endDrag();
+
+      resetGesture();
     };
 
     sheet.addEventListener("pointerdown", onPointerDown);
