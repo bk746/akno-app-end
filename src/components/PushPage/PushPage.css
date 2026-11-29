@@ -1,0 +1,86 @@
+.push-page-portal {
+  position: fixed;
+  inset: 0;
+  z-index: 15000;
+  pointer-events: none;
+}
+
+.push-page-portal--active {
+  pointer-events: auto;
+}
+
+.push-page-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.push-page {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #f2f2f7;
+  transform: translate3d(100%, 0, 0);
+  touch-action: pan-y;
+  will-change: transform;
+}
+
+.push-page-nav {
+  flex: none;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.push-page-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0 8px 0 4px;
+  border: none;
+  background: transparent;
+  color: #007aff;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 22px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.push-page-back:focus-visible {
+  outline: 2px solid rgba(0, 122, 255, 0.35);
+  outline-offset: 2px;
+}
+
+.push-page-back svg {
+  display: block;
+  flex: none;
+  width: 12px;
+  height: 20px;
+}
+
+.push-page-large-title {
+  margin: 0;
+  padding: 2px 20px 8px;
+  color: #000;
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: 0.37px;
+  line-height: 41px;
+}
+
+.push-page-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}

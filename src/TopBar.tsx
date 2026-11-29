@@ -1,5 +1,6 @@
 import { forwardRef, useState } from "react";
 import { ModalSheet } from "./components/ModalSheet/ModalSheet";
+import { PushPage } from "./components/PushPage/PushPage";
 import EllipsisIcon from "./assets/icons/ellipsis.svg?react";
 import Person2Icon from "./assets/icons/person.2.svg?react";
 import PlusIcon from "./assets/icons/plus.svg?react";
@@ -7,6 +8,7 @@ import PlusIcon from "./assets/icons/plus.svg?react";
 export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
   const [modalOpen, setModalOpen] = useState(false);
   const [isContactsOpen, setIsContactsOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   return (
     <header ref={ref} className="top-bar">
@@ -37,7 +39,15 @@ export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
             aria-hidden
           />
         </button>
-        <button type="button" className="top-bar__btn" aria-label="Plus">
+        <button
+          type="button"
+          className="top-bar__btn"
+          aria-label="Réglages"
+          onPointerUp={(e) => {
+            e.stopPropagation();
+            if (!isSettingsOpen) setIsSettingsOpen(true);
+          }}
+        >
           <EllipsisIcon
             className="top-bar__icon top-bar__icon--ellipsis"
             aria-hidden
@@ -53,6 +63,11 @@ export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
         open={isContactsOpen}
         onClose={() => setIsContactsOpen(false)}
         title="Contacts"
+      />
+      <PushPage
+        open={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        title="Réglages"
       />
     </header>
   );
