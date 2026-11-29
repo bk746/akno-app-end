@@ -62,8 +62,7 @@ const DISMISS_FRACTION = 0.25;
 const VELOCITY_WINDOW_MS = 80;
 const VELOCITY_PROJECTION_MS = 200;
 const FAST_VELOCITY = 0.8;
-const DISMISS_DRAG_SLOP_PX = 8;
-const MOMENTUM_SETTLE_MS = 120;
+const DISMISS_DRAG_SLOP_PX = 6;
 
 function readSafeAreaInsetTop(): number {
   const probe = document.createElement("div");
@@ -92,12 +91,10 @@ function findSheetScrollable(
   sheet: HTMLElement,
 ): HTMLElement | null {
   let node: HTMLElement | null = target;
-  while (node && sheet.contains(node)) {
+  while (node && node !== sheet) {
     if (isVerticallyScrollable(node)) return node;
     node = node.parentElement;
   }
-  const content = sheet.querySelector<HTMLElement>(".modal-sheet-content");
-  if (content && isVerticallyScrollable(content)) return content;
   return null;
 }
 
@@ -143,9 +140,6 @@ export function useModalSheetGesture({
     scrollEl: null,
     samples: [],
   });
-  const momentumScrollingRef = useRef(false);
-  const momentumTimerRef = useRef(0);
-
   const measureSheetHeight = useCallback(() => {
     const safeTop = readSafeAreaInsetTop();
     sheetHeightRef.current = window.innerHeight - (safeTop + 10);
@@ -311,10 +305,9 @@ export function useModalSheetGesture({
 
     const projected = y + velocity * VELOCITY_PROJECTION_MS;
     const shouldDismiss =
-      drag.canDismiss &&
-      (y >= height * DISMISS_FRACTION ||
-        velocity >= FAST_VELOCITY ||
-        projected >= height * DISMISS_FRACTION);
+      y >= height * DISMISS_FRACTION ||
+      velocity >= FAST_VELOCITY ||
+      projected >= height * DISMISS_FRACTION;
 
     if (shouldDismiss) {
       startClose();
@@ -372,58 +365,19 @@ export function useModalSheetGesture({
       sheet.classList.remove("modal-sheet--opening");
     };
 
-    const markMomentumScroll = () => {
-      momentumScrollingRef.current = true;
-      if (momentumTimerRef.current) {
-        window.clearTimeout(momentumTimerRef.current);
-      }
-      momentumTimerRef.current = window.setTimeout(() => {
-        momentumScrollingRef.current = false;
-        momentumTimerRef.current = 0;
-      }, MOMENTUM_SETTLE_MS);
-    };
-
-    const onScrollCapture = () => {
-      markMomentumScroll();
-    };
-
-    const onScrollEndCapture = () => {
-      momentumScrollingRef.current = false;
-      if (momentumTimerRef.current) {
-        window.clearTimeout(momentumTimerRef.current);
-        momentumTimerRef.current = 0;
-      }
-    };
-
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement;
       if (target.closest(".modal-sheet-close")) return;
-      if (
-        target.closest(
-          "input, textarea, select, button, a, label, .modal-sheet-close",
-        )
-      ) {
-        return;
-      }
-      if (momentumScrollingRef.current) return;
       if (e.pointerId !== dragRef.current.pointerId && dragRef.current.active) {
         return;
       }
 
-      const inChrome = !!target.closest(
-        ".modal-sheet-grabber, .modal-sheet-header",
-      );
-      const scrollEl = inChrome
-        ? null
-        : findSheetScrollable(target, sheet);
-      const atTop = scrollEl ? scrollEl.scrollTop <= 0 : true;
-      const canDismiss = inChrome || atTop;
-
-      if (!canDismiss) return;
+      const scrollEl = findSheetScrollable(target, sheet);
+      if (scrollEl && scrollEl.scrollTop > 0) return;
 
       dragRef.current = {
         active: false,
-        pending: true,
+        pending: !!scrollEl,
         pointerId: e.pointerId,
         startY: e.clientY,
         startTranslate: translateYRef.current,
@@ -431,6 +385,10 @@ export function useModalSheetGesture({
         scrollEl,
         samples: [{ y: e.clientY, t: performance.now() }],
       };
+
+      if (!scrollEl) {
+        activateDismissDrag(e.pointerId);
+      }
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -447,8 +405,9 @@ export function useModalSheetGesture({
           activateDismissDrag(e.pointerId);
           moveDrag(e.clientY);
           e.preventDefault();
-        } else if (dy < -DISMISS_DRAG_SLOP_PX && drag.scrollEl) {
+        } else if (dy < -DISMISS_DRAG_SLOP_PX) {
           drag.pending = false;
+          drag.pointerId = -1;
         }
         return;
       }
@@ -481,8 +440,6 @@ export function useModalSheetGesture({
     sheet.addEventListener("pointermove", onPointerMove, { passive: false });
     sheet.addEventListener("pointerup", onPointerUp);
     sheet.addEventListener("pointercancel", onPointerUp);
-    sheet.addEventListener("scroll", onScrollCapture, true);
-    sheet.addEventListener("scrollend", onScrollEndCapture, true);
     sheet.addEventListener("transitionend", onSheetTransitionEnd);
     window.addEventListener("resize", measureSheetHeight);
 
@@ -491,15 +448,8 @@ export function useModalSheetGesture({
       sheet.removeEventListener("pointermove", onPointerMove);
       sheet.removeEventListener("pointerup", onPointerUp);
       sheet.removeEventListener("pointercancel", onPointerUp);
-      sheet.removeEventListener("scroll", onScrollCapture, true);
-      sheet.removeEventListener("scrollend", onScrollEndCapture, true);
       sheet.removeEventListener("transitionend", onSheetTransitionEnd);
       window.removeEventListener("resize", measureSheetHeight);
-      if (momentumTimerRef.current) {
-        window.clearTimeout(momentumTimerRef.current);
-        momentumTimerRef.current = 0;
-      }
-      momentumScrollingRef.current = false;
       cleanupBackdrop();
     };
   }, [
