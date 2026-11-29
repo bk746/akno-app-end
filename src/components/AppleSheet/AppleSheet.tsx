@@ -1,6 +1,6 @@
-/* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026 (défilement liste mis à jour ce jour). Ne pas modifier sans son accord explicite. */
+/* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026 (en-tête « À rappeler » mis à jour ce jour). Ne pas modifier sans son accord explicite. */
 
-import { useRef, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { useSheetGesture } from "./useSheetGesture";
 import "./AppleSheet.css";
 
@@ -14,7 +14,26 @@ export function AppleSheet({ title, children, headerRef }: AppleSheetProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
   const veilRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const sheetHeaderRef = useRef<HTMLElement>(null);
   const fallbackHeaderRef = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    const sheet = sheetRef.current;
+    const header = sheetHeaderRef.current;
+    if (!sheet || !header) return;
+
+    const syncHeaderHeight = () => {
+      sheet.style.setProperty(
+        "--sheet-header-height",
+        `${header.offsetHeight}px`,
+      );
+    };
+
+    syncHeaderHeight();
+    const observer = new ResizeObserver(syncHeaderHeight);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [title]);
 
   useSheetGesture({
     sheetRef,
@@ -27,7 +46,7 @@ export function AppleSheet({ title, children, headerRef }: AppleSheetProps) {
     <>
       <div ref={veilRef} className="sheet-veil" />
       <div ref={sheetRef} className="sheet">
-        <header className="sheet-header">
+        <header ref={sheetHeaderRef} className="sheet-header">
           <div className="sheet-grabber">
             <div className="sheet-handle" />
           </div>

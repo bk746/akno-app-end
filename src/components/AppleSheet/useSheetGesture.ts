@@ -1,4 +1,4 @@
-/* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026 (défilement liste mis à jour ce jour). Ne pas modifier sans son accord explicite. */
+/* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026 (en-tête « À rappeler » mis à jour ce jour). Ne pas modifier sans son accord explicite. */
 
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 
