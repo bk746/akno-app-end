@@ -1,3 +1,5 @@
+/* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026. Ne pas modifier sans son accord explicite. Réutiliser tel quel, seul le contenu change. */
+
 import { forwardRef, useState } from "react";
 import { ModalSheet } from "./components/ModalSheet/ModalSheet";
 import { PushPage } from "./components/PushPage/PushPage";
