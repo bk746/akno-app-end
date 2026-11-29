@@ -1,0 +1,575 @@
+import { useCallback, useEffect, useRef, type RefObject } from "react";
+
+const SNAP_EASING = "0.45s cubic-bezier(0.32, 0.72, 0, 1)";
+const SNAP_DURATION_MS = 450;
+const SNAP_TRANSITION = `transform ${SNAP_EASING}`;
+const VEIL_TRANSITION = `opacity ${SNAP_EASING}`;
+const BAR_TRANSITION = `opacity ${SNAP_EASING}, transform ${SNAP_EASING}`;
+const VELOCITY_WINDOW_MS = 80;
+const VELOCITY_PROJECTION_MS = 200;
+const GESTURE_SLOP = 6;
+const HIGH_SNAP_TOLERANCE = 2;
+const TOP_OVERSCROLL_MAX = 8;
+const TOP_OVERSCROLL_RESISTANCE = 60;
+
+type GestureMode = "idle" | "pending" | "sheet" | "scroll";
+
+type SnapLimits = {
+  minY: number;
+  midY: number;
+  maxY: number;
+};
+
+type UseSheetGestureArgs = {
+  sheetRef: RefObject<HTMLDivElement | null>;
+  veilRef: RefObject<HTMLDivElement | null>;
+  contentRef: RefObject<HTMLDivElement | null>;
+  topBarRef: RefObject<HTMLElement | null>;
+};
+
+function readSafeAreaInsetTop(): number {
+  const probe = document.createElement("div");
+  probe.style.cssText =
+    "position:fixed;top:0;left:0;padding-top:env(safe-area-inset-top);visibility:hidden;pointer-events:none;";
+  document.body.appendChild(probe);
+  const top = parseFloat(getComputedStyle(probe).paddingTop) || 0;
+  probe.remove();
+  return top;
+}
+
+function withRubberBand(y: number, minY: number, maxY: number): number {
+  if (y > maxY) return maxY + (y - maxY) / 3;
+  if (y < minY) {
+    const pull = minY - y;
+    const offset =
+      TOP_OVERSCROLL_MAX *
+      (1 - 1 / (pull / TOP_OVERSCROLL_RESISTANCE + 1));
+    return minY - offset;
+  }
+  return y;
+}
+
+function computeVeilOpacity(y: number, midY: number, minY: number): number {
+  if (y >= midY) return 0;
+  const span = midY - minY;
+  if (span === 0) return y <= minY ? 0.4 : 0;
+  return 0.4 * ((midY - y) / span);
+}
+
+function isAtHighSnap(y: number, minY: number): boolean {
+  return Math.abs(y - minY) <= HIGH_SNAP_TOLERANCE;
+}
+
+function computeBarProgress(y: number, midY: number, minY: number): number {
+  if (y >= midY) return 0;
+  if (y <= minY) return 1;
+  const span = midY - minY;
+  if (span === 0) return 0;
+  return (midY - y) / span;
+}
+
+function readTranslateYFromTransform(transform: string): number | null {
+  if (!transform || transform === "none") return 0;
+  const match3d = transform.match(/^matrix3d\((.+)\)$/);
+  if (match3d) {
+    const parts = match3d[1].split(",").map((v) => parseFloat(v.trim()));
+    return Number.isFinite(parts[13]) ? parts[13] : null;
+  }
+  const match2d = transform.match(/^matrix\((.+)\)$/);
+  if (match2d) {
+    const parts = match2d[1].split(",").map((v) => parseFloat(v.trim()));
+    return Number.isFinite(parts[5]) ? parts[5] : null;
+  }
+  return null;
+}
+
+function nearestSnapIndex(y: number, positions: [number, number, number]): number {
+  let index = 0;
+  let best = Infinity;
+  positions.forEach((p, i) => {
+    const d = Math.abs(y - p);
+    if (d < best) {
+      best = d;
+      index = i;
+    }
+  });
+  return index;
+}
+
+export function useSheetGesture({
+  sheetRef,
+  veilRef,
+  contentRef,
+  topBarRef,
+}: UseSheetGestureArgs) {
+  const limitsRef = useRef<SnapLimits>({ minY: 0, midY: 0, maxY: 0 });
+  const translateRef = useRef(0);
+  const snapIndexRef = useRef(2);
+  const modeRef = useRef<GestureMode>("idle");
+  const gestureRef = useRef({
+    pointerId: -1,
+    startY: 0,
+    startTranslate: 0,
+    startScrollTop: 0,
+    lastPointerY: 0,
+    fromGrabber: false,
+    samples: [] as { y: number; t: number }[],
+  });
+  const reducedMotionRef = useRef(false);
+  const pendingYRef = useRef<number | null>(null);
+  const rafIdRef = useRef<number | null>(null);
+  const listScrollResetRef = useRef<{
+    timer: ReturnType<typeof setTimeout>;
+    onEnd: (e: TransitionEvent) => void;
+  } | null>(null);
+  const snapTransitionEndRef = useRef<((e: TransitionEvent) => void) | null>(
+    null,
+  );
+
+  const snapPositions = useCallback((): [number, number, number] => {
+    const { minY, midY, maxY } = limitsRef.current;
+    return [minY, midY, maxY];
+  }, []);
+
+  const paintMotionFrame = useCallback(
+    (
+      y: number,
+      transitions: { sheet: string; veil: string; bar: string },
+    ) => {
+      const sheet = sheetRef.current;
+      const veil = veilRef.current;
+      const bar = topBarRef.current;
+      const { midY, minY } = limitsRef.current;
+
+      if (sheet) {
+        sheet.style.transform = `translate3d(0, ${y}px, 0)`;
+        sheet.style.transition = transitions.sheet;
+      }
+      if (veil) {
+        veil.style.opacity = String(computeVeilOpacity(y, midY, minY));
+        veil.style.transition = transitions.veil;
+      }
+      if (bar) {
+        const p = computeBarProgress(y, midY, minY);
+        bar.style.opacity = String(1 - p);
+        bar.style.transform = `translateY(${-8 * p}px) scale(${1 - 0.04 * p})`;
+        bar.style.transition = transitions.bar;
+        bar.style.pointerEvents = p >= 1 ? "none" : "";
+      }
+    },
+    [sheetRef, topBarRef, veilRef],
+  );
+
+  const cancelScheduledFrame = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+    pendingYRef.current = null;
+  }, []);
+
+  const scheduleMotionFrame = useCallback(
+    (y: number) => {
+      pendingYRef.current = y;
+      if (rafIdRef.current !== null) return;
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        const nextY = pendingYRef.current;
+        if (nextY === null) return;
+        pendingYRef.current = null;
+        paintMotionFrame(nextY, {
+          sheet: "none",
+          veil: "none",
+          bar: "none",
+        });
+      });
+    },
+    [paintMotionFrame],
+  );
+
+  const updateContentLock = useCallback(
+    (y: number) => {
+      snapIndexRef.current = nearestSnapIndex(y, snapPositions());
+      contentRef.current?.classList.toggle(
+        "sheet-content--locked",
+        snapIndexRef.current !== 0,
+      );
+    },
+    [contentRef, snapPositions],
+  );
+
+  const setSheetMotionUi = useCallback(
+    (dragging: boolean, animating: boolean) => {
+      const sheet = sheetRef.current;
+      const veil = veilRef.current;
+      if (!sheet) return;
+      sheet.classList.toggle("sheet--dragging", dragging);
+      sheet.classList.toggle("sheet--animating", animating);
+      veil?.classList.toggle("sheet-veil--animating", animating);
+    },
+    [sheetRef, veilRef],
+  );
+
+  const removeSnapTransitionEnd = useCallback(() => {
+    const sheet = sheetRef.current;
+    const handler = snapTransitionEndRef.current;
+    if (sheet && handler) {
+      sheet.removeEventListener("transitionend", handler);
+      snapTransitionEndRef.current = null;
+    }
+  }, [sheetRef]);
+
+  const clearSnapAnimation = useCallback(() => {
+    removeSnapTransitionEnd();
+    setSheetMotionUi(false, false);
+  }, [removeSnapTransitionEnd, setSheetMotionUi]);
+
+  const applyTransform = useCallback(
+    (y: number, animate: boolean) => {
+      translateRef.current = y;
+      const useMotion = animate && !reducedMotionRef.current;
+      paintMotionFrame(y, {
+        sheet: useMotion ? SNAP_TRANSITION : "none",
+        veil: useMotion ? VEIL_TRANSITION : "none",
+        bar: useMotion ? BAR_TRANSITION : "none",
+      });
+      updateContentLock(y);
+
+      if (useMotion) {
+        const sheet = sheetRef.current;
+        if (!sheet) return;
+        removeSnapTransitionEnd();
+        setSheetMotionUi(false, true);
+
+        const onEnd = (e: TransitionEvent) => {
+          if (e.propertyName !== "transform") return;
+          clearSnapAnimation();
+        };
+        snapTransitionEndRef.current = onEnd;
+        sheet.addEventListener("transitionend", onEnd);
+      } else {
+        clearSnapAnimation();
+      }
+    },
+    [
+      clearSnapAnimation,
+      paintMotionFrame,
+      removeSnapTransitionEnd,
+      setSheetMotionUi,
+      sheetRef,
+      updateContentLock,
+    ],
+  );
+
+  const cancelPendingListScrollReset = useCallback(() => {
+    const pending = listScrollResetRef.current;
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    sheetRef.current?.removeEventListener("transitionend", pending.onEnd);
+    listScrollResetRef.current = null;
+  }, [sheetRef]);
+
+  const scheduleListScrollResetAfterLowSnap = useCallback(() => {
+    cancelPendingListScrollReset();
+    const list = contentRef.current;
+    const sheet = sheetRef.current;
+    if (!list) return;
+
+    const run = () => {
+      if (modeRef.current !== "idle") return;
+      list.scrollTo({ top: 0, behavior: "smooth" });
+    };
+
+    const useMotion = !reducedMotionRef.current;
+    if (useMotion && sheet) {
+      let settled = false;
+      const settle = () => {
+        if (settled) return;
+        settled = true;
+        const pending = listScrollResetRef.current;
+        if (pending) {
+          clearTimeout(pending.timer);
+          sheet.removeEventListener("transitionend", pending.onEnd);
+          listScrollResetRef.current = null;
+        }
+        run();
+      };
+      const onEnd = (e: TransitionEvent) => {
+        if (e.propertyName !== "transform") return;
+        settle();
+      };
+      const timer = window.setTimeout(settle, SNAP_DURATION_MS);
+      sheet.addEventListener("transitionend", onEnd);
+      listScrollResetRef.current = { timer, onEnd };
+    } else {
+      requestAnimationFrame(run);
+    }
+  }, [cancelPendingListScrollReset, contentRef, sheetRef]);
+
+  const snapTo = useCallback(
+    (y: number) => {
+      cancelPendingListScrollReset();
+      const { maxY } = limitsRef.current;
+      const toLow = Math.abs(y - maxY) <= HIGH_SNAP_TOLERANCE;
+      applyTransform(y, true);
+      if (toLow) {
+        scheduleListScrollResetAfterLowSnap();
+      }
+    },
+    [
+      applyTransform,
+      cancelPendingListScrollReset,
+      scheduleListScrollResetAfterLowSnap,
+    ],
+  );
+
+  const measureLimits = useCallback(() => {
+    const sheet = sheetRef.current;
+    const root = sheet?.parentElement;
+    if (!root || !sheet) return;
+    const height = root.getBoundingClientRect().height;
+    const lowTop = height * 0.65;
+    const midTop = height * 0.2;
+    const highTop = readSafeAreaInsetTop() + 12;
+    limitsRef.current = {
+      minY: highTop - lowTop,
+      midY: midTop - lowTop,
+      maxY: 0,
+    };
+    if (modeRef.current === "sheet") return;
+    const y = snapPositions()[snapIndexRef.current];
+    translateRef.current = y;
+    paintMotionFrame(y, { sheet: "none", veil: "none", bar: "none" });
+    updateContentLock(y);
+  }, [paintMotionFrame, sheetRef, snapPositions, updateContentLock]);
+
+  const freezeAnimatedPosition = useCallback(() => {
+    const sheet = sheetRef.current;
+    if (!sheet?.classList.contains("sheet--animating")) return;
+    removeSnapTransitionEnd();
+    cancelPendingListScrollReset();
+    const y = readTranslateYFromTransform(getComputedStyle(sheet).transform);
+    if (y !== null) {
+      translateRef.current = y;
+      paintMotionFrame(y, { sheet: "none", veil: "none", bar: "none" });
+      updateContentLock(y);
+    }
+    clearSnapAnimation();
+  }, [
+    cancelPendingListScrollReset,
+    clearSnapAnimation,
+    paintMotionFrame,
+    removeSnapTransitionEnd,
+    sheetRef,
+    updateContentLock,
+  ]);
+
+  const beginSheetMode = useCallback(
+    (e: PointerEvent) => {
+      cancelScheduledFrame();
+      const sheet = sheetRef.current;
+      const veil = veilRef.current;
+      sheet?.classList.remove("sheet--animating");
+      veil?.classList.remove("sheet-veil--animating");
+      setSheetMotionUi(true, false);
+      sheet?.style.setProperty("transition", "none");
+      veil?.style.setProperty("transition", "none");
+      topBarRef.current?.style.setProperty("transition", "none");
+      try {
+        sheet?.setPointerCapture(e.pointerId);
+      } catch {
+        /* capture may fail on some targets */
+      }
+    },
+    [cancelScheduledFrame, setSheetMotionUi, sheetRef, topBarRef, veilRef],
+  );
+
+  const moveSheet = useCallback(
+    (clientY: number) => {
+      const g = gestureRef.current;
+      const dy = clientY - g.startY;
+      const raw = g.startTranslate + dy;
+      const { minY, maxY } = limitsRef.current;
+      const y = withRubberBand(raw, minY, maxY);
+      translateRef.current = y;
+      scheduleMotionFrame(y);
+
+      const now = performance.now();
+      const samples = g.samples.filter((s) => now - s.t < VELOCITY_WINDOW_MS * 2);
+      samples.push({ y: clientY, t: now });
+      g.samples = samples;
+    },
+    [scheduleMotionFrame],
+  );
+
+  const finishSheet = useCallback(() => {
+    cancelScheduledFrame();
+
+    const releaseY = translateRef.current;
+    paintMotionFrame(releaseY, {
+      sheet: "none",
+      veil: "none",
+      bar: "none",
+    });
+    const sheet = sheetRef.current;
+    if (sheet) void sheet.offsetHeight;
+
+    const positions = snapPositions();
+    const now = performance.now();
+    const recent = gestureRef.current.samples.filter(
+      (s) => now - s.t <= VELOCITY_WINDOW_MS,
+    );
+    let velocity = 0;
+    if (recent.length >= 2) {
+      const first = recent[0];
+      const last = recent[recent.length - 1];
+      const dt = last.t - first.t;
+      if (dt > 0) velocity = (last.y - first.y) / dt;
+    }
+
+    const projectedY = translateRef.current + velocity * VELOCITY_PROJECTION_MS;
+    const target = positions[nearestSnapIndex(projectedY, positions)];
+
+    snapTo(target);
+  }, [cancelScheduledFrame, paintMotionFrame, sheetRef, snapPositions, snapTo]);
+
+  useEffect(() => {
+    reducedMotionRef.current = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => {
+      reducedMotionRef.current = mq.matches;
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    measureLimits();
+    window.addEventListener("resize", measureLimits);
+    return () => window.removeEventListener("resize", measureLimits);
+  }, [measureLimits]);
+
+  useEffect(() => {
+    const sheet = sheetRef.current;
+    const content = contentRef.current;
+    if (!sheet || !content) return;
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (modeRef.current !== "idle") return;
+
+      freezeAnimatedPosition();
+
+      modeRef.current = "pending";
+      gestureRef.current = {
+        pointerId: e.pointerId,
+        startY: e.clientY,
+        startTranslate: translateRef.current,
+        startScrollTop: content.scrollTop,
+        lastPointerY: e.clientY,
+        fromGrabber: !content.contains(e.target as Node),
+        samples: [],
+      };
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const mode = modeRef.current;
+      if (mode === "idle") return;
+      if (e.pointerId !== gestureRef.current.pointerId) return;
+
+      const clientY = e.clientY;
+      const g = gestureRef.current;
+      const { minY } = limitsRef.current;
+      const atHigh = isAtHighSnap(translateRef.current, minY);
+
+      if (mode === "pending") {
+        const dy = clientY - g.startY;
+        if (Math.abs(dy) <= GESTURE_SLOP) return;
+
+        const sheetDrag =
+          g.fromGrabber ||
+          !atHigh ||
+          (content.scrollTop <= 0 && dy > 0);
+
+        if (!sheetDrag) {
+          modeRef.current = "scroll";
+          g.lastPointerY = clientY;
+          return;
+        }
+
+        modeRef.current = "sheet";
+        beginSheetMode(e);
+        e.preventDefault();
+        moveSheet(clientY);
+        return;
+      }
+
+      if (mode === "scroll") {
+        const dy = clientY - g.lastPointerY;
+        g.lastPointerY = clientY;
+        if (
+          isAtHighSnap(translateRef.current, minY) &&
+          content.scrollTop <= 0 &&
+          dy > 0
+        ) {
+          modeRef.current = "sheet";
+          g.startY = clientY;
+          g.startTranslate = translateRef.current;
+          g.samples = [{ y: clientY, t: performance.now() }];
+          beginSheetMode(e);
+          e.preventDefault();
+          moveSheet(clientY);
+        }
+        return;
+      }
+
+      if (mode === "sheet") {
+        e.preventDefault();
+        g.lastPointerY = clientY;
+        moveSheet(clientY);
+      }
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerId !== gestureRef.current.pointerId) return;
+
+      const wasSheet = modeRef.current === "sheet";
+      if (wasSheet) {
+        try {
+          sheet.releasePointerCapture(e.pointerId);
+        } catch {
+          /* already released */
+        }
+        finishSheet();
+      }
+
+      modeRef.current = "idle";
+    };
+
+    sheet.addEventListener("pointerdown", onPointerDown);
+    sheet.addEventListener("pointermove", onPointerMove);
+    sheet.addEventListener("pointerup", onPointerUp);
+    sheet.addEventListener("pointercancel", onPointerUp);
+
+    return () => {
+      cancelScheduledFrame();
+      cancelPendingListScrollReset();
+      removeSnapTransitionEnd();
+      sheet.removeEventListener("pointerdown", onPointerDown);
+      sheet.removeEventListener("pointermove", onPointerMove);
+      sheet.removeEventListener("pointerup", onPointerUp);
+      sheet.removeEventListener("pointercancel", onPointerUp);
+    };
+  }, [
+    beginSheetMode,
+    cancelPendingListScrollReset,
+    cancelScheduledFrame,
+    contentRef,
+    finishSheet,
+    freezeAnimatedPosition,
+    moveSheet,
+    removeSnapTransitionEnd,
+    sheetRef,
+  ]);
+}
