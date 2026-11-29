@@ -71,10 +71,28 @@ function groupByLetter(
   return letters.map((letter) => ({ letter, items: map.get(letter)! }));
 }
 
+function measureModalSheetHeader(scrollEl: HTMLElement): number {
+  const sheet = scrollEl.closest(".modal-sheet");
+  if (!sheet) return 88;
+  const floated = sheet.querySelector<HTMLElement>(".modal-sheet-header-float");
+  if (floated) {
+    return floated.getBoundingClientRect().height;
+  }
+  const grabber = sheet.querySelector<HTMLElement>(".modal-sheet-grabber");
+  const header = sheet.querySelector<HTMLElement>(".modal-sheet-header");
+  if (grabber && header) {
+    const top = grabber.getBoundingClientRect().top;
+    const bottom = header.getBoundingClientRect().bottom;
+    return bottom - top;
+  }
+  return 88;
+}
+
 export function ContactsList() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const indexRef = useRef<HTMLDivElement>(null);
   const indexLetterRef = useRef<string | null>(null);
+  const [headerHeight, setHeaderHeight] = useState(88);
   const [query, setQuery] = useState("");
   const [clientOpen, setClientOpen] = useState(false);
   const [selectedName, setSelectedName] = useState<string | null>(null);
@@ -90,8 +108,39 @@ export function ContactsList() {
   const sections = useMemo(() => groupByLetter(filtered), [filtered]);
 
   useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollTop = 0;
+    const scrollEl = scrollRef.current;
+    if (!scrollEl) return;
+
+    const syncHeader = (resetScroll: boolean) => {
+      const height = measureModalSheetHeader(scrollEl);
+      setHeaderHeight(height);
+      if (resetScroll) {
+        requestAnimationFrame(() => {
+          scrollEl.scrollTop = 0;
+        });
+      }
+    };
+
+    syncHeader(true);
+    const afterOpen = window.setTimeout(() => syncHeader(true), 550);
+
+    const sheet = scrollEl.closest(".modal-sheet");
+    const observeTarget =
+      sheet?.querySelector<HTMLElement>(".modal-sheet-header-float") ??
+      sheet?.querySelector<HTMLElement>(".modal-sheet-grabber") ??
+      sheet;
+
+    const resizeObserver = new ResizeObserver(() => syncHeader(false));
+    if (observeTarget) resizeObserver.observe(observeTarget);
+
+    const onWindowResize = () => syncHeader(false);
+    window.addEventListener("resize", onWindowResize);
+
+    return () => {
+      window.clearTimeout(afterOpen);
+      resizeObserver.disconnect();
+      window.removeEventListener("resize", onWindowResize);
+    };
   }, []);
 
   const scrollToLetter = (letter: string) => {
@@ -145,9 +194,21 @@ export function ContactsList() {
   };
 
   return (
-    <div className="contacts-list">
+    <div
+      className="contacts-list"
+      style={
+        {
+          "--contacts-sheet-header-height": `${headerHeight}px`,
+        } as React.CSSProperties
+      }
+    >
       <div className="contacts-list__main">
         <div ref={scrollRef} className="contacts-list__scroll">
+          <div
+            className="contacts-list__scroll-spacer"
+            style={{ height: headerHeight }}
+            aria-hidden
+          />
           {sections.map(({ letter, items }) => (
             <section
               key={letter}

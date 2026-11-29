@@ -23,11 +23,17 @@
   flex: 1;
   min-height: 0;
   box-sizing: border-box;
+  height: auto;
+  margin-top: 0;
+  padding: 0 28px 8px 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  height: calc(100% + var(--contacts-sheet-header-height));
-  margin-top: calc(-1 * var(--contacts-sheet-header-height));
-  padding: var(--contacts-sheet-header-height) 28px 8px 0;
+}
+
+.contacts-list__scroll-spacer {
+  flex: none;
+  width: 100%;
+  pointer-events: none;
 }
 
 .contacts-list__section-title {
