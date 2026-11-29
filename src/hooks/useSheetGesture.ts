@@ -56,10 +56,6 @@ function computeVeilOpacity(y: number, midY: number, minY: number): number {
   return 0.4 * ((midY - y) / span);
 }
 
-function isAtHighSnap(y: number, minY: number): boolean {
-  return Math.abs(y - minY) <= HIGH_SNAP_TOLERANCE;
-}
-
 function computeBarProgress(y: number, midY: number, minY: number): number {
   if (y >= midY) return 0;
   if (y <= minY) return 1;
@@ -105,6 +101,7 @@ export function useSheetGesture({
   const limitsRef = useRef<SnapLimits>({ minY: 0, midY: 0, maxY: 0 });
   const translateRef = useRef(0);
   const snapIndexRef = useRef(2);
+  const snapTargetIndexRef = useRef(2);
   const modeRef = useRef<GestureMode>("idle");
   const gestureRef = useRef({
     pointerId: -1,
@@ -187,15 +184,25 @@ export function useSheetGesture({
     [paintMotionFrame],
   );
 
-  const updateContentLock = useCallback(
+  const applyContentLock = useCallback(() => {
+    contentRef.current?.classList.toggle(
+      "sheet-content--locked",
+      snapTargetIndexRef.current !== 0,
+    );
+  }, [contentRef]);
+
+  const setSnapTarget = useCallback(
     (y: number) => {
-      snapIndexRef.current = nearestSnapIndex(y, snapPositions());
-      contentRef.current?.classList.toggle(
-        "sheet-content--locked",
-        snapIndexRef.current !== 0,
-      );
+      snapTargetIndexRef.current = nearestSnapIndex(y, snapPositions());
+      snapIndexRef.current = snapTargetIndexRef.current;
+      applyContentLock();
     },
-    [contentRef, snapPositions],
+    [applyContentLock, snapPositions],
+  );
+
+  const isHighSnapTarget = useCallback(
+    () => snapTargetIndexRef.current === 0,
+    [],
   );
 
   const setSheetMotionUi = useCallback(
@@ -233,7 +240,7 @@ export function useSheetGesture({
         veil: useMotion ? VEIL_TRANSITION : "none",
         bar: useMotion ? BAR_TRANSITION : "none",
       });
-      updateContentLock(y);
+      setSnapTarget(y);
 
       if (useMotion) {
         const sheet = sheetRef.current;
@@ -257,7 +264,7 @@ export function useSheetGesture({
       removeSnapTransitionEnd,
       setSheetMotionUi,
       sheetRef,
-      updateContentLock,
+      setSnapTarget,
     ],
   );
 
@@ -339,9 +346,9 @@ export function useSheetGesture({
     if (modeRef.current === "sheet") return;
     const y = snapPositions()[snapIndexRef.current];
     translateRef.current = y;
+    setSnapTarget(y);
     paintMotionFrame(y, { sheet: "none", veil: "none", bar: "none" });
-    updateContentLock(y);
-  }, [paintMotionFrame, sheetRef, snapPositions, updateContentLock]);
+  }, [paintMotionFrame, setSnapTarget, sheetRef, snapPositions]);
 
   const freezeAnimatedPosition = useCallback(() => {
     const sheet = sheetRef.current;
@@ -352,7 +359,7 @@ export function useSheetGesture({
     if (y !== null) {
       translateRef.current = y;
       paintMotionFrame(y, { sheet: "none", veil: "none", bar: "none" });
-      updateContentLock(y);
+      setSnapTarget(y);
     }
     clearSnapAnimation();
   }, [
@@ -360,8 +367,8 @@ export function useSheetGesture({
     clearSnapAnimation,
     paintMotionFrame,
     removeSnapTransitionEnd,
+    setSnapTarget,
     sheetRef,
-    updateContentLock,
   ]);
 
   const beginSheetMode = useCallback(
@@ -456,12 +463,21 @@ export function useSheetGesture({
     const content = contentRef.current;
     if (!sheet || !content) return;
 
-    const onPointerDown = (e: PointerEvent) => {
-      if (modeRef.current !== "idle") return;
+    const resetOngoingGesture = () => {
+      const mode = modeRef.current;
+      if (mode === "sheet") {
+        cancelScheduledFrame();
+        try {
+          sheet.releasePointerCapture(gestureRef.current.pointerId);
+        } catch {
+          /* already released */
+        }
+        sheet.classList.remove("sheet--dragging");
+      }
+      modeRef.current = "idle";
+    };
 
-      freezeAnimatedPosition();
-
-      modeRef.current = "pending";
+    const startGestureTracking = (e: PointerEvent) => {
       gestureRef.current = {
         pointerId: e.pointerId,
         startY: e.clientY,
@@ -473,6 +489,28 @@ export function useSheetGesture({
       };
     };
 
+    const onPointerDown = (e: PointerEvent) => {
+      if (modeRef.current !== "idle") {
+        resetOngoingGesture();
+      }
+
+      const animatingToHigh =
+        sheet.classList.contains("sheet--animating") &&
+        snapTargetIndexRef.current === 0;
+      const startScrollWhileAnimatingToHigh =
+        animatingToHigh && content.contains(e.target as Node);
+
+      if (startScrollWhileAnimatingToHigh) {
+        modeRef.current = "scroll";
+        startGestureTracking(e);
+        return;
+      }
+
+      freezeAnimatedPosition();
+      modeRef.current = "pending";
+      startGestureTracking(e);
+    };
+
     const onPointerMove = (e: PointerEvent) => {
       const mode = modeRef.current;
       if (mode === "idle") return;
@@ -480,8 +518,7 @@ export function useSheetGesture({
 
       const clientY = e.clientY;
       const g = gestureRef.current;
-      const { minY } = limitsRef.current;
-      const atHigh = isAtHighSnap(translateRef.current, minY);
+      const highSnapTarget = isHighSnapTarget();
 
       if (mode === "pending") {
         const dy = clientY - g.startY;
@@ -489,8 +526,8 @@ export function useSheetGesture({
 
         const sheetDrag =
           g.fromGrabber ||
-          !atHigh ||
-          (content.scrollTop <= 0 && dy > 0);
+          !highSnapTarget ||
+          (content.scrollTop <= 1 && dy > 0);
 
         if (!sheetDrag) {
           modeRef.current = "scroll";
@@ -509,8 +546,8 @@ export function useSheetGesture({
         const dy = clientY - g.lastPointerY;
         g.lastPointerY = clientY;
         if (
-          isAtHighSnap(translateRef.current, minY) &&
-          content.scrollTop <= 0 &&
+          highSnapTarget &&
+          content.scrollTop <= 1 &&
           dy > 0
         ) {
           modeRef.current = "sheet";
@@ -547,10 +584,30 @@ export function useSheetGesture({
       modeRef.current = "idle";
     };
 
+    const onPointerCancel = (e: PointerEvent) => {
+      if (e.pointerId !== gestureRef.current.pointerId) return;
+
+      const mode = modeRef.current;
+      if (mode === "pending" || mode === "scroll") {
+        modeRef.current = "idle";
+        return;
+      }
+
+      if (mode === "sheet") {
+        try {
+          sheet.releasePointerCapture(e.pointerId);
+        } catch {
+          /* already released */
+        }
+        finishSheet();
+        modeRef.current = "idle";
+      }
+    };
+
     sheet.addEventListener("pointerdown", onPointerDown);
     sheet.addEventListener("pointermove", onPointerMove);
     sheet.addEventListener("pointerup", onPointerUp);
-    sheet.addEventListener("pointercancel", onPointerUp);
+    sheet.addEventListener("pointercancel", onPointerCancel);
 
     return () => {
       cancelScheduledFrame();
@@ -559,7 +616,7 @@ export function useSheetGesture({
       sheet.removeEventListener("pointerdown", onPointerDown);
       sheet.removeEventListener("pointermove", onPointerMove);
       sheet.removeEventListener("pointerup", onPointerUp);
-      sheet.removeEventListener("pointercancel", onPointerUp);
+      sheet.removeEventListener("pointercancel", onPointerCancel);
     };
   }, [
     beginSheetMode,
@@ -568,6 +625,7 @@ export function useSheetGesture({
     contentRef,
     finishSheet,
     freezeAnimatedPosition,
+    isHighSnapTarget,
     moveSheet,
     removeSnapTransitionEnd,
     sheetRef,
