@@ -1,6 +1,6 @@
 .agenda-week {
   box-sizing: border-box;
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+  padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
 }
 
 .agenda-week__header {

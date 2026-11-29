@@ -1,6 +1,6 @@
 .agenda-month {
   box-sizing: border-box;
-  padding: 0 20px calc(env(safe-area-inset-bottom, 0px) + 24px);
+  padding: 0 20px calc(110px + env(safe-area-inset-bottom, 0px));
 }
 
 .agenda-month__nav {
