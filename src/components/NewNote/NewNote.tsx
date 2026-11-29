@@ -37,7 +37,7 @@ export function NewNote({ onClose }: NewNoteProps) {
     el.style.height = `${el.scrollHeight}px`;
   };
 
-  const handleOk = () => {
+  const handleSave = () => {
     if (!canSave) return;
     const note: NewNoteDraft = {
       clientName: clientName.trim(),
@@ -52,95 +52,67 @@ export function NewNote({ onClose }: NewNoteProps) {
 
   return (
     <div className="new-note">
-      <div className="new-note__nav">
-        <button type="button" className="new-note__nav-btn" onClick={onClose}>
-          Annuler
-        </button>
-        <h2 className="new-note__nav-title">Nouvelle note</h2>
-        <button
-          type="button"
-          className="new-note__nav-btn new-note__nav-btn--ok"
-          disabled={!canSave}
-          onClick={handleOk}
-        >
-          OK
-        </button>
-      </div>
+      <h1 className="new-note__title">Nouvelle note</h1>
 
       <div className="new-note__scroll">
-        <div className="new-note__group">
-          <label className="new-note__field">
-            <span className="new-note__field-label">Nom du client</span>
-            <input
-              ref={nameRef}
-              type="text"
-              className="new-note__input"
-              value={clientName}
-              onChange={(e) => setClientName(e.target.value)}
-              placeholder="Ex. Isabelle Roche"
-              autoComplete="off"
-            />
-          </label>
-          <div className="new-note__separator" />
-          <label className="new-note__field">
-            <span className="new-note__field-label">Objet</span>
-            <input
-              type="text"
-              className="new-note__input"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              placeholder="Ex. Panne électrique"
-              autoComplete="off"
-            />
-          </label>
-        </div>
+        <input
+          ref={nameRef}
+          type="text"
+          className="new-note__name"
+          value={clientName}
+          onChange={(e) => setClientName(e.target.value)}
+          placeholder="Nom du client"
+          autoComplete="off"
+        />
+        <input
+          type="text"
+          className="new-note__subject"
+          value={subject}
+          onChange={(e) => setSubject(e.target.value)}
+          placeholder="Objet"
+          autoComplete="off"
+        />
+        <textarea
+          ref={descriptionRef}
+          className="new-note__description"
+          value={description}
+          onChange={(e) => {
+            setDescription(e.target.value);
+            growDescription();
+          }}
+          placeholder="Ajoute une description…"
+          rows={2}
+        />
 
-        <div className="new-note__group">
-          <label className="new-note__field new-note__field--stacked">
-            <span className="new-note__field-label">Description</span>
-            <textarea
-              ref={descriptionRef}
-              className="new-note__textarea"
-              value={description}
-              onChange={(e) => {
-                setDescription(e.target.value);
-                growDescription();
-              }}
-              placeholder="Détails de la demande…"
-              rows={3}
-            />
-          </label>
+        <div className="new-note__pills">
+          <button
+            type="button"
+            className={`new-note__pill${urgent ? " new-note__pill--urgent-on" : ""}`}
+            aria-pressed={urgent}
+            onClick={() => setUrgent((v) => !v)}
+          >
+            Urgent
+          </button>
+          <button
+            type="button"
+            className={`new-note__pill${toRecall ? " new-note__pill--recall-on" : ""}`}
+            aria-pressed={toRecall}
+            onClick={() => setToRecall((v) => !v)}
+          >
+            À rappeler
+          </button>
         </div>
+      </div>
 
-        <div className="new-note__group">
-          <label className="new-note__toggle-row">
-            <span className="new-note__toggle-label">Urgent</span>
-            <span className="new-note__switch-wrap">
-              <input
-                type="checkbox"
-                className="new-note__switch new-note__switch--urgent"
-                checked={urgent}
-                onChange={(e) => setUrgent(e.target.checked)}
-                role="switch"
-                aria-checked={urgent}
-              />
-            </span>
-          </label>
-          <div className="new-note__separator" />
-          <label className="new-note__toggle-row">
-            <span className="new-note__toggle-label">À rappeler</span>
-            <span className="new-note__switch-wrap">
-              <input
-                type="checkbox"
-                className="new-note__switch new-note__switch--recall"
-                checked={toRecall}
-                onChange={(e) => setToRecall(e.target.checked)}
-                role="switch"
-                aria-checked={toRecall}
-              />
-            </span>
-          </label>
-        </div>
+      <div className="new-note__footer">
+        <button
+          type="button"
+          className="new-note__save"
+          disabled={!canSave}
+          onClick={handleSave}
+        >
+          Enregistrer
+        </button>
       </div>
     </div>
   );
