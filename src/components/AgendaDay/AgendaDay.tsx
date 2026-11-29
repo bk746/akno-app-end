@@ -1,14 +1,7 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { MapPin } from "lucide-react";
 import "./AgendaDay.css";
 
-const HOUR_HEIGHT = 60;
 const DOW_LETTERS = ["L", "M", "M", "J", "V", "S", "D"] as const;
 const DAY_NAMES = [
   "Dimanche",
@@ -19,23 +12,102 @@ const DAY_NAMES = [
   "Vendredi",
   "Samedi",
 ] as const;
-const MONTHS_SHORT = [
-  "janv.",
-  "févr.",
+const MONTHS_FULL = [
+  "janvier",
+  "février",
   "mars",
-  "avr.",
+  "avril",
   "mai",
   "juin",
-  "juil.",
+  "juillet",
   "août",
-  "sept.",
-  "oct.",
-  "nov.",
-  "déc.",
+  "septembre",
+  "octobre",
+  "novembre",
+  "décembre",
 ] as const;
 
 const SWIPE_WEEK_PX = 48;
 const SWIPE_SLOP_PX = 10;
+
+/** Données de démo — à retirer quand l’API sera branchée. */
+type AppointmentType = "devis" | "chantier" | "depannage";
+
+type DemoAppointment = {
+  id: string;
+  date: string;
+  start: string;
+  end: string;
+  client: string;
+  address: string;
+  type: AppointmentType;
+};
+
+type DemoTask = {
+  id: string;
+  date: string;
+  text: string;
+};
+
+const DEMO_APPOINTMENTS: DemoAppointment[] = [
+  {
+    id: "rdv-1",
+    date: "2026-11-29",
+    start: "09:00",
+    end: "10:30",
+    client: "Isabelle Roche",
+    address: "12 rue des Lilas, Lyon",
+    type: "devis",
+  },
+  {
+    id: "rdv-2",
+    date: "2026-11-29",
+    start: "14:00",
+    end: "16:00",
+    client: "Julien Morel",
+    address: "8 avenue Jean Jaurès, Villeurbanne",
+    type: "chantier",
+  },
+  {
+    id: "rdv-3",
+    date: "2026-11-29",
+    start: "17:00",
+    end: "18:00",
+    client: "Karim Haddad",
+    address: "3 impasse du Moulin, Caluire",
+    type: "depannage",
+  },
+];
+
+const DEMO_TASKS: DemoTask[] = [
+  {
+    id: "task-1",
+    date: "2026-11-29",
+    text: "Rappeler Mme Fontaine pour confirmer le créneau",
+  },
+  {
+    id: "task-2",
+    date: "2026-11-29",
+    text: "Préparer le devis salle de bain — Morel",
+  },
+  {
+    id: "task-3",
+    date: "2026-11-29",
+    text: "Commander pièces chauffe-eau Haddad",
+  },
+];
+
+const TYPE_COLOR: Record<AppointmentType, string> = {
+  devis: "#007AFF",
+  chantier: "#FF9500",
+  depannage: "#FF3B30",
+};
+
+const TYPE_LABEL: Record<AppointmentType, string> = {
+  devis: "Devis",
+  chantier: "Chantier",
+  depannage: "Dépannage",
+};
 
 function startOfWeekMonday(anchor: Date, weekOffset: number): Date {
   const d = new Date(anchor);
@@ -62,22 +134,35 @@ function isSameDay(a: Date, b: Date): boolean {
   );
 }
 
-function formatFullDate(date: Date): string {
+function dateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatTitleDate(date: Date): string {
   const name = DAY_NAMES[date.getDay()];
   const day = date.getDate();
-  const month = MONTHS_SHORT[date.getMonth()];
-  const year = date.getFullYear();
-  return `${name} - ${day} ${month} ${year}`;
+  const month = MONTHS_FULL[date.getMonth()];
+  return `${name} ${day} ${month}`;
 }
 
-function formatClock(date: Date): string {
-  const h = String(date.getHours()).padStart(2, "0");
-  const m = String(date.getMinutes()).padStart(2, "0");
-  return `${h}:${m}`;
+function parseMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
 }
 
-function minutesSinceMidnight(date: Date): number {
-  return date.getHours() * 60 + date.getMinutes();
+function isAppointmentInProgress(
+  start: string,
+  end: string,
+  selected: Date,
+  today: Date,
+  now: Date,
+): boolean {
+  if (!isSameDay(selected, today)) return false;
+  const cur = now.getHours() * 60 + now.getMinutes();
+  return cur >= parseMinutes(start) && cur < parseMinutes(end);
 }
 
 export type AgendaDayProps = {
@@ -93,15 +178,13 @@ export function AgendaDay({
   weekOffset,
   onWeekOffsetChange,
 }: AgendaDayProps) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const headerRef = useRef<HTMLDivElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
   const today = useMemo(() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
     return d;
   }, []);
   const [now, setNow] = useState(() => new Date());
+  const [doneTasks, setDoneTasks] = useState<Set<string>>(() => new Set());
 
   const weekStart = useMemo(
     () => startOfWeekMonday(today, weekOffset),
@@ -113,44 +196,15 @@ export function AgendaDay({
     [weekStart],
   );
 
-  const selectedIsToday = isSameDay(selected, today);
+  const key = dateKey(selected);
+  const appointments = DEMO_APPOINTMENTS.filter((a) => a.date === key);
+  const tasks = DEMO_TASKS.filter((t) => t.date === key);
 
   useEffect(() => {
     const tick = () => setNow(new Date());
     const id = window.setInterval(tick, 60_000);
     return () => window.clearInterval(id);
   }, []);
-
-  const syncScrollLayout = useCallback(() => {
-    const root = rootRef.current;
-    const header = headerRef.current;
-    const scrollEl = scrollRef.current;
-    if (!root || !scrollEl) return;
-
-    const sheetContent = root.closest(".sheet-content") as HTMLElement | null;
-    if (sheetContent) {
-      const available =
-        sheetContent.clientHeight - (header?.offsetHeight ?? 0) - 8;
-      scrollEl.style.maxHeight = `${Math.max(180, available)}px`;
-    }
-
-    if (!selectedIsToday) return;
-
-    const minutes = minutesSinceMidnight(now);
-    const yInGrid = (minutes / 60) * HOUR_HEIGHT;
-    scrollEl.scrollTop = Math.max(0, yInGrid - scrollEl.clientHeight / 3);
-  }, [now, selectedIsToday]);
-
-  useLayoutEffect(() => {
-    syncScrollLayout();
-  }, [syncScrollLayout]);
-
-  useLayoutEffect(() => {
-    window.addEventListener("resize", syncScrollLayout);
-    return () => window.removeEventListener("resize", syncScrollLayout);
-  }, [syncScrollLayout]);
-
-  const nowTopPx = (minutesSinceMidnight(now) / 60) * HOUR_HEIGHT;
 
   const weekSwipeRef = useRef({
     pointerId: -1,
@@ -202,9 +256,18 @@ export function AgendaDay({
     onSelectedChange(date);
   };
 
+  const toggleTask = (id: string) => {
+    setDoneTasks((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
   return (
-    <div ref={rootRef} className="agenda-day">
-      <div ref={headerRef} className="agenda-day__header">
+    <div className="agenda-day">
+      <div className="agenda-day__header">
         <div
           className="agenda-day__week"
           onPointerDown={onWeekPointerDown}
@@ -243,28 +306,115 @@ export function AgendaDay({
             );
           })}
         </div>
-        <hr className="agenda-day__rule" />
-        <p className="agenda-day__date">{formatFullDate(selected)}</p>
       </div>
 
-      <div ref={scrollRef} className="agenda-day__scroll">
-        <div className="agenda-day__grid">
-          {selectedIsToday && (
-            <div className="agenda-day__now" style={{ top: nowTopPx }}>
-              <span className="agenda-day__now-pill">{formatClock(now)}</span>
-              <div className="agenda-day__now-line" />
-            </div>
-          )}
-          {Array.from({ length: 24 }, (_, hour) => (
-            <div key={hour} className="agenda-day__hour">
-              <span className="agenda-day__hour-label">
-                {String(hour).padStart(2, "0")}:00
-              </span>
-              <div className="agenda-day__hour-line" />
-            </div>
-          ))}
-        </div>
-      </div>
+      <h2 className="agenda-day__title">{formatTitleDate(selected)}</h2>
+
+      <section className="agenda-day__section" aria-labelledby="agenda-rdv-title">
+        <h3 id="agenda-rdv-title" className="agenda-day__section-title">
+          Rendez-vous
+        </h3>
+        {appointments.length === 0 ? (
+          <p className="agenda-day__empty">Aucun rendez-vous</p>
+        ) : (
+          <ul className="agenda-day__cards">
+            {appointments.map((rdv) => {
+              const color = TYPE_COLOR[rdv.type];
+              const inProgress = isAppointmentInProgress(
+                rdv.start,
+                rdv.end,
+                selected,
+                today,
+                now,
+              );
+              return (
+                <li
+                  key={rdv.id}
+                  className={`agenda-day__card${inProgress ? " agenda-day__card--live" : ""}`}
+                  style={
+                    inProgress
+                      ? ({ "--rdv-accent": color } as React.CSSProperties)
+                      : undefined
+                  }
+                >
+                  <span
+                    className="agenda-day__card-bar"
+                    style={{ background: color }}
+                    aria-hidden
+                  />
+                  <div className="agenda-day__card-body">
+                    <div className="agenda-day__card-top">
+                      <p className="agenda-day__card-time">
+                        {rdv.start} – {rdv.end}
+                      </p>
+                      {inProgress && (
+                        <span
+                          className="agenda-day__live-badge"
+                          style={{ color, borderColor: color }}
+                        >
+                          En cours
+                        </span>
+                      )}
+                    </div>
+                    <p className="agenda-day__card-client">{rdv.client}</p>
+                    <p className="agenda-day__card-address">
+                      <MapPin
+                        className="agenda-day__card-pin"
+                        size={14}
+                        strokeWidth={2}
+                        aria-hidden
+                      />
+                      {rdv.address}
+                    </p>
+                    <span
+                      className="agenda-day__type-pill"
+                      style={{
+                        color,
+                        background: `color-mix(in srgb, ${color} 14%, transparent)`,
+                      }}
+                    >
+                      {TYPE_LABEL[rdv.type]}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section className="agenda-day__section" aria-labelledby="agenda-tasks-title">
+        <h3 id="agenda-tasks-title" className="agenda-day__section-title">
+          Tâches
+        </h3>
+        {tasks.length === 0 ? (
+          <p className="agenda-day__empty">Aucune tâche</p>
+        ) : (
+          <ul className="agenda-day__tasks">
+            {tasks.map((task) => {
+              const done = doneTasks.has(task.id);
+              return (
+                <li key={task.id} className="agenda-day__task">
+                  <button
+                    type="button"
+                    className={`agenda-day__task-check${done ? " agenda-day__task-check--done" : ""}`}
+                    aria-label={
+                      done ? "Marquer comme non faite" : "Marquer comme faite"
+                    }
+                    aria-pressed={done}
+                    onClick={() => toggleTask(task.id)}
+                  />
+                  <span
+                    className={`agenda-day__task-text${done ? " agenda-day__task-text--done" : ""}`}
+                  >
+                    {task.text}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
