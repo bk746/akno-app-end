@@ -1,4 +1,4 @@
-/* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026. Ne pas modifier sans son accord explicite. */
+/* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026 (défilement liste mis à jour ce jour). Ne pas modifier sans son accord explicite. */
 
 import { useRef, type ReactNode, type RefObject } from "react";
 import { useSheetGesture } from "./useSheetGesture";
@@ -27,10 +27,12 @@ export function AppleSheet({ title, children, headerRef }: AppleSheetProps) {
     <>
       <div ref={veilRef} className="sheet-veil" />
       <div ref={sheetRef} className="sheet">
-        <div className="sheet-grabber">
-          <div className="sheet-handle" />
+        <header className="sheet-header">
+          <div className="sheet-grabber">
+            <div className="sheet-handle" />
+          </div>
           <h2 className="recall-title">{title}</h2>
-        </div>
+        </header>
         <div
           ref={contentRef}
           className="sheet-content sheet-content--locked"

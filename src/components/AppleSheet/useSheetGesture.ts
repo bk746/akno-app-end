@@ -1,4 +1,4 @@
-/* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026. Ne pas modifier sans son accord explicite. */
+/* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026 (défilement liste mis à jour ce jour). Ne pas modifier sans son accord explicite. */
 
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 
@@ -124,6 +124,7 @@ export function useSheetGesture({
   const snapTransitionEndRef = useRef<((e: TransitionEvent) => void) | null>(
     null,
   );
+  const listAtTopRef = useRef(true);
 
   const snapPositions = useCallback((): [number, number, number] => {
     const { minY, midY, maxY } = limitsRef.current;
@@ -529,7 +530,7 @@ export function useSheetGesture({
         const sheetDrag =
           g.fromGrabber ||
           !highSnapTarget ||
-          (content.scrollTop <= 1 && dy > 0);
+          (listAtTopRef.current && dy > 0);
 
         if (!sheetDrag) {
           modeRef.current = "scroll";
@@ -545,13 +546,11 @@ export function useSheetGesture({
       }
 
       if (mode === "scroll") {
+        if (!highSnapTarget || !listAtTopRef.current) return;
+
         const dy = clientY - g.lastPointerY;
         g.lastPointerY = clientY;
-        if (
-          highSnapTarget &&
-          content.scrollTop <= 1 &&
-          dy > 0
-        ) {
+        if (dy > 0) {
           modeRef.current = "sheet";
           g.startY = clientY;
           g.startTranslate = translateRef.current;
@@ -606,10 +605,20 @@ export function useSheetGesture({
       }
     };
 
-    sheet.addEventListener("pointerdown", onPointerDown);
-    sheet.addEventListener("pointermove", onPointerMove);
-    sheet.addEventListener("pointerup", onPointerUp);
-    sheet.addEventListener("pointercancel", onPointerCancel);
+    const headerEl = sheet.querySelector<HTMLElement>(".sheet-header");
+
+    const onListScroll = () => {
+      const atTop = content.scrollTop <= 1;
+      listAtTopRef.current = atTop;
+      headerEl?.classList.toggle("sheet-header--elevated", !atTop);
+    };
+
+    sheet.addEventListener("pointerdown", onPointerDown, { passive: true });
+    sheet.addEventListener("pointermove", onPointerMove, { passive: false });
+    sheet.addEventListener("pointerup", onPointerUp, { passive: true });
+    sheet.addEventListener("pointercancel", onPointerCancel, { passive: true });
+    content.addEventListener("scroll", onListScroll, { passive: true });
+    onListScroll();
 
     return () => {
       cancelScheduledFrame();
@@ -619,6 +628,8 @@ export function useSheetGesture({
       sheet.removeEventListener("pointermove", onPointerMove);
       sheet.removeEventListener("pointerup", onPointerUp);
       sheet.removeEventListener("pointercancel", onPointerCancel);
+      content.removeEventListener("scroll", onListScroll);
+      headerEl?.classList.remove("sheet-header--elevated");
     };
   }, [
     beginSheetMode,
