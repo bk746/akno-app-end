@@ -1,35 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import { Calendar, CheckCircle } from "lucide-react";
 import "./MorphMenu.css";
 
-const PANEL_WIDTH = 240;
-const PANEL_PADDING_Y = 16;
+const PANEL_WIDTH = 250;
+const ROW_HEIGHT = 50;
+const SEPARATOR_HEIGHT = 0.5;
+const BORDER_WIDTH = 0.5;
+const PANEL_HEIGHT = ROW_HEIGHT * 2 + SEPARATOR_HEIGHT + BORDER_WIDTH * 2;
 
-const MORPH_SPRING = {
-  type: "spring" as const,
-  stiffness: 380,
-  damping: 28,
-  mass: 0.9,
-};
-
-const PRESS_SPRING = {
-  type: "spring" as const,
-  stiffness: 680,
-  damping: 32,
-  mass: 0.45,
-};
-
-const CLOSE_SCALE_SPRING = {
-  type: "spring" as const,
-  stiffness: 380,
-  damping: 24,
-  mass: 0.9,
-};
-
-const AFTER_CLOSE_MS = 380;
-
-const TEXT_OPEN = { duration: 0.18, delay: 0.06, ease: [0.25, 0.1, 0.25, 1] as const };
-const TEXT_CLOSE = { duration: 0.1, delay: 0, ease: [0.25, 0.1, 0.25, 1] as const };
+const SPRING = { type: "spring" as const, stiffness: 500, damping: 38 };
+const AFTER_CLOSE_MS = 320;
 
 type MorphMenuProps = {
   open: boolean;
@@ -39,136 +20,47 @@ type MorphMenuProps = {
   onNewTask: () => void;
 };
 
-type MorphMenuPanelProps = {
-  anchorRect: DOMRect;
-  showContent: boolean;
-  onClose: () => void;
-  onPickAppointment: () => void;
-  onPickTask: () => void;
+type Frame = {
+  top: number;
+  right: number;
+  width: number;
+  height: number;
 };
 
-function anchorRight(anchorRect: DOMRect) {
-  return typeof window !== "undefined"
-    ? window.innerWidth - anchorRect.right
-    : 0;
+type Geometry = {
+  closed: Frame;
+  opened: Frame;
+};
+
+function measureGeometry(anchor: HTMLElement): Geometry {
+  const vw = window.innerWidth;
+  const btn = anchor.getBoundingClientRect();
+  const pill = (anchor.closest(".top-bar__pill") ?? anchor).getBoundingClientRect();
+  const maxWidth = Math.max(btn.width, pill.right - vw / 2);
+  return {
+    closed: {
+      top: btn.top,
+      right: vw - btn.right,
+      width: btn.width,
+      height: btn.height,
+    },
+    opened: {
+      top: pill.top,
+      right: vw - pill.right,
+      width: Math.min(PANEL_WIDTH, maxWidth),
+      height: PANEL_HEIGHT,
+    },
+  };
 }
 
-function MorphMenuPanel({
-  anchorRect,
-  showContent,
-  onClose,
-  onPickAppointment,
-  onPickTask,
-}: MorphMenuPanelProps) {
-  const measureRef = useRef<HTMLDivElement>(null);
-  const [openHeight, setOpenHeight] = useState(
-    anchorRect.height + PANEL_PADDING_Y,
-  );
-  const [morphPhase, setMorphPhase] = useState<"press" | "open">("press");
-
-  const right = anchorRight(anchorRect);
-  const closedWidth = anchorRect.width;
-  const closedHeight = anchorRect.height;
-
-  useLayoutEffect(() => {
-    const el = measureRef.current;
-    if (!el) return;
-    setOpenHeight(el.scrollHeight + PANEL_PADDING_Y);
-  }, []);
-
-  useEffect(() => {
-    const id = window.setTimeout(() => setMorphPhase("open"), 72);
-    return () => window.clearTimeout(id);
-  }, []);
-
-  const sharedTop = anchorRect.top;
-  const borderRadius = 26;
-
-  const closedFrame = {
-    top: sharedTop,
-    right,
-    width: closedWidth,
-    height: closedHeight,
-    borderRadius,
-  };
-
-  const openFrame = {
-    top: sharedTop,
-    right,
-    width: PANEL_WIDTH,
-    height: openHeight,
-    borderRadius,
-  };
-
-  const isPress = morphPhase === "press";
-
-  return (
-    <>
-      <button
-        type="button"
-        className="morph-menu__overlay"
-        aria-label="Fermer le menu"
-        onClick={onClose}
-      />
-      <motion.div
-        layout
-        className="morph-menu__panel"
-        role="menu"
-        style={{ transformOrigin: "top right" }}
-        initial={{
-          ...closedFrame,
-          scale: 1,
-        }}
-        animate={{
-          ...(isPress ? closedFrame : openFrame),
-          scale: isPress ? 1.12 : 1,
-          transition: isPress ? PRESS_SPRING : MORPH_SPRING,
-        }}
-        exit={{
-          ...closedFrame,
-          scale: 1,
-          transition: {
-            top: MORPH_SPRING,
-            right: MORPH_SPRING,
-            width: MORPH_SPRING,
-            height: MORPH_SPRING,
-            borderRadius: MORPH_SPRING,
-            scale: CLOSE_SCALE_SPRING,
-          },
-        }}
-      >
-        <motion.div
-          className="morph-menu__content"
-          initial={{ opacity: 0, filter: "blur(8px)" }}
-          animate={
-            showContent
-              ? { opacity: 1, filter: "blur(0px)" }
-              : { opacity: 0, filter: "blur(8px)" }
-          }
-          exit={{ opacity: 0, filter: "blur(8px)" }}
-          transition={showContent ? TEXT_OPEN : TEXT_CLOSE}
-        >
-          <div ref={measureRef}>
-            <button
-              type="button"
-              role="menuitem"
-              className="morph-menu__row"
-              onClick={onPickAppointment}
-            >
-              Nouveau rendez-vous
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="morph-menu__row"
-              onClick={onPickTask}
-            >
-              Nouvelle tâche
-            </button>
-          </div>
-        </motion.div>
-      </motion.div>
-    </>
+function pressAnchor(anchor: HTMLElement) {
+  anchor.animate(
+    [
+      { transform: "scale(1)" },
+      { transform: "scale(0.92)", offset: 0.35 },
+      { transform: "scale(1)" },
+    ],
+    { duration: 260, easing: "cubic-bezier(0.25, 0.1, 0.25, 1)" },
   );
 }
 
@@ -179,48 +71,74 @@ export function MorphMenu({
   onNewAppointment,
   onNewTask,
 }: MorphMenuProps) {
-  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
-  const [showContent, setShowContent] = useState(false);
-  const anchorRectRef = useRef<DOMRect | null>(null);
+  const [geometry, setGeometry] = useState<Geometry | null>(null);
 
   useLayoutEffect(() => {
     if (!open) return;
-    const el = getAnchor();
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    anchorRectRef.current = rect;
-    setAnchorRect(rect);
+    const anchor = getAnchor();
+    if (!anchor) return;
+    setGeometry(measureGeometry(anchor));
+    pressAnchor(anchor);
   }, [open, getAnchor]);
 
-  useEffect(() => {
-    if (open) {
-      setShowContent(false);
-      const id = window.setTimeout(() => setShowContent(true), 60);
-      return () => window.clearTimeout(id);
-    }
-    setShowContent(false);
-  }, [open]);
-
   const pickAfterClose = (action: () => void) => {
-    setShowContent(false);
     onClose();
     window.setTimeout(action, AFTER_CLOSE_MS);
   };
 
   return (
     <AnimatePresence>
-      {open && anchorRect ? (
-        <MorphMenuPanel
-          key="morph-menu"
-          anchorRect={anchorRectRef.current ?? anchorRect}
-          showContent={showContent}
-          onClose={() => {
-            setShowContent(false);
-            onClose();
-          }}
-          onPickAppointment={() => pickAfterClose(onNewAppointment)}
-          onPickTask={() => pickAfterClose(onNewTask)}
-        />
+      {open && geometry ? (
+        <>
+          <button
+            key="morph-menu-overlay"
+            type="button"
+            className="morph-menu__overlay"
+            aria-label="Fermer le menu"
+            onClick={onClose}
+          />
+          <motion.div
+            key="morph-menu-panel"
+            className="morph-menu__panel"
+            role="menu"
+            initial={geometry.closed}
+            animate={geometry.opened}
+            exit={geometry.closed}
+            transition={SPRING}
+          >
+            <motion.div
+              className="morph-menu__content"
+              style={{ width: geometry.opened.width - BORDER_WIDTH * 2 }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1, transition: { duration: 0.15, delay: 0.1 } }}
+              exit={{ opacity: 0, transition: { duration: 0.08 } }}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                className="morph-menu__row"
+                onClick={() => pickAfterClose(onNewAppointment)}
+              >
+                <span className="morph-menu__row-label">Nouveau rendez-vous</span>
+                <span className="morph-menu__row-icon" aria-hidden>
+                  <Calendar size={20} strokeWidth={2} />
+                </span>
+              </button>
+              <div className="morph-menu__sep" />
+              <button
+                type="button"
+                role="menuitem"
+                className="morph-menu__row"
+                onClick={() => pickAfterClose(onNewTask)}
+              >
+                <span className="morph-menu__row-label">Nouvelle tâche</span>
+                <span className="morph-menu__row-icon" aria-hidden>
+                  <CheckCircle size={20} strokeWidth={2} />
+                </span>
+              </button>
+            </motion.div>
+          </motion.div>
+        </>
       ) : null}
     </AnimatePresence>
   );
