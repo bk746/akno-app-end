@@ -6,6 +6,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import ChevronLeftIcon from "./chevron.left.svg?react";
 import "./PushPage.css";
 
 const PUSH_MS = 500;
@@ -306,18 +307,10 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
           <button
             type="button"
             className="push-page-back"
+            aria-label="Retour"
             onClick={startClose}
           >
-            <svg viewBox="0 0 12 20" fill="none" aria-hidden>
-              <path
-                d="M10.5 2L2.5 10L10.5 18"
-                stroke="currentColor"
-                strokeWidth="2.25"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-            Retour
+            <ChevronLeftIcon className="push-page-back__icon" aria-hidden />
           </button>
         </div>
         <h1 className="push-page-large-title">{title}</h1>
