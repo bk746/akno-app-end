@@ -1,0 +1,77 @@
+.agenda-page__label {
+  gap: 0;
+}
+
+.agenda-page__label span {
+  color: rgba(235, 235, 245, 0.6);
+}
+
+.agenda-seg {
+  position: absolute;
+  z-index: 1;
+  left: 20px;
+  right: 20px;
+  bottom: calc(35% + 10px);
+  box-sizing: border-box;
+  height: 36px;
+  padding: 3px;
+  border-radius: 18px;
+  border: 0.5px solid rgba(255, 255, 255, 0.1);
+  background: #1c1c1e;
+  touch-action: manipulation;
+}
+
+.agenda-seg__track {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+}
+
+.agenda-seg__capsule {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-radius: 15px;
+  background: #fff;
+  pointer-events: none;
+}
+
+.agenda-seg__btn {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.agenda-seg__btn--active {
+  color: #000;
+  font-weight: 600;
+}
+
+.agenda-top-bar__chevron {
+  display: block;
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
+.top-bar__btn:active .agenda-top-bar__chevron {
+  opacity: 0.35;
+}
