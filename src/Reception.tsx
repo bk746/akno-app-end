@@ -1,8 +1,8 @@
 import { useState, type RefObject } from "react";
 import { AppleSheet } from "./components/AppleSheet/AppleSheet";
 import { BotHeader } from "./components/BotHeader/BotHeader";
+import ClientFiche, { clientFromRow } from "./components/ClientFiche/ClientFiche";
 import { PushPage } from "./components/PushPage/PushPage";
-import { ClientPage } from "./pages/ClientPage";
 import botReceptionImage from "./assets/bot-reception.png";
 
 export type ClientLineData = {
@@ -132,7 +132,7 @@ function RecallLine({
 }: {
   item: ClientLineData;
   treated?: boolean;
-  onInfo: (item: ClientLineData) => void;
+  onInfo: (item: ClientLineData, recall: boolean) => void;
 }) {
   return (
     <li className="recall-row">
@@ -157,7 +157,7 @@ function RecallLine({
           aria-label={`Fiche de ${item.name}`}
           onPointerUp={(e) => {
             e.stopPropagation();
-            onInfo(item);
+            onInfo(item, !treated);
           }}
         >
           i
@@ -169,12 +169,13 @@ function RecallLine({
 
 export function Reception({ headerRef }: ReceptionProps) {
   const [clientOpen, setClientOpen] = useState(false);
-  const [selectedClient, setSelectedClient] = useState<ClientLineData | null>(
-    null,
-  );
+  const [selectedClient, setSelectedClient] = useState<{
+    row: ClientLineData;
+    recall: boolean;
+  } | null>(null);
 
-  const openClient = (item: ClientLineData) => {
-    setSelectedClient(item);
+  const openClient = (item: ClientLineData, recall: boolean) => {
+    setSelectedClient({ row: item, recall });
     setClientOpen(true);
   };
 
@@ -190,7 +191,11 @@ export function Reception({ headerRef }: ReceptionProps) {
       <AppleSheet title="À rappeler" headerRef={headerRef}>
         <ul className="recall-list">
           {RECALL_ITEMS.map((item) => (
-            <RecallLine key={`${item.name}-${item.time}`} item={item} onInfo={openClient} />
+            <RecallLine
+              key={`${item.name}-${item.time}`}
+              item={item}
+              onInfo={openClient}
+            />
           ))}
         </ul>
         <h3 className="recall-section-title">Appels récents</h3>
@@ -213,7 +218,17 @@ export function Reception({ headerRef }: ReceptionProps) {
         }}
         title=""
       >
-        {selectedClient ? <ClientPage {...selectedClient} /> : null}
+        {selectedClient ? (
+          <ClientFiche
+            {...clientFromRow({
+              name: selectedClient.row.name,
+              motif: selectedClient.row.motif,
+              time: selectedClient.row.time,
+              recall: selectedClient.recall,
+            })}
+            showBack={false}
+          />
+        ) : null}
       </PushPage>
     </>
   );

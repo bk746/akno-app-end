@@ -229,6 +229,12 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+.push-page-content .client-fiche {
+  --sat: 0px;
+  flex: 1;
+  min-height: 100%;
+}
+
 html,
 body,
 #root,
