@@ -26,12 +26,17 @@ export function DarkAvatar({ name, size = 96 }: { name: string; size?: number })
   )
 }
 
+const PRESS_SPRING = { type: "spring" as const, stiffness: 520, damping: 32, mass: 0.7 }
+const PRESS_TAP = { scale: 0.92, opacity: 0.88 }
+
 function ActBtn({ a }: { a: FAct }) {
   const on = !a.dis && !!a.on
+  const main = a.l === "Appeler"
   return (
     <motion.button
       type="button"
-      whileTap={{ scale: 0.97 }}
+      whileTap={on ? PRESS_TAP : undefined}
+      transition={PRESS_SPRING}
       disabled={a.dis || !a.on}
       onClick={() => {
         void hapticTap()
@@ -40,7 +45,10 @@ function ActBtn({ a }: { a: FAct }) {
       className="cf-act"
       aria-label={a.l}
     >
-      <span className="cf-act-circle" style={{ opacity: on ? 1 : 0.4 }}>
+      <span
+        className={`cf-act-circle cf-glass-surface${main ? " cf-act-circle--primary" : ""}`}
+        style={{ opacity: on ? 1 : 0.4 }}
+      >
         <a.I size={22} strokeWidth={1.65} />
       </span>
       <span className="cf-act-label">{a.l}</span>
@@ -121,23 +129,44 @@ export function DRow({
 }
 
 function useIosScrollCompact({
-  scrollRef, sentinelRef, headerRef, rootMargin = "0px 0px -8px 0px",
+  scrollRef,
+  nameRef,
+  headerRef,
 }: {
   scrollRef: RefObject<HTMLElement | null>
-  sentinelRef: RefObject<HTMLElement | null>
+  nameRef: RefObject<HTMLElement | null>
   headerRef: RefObject<HTMLElement | null>
-  rootMargin?: string
 }) {
   useEffect(() => {
-    const root = scrollRef.current, sent = sentinelRef.current, head = headerRef.current
-    if (!root || !sent || !head) return
-    const io = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting) head.removeAttribute("data-compact")
-      else head.setAttribute("data-compact", "true")
-    }, { root, threshold: 0, rootMargin })
-    io.observe(sent)
-    return () => io.disconnect()
-  }, [scrollRef, sentinelRef, headerRef, rootMargin])
+    const root = scrollRef.current
+    const name = nameRef.current
+    const head = headerRef.current
+    if (!root || !name || !head) return
+
+    const update = () => {
+      const row = head.querySelector(".cf-head-row")
+      const navBottom =
+        row?.getBoundingClientRect().bottom ??
+        name.getBoundingClientRect().top
+      const nameBottom = name.getBoundingClientRect().bottom
+      if (nameBottom <= navBottom + 0.5) {
+        head.setAttribute("data-compact", "true")
+      } else {
+        head.removeAttribute("data-compact")
+      }
+    }
+
+    update()
+    root.addEventListener("scroll", update, { passive: true })
+    window.addEventListener("resize", update, { passive: true })
+    const ro = new ResizeObserver(() => update())
+    ro.observe(name)
+    return () => {
+      root.removeEventListener("scroll", update)
+      window.removeEventListener("resize", update)
+      ro.disconnect()
+    }
+  }, [scrollRef, nameRef, headerRef])
 }
 
 export function FicheShell({
@@ -162,9 +191,9 @@ export function FicheShell({
   children: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const sentinelRef = useRef<HTMLDivElement>(null)
+  const nameRef = useRef<HTMLHeadingElement>(null)
   const headBarRef = useRef<HTMLDivElement>(null)
-  useIosScrollCompact({ scrollRef: ref, sentinelRef, headerRef: headBarRef, rootMargin: "0px 0px -8px 0px" })
+  useIosScrollCompact({ scrollRef: ref, nameRef, headerRef: headBarRef })
 
   return (
     <div className="cf-push">
@@ -172,9 +201,10 @@ export function FicheShell({
         {onEdit ? (
           <motion.button
             type="button"
-            className="cf-edit"
+            className="cf-edit cf-glass-surface"
             aria-label={editLabel}
-            whileTap={{ scale: 0.97 }}
+            whileTap={PRESS_TAP}
+            transition={PRESS_SPRING}
             onClick={() => {
               void hapticTap()
               onEdit()
@@ -191,13 +221,12 @@ export function FicheShell({
         </div>
       </div>
       <div ref={ref} data-ios-scroll className="cf-scroll">
-        <div aria-hidden className="cf-sentinel-wrap">
-          <div ref={sentinelRef} data-ios-scroll-sentinel className="cf-sentinel" />
-        </div>
         <div className="cf-hero">
           <div className="cf-hero-id">
             {avatar}
-            <h1 className="cf-name">{name}</h1>
+            <h1 ref={nameRef} className="cf-name">
+              {name}
+            </h1>
             {status && <div className="cf-status">{status}</div>}
           </div>
           <div className="cf-acts">{acts.map(a => <ActBtn key={a.l} a={a} />)}</div>
