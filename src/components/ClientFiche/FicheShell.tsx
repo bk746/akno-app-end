@@ -14,14 +14,14 @@ const PRESS_SPRING = { type: "spring" as const, stiffness: 520, damping: 32, mas
 const PRESS_TAP = { scale: 0.92, opacity: 0.88 }
 
 export function DarkAvatar({ name, size = 120 }: { name: string; size?: number }) {
-  const letter = initials(name).slice(0, 1)
+  const lab = initials(name)
   return (
     <span
       aria-hidden
       className="cf-avatar"
-      style={{ width: size, height: size, fontSize: 64 }}
+      style={{ width: size, height: size, fontSize: 48 }}
     >
-      {letter}
+      {lab}
     </span>
   )
 }

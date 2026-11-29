@@ -217,6 +217,7 @@ export function Reception({ headerRef }: ReceptionProps) {
           setSelectedClient(null);
         }}
         title=""
+        transparentHeader
       >
         {selectedClient ? (
           <ClientFiche

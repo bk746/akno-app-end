@@ -1,4 +1,4 @@
-/* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026. Ne pas modifier sans son accord explicite. Réutiliser tel quel, seul le contenu change. */
+/* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026 (transparentHeader ajouté ce jour). Ne pas modifier sans son accord explicite. Réutiliser tel quel, seul le contenu change. */
 
 import {
   useCallback,
@@ -29,9 +29,17 @@ export type PushPageProps = {
   onClose: () => void;
   title: string;
   children?: ReactNode;
+  /** Pas de bandeau ni titre réservé : contenu plein écran, retour flottant. */
+  transparentHeader?: boolean;
 };
 
-export function PushPage({ open, onClose, title, children }: PushPageProps) {
+export function PushPage({
+  open,
+  onClose,
+  title,
+  children,
+  transparentHeader = false,
+}: PushPageProps) {
   const portalRef = useRef<HTMLDivElement>(null);
   const veilRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -359,7 +367,16 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
   return createPortal(
     <div ref={portalRef} className="push-page-portal">
       <div ref={veilRef} className="push-page-veil" aria-hidden />
-      <div ref={pageRef} className="push-page" role="dialog" aria-modal>
+      <div
+        ref={pageRef}
+        className={
+          transparentHeader
+            ? "push-page push-page--transparent-header"
+            : "push-page"
+        }
+        role="dialog"
+        aria-modal
+      >
         <div className="push-page-nav">
           <button
             type="button"

@@ -1,4 +1,4 @@
-/* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026. Ne pas modifier sans son accord explicite. Réutiliser tel quel, seul le contenu change. */
+/* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026 (transparentHeader ajouté ce jour). Ne pas modifier sans son accord explicite. Réutiliser tel quel, seul le contenu change. */
 
 .push-page-portal {
   --device-radius: 55px;
@@ -124,4 +124,36 @@
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+}
+
+.push-page--transparent-header {
+  background: transparent;
+}
+
+.push-page--transparent-header .push-page-nav {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  height: auto;
+  pointer-events: none;
+}
+
+.push-page--transparent-header .push-page-large-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.push-page--transparent-header .push-page-content {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }

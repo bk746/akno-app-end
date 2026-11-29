@@ -154,7 +154,7 @@ export function ClientFiche(props: ClientFicheProps) {
     )
 
   return (
-    <div className="client-fiche">
+    <div className="client-fiche client-fiche--immersive">
       <FicheShell
         name={c.name}
         status={statusOf(c)}
