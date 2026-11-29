@@ -8,6 +8,8 @@ const VELOCITY_WINDOW_MS = 80;
 const VELOCITY_PROJECTION_MS = 200;
 const GESTURE_SLOP = 4;
 const HIGH_SNAP_TOLERANCE = 2;
+const TOP_OVERSCROLL_MAX = 8;
+const TOP_OVERSCROLL_RESISTANCE = 60;
 
 type SnapLimits = {
   minY: number;
@@ -27,7 +29,13 @@ function readSafeAreaInsetTop(): number {
 
 function withRubberBand(y: number, minY: number, maxY: number): number {
   if (y > maxY) return maxY + (y - maxY) / 3;
-  if (y < minY) return minY + (y - minY) / 3;
+  if (y < minY) {
+    const pull = minY - y;
+    const offset =
+      TOP_OVERSCROLL_MAX *
+      (1 - 1 / (pull / TOP_OVERSCROLL_RESISTANCE + 1));
+    return minY - offset;
+  }
   return y;
 }
 
@@ -163,6 +171,7 @@ export function Sheet({ topBarRef }: SheetProps) {
     fromGrabber: false,
     startY: 0,
     startScrollTop: 0,
+    lastTouchY: 0,
   });
   const reducedMotionRef = useRef(false);
   const pendingYRef = useRef<number | null>(null);
@@ -421,21 +430,47 @@ export function Sheet({ topBarRef }: SheetProps) {
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return;
       const target = e.target as Node;
+      const touchY = e.touches[0].clientY;
       gestureRef.current = {
         tracking: true,
         mode: null,
         fromGrabber: !content.contains(target),
-        startY: e.touches[0].clientY,
+        startY: touchY,
         startScrollTop: content.scrollTop,
+        lastTouchY: touchY,
       };
     };
 
     const onTouchMove = (e: TouchEvent) => {
       const gesture = gestureRef.current;
       if (!gesture.tracking || e.touches.length !== 1) return;
-      if (gesture.mode === "scroll") return;
 
       const touchY = e.touches[0].clientY;
+
+      if (gesture.mode === "scroll") {
+        const dy = touchY - gesture.lastTouchY;
+        gesture.lastTouchY = touchY;
+        if (isSheetAtHigh() && content.scrollTop <= 0 && dy > 0) {
+          gesture.mode = "sheet-drag";
+          dragRef.current = {
+            active: true,
+            startY: touchY,
+            startTranslate: translateRef.current,
+            samples: [{ y: touchY, t: performance.now() }],
+          };
+          beginSheetDrag();
+          e.preventDefault();
+          moveSheetDrag(touchY);
+        }
+        return;
+      }
+
+      if (gesture.mode === "sheet-drag") {
+        gesture.lastTouchY = touchY;
+        e.preventDefault();
+        moveSheetDrag(touchY);
+        return;
+      }
 
       if (gesture.mode === null) {
         const dy = touchY - gesture.startY;
@@ -459,10 +494,10 @@ export function Sheet({ topBarRef }: SheetProps) {
           samples: [{ y: touchY, t: performance.now() }],
         };
         beginSheetDrag();
+        gesture.lastTouchY = touchY;
+        e.preventDefault();
+        moveSheetDrag(touchY);
       }
-
-      e.preventDefault();
-      moveSheetDrag(touchY);
     };
 
     const onTouchEnd = () => {

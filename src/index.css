@@ -118,6 +118,7 @@ body {
   background: #fff;
   border-radius: 38px 38px 0 0;
   margin-bottom: calc(-1 * env(safe-area-inset-bottom, 0px));
+  padding-bottom: 8px;
 }
 
 .sheet::after {
