@@ -61,6 +61,7 @@ export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title=""
+        headerBackground="#F2F2F7"
       >
         {modalOpen ? <NewNote onClose={() => setModalOpen(false)} /> : null}
       </ModalSheet>

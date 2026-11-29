@@ -10,6 +10,7 @@ export type ModalSheetProps = {
   onClose: () => void;
   title: string;
   children?: ReactNode;
+  headerBackground?: string;
 };
 
 export function ModalSheet({
@@ -17,7 +18,11 @@ export function ModalSheet({
   onClose,
   title,
   children,
+  headerBackground,
 }: ModalSheetProps) {
+  const headerZoneStyle = headerBackground
+    ? { background: headerBackground }
+    : undefined;
   const backdropRef = useRef<HTMLElement | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLButtonElement>(null);
@@ -44,10 +49,10 @@ export function ModalSheet({
         onClick={startClose}
       />
       <div ref={sheetRef} className="modal-sheet" role="dialog" aria-modal>
-        <div className="modal-sheet-grabber">
+        <div className="modal-sheet-grabber" style={headerZoneStyle}>
           <div className="modal-sheet-handle" />
         </div>
-        <header className="modal-sheet-header">
+        <header className="modal-sheet-header" style={headerZoneStyle}>
           <h2 className="modal-sheet-title">{title}</h2>
           <button
             type="button"
