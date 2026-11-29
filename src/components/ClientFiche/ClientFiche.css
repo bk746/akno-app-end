@@ -307,6 +307,19 @@
   border-radius: 17px;
   padding: 2px;
   box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.08);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  border: none;
+  box-shadow: none;
+}
+
+.client-fiche .cf-seg.cf-glass-dark {
+  background: rgba(255, 255, 255, 0.08);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  border: none;
+  box-shadow: none;
 }
 
 .cf-seg-btn {
@@ -318,10 +331,15 @@
   padding: 0;
   border-radius: 15px;
   font-size: 13px;
-  font-weight: 600;
-  color: #fff;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.75);
   cursor: pointer;
   outline: none;
+}
+
+.cf-seg-btn[aria-selected="true"] .cf-seg-label {
+  color: #fff;
+  font-weight: 600;
 }
 
 .cf-seg-btn:focus-visible {
