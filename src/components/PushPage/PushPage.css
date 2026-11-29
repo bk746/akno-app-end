@@ -1,7 +1,14 @@
+html.push-page-open,
+html.push-page-open body {
+  background: #000;
+}
+
 .push-page-portal {
+  --device-radius: 55px;
   position: fixed;
   inset: 0;
   z-index: 15000;
+  background: #000;
   pointer-events: none;
 }
 
@@ -25,11 +32,34 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
   background: #f2f2f7;
   transform: translate3d(100%, 0, 0);
   touch-action: pan-y;
   will-change: transform;
+}
+
+.push-page--device-corners {
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: var(--device-radius);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12);
+}
+
+.push-page--flat {
+  overflow: hidden;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.push-page-root--device-corners {
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: var(--device-radius);
+}
+
+.push-page-root--flat {
+  overflow: hidden;
+  border-radius: 0;
 }
 
 .push-page-nav {

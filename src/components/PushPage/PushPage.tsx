@@ -42,6 +42,26 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
     samples: [] as { x: number; t: number }[],
   });
 
+  const setCornerPresentation = useCallback(
+    (mode: "device" | "flat") => {
+      const page = pageRef.current;
+      const root = backdropRef.current;
+      if (!page || !root) return;
+
+      page.classList.toggle(
+        "push-page--device-corners",
+        mode === "device",
+      );
+      page.classList.toggle("push-page--flat", mode === "flat");
+      root.classList.toggle(
+        "push-page-root--device-corners",
+        mode === "device",
+      );
+      root.classList.toggle("push-page-root--flat", mode === "flat");
+    },
+    [],
+  );
+
   const applyPresented = useCallback((progress: number) => {
     const page = pageRef.current;
     const veil = veilRef.current;
@@ -109,10 +129,17 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
   }, []);
 
   const cleanupBackdrop = useCallback(() => {
+    const page = pageRef.current;
     const root = backdropRef.current;
-    if (!root) return;
-    root.style.transform = "";
-    root.style.transition = "";
+    if (root) {
+      root.style.transform = "";
+      root.style.transition = "";
+      root.classList.remove(
+        "push-page-root--device-corners",
+        "push-page-root--flat",
+      );
+    }
+    page?.classList.remove("push-page--device-corners", "push-page--flat");
     document.documentElement.classList.remove("push-page-open");
   }, []);
 
@@ -127,12 +154,14 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
     if (closingRef.current) return;
     closingRef.current = true;
     dragRef.current.active = false;
+    setCornerPresentation("device");
     applyClosedMotion(true);
-  }, [applyClosedMotion]);
+  }, [applyClosedMotion, setCornerPresentation]);
 
   const snapOpen = useCallback(() => {
+    setCornerPresentation("device");
     applyOpenMotion(true);
-  }, [applyOpenMotion]);
+  }, [applyOpenMotion, setCornerPresentation]);
 
   useEffect(() => {
     if (!open) return;
@@ -151,6 +180,7 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
     document.documentElement.classList.add("push-page-open");
     root.style.transformOrigin = "center center";
 
+    setCornerPresentation("device");
     applyClosedMotion(false);
     void page.offsetHeight;
     portalRef.current?.classList.add("push-page-portal--active");
@@ -166,13 +196,17 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
       if (e.propertyName !== "transform") return;
       if (closingRef.current) {
         finishClose();
+        return;
       }
+      setCornerPresentation("flat");
     };
 
     const beginDrag = (e: PointerEvent) => {
       if (closingRef.current) return;
       if (e.clientX > EDGE_INSET_PX) return;
       if ((e.target as HTMLElement).closest(".push-page-back")) return;
+
+      setCornerPresentation("device");
 
       dragRef.current = {
         active: true,
@@ -275,6 +309,7 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
     cleanupBackdrop,
     finishClose,
     open,
+    setCornerPresentation,
     snapOpen,
     startClose,
   ]);
