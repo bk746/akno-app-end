@@ -55,7 +55,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
   const measure = useCallback(() => {
     const track = trackRef.current;
     if (!track) return;
-    const inner = track.clientWidth - 8;
+    const inner = track.clientWidth;
     segmentRef.current = inner / TABS.length;
     const idx = indexOfTab(active);
     x.set(idx * segmentRef.current);
@@ -183,7 +183,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
               aria-current={isActive ? "page" : undefined}
             >
               <span className="tab-bar__icon" aria-hidden>
-                <tab.Icon size={24} strokeWidth={2.1} />
+                <tab.Icon size={21} strokeWidth={2} />
               </span>
               <span className="tab-bar__label">{tab.label}</span>
             </button>
