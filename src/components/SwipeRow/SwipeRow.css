@@ -1,0 +1,63 @@
+.swipe-row {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  transition: height 0.25s ease;
+}
+
+.swipe-row--collapsing {
+  overflow: hidden;
+}
+
+.swipe-row__under {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 20px;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  pointer-events: none;
+  user-select: none;
+}
+
+.swipe-row__under--left {
+  left: 0;
+  justify-content: flex-start;
+  background: #007aff;
+}
+
+.swipe-row__under--right {
+  right: 0;
+  justify-content: flex-end;
+  background: #34c759;
+}
+
+.swipe-row__under-icon {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.swipe-row__surface {
+  position: relative;
+  z-index: 1;
+  background: #fff;
+  will-change: transform;
+  touch-action: pan-y;
+}
+
+.swipe-row__surface--dragging {
+  transition: none;
+  touch-action: none;
+}
+
+.swipe-row__surface--settle {
+  transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+}
