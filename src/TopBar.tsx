@@ -1,12 +1,18 @@
-import { forwardRef, useRef, useState } from "react";
+import { forwardRef, useState, type RefObject } from "react";
+import { ModalSheet } from "./components/ModalSheet/ModalSheet";
 import EllipsisIcon from "./assets/icons/ellipsis.svg?react";
 import Person2Icon from "./assets/icons/person.2.svg?react";
 import PlusIcon from "./assets/icons/plus.svg?react";
-import { TopBarPlusMenu } from "./TopBarPlusMenu";
 
-export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
-  const plusBtnRef = useRef<HTMLButtonElement>(null);
-  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+type TopBarProps = {
+  backdropRef: RefObject<HTMLElement | null>;
+};
+
+export const TopBar = forwardRef<HTMLElement, TopBarProps>(function TopBar(
+  { backdropRef },
+  ref,
+) {
+  const [modalOpen, setModalOpen] = useState(false);
 
   return (
     <header ref={ref} className="top-bar">
@@ -17,11 +23,9 @@ export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
           type="button"
           className="top-bar__btn"
           aria-label="Ajouter"
-          aria-haspopup="menu"
-          aria-expanded={plusMenuOpen}
           onClick={(e) => {
             e.stopPropagation();
-            if (!plusMenuOpen) setPlusMenuOpen(true);
+            if (!modalOpen) setModalOpen(true);
           }}
         >
           <PlusIcon className="top-bar__icon top-bar__icon--plus" aria-hidden />
@@ -39,10 +43,10 @@ export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
           />
         </button>
       </div>
-      {plusMenuOpen ? (
-        <TopBarPlusMenu
-          anchorRef={plusBtnRef}
-          onExit={() => setPlusMenuOpen(false)}
+      {modalOpen ? (
+        <ModalSheet
+          backdropRef={backdropRef}
+          onClosed={() => setModalOpen(false)}
         />
       ) : null}
     </header>

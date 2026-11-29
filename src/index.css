@@ -106,58 +106,6 @@ body {
   height: 4px;
 }
 
-.top-bar-menu-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 10000;
-  pointer-events: none;
-}
-
-.top-bar-menu-layer--active {
-  pointer-events: auto;
-}
-
-.top-bar-menu-dismiss {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  cursor: default;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.top-bar-menu {
-  position: fixed;
-  width: 250px;
-  overflow: hidden;
-  border-radius: 14px;
-  background: rgba(30, 30, 30, 0.75);
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
-  transform-origin: top right;
-  transform: scale(0.2);
-  opacity: 0;
-  pointer-events: auto;
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
-  backdrop-filter: blur(30px) saturate(180%);
-}
-
-.top-bar-menu--visible {
-  transform: scale(1);
-  opacity: 1;
-}
-
-.top-bar-menu__row {
-  display: flex;
-  align-items: center;
-  height: 44px;
-  padding: 0 16px;
-  color: #fff;
-  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  font-size: 17px;
-}
-
 .recall-list {
   margin: 0;
   padding: 0;

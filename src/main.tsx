@@ -19,9 +19,10 @@ window.addEventListener("resize", setH);
 
 function App() {
   const topBarRef = useRef<HTMLElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   return (
-    <div className="root">
-      <TopBar ref={topBarRef} />
+    <div ref={rootRef} className="root">
+      <TopBar ref={topBarRef} backdropRef={rootRef} />
       <Reception headerRef={topBarRef} />
     </div>
   );
