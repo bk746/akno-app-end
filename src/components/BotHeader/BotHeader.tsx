@@ -1,3 +1,4 @@
+import { BotSphere } from "./BotSphere";
 import "./BotHeader.css";
 
 export type BotHeaderStatus = "En ligne" | "Hors ligne";
@@ -25,13 +26,7 @@ export function BotHeader({
     <section className="bot-header" aria-label={`${label} · ${status}`}>
       <div className="bot-header__avatar" aria-hidden>
         <div className="bot-header__image-wrap">
-          <div className="bot-header__sphere">
-            <div className="bot-header__blobs">
-              <div className="bot-header__blob bot-header__blob--lavande" />
-              <div className="bot-header__blob bot-header__blob--peche" />
-              <div className="bot-header__blob bot-header__blob--bleu" />
-            </div>
-          </div>
+          <BotSphere />
         </div>
       </div>
       <p className="bot-header__status-row">

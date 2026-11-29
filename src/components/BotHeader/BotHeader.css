@@ -47,106 +47,15 @@
   }
 }
 
-.bot-header__sphere {
-  position: relative;
+.bot-header__sphere-canvas {
+  display: block;
   width: 120px;
   height: 120px;
-  overflow: hidden;
-  isolation: isolate;
   border-radius: 50%;
-  background: #ffffff;
-}
-
-.bot-header__blobs {
-  position: absolute;
-  inset: 0;
-  filter: blur(20px);
-}
-
-.bot-header__blob {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 60%;
-  height: 60%;
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-  transform-origin: center center;
-  will-change: transform;
-}
-
-.bot-header__blob--lavande {
-  background: radial-gradient(circle, #e9d8ff 0%, #e9d8ff 50%, transparent 78%);
-  animation: bot-blob-orbit-lavande 8s ease-in-out infinite;
-}
-
-.bot-header__blob--peche {
-  background: radial-gradient(circle, #ffe3c7 0%, #ffe3c7 50%, transparent 78%);
-  animation: bot-blob-orbit-peche 11s ease-in-out infinite;
-}
-
-.bot-header__blob--bleu {
-  background: radial-gradient(circle, #dce4ff 0%, #dce4ff 50%, transparent 78%);
-  animation: bot-blob-orbit-bleu 14s ease-in-out infinite;
-}
-
-@keyframes bot-blob-orbit-lavande {
-  0% {
-    transform: translate(-50%, -50%) rotate(0deg) translate3d(20px, -4px, 0)
-      rotate(0deg);
-  }
-
-  50% {
-    transform: translate(-50%, -50%) rotate(180deg) translate3d(24px, 6px, 0)
-      rotate(-180deg);
-  }
-
-  100% {
-    transform: translate(-50%, -50%) rotate(360deg) translate3d(20px, -4px, 0)
-      rotate(-360deg);
-  }
-}
-
-@keyframes bot-blob-orbit-peche {
-  0% {
-    transform: translate(-50%, -50%) rotate(120deg) translate3d(16px, 8px, 0)
-      rotate(-120deg);
-  }
-
-  50% {
-    transform: translate(-50%, -50%) rotate(300deg) translate3d(22px, -2px, 0)
-      rotate(-300deg);
-  }
-
-  100% {
-    transform: translate(-50%, -50%) rotate(480deg) translate3d(16px, 8px, 0)
-      rotate(-480deg);
-  }
-}
-
-@keyframes bot-blob-orbit-bleu {
-  0% {
-    transform: translate(-50%, -50%) rotate(240deg) translate3d(18px, -8px, 0)
-      rotate(-240deg);
-  }
-
-  50% {
-    transform: translate(-50%, -50%) rotate(420deg) translate3d(14px, 10px, 0)
-      rotate(-420deg);
-  }
-
-  100% {
-    transform: translate(-50%, -50%) rotate(600deg) translate3d(18px, -8px, 0)
-      rotate(-600deg);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .bot-header__image-wrap {
-    animation: none;
-  }
-
-  .bot-header__blob {
     animation: none;
   }
 }
