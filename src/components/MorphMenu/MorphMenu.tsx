@@ -18,7 +18,7 @@ const RETRACT_DURATION_S = 0.24;
 const RETRACT_EASE = [0.32, 0.72, 0, 1] as const;
 const RETRACT_MS = Math.round(RETRACT_DURATION_S * 1000);
 const CONTENT_FADE_OUT_MS = 60;
-const AFTER_CLOSE_MS = 320;
+const DISSOLVE_MS = 150;
 
 type MorphMenuProps = {
   open: boolean;
@@ -35,7 +35,15 @@ type Frame = {
   height: number;
 };
 
-type Phase = "measuring" | "open" | "fading" | "retracting";
+type PanelTarget = Frame & {
+  opacity: number | number[];
+  scale: number;
+  backgroundColor: string;
+  borderColor: string;
+  boxShadow: string;
+};
+
+type Phase = "measuring" | "open" | "fading" | "retracting" | "dissolving";
 
 function buttonFrame(anchor: HTMLElement): Frame {
   const r = anchor.getBoundingClientRect();
@@ -105,8 +113,9 @@ export function MorphMenu({
   const unmountDoneRef = useRef(false);
   phaseRef.current = phase;
 
-  const finishRetract = () => {
-    if (phaseRef.current !== "retracting" || unmountDoneRef.current) return;
+  const finishUnmount = () => {
+    const p = phaseRef.current;
+    if ((p !== "retracting" && p !== "dissolving") || unmountDoneRef.current) return;
     unmountDoneRef.current = true;
     if (anchorRef.current) resetIcon(anchorRef.current);
     setMounted(false);
@@ -129,6 +138,7 @@ export function MorphMenu({
     }
 
     if (!mounted) return;
+    if (phaseRef.current === "dissolving") return;
     const anchor = anchorRef.current;
     if (anchor) {
       setClosedFrame(buttonFrame(anchor));
@@ -146,9 +156,14 @@ export function MorphMenu({
   }, [open, getAnchor]);
 
   useLayoutEffect(() => {
-    if (phase !== "retracting") return;
-    const id = window.setTimeout(finishRetract, RETRACT_MS);
-    return () => window.clearTimeout(id);
+    if (phase === "retracting") {
+      const id = window.setTimeout(finishUnmount, RETRACT_MS);
+      return () => window.clearTimeout(id);
+    }
+    if (phase === "dissolving") {
+      const id = window.setTimeout(finishUnmount, DISSOLVE_MS);
+      return () => window.clearTimeout(id);
+    }
   }, [phase]);
 
   useLayoutEffect(() => {
@@ -167,33 +182,50 @@ export function MorphMenu({
     setPhase("open");
   }, [phase, mounted]);
 
-  const pickAfterClose = (action: () => void) => {
+  const pickOption = (action: () => void) => {
+    unmountDoneRef.current = false;
+    setPhase("dissolving");
+    action();
     onClose();
-    window.setTimeout(action, AFTER_CLOSE_MS);
   };
 
   if (!mounted || !closedFrame) return null;
 
+  const dissolving = phase === "dissolving";
   const expanded = (phase === "open" || phase === "fading") && openFrame;
   const retracting = phase === "retracting";
 
-  const target = expanded
-    ? {
-        ...openFrame,
-        opacity: 1,
-        backgroundColor: PANEL_BG,
-        borderColor: PANEL_BORDER,
-        boxShadow: PANEL_SHADOW,
-      }
-    : {
-        ...closedFrame,
-        opacity: retracting ? [1, 1, 0] : 1,
-        backgroundColor: retracting ? pillBg : PANEL_BG,
-        borderColor: retracting ? "rgba(255, 255, 255, 0)" : PANEL_BORDER,
-        boxShadow: retracting ? "0 12px 40px rgba(0, 0, 0, 0)" : PANEL_SHADOW,
-      };
+  let target: PanelTarget;
+  if (dissolving && openFrame) {
+    target = {
+      ...openFrame,
+      opacity: 0,
+      scale: 0.96,
+      backgroundColor: PANEL_BG,
+      borderColor: PANEL_BORDER,
+      boxShadow: PANEL_SHADOW,
+    };
+  } else if (expanded) {
+    target = {
+      ...openFrame,
+      opacity: 1,
+      scale: 1,
+      backgroundColor: PANEL_BG,
+      borderColor: PANEL_BORDER,
+      boxShadow: PANEL_SHADOW,
+    };
+  } else {
+    target = {
+      ...closedFrame,
+      opacity: retracting ? [1, 1, 0] : 1,
+      scale: 1,
+      backgroundColor: retracting ? pillBg : PANEL_BG,
+      borderColor: retracting ? "rgba(255, 255, 255, 0)" : PANEL_BORDER,
+      boxShadow: retracting ? "0 12px 40px rgba(0, 0, 0, 0)" : PANEL_SHADOW,
+    };
+  }
 
-  const contentVisible = phase === "open";
+  const contentVisible = phase === "open" || phase === "dissolving";
 
   return (
     <>
@@ -208,24 +240,29 @@ export function MorphMenu({
       <motion.div
         className="morph-menu__panel"
         role="menu"
+        style={{ transformOrigin: "top right" }}
         initial={{
           ...closedFrame,
+          opacity: 1,
+          scale: 1,
           backgroundColor: PANEL_BG,
           borderColor: PANEL_BORDER,
           boxShadow: PANEL_SHADOW,
         }}
         animate={target}
         transition={
-          retracting
-            ? {
-                duration: RETRACT_DURATION_S,
-                ease: RETRACT_EASE,
-                opacity: { times: [0, 0.6, 1] },
-              }
-            : OPEN_SPRING
+          dissolving
+            ? { duration: DISSOLVE_MS / 1000, ease: "easeOut" }
+            : retracting
+              ? {
+                  duration: RETRACT_DURATION_S,
+                  ease: RETRACT_EASE,
+                  opacity: { times: [0, 0.6, 1] },
+                }
+              : OPEN_SPRING
         }
         onAnimationComplete={() => {
-          if (retracting) finishRetract();
+          if (retracting || dissolving) finishUnmount();
         }}
       >
         <motion.div
@@ -234,7 +271,7 @@ export function MorphMenu({
           initial={{ opacity: 0 }}
           animate={
             contentVisible
-              ? { opacity: 1, transition: { duration: 0.15, delay: 0.1 } }
+              ? { opacity: 1, transition: { duration: 0.15, delay: phase === "open" ? 0.1 : 0 } }
               : { opacity: 0, transition: { duration: CONTENT_FADE_OUT_MS / 1000 } }
           }
         >
@@ -242,7 +279,7 @@ export function MorphMenu({
             type="button"
             role="menuitem"
             className="morph-menu__row"
-            onClick={() => pickAfterClose(onNewAppointment)}
+            onClick={() => pickOption(onNewAppointment)}
           >
             <span className="morph-menu__row-label">Nouveau rendez-vous</span>
             <span className="morph-menu__row-icon" aria-hidden>
@@ -254,7 +291,7 @@ export function MorphMenu({
             type="button"
             role="menuitem"
             className="morph-menu__row"
-            onClick={() => pickAfterClose(onNewTask)}
+            onClick={() => pickOption(onNewTask)}
           >
             <span className="morph-menu__row-label">Nouvelle tâche</span>
             <span className="morph-menu__row-icon" aria-hidden>
