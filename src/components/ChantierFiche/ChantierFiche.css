@@ -1,0 +1,159 @@
+.chantier-sheet-list {
+  margin: 0;
+  padding: 0 0 8px;
+  list-style: none;
+}
+
+.chantier-sheet-list__item + .chantier-sheet-list__item {
+  margin-top: 10px;
+}
+
+.chantier-sheet-list__btn {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 14px 16px;
+  border: none;
+  border-radius: 14px;
+  background: #f2f2f7;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chantier-sheet-list__btn:active {
+  opacity: 0.88;
+}
+
+.chantier-sheet-list__top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.chantier-sheet-list__dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 6px;
+  border-radius: 50%;
+}
+
+.chantier-sheet-list__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.chantier-sheet-list__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #000;
+}
+
+.chantier-sheet-list__meta {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: rgba(60, 60, 67, 0.65);
+}
+
+.chantier-sheet-list__progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.chantier-sheet-list__track {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(60, 60, 67, 0.12);
+  overflow: hidden;
+}
+
+.chantier-sheet-list__fill {
+  height: 100%;
+  border-radius: 2px;
+  background: #007aff;
+}
+
+.chantier-sheet-list__pct {
+  flex: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(60, 60, 67, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+
+.chantier-fiche__progress-hero {
+  width: min(280px, 100%);
+  margin: 12px auto 0;
+}
+
+.chantier-fiche__progress-track {
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+
+.chantier-fiche__progress-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: #fff;
+}
+
+.chantier-fiche__progress-label {
+  margin: 8px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.chantier-fiche__status-pill {
+  display: inline-block;
+  margin-bottom: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.chantier-fiche__team {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.chantier-fiche__team-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 10px 6px 6px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.chantier-fiche__team-avatar {
+  display: flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+}
