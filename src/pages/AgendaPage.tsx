@@ -13,6 +13,7 @@ import AgendaBot from "../components/BotHeader/AgendaBot";
 import "../components/BotHeader/BotHeader.css";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
+import { AgendaDay } from "../components/AgendaDay/AgendaDay";
 import "./AgendaPage.css";
 
 const SEGMENTS = ["Jour", "Semaine", "Mois", "Équipe"] as const;
@@ -75,10 +76,15 @@ function AgendaBotHeader({
   );
 }
 
-function AgendaSegmented() {
+function AgendaSegmented({
+  active,
+  onChange,
+}: {
+  active: number;
+  onChange: (index: number) => void;
+}) {
   const trackRef = useRef<HTMLDivElement>(null);
   const segmentRef = useRef(0);
-  const [active, setActive] = useState(0);
   const x = useSpring(0, SEG_SPRING);
 
   const measure = useCallback(() => {
@@ -119,7 +125,7 @@ function AgendaSegmented() {
               role="tab"
               aria-selected={isActive}
               className={`agenda-seg__btn${isActive ? " agenda-seg__btn--active" : ""}`}
-              onClick={() => setActive(index)}
+              onClick={() => onChange(index)}
             >
               {label}
             </button>
@@ -135,6 +141,8 @@ type AgendaPageProps = {
 };
 
 export function AgendaPage({ headerRef }: AgendaPageProps) {
+  const [segment, setSegment] = useState(0);
+
   return (
     <>
       <AgendaBotHeader
@@ -142,9 +150,9 @@ export function AgendaPage({ headerRef }: AgendaPageProps) {
         value={0}
         caption="rendez-vous aujourd'hui"
       />
-      <AgendaSegmented />
+      <AgendaSegmented active={segment} onChange={setSegment} />
       <AppleSheet title="Aujourd'hui" headerRef={headerRef}>
-        <div className="agenda-page__sheet-body" />
+        {segment === 0 ? <AgendaDay /> : null}
       </AppleSheet>
     </>
   );
