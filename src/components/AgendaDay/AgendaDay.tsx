@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MapPin } from "lucide-react";
 import "./AgendaDay.css";
 
@@ -27,8 +27,11 @@ const MONTHS_FULL = [
   "décembre",
 ] as const;
 
-const SWIPE_WEEK_PX = 48;
-const SWIPE_SLOP_PX = 10;
+const WEEKS_AROUND = 4;
+const WEEK_OFFSETS = Array.from(
+  { length: WEEKS_AROUND * 2 + 1 },
+  (_, i) => i - WEEKS_AROUND,
+);
 
 /** Données de démo — à retirer quand l’API sera branchée. */
 type AppointmentType = "devis" | "chantier" | "depannage";
@@ -185,16 +188,8 @@ export function AgendaDay({
   }, []);
   const [now, setNow] = useState(() => new Date());
   const [doneTasks, setDoneTasks] = useState<Set<string>>(() => new Set());
-
-  const weekStart = useMemo(
-    () => startOfWeekMonday(today, weekOffset),
-    [today, weekOffset],
-  );
-
-  const weekDays = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
-    [weekStart],
-  );
+  const stripRef = useRef<HTMLDivElement>(null);
+  const scrollSyncRef = useRef(false);
 
   const key = dateKey(selected);
   const appointments = DEMO_APPOINTMENTS.filter((a) => a.date === key);
@@ -206,53 +201,55 @@ export function AgendaDay({
     return () => window.clearInterval(id);
   }, []);
 
-  const weekSwipeRef = useRef({
-    pointerId: -1,
-    startX: 0,
-    startY: 0,
-    didSwipe: false,
-  });
+  const scrollStripToOffset = useCallback(
+    (offset: number, behavior: ScrollBehavior = "auto") => {
+      const el = stripRef.current;
+      if (!el || el.clientWidth === 0) return;
+      scrollSyncRef.current = true;
+      el.scrollTo({
+        left: (offset + WEEKS_AROUND) * el.clientWidth,
+        behavior,
+      });
+      window.setTimeout(() => {
+        scrollSyncRef.current = false;
+      }, behavior === "smooth" ? 320 : 0);
+    },
+    [],
+  );
 
-  const onWeekPointerDown = (e: React.PointerEvent) => {
-    weekSwipeRef.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      didSwipe: false,
-    };
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-  };
+  useLayoutEffect(() => {
+    if (scrollSyncRef.current) return;
+    scrollStripToOffset(weekOffset);
+  }, [weekOffset, scrollStripToOffset]);
 
-  const onWeekPointerUp = (e: React.PointerEvent) => {
-    const s = weekSwipeRef.current;
-    if (e.pointerId !== s.pointerId) return;
-    const dx = e.clientX - s.startX;
-    const dy = e.clientY - s.startY;
-    if (
-      Math.abs(dx) >= SWIPE_WEEK_PX &&
-      Math.abs(dx) > Math.abs(dy) + SWIPE_SLOP_PX
-    ) {
-      onWeekOffsetChange(weekOffset + (dx < 0 ? 1 : -1));
-      s.didSwipe = true;
-    }
-    try {
-      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
-    }
-    weekSwipeRef.current = {
-      pointerId: -1,
-      startX: 0,
-      startY: 0,
-      didSwipe: s.didSwipe,
+  const syncWeekFromScroll = useCallback(() => {
+    if (scrollSyncRef.current) return;
+    const el = stripRef.current;
+    if (!el || el.clientWidth === 0) return;
+    const idx = Math.round(el.scrollLeft / el.clientWidth);
+    const next = idx - WEEKS_AROUND;
+    if (next !== weekOffset) onWeekOffsetChange(next);
+  }, [onWeekOffsetChange, weekOffset]);
+
+  useEffect(() => {
+    const el = stripRef.current;
+    if (!el) return;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    const onSettled = () => syncWeekFromScroll();
+    const onScroll = () => {
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(onSettled, 100);
     };
-  };
+    el.addEventListener("scrollend", onSettled);
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      if (settleTimer) clearTimeout(settleTimer);
+      el.removeEventListener("scrollend", onSettled);
+      el.removeEventListener("scroll", onScroll);
+    };
+  }, [syncWeekFromScroll]);
 
   const onDaySelect = (date: Date) => {
-    if (weekSwipeRef.current.didSwipe) {
-      weekSwipeRef.current.didSwipe = false;
-      return;
-    }
     onSelectedChange(date);
   };
 
@@ -268,41 +265,54 @@ export function AgendaDay({
   return (
     <div className="agenda-day">
       <div className="agenda-day__header">
-        <div
-          className="agenda-day__week"
-          onPointerDown={onWeekPointerDown}
-          onPointerUp={onWeekPointerUp}
-          onPointerCancel={onWeekPointerUp}
-        >
-          {weekDays.map((date, index) => {
-            const isToday = isSameDay(date, today);
-            const isSelected = isSameDay(date, selected);
-            const isWeekend = index >= 5;
+        <div ref={stripRef} className="agenda-day__strip">
+          {WEEK_OFFSETS.map((offset) => {
+            const weekStart = startOfWeekMonday(today, offset);
+            const days = Array.from({ length: 7 }, (_, i) =>
+              addDays(weekStart, i),
+            );
             return (
-              <button
-                key={date.toISOString()}
-                type="button"
-                className="agenda-day__day"
-                onClick={() => onDaySelect(date)}
+              <div
+                key={offset}
+                className="agenda-day__week"
+                aria-hidden={offset !== weekOffset}
               >
-                <span
-                  className={`agenda-day__letter${isWeekend ? " agenda-day__letter--weekend" : ""}`}
-                >
-                  {DOW_LETTERS[index]}
-                </span>
-                <span
-                  className={[
-                    "agenda-day__num",
-                    isWeekend ? "agenda-day__num--weekend" : "",
-                    isToday ? "agenda-day__num--today" : "",
-                    isSelected && !isToday ? "agenda-day__num--selected" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                >
-                  {date.getDate()}
-                </span>
-              </button>
+                {days.map((date, index) => {
+                  const isToday = isSameDay(date, today);
+                  const isSelected = isSameDay(date, selected);
+                  const isWeekend = index >= 5;
+                  return (
+                    <button
+                      key={date.toISOString()}
+                      type="button"
+                      className="agenda-day__day"
+                      onClick={() => onDaySelect(date)}
+                    >
+                      <span
+                        className={`agenda-day__letter${isWeekend ? " agenda-day__letter--weekend" : ""}`}
+                      >
+                        {DOW_LETTERS[index]}
+                      </span>
+                      <span
+                        className={[
+                          "agenda-day__num",
+                          isWeekend && !isSelected && !isToday
+                            ? "agenda-day__num--weekend"
+                            : "",
+                          isSelected ? "agenda-day__num--selected" : "",
+                          isToday && !isSelected
+                            ? "agenda-day__num--today"
+                            : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                      >
+                        {date.getDate()}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             );
           })}
         </div>

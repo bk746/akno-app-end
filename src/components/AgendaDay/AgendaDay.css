@@ -7,14 +7,33 @@
   background: #fff;
 }
 
+.agenda-day__strip {
+  display: flex;
+  flex-direction: row;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+
+.agenda-day__strip::-webkit-scrollbar {
+  display: none;
+}
+
 .agenda-day__week {
   display: flex;
+  flex: 0 0 100%;
+  width: 100%;
+  box-sizing: border-box;
   align-items: flex-start;
   justify-content: space-between;
   gap: 4px;
   margin: 0;
   padding: 8px 16px 12px;
-  touch-action: pan-y;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
 }
 
 .agenda-day__day {
@@ -49,26 +68,27 @@
   font-weight: 400;
   line-height: 1;
   color: #000;
+  border-radius: 50%;
+  transition:
+    background 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
 .agenda-day__letter--weekend,
-.agenda-day__num--weekend:not(.agenda-day__num--today):not(
-    .agenda-day__num--selected
-  ) {
+.agenda-day__num--weekend {
   color: #8e8e93;
 }
 
-.agenda-day__num--today {
+.agenda-day__num--selected {
   background: #ff3b30;
-  border-radius: 50%;
   color: #fff;
   font-weight: 600;
 }
 
-.agenda-day__num--selected:not(.agenda-day__num--today) {
-  background: #000;
-  border-radius: 50%;
-  color: #fff;
+.agenda-day__num--today {
+  background: rgba(255, 59, 48, 0.18);
+  color: #ff3b30;
   font-weight: 600;
 }
 
