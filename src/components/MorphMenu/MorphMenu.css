@@ -27,8 +27,8 @@
   position: absolute;
   top: 0;
   right: 0;
-  width: 250px;
-  max-width: 100%;
+  width: max-content;
+  min-width: 249px;
 }
 
 .morph-menu__row {
@@ -60,9 +60,7 @@
 }
 
 .morph-menu__row-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .morph-menu__row-icon {
