@@ -10,7 +10,8 @@ import {
 const OPEN_MS = 500;
 const OPEN_SPRING_MS = 600;
 const OPEN_FALLBACK_MS = 500;
-const CLOSE_MS = 400;
+const CLOSE_MS = 350;
+const DISMISS_SETTLE_MS = 350;
 const EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 const SPRING_DAMPING = 0.86;
 const SPRING_RESPONSE_S = 0.5;
@@ -60,8 +61,7 @@ const BACKDROP_RADIUS = 12;
 const OVERLAY_OPACITY = 0.4;
 const DISMISS_FRACTION = 0.25;
 const VELOCITY_WINDOW_MS = 80;
-const VELOCITY_PROJECTION_MS = 200;
-const FAST_VELOCITY = 0.8;
+const DISMISS_VELOCITY = 0.6;
 const DISMISS_DRAG_SLOP_PX = 6;
 
 function readSafeAreaInsetTop(): number {
@@ -241,9 +241,21 @@ export function useModalSheetGesture({
   }, [clearMotion]);
 
   const snapOpen = useCallback(() => {
-    clearMotion("open");
+    const sheet = sheetRef.current;
+    const overlay = overlayRef.current;
+    const root = backdropRef.current;
+    if (!sheet || !overlay || !root) return;
+
+    const transformT = `transform ${DISMISS_SETTLE_MS}ms ${EASING}`;
+    sheet.style.transition = transformT;
+    root.style.transition = `${transformT}, border-radius ${DISMISS_SETTLE_MS}ms ${EASING}`;
+    overlay.style.transition = `opacity ${DISMISS_SETTLE_MS}ms ${EASING}`;
+    sheet.style.transform = "translate3d(0, 0, 0)";
+    root.style.transform = `scale(${BACKDROP_SCALE})`;
+    root.style.borderRadius = `${BACKDROP_RADIUS}px`;
+    overlay.style.opacity = String(OVERLAY_OPACITY);
     translateYRef.current = 0;
-  }, [clearMotion]);
+  }, [backdropRef, overlayRef, sheetRef]);
 
   const activateDismissDrag = useCallback(
     (pointerId: number) => {
@@ -271,19 +283,30 @@ export function useModalSheetGesture({
   const moveDrag = useCallback(
     (clientY: number) => {
       const drag = dragRef.current;
+      const height = Math.max(sheetHeightRef.current, 1);
       const dy = Math.max(0, clientY - drag.startY + drag.startTranslate);
-      const progress = Math.min(
-        1,
-        dy / Math.max(sheetHeightRef.current, 1),
-      );
-      applyPresentedStyles(progress);
+      const y = Math.min(dy, height);
+      translateYRef.current = y;
+
+      const sheet = sheetRef.current;
+      const overlay = overlayRef.current;
+      const root = backdropRef.current;
+      if (sheet) sheet.style.transform = `translate3d(0, ${y}px, 0)`;
+      const progress = y / height;
+      if (overlay && root) {
+        const scale = BACKDROP_SCALE + (1 - BACKDROP_SCALE) * progress;
+        const radius = BACKDROP_RADIUS * (1 - progress);
+        root.style.transform = `scale(${scale})`;
+        root.style.borderRadius = `${radius}px`;
+        overlay.style.opacity = String(OVERLAY_OPACITY * (1 - progress));
+      }
 
       const now = performance.now();
       drag.samples = drag.samples
         .filter((s) => now - s.t < VELOCITY_WINDOW_MS * 2)
         .concat({ y: clientY, t: now });
     },
-    [applyPresentedStyles],
+    [backdropRef, overlayRef, sheetRef],
   );
 
   const endDrag = useCallback(() => {
@@ -303,11 +326,8 @@ export function useModalSheetGesture({
       if (dt > 0) velocity = (last.y - first.y) / dt;
     }
 
-    const projected = y + velocity * VELOCITY_PROJECTION_MS;
     const shouldDismiss =
-      y >= height * DISMISS_FRACTION ||
-      velocity >= FAST_VELOCITY ||
-      projected >= height * DISMISS_FRACTION;
+      y >= height * DISMISS_FRACTION || velocity >= DISMISS_VELOCITY;
 
     if (shouldDismiss) {
       startClose();
