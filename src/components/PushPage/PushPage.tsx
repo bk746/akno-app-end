@@ -16,7 +16,11 @@ const VEIL_OPACITY = 0.1;
 const DISMISS_FRACTION = 0.35;
 const VELOCITY_WINDOW_MS = 80;
 const VELOCITY_PROJECTION_MS = 200;
-const FAST_VELOCITY = 0.8;
+const FAST_VELOCITY = 0.5;
+const GESTURE_SLOP = 8;
+const HORIZONTAL_BIAS = 1.2;
+
+type GestureMode = "idle" | "pending" | "swipe";
 
 export type PushPageProps = {
   open: boolean;
@@ -33,15 +37,15 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
   const dragXRef = useRef(0);
   const closingRef = useRef(false);
   const finishedRef = useRef(false);
-  const edgeSwipeRef = useRef<HTMLDivElement>(null);
   const backPressRef = useRef(false);
   const closeFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const modeRef = useRef<GestureMode>("idle");
   const dragRef = useRef({
     active: false,
     pointerId: -1,
     startX: 0,
+    startY: 0,
     startTranslate: 0,
-    fromEdge: false,
     samples: [] as { x: number; t: number }[],
   });
 
@@ -157,6 +161,7 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
     if (closingRef.current) return;
     closingRef.current = true;
     dragRef.current.active = false;
+    modeRef.current = "idle";
     setCornerPresentation("device");
     applyClosedMotion(true);
     scheduleCloseFallback();
@@ -172,15 +177,15 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
 
     closingRef.current = false;
     finishedRef.current = false;
+    modeRef.current = "idle";
 
     backdropRef.current =
       backdropRef.current ?? document.querySelector<HTMLElement>(".root");
 
     const page = pageRef.current;
     const veil = veilRef.current;
-    const edge = edgeSwipeRef.current;
     const root = backdropRef.current;
-    if (!page || !veil || !edge || !root) return;
+    if (!page || !veil || !root) return;
 
     root.style.transformOrigin = "center center";
 
@@ -204,26 +209,6 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
         return;
       }
       setCornerPresentation("flat");
-    };
-
-    const beginDrag = (e: PointerEvent) => {
-      if (closingRef.current) return;
-
-      setCornerPresentation("device");
-
-      dragRef.current = {
-        active: true,
-        pointerId: e.pointerId,
-        startX: e.clientX,
-        startTranslate: dragXRef.current,
-        fromEdge: true,
-        samples: [{ x: e.clientX, t: performance.now() }],
-      };
-      try {
-        edge.setPointerCapture(e.pointerId);
-      } catch {
-        /* ignore */
-      }
     };
 
     const moveDrag = (clientX: number) => {
@@ -271,38 +256,86 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
       }
     };
 
-    const onPointerDown = (e: PointerEvent) => beginDrag(e);
+    const onPointerDown = (e: PointerEvent) => {
+      if (closingRef.current) return;
+      if ((e.target as HTMLElement).closest(".push-page-back")) return;
+
+      modeRef.current = "pending";
+      dragRef.current = {
+        active: false,
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        startTranslate: dragXRef.current,
+        samples: [],
+      };
+    };
 
     const onPointerMove = (e: PointerEvent) => {
+      const mode = modeRef.current;
       const drag = dragRef.current;
-      if (!drag.active || e.pointerId !== drag.pointerId) return;
-      e.preventDefault();
-      moveDrag(e.clientX);
+      if (mode === "idle") return;
+      if (e.pointerId !== drag.pointerId) return;
+
+      if (mode === "pending") {
+        const dx = e.clientX - drag.startX;
+        const dy = e.clientY - drag.startY;
+        if (Math.abs(dx) < GESTURE_SLOP && Math.abs(dy) < GESTURE_SLOP) return;
+
+        if (dx > 0 && Math.abs(dx) > Math.abs(dy) * HORIZONTAL_BIAS) {
+          modeRef.current = "swipe";
+          setCornerPresentation("device");
+          drag.active = true;
+          drag.samples = [{ x: e.clientX, t: performance.now() }];
+          try {
+            page.setPointerCapture(e.pointerId);
+          } catch {
+            /* ignore */
+          }
+          e.preventDefault();
+          moveDrag(e.clientX);
+        } else {
+          modeRef.current = "idle";
+        }
+        return;
+      }
+
+      if (mode === "swipe" && drag.active) {
+        e.preventDefault();
+        moveDrag(e.clientX);
+      }
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      const mode = modeRef.current;
       const drag = dragRef.current;
-      if (!drag.active || e.pointerId !== drag.pointerId) return;
-      try {
-        edge.releasePointerCapture(e.pointerId);
-      } catch {
-        /* ignore */
+      if (e.pointerId !== drag.pointerId) return;
+
+      if (mode === "swipe" && drag.active) {
+        try {
+          page.releasePointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+        endDrag();
       }
-      endDrag();
+
+      modeRef.current = "idle";
+      drag.active = false;
     };
 
-    edge.addEventListener("pointerdown", onPointerDown);
-    edge.addEventListener("pointermove", onPointerMove, { passive: false });
-    edge.addEventListener("pointerup", onPointerUp);
-    edge.addEventListener("pointercancel", onPointerUp);
+    page.addEventListener("pointerdown", onPointerDown, { passive: true });
+    page.addEventListener("pointermove", onPointerMove, { passive: false });
+    page.addEventListener("pointerup", onPointerUp, { passive: true });
+    page.addEventListener("pointercancel", onPointerUp, { passive: true });
     page.addEventListener("transitionend", onTransitionEnd);
 
     return () => {
       clearCloseFallback();
-      edge.removeEventListener("pointerdown", onPointerDown);
-      edge.removeEventListener("pointermove", onPointerMove);
-      edge.removeEventListener("pointerup", onPointerUp);
-      edge.removeEventListener("pointercancel", onPointerUp);
+      page.removeEventListener("pointerdown", onPointerDown);
+      page.removeEventListener("pointermove", onPointerMove);
+      page.removeEventListener("pointerup", onPointerUp);
+      page.removeEventListener("pointercancel", onPointerUp);
       page.removeEventListener("transitionend", onTransitionEnd);
       cleanupBackdrop();
     };
@@ -325,11 +358,6 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
     <div ref={portalRef} className="push-page-portal">
       <div ref={veilRef} className="push-page-veil" aria-hidden />
       <div ref={pageRef} className="push-page" role="dialog" aria-modal>
-        <div
-          ref={edgeSwipeRef}
-          className="push-page-edge-swipe"
-          aria-hidden
-        />
         <div className="push-page-nav">
           <button
             type="button"
