@@ -94,14 +94,17 @@ vec3 pearlColor(vec3 p, float t) {
   vec3 peche = vec3(1.0, 0.8902, 0.7804);
   vec3 bleu = vec3(0.8627, 0.8941, 1.0);
 
-  float n1 = snoise(p * 1.35 + vec3(t * 0.12, t * 0.09, -t * 0.08));
-  float n2 = snoise(p * 2.1 + vec3(-t * 0.07, t * 0.11, t * 0.05));
-  float n = n1 * 0.62 + n2 * 0.38;
+  vec3 q = p / 3.0;
+  float n1 = snoise(q * 0.85 + vec3(t * 0.05, t * 0.04, -t * 0.035));
+  float n2 = snoise(q * 1.1 + vec3(-t * 0.03, t * 0.045, t * 0.028));
+  float wash = n1 * 0.55 + n2 * 0.45;
 
-  vec3 c = mix(white, lavande, smoothstep(-0.15, 0.35, n));
-  c = mix(c, peche, smoothstep(0.1, 0.55, n2) * 0.75);
-  c = mix(c, bleu, smoothstep(0.0, 0.45, -n1) * 0.65);
-  return c;
+  vec3 tint = white;
+  tint = mix(tint, lavande, smoothstep(0.28, 0.72, wash) * 0.32);
+  tint = mix(tint, peche, smoothstep(0.22, 0.68, n2) * 0.26);
+  tint = mix(tint, bleu, smoothstep(0.18, 0.58, -wash) * 0.2);
+
+  return mix(white, tint, 0.36);
 }
 
 void main() {
@@ -109,20 +112,20 @@ void main() {
   vec3 viewDir = normalize(cameraPosition - vWorldPos);
   vec3 lightDir = normalize(uLightDir);
 
-  float t = uTime * uAnimate;
+  float t = uTime * uAnimate * 0.5;
   vec3 base = pearlColor(normalize(vWorldPos), t);
 
   float diffuse = max(dot(n, lightDir), 0.0);
-  float softDiffuse = 0.42 + diffuse * 0.58;
+  float softDiffuse = 0.75 + diffuse * 0.25;
 
   vec3 halfDir = normalize(lightDir + viewDir);
-  float spec = pow(max(dot(n, halfDir), 0.0), 48.0) * 0.55;
+  float spec = pow(max(dot(n, halfDir), 0.0), 18.0) * 0.38;
 
-  float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 2.6);
-  vec3 rim = vec3(1.0) * fresnel * 0.22;
+  float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 2.0);
+  vec3 rim = vec3(1.0) * fresnel * 0.12;
 
   vec3 color = base * softDiffuse + vec3(spec) + rim;
-  color = mix(color, base, 0.18);
+  color = mix(color, white, fresnel * 0.06);
 
   gl_FragColor = vec4(color, 1.0);
 }
