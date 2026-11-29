@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Reception } from "./Reception";
 import { TopBar } from "./TopBar";
 import { AgendaPage, AgendaTopBar } from "./pages/AgendaPage";
+import { ChantierPage, ChantierTopBar } from "./pages/ChantierPage";
 import {
   TabBar,
   TabPlaceholder,
@@ -11,6 +12,7 @@ import {
 export function App() {
   const topBarRef = useRef<HTMLElement>(null);
   const agendaTopBarRef = useRef<HTMLElement>(null);
+  const chantierTopBarRef = useRef<HTMLElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<TabId>("reception");
 
@@ -29,7 +31,12 @@ export function App() {
             <AgendaPage headerRef={agendaTopBarRef} />
           </>
         )}
-        {tab === "chantier" && <TabPlaceholder title="Chantier" />}
+        {tab === "chantier" && (
+          <>
+            <ChantierTopBar ref={chantierTopBarRef} />
+            <ChantierPage headerRef={chantierTopBarRef} />
+          </>
+        )}
         {tab === "devis" && <TabPlaceholder title="Devis" />}
       </div>
       <TabBar active={tab} onChange={setTab} />
