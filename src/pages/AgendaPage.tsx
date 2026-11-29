@@ -23,12 +23,7 @@ import { MorphMenu } from "../components/MorphMenu/MorphMenu";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
 import { NewAppointment } from "../components/NewAppointment/NewAppointment";
 import { NewTask } from "../components/NewTask/NewTask";
-import {
-  AgendaSearch,
-  AgendaSearchResults,
-  parseAgendaDateKey,
-  registerAgendaPill,
-} from "../components/AgendaSearch/AgendaSearch";
+import { AgendaSearch, parseAgendaDateKey } from "../components/AgendaSearch/AgendaSearch";
 import { AgendaProvider } from "../store/agenda";
 import "./AgendaPage.css";
 
@@ -80,7 +75,7 @@ export const AgendaTopBar = forwardRef<HTMLElement>(function AgendaTopBar(
   return (
     <header ref={ref} className="top-bar">
       <h1 className="top-bar__title">Agenda</h1>
-      <div ref={(node) => registerAgendaPill(node)} className="top-bar__pill">
+      <div className="top-bar__pill">
         <button
           ref={(node) => registerAgendaPlusButton(node)}
           type="button"
@@ -219,7 +214,6 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
   const [appointmentOpen, setAppointmentOpen] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     return registerAgendaPlusOpenHandler(() => {
@@ -246,14 +240,9 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
     setSegment(0);
   };
 
-  const closeSearch = () => {
-    setSearchOpen(false);
-    setSearchQuery("");
-  };
-
   const pickSearchAppointment = (dateIso: string) => {
     goToDay(parseAgendaDateKey(dateIso));
-    closeSearch();
+    setSearchOpen(false);
   };
 
   return (
@@ -265,39 +254,33 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
       />
       <AgendaSegmented active={segment} onChange={setSegment} />
       <AppleSheet title="Aujourd'hui" headerRef={headerRef}>
-        {searchOpen ? (
-          <AgendaSearchResults
-            query={searchQuery}
-            onSelectAppointment={pickSearchAppointment}
+        {segment === 0 && (
+          <AgendaDay
+            selected={selectedDate}
+            onSelectedChange={setSelectedDate}
+            weekOffset={weekOffset}
+            onWeekOffsetChange={setWeekOffset}
           />
-        ) : (
-          <>
-            {segment === 0 && (
-              <AgendaDay
-                selected={selectedDate}
-                onSelectedChange={setSelectedDate}
-                weekOffset={weekOffset}
-                onWeekOffsetChange={setWeekOffset}
-              />
-            )}
-            {segment === 1 && (
-              <AgendaWeek
-                weekOffset={weekOffset}
-                onWeekOffsetChange={setWeekOffset}
-              />
-            )}
-            {segment === 2 && <AgendaMonth onPickDay={goToDay} />}
-            {segment === 3 && <AgendaTeam />}
-          </>
         )}
+        {segment === 1 && (
+          <AgendaWeek
+            weekOffset={weekOffset}
+            onWeekOffsetChange={setWeekOffset}
+          />
+        )}
+        {segment === 2 && <AgendaMonth onPickDay={goToDay} />}
+        {segment === 3 && <AgendaTeam />}
       </AppleSheet>
-      <AgendaSearch
+      <ModalSheet
         open={searchOpen}
-        onClose={closeSearch}
-        headerRef={headerRef}
-        query={searchQuery}
-        onQueryChange={setSearchQuery}
-      />
+        onClose={() => setSearchOpen(false)}
+        title="Rechercher"
+        headerBackground="#F2F2F7"
+      >
+        {searchOpen ? (
+          <AgendaSearch onSelectAppointment={pickSearchAppointment} />
+        ) : null}
+      </ModalSheet>
       <MorphMenu
         open={plusOpen}
         onClose={() => setPlusOpen(false)}
