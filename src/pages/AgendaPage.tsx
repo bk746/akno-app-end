@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from "react";
 import { motion, useSpring } from "motion/react";
-import { ChevronLeft } from "lucide-react";
+import { Search } from "lucide-react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import AgendaBot from "../components/BotHeader/AgendaBot";
 import "../components/BotHeader/BotHeader.css";
@@ -23,6 +23,12 @@ import { MorphMenu } from "../components/MorphMenu/MorphMenu";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
 import { NewAppointment } from "../components/NewAppointment/NewAppointment";
 import { NewTask } from "../components/NewTask/NewTask";
+import {
+  AgendaSearch,
+  AgendaSearchResults,
+  parseAgendaDateKey,
+  registerAgendaPill,
+} from "../components/AgendaSearch/AgendaSearch";
 import { AgendaProvider } from "../store/agenda";
 import "./AgendaPage.css";
 
@@ -41,6 +47,15 @@ function registerAgendaPlusOpenHandler(handler: () => void) {
 
 function registerAgendaPlusButton(el: HTMLButtonElement | null) {
   agendaPlusButtonEl = el;
+}
+
+let agendaSearchOpenHandler: (() => void) | undefined;
+
+function registerAgendaSearchOpenHandler(handler: () => void) {
+  agendaSearchOpenHandler = handler;
+  return () => {
+    if (agendaSearchOpenHandler === handler) agendaSearchOpenHandler = undefined;
+  };
 }
 
 function startOfWeekMonday(anchor: Date): Date {
@@ -65,7 +80,7 @@ export const AgendaTopBar = forwardRef<HTMLElement>(function AgendaTopBar(
   return (
     <header ref={ref} className="top-bar">
       <h1 className="top-bar__title">Agenda</h1>
-      <div className="top-bar__pill">
+      <div ref={(node) => registerAgendaPill(node)} className="top-bar__pill">
         <button
           ref={(node) => registerAgendaPlusButton(node)}
           type="button"
@@ -82,9 +97,18 @@ export const AgendaTopBar = forwardRef<HTMLElement>(function AgendaTopBar(
             aria-hidden
           />
         </button>
-        <button type="button" className="top-bar__btn" aria-label="Retour">
-          <ChevronLeft
-            className="agenda-top-bar__chevron"
+        <button
+          type="button"
+          className="top-bar__btn"
+          aria-label="Rechercher"
+          onClick={(e) => {
+            e.stopPropagation();
+            agendaSearchOpenHandler?.();
+          }}
+        >
+          <Search
+            className="top-bar__icon top-bar__icon--plus"
+            size={17}
             strokeWidth={2.5}
             aria-hidden
           />
@@ -194,10 +218,18 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
   const [plusOpen, setPlusOpen] = useState(false);
   const [appointmentOpen, setAppointmentOpen] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     return registerAgendaPlusOpenHandler(() => {
       setPlusOpen((o) => !o);
+    });
+  }, []);
+
+  useEffect(() => {
+    return registerAgendaSearchOpenHandler(() => {
+      setSearchOpen(true);
     });
   }, []);
   const today = useMemo(() => {
@@ -214,6 +246,16 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
     setSegment(0);
   };
 
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setSearchQuery("");
+  };
+
+  const pickSearchAppointment = (dateIso: string) => {
+    goToDay(parseAgendaDateKey(dateIso));
+    closeSearch();
+  };
+
   return (
     <>
       <AgendaBotHeader
@@ -223,23 +265,39 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
       />
       <AgendaSegmented active={segment} onChange={setSegment} />
       <AppleSheet title="Aujourd'hui" headerRef={headerRef}>
-        {segment === 0 && (
-          <AgendaDay
-            selected={selectedDate}
-            onSelectedChange={setSelectedDate}
-            weekOffset={weekOffset}
-            onWeekOffsetChange={setWeekOffset}
+        {searchOpen ? (
+          <AgendaSearchResults
+            query={searchQuery}
+            onSelectAppointment={pickSearchAppointment}
           />
+        ) : (
+          <>
+            {segment === 0 && (
+              <AgendaDay
+                selected={selectedDate}
+                onSelectedChange={setSelectedDate}
+                weekOffset={weekOffset}
+                onWeekOffsetChange={setWeekOffset}
+              />
+            )}
+            {segment === 1 && (
+              <AgendaWeek
+                weekOffset={weekOffset}
+                onWeekOffsetChange={setWeekOffset}
+              />
+            )}
+            {segment === 2 && <AgendaMonth onPickDay={goToDay} />}
+            {segment === 3 && <AgendaTeam />}
+          </>
         )}
-        {segment === 1 && (
-          <AgendaWeek
-            weekOffset={weekOffset}
-            onWeekOffsetChange={setWeekOffset}
-          />
-        )}
-        {segment === 2 && <AgendaMonth onPickDay={goToDay} />}
-        {segment === 3 && <AgendaTeam />}
       </AppleSheet>
+      <AgendaSearch
+        open={searchOpen}
+        onClose={closeSearch}
+        headerRef={headerRef}
+        query={searchQuery}
+        onQueryChange={setSearchQuery}
+      />
       <MorphMenu
         open={plusOpen}
         onClose={() => setPlusOpen(false)}
