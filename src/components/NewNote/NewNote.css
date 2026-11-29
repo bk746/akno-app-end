@@ -5,7 +5,7 @@
   flex: 1;
   min-height: 100%;
   height: 100%;
-  background: #fff;
+  background: #f2f2f7;
   color: #000;
   font-family:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
@@ -36,112 +36,161 @@
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 8px 20px 16px;
+  padding: 20px 16px 16px;
 }
 
-.new-note__name {
+.new-note__card {
+  margin-bottom: 20px;
+  border-radius: 14px;
+  background: #fff;
+  padding: 14px 16px;
+  overflow: hidden;
+}
+
+.new-note__card:last-child {
+  margin-bottom: 0;
+}
+
+.new-note__field {
   display: block;
   width: 100%;
-  margin: 0;
-  padding: 4px 0 8px;
-  border: none;
-  background: transparent;
-  color: #000;
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.2;
-  outline: none;
-}
-
-.new-note__name::placeholder {
-  color: #c7c7cc;
-}
-
-.new-note__subject {
-  display: block;
-  width: 100%;
-  margin: 0;
-  padding: 0 0 16px;
-  border: none;
-  background: transparent;
-  color: #8e8e93;
-  font-size: 17px;
-  font-weight: 400;
-  line-height: 1.25;
-  outline: none;
-}
-
-.new-note__subject::placeholder {
-  color: #c7c7cc;
-}
-
-.new-note__description {
-  display: block;
-  width: 100%;
-  min-height: 72px;
   margin: 0;
   padding: 0;
   border: none;
   background: transparent;
-  resize: none;
-  overflow: hidden;
   color: #000;
-  font-size: 17px;
-  font-weight: 400;
-  line-height: 1.35;
   font-family: inherit;
   outline: none;
+  box-sizing: border-box;
 }
 
-.new-note__description::placeholder {
+.new-note__field--name {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.new-note__field--subject {
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.25;
+}
+
+.new-note__field--description {
+  min-height: calc(1.35em * 3);
+  resize: none;
+  overflow: hidden;
+  color: #8e8e93;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.new-note__field::placeholder {
   color: #c7c7cc;
 }
 
-.new-note__pills {
+.new-note__sep {
+  height: 0.5px;
+  margin: 10px 0;
+  background: rgba(60, 60, 67, 0.29);
+}
+
+.new-note__card--flags {
+  padding: 0;
+}
+
+.new-note__flag-row {
   display: flex;
-  gap: 10px;
-  margin-top: 20px;
-}
-
-.new-note__pill {
-  flex: 1;
-  margin: 0;
-  padding: 10px 16px;
-  border: none;
-  border-radius: 999px;
-  background: #e5e5ea;
-  color: #000;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.2;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  height: 52px;
+  padding: 0 16px;
   cursor: pointer;
-  transform: scale(1);
-  transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
 
-.new-note__pill:active {
-  transform: scale(0.96);
+.new-note__flag-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: #fff;
 }
 
-.new-note__pill--urgent-on {
+.new-note__flag-icon--urgent {
   background: #ff3b30;
-  color: #fff;
 }
 
-.new-note__pill--recall-on {
+.new-note__flag-icon--recall {
   background: #34c759;
-  color: #fff;
 }
 
-.new-note__pill:focus-visible {
+.new-note__flag-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: #000;
+}
+
+.new-note__sep--inset {
+  margin: 0;
+  margin-left: calc(16px + 30px + 12px);
+}
+
+.new-note__switch {
+  position: relative;
+  flex: none;
+  appearance: none;
+  width: 51px;
+  height: 31px;
+  margin: 0;
+  border: none;
+  border-radius: 16px;
+  background: rgba(120, 120, 128, 0.16);
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.new-note__switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.18);
+  transition: transform 0.2s ease;
+}
+
+.new-note__switch:checked::after {
+  transform: translateX(20px);
+}
+
+.new-note__switch--urgent:checked {
+  background: #ff3b30;
+}
+
+.new-note__switch--recall:checked {
+  background: #34c759;
+}
+
+.new-note__switch:focus-visible {
   outline: 2px solid rgba(0, 122, 255, 0.45);
   outline-offset: 2px;
 }
 
 .new-note__footer {
   flex: none;
-  padding: 12px 20px calc(env(safe-area-inset-bottom, 0px) + 12px);
-  background: #fff;
+  padding: 12px 16px calc(env(safe-area-inset-bottom, 0px) + 12px);
+  background: #f2f2f7;
 }
 
 .new-note__save {
@@ -152,7 +201,7 @@
   border: none;
   border-radius: 14px;
   height: 56px;
-  background: #000;
+  background: #007aff;
   color: #fff;
   font-size: 17px;
   font-weight: 600;
@@ -162,7 +211,7 @@
 
 .new-note__save:disabled {
   background: #c7c7cc;
-  color: rgba(255, 255, 255, 0.95);
+  color: #fff;
   cursor: default;
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { CircleAlert, Phone } from "lucide-react";
 import "./NewNote.css";
 
 export type NewNoteProps = {
@@ -55,52 +56,69 @@ export function NewNote({ onClose }: NewNoteProps) {
       <h1 className="new-note__title">Nouvelle note</h1>
 
       <div className="new-note__scroll">
-        <input
-          ref={nameRef}
-          type="text"
-          className="new-note__name"
-          value={clientName}
-          onChange={(e) => setClientName(e.target.value)}
-          placeholder="Nom du client"
-          autoComplete="off"
-        />
-        <input
-          type="text"
-          className="new-note__subject"
-          value={subject}
-          onChange={(e) => setSubject(e.target.value)}
-          placeholder="Objet"
-          autoComplete="off"
-        />
-        <textarea
-          ref={descriptionRef}
-          className="new-note__description"
-          value={description}
-          onChange={(e) => {
-            setDescription(e.target.value);
-            growDescription();
-          }}
-          placeholder="Ajoute une description…"
-          rows={2}
-        />
+        <div className="new-note__card">
+          <input
+            ref={nameRef}
+            type="text"
+            className="new-note__field new-note__field--name"
+            value={clientName}
+            onChange={(e) => setClientName(e.target.value)}
+            placeholder="Nom du client"
+            autoComplete="off"
+          />
+          <div className="new-note__sep" />
+          <input
+            type="text"
+            className="new-note__field new-note__field--subject"
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            placeholder="Objet"
+            autoComplete="off"
+          />
+          <div className="new-note__sep" />
+          <textarea
+            ref={descriptionRef}
+            className="new-note__field new-note__field--description"
+            value={description}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              growDescription();
+            }}
+            placeholder="Ajoute une description…"
+            rows={3}
+          />
+        </div>
 
-        <div className="new-note__pills">
-          <button
-            type="button"
-            className={`new-note__pill${urgent ? " new-note__pill--urgent-on" : ""}`}
-            aria-pressed={urgent}
-            onClick={() => setUrgent((v) => !v)}
-          >
-            Urgent
-          </button>
-          <button
-            type="button"
-            className={`new-note__pill${toRecall ? " new-note__pill--recall-on" : ""}`}
-            aria-pressed={toRecall}
-            onClick={() => setToRecall((v) => !v)}
-          >
-            À rappeler
-          </button>
+        <div className="new-note__card new-note__card--flags">
+          <label className="new-note__flag-row">
+            <span className="new-note__flag-icon new-note__flag-icon--urgent" aria-hidden>
+              <CircleAlert size={17} strokeWidth={2.4} />
+            </span>
+            <span className="new-note__flag-label">Urgent</span>
+            <input
+              type="checkbox"
+              className="new-note__switch new-note__switch--urgent"
+              checked={urgent}
+              onChange={(e) => setUrgent(e.target.checked)}
+              role="switch"
+              aria-checked={urgent}
+            />
+          </label>
+          <div className="new-note__sep new-note__sep--inset" />
+          <label className="new-note__flag-row">
+            <span className="new-note__flag-icon new-note__flag-icon--recall" aria-hidden>
+              <Phone size={16} strokeWidth={2.2} />
+            </span>
+            <span className="new-note__flag-label">À rappeler</span>
+            <input
+              type="checkbox"
+              className="new-note__switch new-note__switch--recall"
+              checked={toRecall}
+              onChange={(e) => setToRecall(e.target.checked)}
+              role="switch"
+              aria-checked={toRecall}
+            />
+          </label>
         </div>
       </div>
 
