@@ -1,4 +1,4 @@
-/* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026. Ne pas modifier sans son accord explicite. */
+/* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026 (bouton X mis à jour ce jour). Ne pas modifier sans son accord explicite. */
 
 import { useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -55,11 +55,11 @@ export function ModalSheet({
             aria-label="Fermer"
             onClick={startClose}
           >
-            <svg viewBox="0 0 14 14" fill="none" aria-hidden>
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden>
               <path
-                d="M3.5 3.5L10.5 10.5M10.5 3.5L3.5 10.5"
+                d="M4 4L12 12M12 4L4 12"
                 stroke="currentColor"
-                strokeWidth="1.75"
+                strokeWidth="2.5"
                 strokeLinecap="round"
               />
             </svg>
