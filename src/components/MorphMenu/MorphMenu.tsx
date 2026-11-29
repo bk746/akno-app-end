@@ -14,7 +14,9 @@ const PANEL_BORDER = "rgba(255, 255, 255, 0.12)";
 const PANEL_SHADOW = "0 12px 40px rgba(0, 0, 0, 0.5)";
 
 const OPEN_SPRING = { type: "spring" as const, stiffness: 500, damping: 38 };
-const RETRACT_SPRING = { type: "spring" as const, stiffness: 600, damping: 48 };
+const RETRACT_DURATION_S = 0.24;
+const RETRACT_EASE = [0.32, 0.72, 0, 1] as const;
+const RETRACT_MS = Math.round(RETRACT_DURATION_S * 1000);
 const CONTENT_FADE_OUT_MS = 60;
 const AFTER_CLOSE_MS = 320;
 
@@ -67,6 +69,13 @@ function resetIcon(anchor: HTMLElement) {
   icon.style.removeProperty("opacity");
 }
 
+function showPlusIconInstant(anchor: HTMLElement) {
+  const icon = anchorIcon(anchor);
+  if (!icon) return;
+  icon.style.transition = "none";
+  icon.style.opacity = "1";
+}
+
 function pressAnchor(anchor: HTMLElement) {
   anchor.animate(
     [
@@ -93,7 +102,17 @@ export function MorphMenu({
   const contentRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<HTMLElement | null>(null);
   const phaseRef = useRef<Phase>("measuring");
+  const unmountDoneRef = useRef(false);
   phaseRef.current = phase;
+
+  const finishRetract = () => {
+    if (phaseRef.current !== "retracting" || unmountDoneRef.current) return;
+    unmountDoneRef.current = true;
+    if (anchorRef.current) resetIcon(anchorRef.current);
+    setMounted(false);
+    setOpenFrame(null);
+    setPhase("measuring");
+  };
 
   useLayoutEffect(() => {
     if (open) {
@@ -110,18 +129,27 @@ export function MorphMenu({
     }
 
     if (!mounted) return;
+    const anchor = anchorRef.current;
+    if (anchor) {
+      setClosedFrame(buttonFrame(anchor));
+      showPlusIconInstant(anchor);
+    }
     setPhase("fading");
     const id = window.setTimeout(() => {
-      const anchor = anchorRef.current;
-      if (anchor) {
-        setClosedFrame(buttonFrame(anchor));
-        fadeIcon(anchor, 1, 120);
-      }
+      const el = anchorRef.current;
+      if (el) setClosedFrame(buttonFrame(el));
+      unmountDoneRef.current = false;
       setPhase("retracting");
     }, CONTENT_FADE_OUT_MS);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, getAnchor]);
+
+  useLayoutEffect(() => {
+    if (phase !== "retracting") return;
+    const id = window.setTimeout(finishRetract, RETRACT_MS);
+    return () => window.clearTimeout(id);
+  }, [phase]);
 
   useLayoutEffect(() => {
     if (phase !== "measuring" || !mounted) return;
@@ -139,13 +167,6 @@ export function MorphMenu({
     setPhase("open");
   }, [phase, mounted]);
 
-  const handleAnimationComplete = () => {
-    if (phaseRef.current !== "retracting") return;
-    if (anchorRef.current) resetIcon(anchorRef.current);
-    setMounted(false);
-    setOpenFrame(null);
-  };
-
   const pickAfterClose = (action: () => void) => {
     onClose();
     window.setTimeout(action, AFTER_CLOSE_MS);
@@ -159,12 +180,14 @@ export function MorphMenu({
   const target = expanded
     ? {
         ...openFrame,
+        opacity: 1,
         backgroundColor: PANEL_BG,
         borderColor: PANEL_BORDER,
         boxShadow: PANEL_SHADOW,
       }
     : {
         ...closedFrame,
+        opacity: retracting ? ([1, 1, 0] as const) : 1,
         backgroundColor: retracting ? pillBg : PANEL_BG,
         borderColor: retracting ? "rgba(255, 255, 255, 0)" : PANEL_BORDER,
         boxShadow: retracting ? "0 12px 40px rgba(0, 0, 0, 0)" : PANEL_SHADOW,
@@ -192,8 +215,18 @@ export function MorphMenu({
           boxShadow: PANEL_SHADOW,
         }}
         animate={target}
-        transition={retracting ? RETRACT_SPRING : OPEN_SPRING}
-        onAnimationComplete={handleAnimationComplete}
+        transition={
+          retracting
+            ? {
+                duration: RETRACT_DURATION_S,
+                ease: RETRACT_EASE,
+                opacity: { times: [0, 0.6, 1] },
+              }
+            : OPEN_SPRING
+        }
+        onAnimationComplete={() => {
+          if (retracting) finishRetract();
+        }}
       >
         <motion.div
           ref={contentRef}
