@@ -13,7 +13,6 @@ const PUSH_MS = 500;
 const EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 const BACK_SHIFT_RATIO = 0.3;
 const VEIL_OPACITY = 0.1;
-const EDGE_INSET_PX = 20;
 const DISMISS_FRACTION = 0.35;
 const VELOCITY_WINDOW_MS = 80;
 const VELOCITY_PROJECTION_MS = 200;
@@ -34,6 +33,9 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
   const dragXRef = useRef(0);
   const closingRef = useRef(false);
   const finishedRef = useRef(false);
+  const edgeSwipeRef = useRef<HTMLDivElement>(null);
+  const backPressRef = useRef(false);
+  const closeFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragRef = useRef({
     active: false,
     pointerId: -1,
@@ -42,6 +44,13 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
     fromEdge: false,
     samples: [] as { x: number; t: number }[],
   });
+
+  const clearCloseFallback = useCallback(() => {
+    if (closeFallbackRef.current !== null) {
+      clearTimeout(closeFallbackRef.current);
+      closeFallbackRef.current = null;
+    }
+  }, []);
 
   const setCornerPresentation = useCallback((mode: "device" | "flat") => {
     const page = pageRef.current;
@@ -130,9 +139,19 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
   const finishClose = useCallback(() => {
     if (finishedRef.current) return;
     finishedRef.current = true;
+    clearCloseFallback();
     cleanupBackdrop();
     onClose();
-  }, [cleanupBackdrop, onClose]);
+  }, [cleanupBackdrop, clearCloseFallback, onClose]);
+
+  const scheduleCloseFallback = useCallback(() => {
+    clearCloseFallback();
+    closeFallbackRef.current = window.setTimeout(() => {
+      if (closingRef.current && !finishedRef.current) {
+        finishClose();
+      }
+    }, 600);
+  }, [clearCloseFallback, finishClose]);
 
   const startClose = useCallback(() => {
     if (closingRef.current) return;
@@ -140,7 +159,8 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
     dragRef.current.active = false;
     setCornerPresentation("device");
     applyClosedMotion(true);
-  }, [applyClosedMotion, setCornerPresentation]);
+    scheduleCloseFallback();
+  }, [applyClosedMotion, scheduleCloseFallback, setCornerPresentation]);
 
   const snapOpen = useCallback(() => {
     setCornerPresentation("device");
@@ -158,8 +178,9 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
 
     const page = pageRef.current;
     const veil = veilRef.current;
+    const edge = edgeSwipeRef.current;
     const root = backdropRef.current;
-    if (!page || !veil || !root) return;
+    if (!page || !veil || !edge || !root) return;
 
     root.style.transformOrigin = "center center";
 
@@ -178,6 +199,7 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
       if (e.target !== page) return;
       if (e.propertyName !== "transform") return;
       if (closingRef.current) {
+        clearCloseFallback();
         finishClose();
         return;
       }
@@ -186,8 +208,6 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
 
     const beginDrag = (e: PointerEvent) => {
       if (closingRef.current) return;
-      if (e.clientX > EDGE_INSET_PX) return;
-      if ((e.target as HTMLElement).closest(".push-page-back")) return;
 
       setCornerPresentation("device");
 
@@ -200,7 +220,7 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
         samples: [{ x: e.clientX, t: performance.now() }],
       };
       try {
-        page.setPointerCapture(e.pointerId);
+        edge.setPointerCapture(e.pointerId);
       } catch {
         /* ignore */
       }
@@ -264,24 +284,25 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
       const drag = dragRef.current;
       if (!drag.active || e.pointerId !== drag.pointerId) return;
       try {
-        page.releasePointerCapture(e.pointerId);
+        edge.releasePointerCapture(e.pointerId);
       } catch {
         /* ignore */
       }
       endDrag();
     };
 
-    page.addEventListener("pointerdown", onPointerDown);
-    page.addEventListener("pointermove", onPointerMove, { passive: false });
-    page.addEventListener("pointerup", onPointerUp);
-    page.addEventListener("pointercancel", onPointerUp);
+    edge.addEventListener("pointerdown", onPointerDown);
+    edge.addEventListener("pointermove", onPointerMove, { passive: false });
+    edge.addEventListener("pointerup", onPointerUp);
+    edge.addEventListener("pointercancel", onPointerUp);
     page.addEventListener("transitionend", onTransitionEnd);
 
     return () => {
-      page.removeEventListener("pointerdown", onPointerDown);
-      page.removeEventListener("pointermove", onPointerMove);
-      page.removeEventListener("pointerup", onPointerUp);
-      page.removeEventListener("pointercancel", onPointerUp);
+      clearCloseFallback();
+      edge.removeEventListener("pointerdown", onPointerDown);
+      edge.removeEventListener("pointermove", onPointerMove);
+      edge.removeEventListener("pointerup", onPointerUp);
+      edge.removeEventListener("pointercancel", onPointerUp);
       page.removeEventListener("transitionend", onTransitionEnd);
       cleanupBackdrop();
     };
@@ -290,6 +311,7 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
     applyOpenMotion,
     applyPresented,
     cleanupBackdrop,
+    clearCloseFallback,
     finishClose,
     open,
     setCornerPresentation,
@@ -303,12 +325,30 @@ export function PushPage({ open, onClose, title, children }: PushPageProps) {
     <div ref={portalRef} className="push-page-portal">
       <div ref={veilRef} className="push-page-veil" aria-hidden />
       <div ref={pageRef} className="push-page" role="dialog" aria-modal>
+        <div
+          ref={edgeSwipeRef}
+          className="push-page-edge-swipe"
+          aria-hidden
+        />
         <div className="push-page-nav">
           <button
             type="button"
             className="push-page-back"
             aria-label="Retour"
-            onClick={startClose}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              backPressRef.current = true;
+            }}
+            onPointerUp={(e) => {
+              e.stopPropagation();
+              if (backPressRef.current && !closingRef.current) {
+                startClose();
+              }
+              backPressRef.current = false;
+            }}
+            onPointerCancel={() => {
+              backPressRef.current = false;
+            }}
           >
             <ChevronLeftIcon className="push-page-back__icon" aria-hidden />
           </button>
