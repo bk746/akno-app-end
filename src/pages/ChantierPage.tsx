@@ -9,6 +9,13 @@ import {
   type RefObject,
 } from "react";
 import { Search } from "lucide-react";
+import {
+  animate,
+  motion,
+  useDragControls,
+  useMotionValue,
+  type PanInfo,
+} from "motion/react";
 import { ChantierCard } from "../components/ChantierCard";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import ChMap, {
@@ -17,8 +24,9 @@ import ChMap, {
 } from "../components/ChantierMap/ChMap";
 import AppleMap from "../components/ChantierMap/AppleMap";
 import {
+  ChantierFiche,
   ChantierFicheProvider,
-  useOpenChantierFiche,
+  useChantierFiche,
 } from "../components/ChantierFiche/ChantierFiche";
 import {
   CHANTIER_STATUS_COLOR,
@@ -33,6 +41,164 @@ import "./ChantierPage.css";
 
 function sheetBottomPaddingPx() {
   return Math.round(window.innerHeight * 0.35 + 24);
+}
+
+const DETAIL_SPRING = { type: "spring", stiffness: 380, damping: 36 } as const;
+const DETAIL_HALF_RATIO = 0.55;
+
+/** Décalage pour centrer le repère dans la zone de carte au-dessus de la feuille détail. */
+function detailOffsetY() {
+  const h = window.innerHeight;
+  const visible = h * (1 - DETAIL_HALF_RATIO);
+  return Math.round(h / 2 - visible / 2);
+}
+
+type DetailSnap = "half" | "full";
+
+function ChantierDetailSheet() {
+  const { chantier, close, openEmployee } = useChantierFiche();
+  const [shown, setShown] = useState<Chantier | null>(chantier);
+  const [snap, setSnap] = useState<DetailSnap>("half");
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const y = useMotionValue(window.innerHeight);
+  const dragControls = useDragControls();
+  const closingRef = useRef(false);
+
+  const metrics = useCallback(() => {
+    const sheetH = sheetRef.current?.offsetHeight || window.innerHeight;
+    return {
+      full: 0,
+      half: Math.max(0, sheetH - window.innerHeight * DETAIL_HALF_RATIO),
+      closed: sheetH,
+    };
+  }, []);
+
+  const goTo = useCallback(
+    (to: DetailSnap) => {
+      setSnap(to);
+      if (to === "half") contentRef.current?.scrollTo({ top: 0 });
+      animate(y, metrics()[to], DETAIL_SPRING);
+    },
+    [metrics, y],
+  );
+
+  const requestClose = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    animate(y, metrics().closed, DETAIL_SPRING).then(() => {
+      closingRef.current = false;
+      setShown(null);
+      close();
+    });
+  }, [close, metrics, y]);
+
+  useEffect(() => {
+    if (chantier) {
+      const isNew = !shown;
+      setShown(chantier);
+      closingRef.current = false;
+      if (isNew) {
+        requestAnimationFrame(() => {
+          y.set(metrics().closed);
+          goTo("half");
+        });
+      } else if (shown?.id !== chantier.id) {
+        goTo("half");
+      }
+    } else if (shown && !closingRef.current) {
+      requestClose();
+    }
+  }, [chantier]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onDragEnd = useCallback(
+    (_e: PointerEvent | MouseEvent | TouchEvent, info: PanInfo) => {
+      const m = metrics();
+      const cur = y.get();
+      const v = info.velocity.y;
+      if (v > 900 || cur > m.half + (m.closed - m.half) * 0.4) {
+        requestClose();
+      } else if (v < -500 || cur < m.half / 2) {
+        goTo("full");
+      } else {
+        goTo("half");
+      }
+    },
+    [goTo, metrics, requestClose, y],
+  );
+
+  if (!shown) return null;
+
+  return (
+    <motion.div
+      ref={sheetRef}
+      role="dialog"
+      aria-label={shown.title}
+      drag="y"
+      dragControls={dragControls}
+      dragListener={snap === "half"}
+      dragConstraints={{ top: 0, bottom: metrics().closed }}
+      dragElastic={{ top: 0.06, bottom: 0.2 }}
+      dragMomentum={false}
+      onDragEnd={onDragEnd}
+      style={{
+        y,
+        position: "fixed",
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: 10,
+        height: "calc(100dvh - env(safe-area-inset-top, 0px) - 12px)",
+        display: "flex",
+        flexDirection: "column",
+        background: "#FFFFFF",
+        borderRadius: "40px 40px 0 0",
+        boxShadow: "0 -4px 24px rgba(0, 0, 0, 0.12)",
+        overflow: "hidden",
+        touchAction: "none",
+      }}
+    >
+      <div
+        onPointerDown={(e) => dragControls.start(e)}
+        style={{
+          flex: "none",
+          display: "flex",
+          justifyContent: "center",
+          paddingTop: 8,
+          height: 28,
+          boxSizing: "border-box",
+          cursor: "grab",
+          touchAction: "none",
+        }}
+      >
+        <div
+          style={{
+            width: 36,
+            height: 5,
+            borderRadius: 3,
+            background: "rgba(60, 60, 67, 0.3)",
+          }}
+        />
+      </div>
+      <div
+        ref={contentRef}
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: snap === "full" ? "auto" : "hidden",
+          WebkitOverflowScrolling: "touch",
+          overscrollBehavior: "contain",
+          touchAction: snap === "full" ? "pan-y" : "none",
+        }}
+      >
+        <ChantierFiche
+          chantier={shown}
+          onOpenEmployee={openEmployee}
+          onClose={requestClose}
+        />
+      </div>
+    </motion.div>
+  );
 }
 
 export const ChantierTopBar = forwardRef<HTMLElement>(
@@ -171,7 +337,7 @@ function ChantierCardCarousel({
 
 function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const { chantiers } = useChantiers();
-  const openFiche = useOpenChantierFiche();
+  const { open: openFiche, chantier: ficheChantier } = useChantierFiche();
   const mapRef = useRef<MapApi>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [attribOpen, setAttribOpen] = useState(false);
@@ -225,10 +391,18 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
 
   const openChantier = useCallback(
     (c: Chantier) => {
-      flyToChantier(c);
+      setSelectedId(c.id);
+      mapRef.current?.flyTo(c.lat, c.lng, { zoom: 15, offsetY: detailOffsetY() });
       openFiche(c.id);
     },
-    [flyToChantier, openFiche],
+    [openFiche],
+  );
+
+  const onCarouselCentered = useCallback(
+    (c: Chantier) => {
+      if (!ficheChantier) flyToChantier(c);
+    },
+    [ficheChantier, flyToChantier],
   );
 
   const onMapSelect = useCallback(
@@ -289,9 +463,10 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
         <ChantierCardCarousel
           chantiers={chantiers}
           onSelect={openChantier}
-          onCentered={flyToChantier}
+          onCentered={onCarouselCentered}
         />
       </AppleSheet>
+      <ChantierDetailSheet />
     </>
   );
 }
