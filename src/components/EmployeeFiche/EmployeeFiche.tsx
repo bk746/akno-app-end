@@ -4,6 +4,7 @@ import {
   memberInitials,
   type TeamMember,
 } from "../../store/team";
+import { EmployeeSchedule } from "./EmployeeSchedule";
 import "./EmployeeFiche.css";
 
 export type EmployeeFicheProps = {
@@ -139,6 +140,8 @@ export function EmployeeFiche({ member, onClose }: EmployeeFicheProps) {
             </p>
           </div>
         </div>
+
+        <EmployeeSchedule employeeId={member.id} />
       </div>
     </div>
   );
