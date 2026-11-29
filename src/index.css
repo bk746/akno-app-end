@@ -110,7 +110,9 @@ body {
   right: 0;
   top: 65%;
   box-sizing: border-box;
-  height: calc(var(--app-h, 100%) - env(safe-area-inset-top, 0px) - 12px);
+  height: calc(
+    var(--app-h, 100%) - (env(safe-area-inset-top, 0px) + 12px) + 8px
+  );
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -118,7 +120,6 @@ body {
   background: #fff;
   border-radius: 38px 38px 0 0;
   margin-bottom: calc(-1 * env(safe-area-inset-bottom, 0px));
-  padding-bottom: 8px;
 }
 
 .sheet::after {
@@ -165,7 +166,6 @@ body {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
 }
 
 .sheet-content--locked {
@@ -185,6 +185,7 @@ body {
 .recall-list {
   margin: 0;
   padding: 0;
+  padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
   list-style: none;
 }
 
