@@ -47,15 +47,81 @@
   }
 }
 
-.bot-header__sphere-canvas {
-  display: block;
+.bot-header__sphere-stack {
+  position: relative;
   width: 120px;
   height: 120px;
+}
+
+.bot-header__sphere {
   border-radius: 50%;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.bot-header__sphere--halo {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: 0.7;
+  transform: scale(1.15);
+  filter: blur(18px);
+  pointer-events: none;
+}
+
+.bot-header__sphere--main {
+  position: relative;
+  z-index: 1;
+  width: 120px;
+  height: 120px;
+  filter: blur(2px);
+}
+
+.bot-header__sphere-rotate {
+  width: 100%;
+  height: 100%;
+  background: conic-gradient(
+    from 0deg,
+    #ffffff 0deg,
+    #e9d8ff 72deg,
+    #ffe3c7 144deg,
+    #dce4ff 216deg,
+    #ffffff 288deg,
+    #ffffff 360deg
+  );
+  transform: rotate(0deg);
+  animation: bot-sphere-spin 16s linear infinite;
+  will-change: transform;
+}
+
+.bot-header__sphere-volume {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at 28% 24%,
+    rgba(255, 255, 255, 0.95) 0%,
+    rgba(255, 255, 255, 0.4) 26%,
+    transparent 56%
+  );
+  pointer-events: none;
+}
+
+@keyframes bot-sphere-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .bot-header__image-wrap {
+    animation: none;
+  }
+
+  .bot-header__sphere-rotate {
     animation: none;
   }
 }
