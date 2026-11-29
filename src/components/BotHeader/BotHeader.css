@@ -1,3 +1,9 @@
+/*
+ * VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026.
+ * Ne pas modifier le bot, la mise en page, les tailles, les espacements ni les animations
+ * sans son accord explicite. Réutiliser tel quel : seules les props label, status, value
+ * et caption changent selon la page.
+ */
 .bot-header {
   position: absolute;
   z-index: 0;

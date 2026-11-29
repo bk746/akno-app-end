@@ -1,3 +1,9 @@
+/*
+ * VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026.
+ * Ne pas modifier le bot, la mise en page, les tailles, les espacements ni les animations
+ * sans son accord explicite. Réutiliser tel quel : seules les props label, status, value
+ * et caption changent selon la page.
+ */
 .orb{position:relative;display:inline-block;flex-shrink:0;vertical-align:middle;border-radius:50%;box-shadow:0 calc(var(--os)*1.5) calc(var(--os)*2.2) calc(var(--os)*-.5) rgba(0,0,0,.6)}
 .orb-in{position:absolute;inset:0;border-radius:50%;overflow:hidden;background:var(--o0);isolation:isolate;transform:translateZ(0);-webkit-mask-image:-webkit-radial-gradient(white,black)}
 .orb-rot{position:absolute;inset:-22%;animation:orb-rot 46s linear infinite;animation-delay:var(--od);will-change:transform}

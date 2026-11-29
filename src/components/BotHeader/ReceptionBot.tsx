@@ -1,3 +1,9 @@
+/*
+ * VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026.
+ * Ne pas modifier le bot, la mise en page, les tailles, les espacements ni les animations
+ * sans son accord explicite. Réutiliser tel quel : seules les props label, status, value
+ * et caption changent selon la page.
+ */
 // Bot Réceptionniste repris de l'ancienne app Akno (Orb + Eyes, update54) : sphère à dégradé animé + yeux vivants.
 import { useEffect, useState } from "react"
 import { motion, useReducedMotion } from "motion/react"
