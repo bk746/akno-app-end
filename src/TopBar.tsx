@@ -2,6 +2,7 @@
 
 import { forwardRef, useState } from "react";
 import { ModalSheet } from "./components/ModalSheet/ModalSheet";
+import { NewNote } from "./components/NewNote/NewNote";
 import { PushPage } from "./components/PushPage/PushPage";
 import EllipsisIcon from "./assets/icons/ellipsis.svg?react";
 import Person2Icon from "./assets/icons/person.2.svg?react";
@@ -59,8 +60,10 @@ export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
       <ModalSheet
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title="Keryan"
-      />
+        title=""
+      >
+        {modalOpen ? <NewNote onClose={() => setModalOpen(false)} /> : null}
+      </ModalSheet>
       <ModalSheet
         open={isContactsOpen}
         onClose={() => setIsContactsOpen(false)}
