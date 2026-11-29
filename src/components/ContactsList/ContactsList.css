@@ -152,14 +152,43 @@
   background: #fff;
 }
 
+.contacts-list__search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .contacts-list__search {
   display: flex;
+  flex: 1;
+  min-width: 0;
   align-items: center;
   gap: 6px;
   height: 40px;
   padding: 0 12px;
   border-radius: 999px;
   background: rgba(118, 118, 128, 0.12);
+}
+
+.contacts-list__add {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #f2f2f7;
+  color: #007aff;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.contacts-list__add:active {
+  transform: scale(0.92);
 }
 
 .contacts-list__search-icon {

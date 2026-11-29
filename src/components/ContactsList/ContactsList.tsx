@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import ClientFiche, { clientFromRow } from "../ClientFiche/ClientFiche";
 import { hapticTap } from "../ClientFiche/haptics";
+import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
 import { PushPage } from "../PushPage/PushPage";
 import "./ContactsList.css";
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
-const DEMO_CONTACTS: { id: string; name: string }[] = [
+const INITIAL_DEMO_CONTACTS: { id: string; name: string }[] = [
   { id: "1", name: "Amélie Renard" },
   { id: "2", name: "Bruno Cavalli" },
   { id: "3", name: "Chloé Martin" },
@@ -54,11 +55,11 @@ function initials(name: string): string {
 
 function groupByLetter(
   contacts: { id: string; name: string }[],
-): { letter: string; items: typeof DEMO_CONTACTS }[] {
+): { letter: string; items: { id: string; name: string }[] }[] {
   const sorted = [...contacts].sort((a, b) =>
     a.name.localeCompare(b.name, "fr", { sensitivity: "base" }),
   );
-  const map = new Map<string, typeof DEMO_CONTACTS>();
+  const map = new Map<string, { id: string; name: string }[]>();
   for (const c of sorted) {
     const letter = sectionLetter(c.name);
     const list = map.get(letter) ?? [];
@@ -93,17 +94,17 @@ export function ContactsList() {
   const indexRef = useRef<HTMLDivElement>(null);
   const indexLetterRef = useRef<string | null>(null);
   const [headerHeight, setHeaderHeight] = useState(88);
+  const [contacts, setContacts] = useState(INITIAL_DEMO_CONTACTS);
   const [query, setQuery] = useState("");
   const [clientOpen, setClientOpen] = useState(false);
+  const [newClientOpen, setNewClientOpen] = useState(false);
   const [selectedName, setSelectedName] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const q = normalizeForSearch(query.trim());
-    if (!q) return DEMO_CONTACTS;
-    return DEMO_CONTACTS.filter((c) =>
-      normalizeForSearch(c.name).includes(q),
-    );
-  }, [query]);
+    if (!q) return contacts;
+    return contacts.filter((c) => normalizeForSearch(c.name).includes(q));
+  }, [contacts, query]);
 
   const sections = useMemo(() => groupByLetter(filtered), [filtered]);
 
@@ -193,6 +194,13 @@ export function ContactsList() {
     setClientOpen(true);
   };
 
+  const handleSaveNewClient = (draft: NewClientDraft) => {
+    const name = `${draft.firstName} ${draft.lastName}`.trim();
+    const id = `contact-${Date.now()}`;
+    setContacts((prev) => [...prev, { id, name }]);
+    setNewClientOpen(false);
+  };
+
   return (
     <div
       className="contacts-list"
@@ -254,25 +262,35 @@ export function ContactsList() {
       </div>
 
       <div className="contacts-list__search-wrap">
-        <label className="contacts-list__search">
-          <Search
-            className="contacts-list__search-icon"
-            size={17}
-            strokeWidth={2.2}
-            aria-hidden
-          />
-          <input
-            type="search"
-            className="contacts-list__search-input"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Recherche"
-            enterKeyHint="search"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-          />
-        </label>
+        <div className="contacts-list__search-row">
+          <label className="contacts-list__search">
+            <Search
+              className="contacts-list__search-icon"
+              size={17}
+              strokeWidth={2.2}
+              aria-hidden
+            />
+            <input
+              type="search"
+              className="contacts-list__search-input"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Recherche"
+              enterKeyHint="search"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </label>
+          <button
+            type="button"
+            className="contacts-list__add"
+            aria-label="Nouveau client"
+            onClick={() => setNewClientOpen(true)}
+          >
+            <Plus size={22} strokeWidth={2.4} aria-hidden />
+          </button>
+        </div>
       </div>
 
       <PushPage
@@ -288,6 +306,20 @@ export function ContactsList() {
           <ClientFiche
             {...clientFromRow({ name: selectedName, recall: false })}
             showBack={false}
+          />
+        ) : null}
+      </PushPage>
+
+      <PushPage
+        open={newClientOpen}
+        onClose={() => setNewClientOpen(false)}
+        title=""
+        transparentHeader
+      >
+        {newClientOpen ? (
+          <NewClient
+            onClose={() => setNewClientOpen(false)}
+            onSave={handleSaveNewClient}
           />
         ) : null}
       </PushPage>
