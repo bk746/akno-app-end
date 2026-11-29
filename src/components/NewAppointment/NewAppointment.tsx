@@ -11,23 +11,30 @@ const TYPE_OPTIONS: { id: AppointmentType; label: string }[] = [
 
 export type NewAppointmentProps = {
   onClose: () => void;
+  appointmentId?: string;
 };
 
-export function NewAppointment({ onClose }: NewAppointmentProps) {
-  const { addAppointment } = useAgenda();
+export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) {
+  const { appointments, addAppointment, updateAppointment } = useAgenda();
+  const existing = appointmentId
+    ? appointments.find((a) => a.id === appointmentId)
+    : undefined;
+  const isEdit = !!existing;
   const { members } = useTeam();
   const clientRef = useRef<HTMLInputElement>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
 
-  const [client, setClient] = useState("");
-  const [address, setAddress] = useState("");
-  const [subject, setSubject] = useState("");
-  const [date, setDate] = useState("");
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
-  const [type, setType] = useState<AppointmentType>("devis");
-  const [employeeId, setEmployeeId] = useState<string | null>(null);
-  const [notes, setNotes] = useState("");
+  const [client, setClient] = useState(existing?.client ?? "");
+  const [address, setAddress] = useState(existing?.address ?? "");
+  const [subject, setSubject] = useState(existing?.subject ?? "");
+  const [date, setDate] = useState(existing?.date ?? "");
+  const [start, setStart] = useState(existing?.start ?? "");
+  const [end, setEnd] = useState(existing?.end ?? "");
+  const [type, setType] = useState<AppointmentType>(existing?.type ?? "devis");
+  const [employeeId, setEmployeeId] = useState<string | null>(
+    existing?.employeeId ?? null,
+  );
+  const [notes, setNotes] = useState(existing?.notes ?? "");
 
   const canSave = client.trim().length > 0 && date.trim().length > 0;
 
@@ -45,7 +52,7 @@ export function NewAppointment({ onClose }: NewAppointmentProps) {
 
   const handleSave = () => {
     if (!canSave) return;
-    addAppointment({
+    const draft = {
       client: client.trim(),
       address: address.trim(),
       subject: subject.trim(),
@@ -55,13 +62,20 @@ export function NewAppointment({ onClose }: NewAppointmentProps) {
       type,
       employeeId,
       notes: notes.trim(),
-    });
+    };
+    if (isEdit && appointmentId) {
+      updateAppointment(appointmentId, draft);
+    } else {
+      addAppointment(draft);
+    }
     onClose();
   };
 
   return (
     <div className="new-appointment">
-      <h1 className="new-appointment__title">Nouveau rendez-vous</h1>
+      <h1 className="new-appointment__title">
+        {isEdit ? "Modifier le rendez-vous" : "Nouveau rendez-vous"}
+      </h1>
 
       <div className="new-appointment__scroll">
         <div className="new-appointment__card">

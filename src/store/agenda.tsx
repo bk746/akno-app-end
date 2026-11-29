@@ -68,6 +68,11 @@ type AgendaContextValue = {
   appointments: AgendaAppointment[];
   tasks: AgendaTask[];
   addAppointment: (draft: AgendaAppointmentDraft) => AgendaAppointment;
+  updateAppointment: (
+    id: string,
+    draft: AgendaAppointmentDraft,
+  ) => AgendaAppointment | null;
+  removeAppointment: (id: string) => void;
   addTask: (draft: AgendaTaskDraft) => AgendaTask;
   toggleTaskDone: (id: string) => void;
 };
@@ -96,6 +101,25 @@ function useAgendaState(): AgendaContextValue {
     return next;
   }, []);
 
+  const updateAppointment = useCallback(
+    (id: string, draft: AgendaAppointmentDraft) => {
+      let updated: AgendaAppointment | null = null;
+      setAppointments((prev) =>
+        prev.map((a) => {
+          if (a.id !== id) return a;
+          updated = { ...draft, id };
+          return updated;
+        }),
+      );
+      return updated;
+    },
+    [],
+  );
+
+  const removeAppointment = useCallback((id: string) => {
+    setAppointments((prev) => prev.filter((a) => a.id !== id));
+  }, []);
+
   const addTask = useCallback((draft: AgendaTaskDraft) => {
     const next: AgendaTask = { ...draft, id: newId("task"), done: false };
     setTasks((prev) => [...prev, next]);
@@ -108,7 +132,15 @@ function useAgendaState(): AgendaContextValue {
     );
   }, []);
 
-  return { appointments, tasks, addAppointment, addTask, toggleTaskDone };
+  return {
+    appointments,
+    tasks,
+    addAppointment,
+    updateAppointment,
+    removeAppointment,
+    addTask,
+    toggleTaskDone,
+  };
 }
 
 export function AgendaProvider({ children }: { children: ReactNode }) {

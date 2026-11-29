@@ -29,11 +29,13 @@ export const MONTH_TYPE_LABEL: Record<MonthAppointmentType, string> = {
 type MonthAppointmentCardProps = {
   rdv: MonthAppointment;
   inProgress?: boolean;
+  onOpen?: () => void;
 };
 
 export function MonthAppointmentCard({
   rdv,
   inProgress = false,
+  onOpen,
 }: MonthAppointmentCardProps) {
   const color = MONTH_TYPE_COLOR[rdv.type];
   const { members } = useTeam();
@@ -47,6 +49,7 @@ export function MonthAppointmentCard({
       style={
         inProgress ? ({ "--rdv-accent": color } as React.CSSProperties) : undefined
       }
+      onClick={onOpen}
     >
       <span
         className="agenda-day__card-bar"

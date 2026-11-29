@@ -1,0 +1,379 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
+import { ChevronRight, Navigation, Pencil, Phone, Receipt } from "lucide-react";
+import { motion } from "motion/react";
+import { PushPage } from "../PushPage/PushPage";
+import { ModalSheet } from "../ModalSheet/ModalSheet";
+import { NewAppointment } from "../NewAppointment/NewAppointment";
+import { EmployeeFiche } from "../EmployeeFiche/EmployeeFiche";
+import {
+  DBlk,
+  DRow,
+  DarkAvatar,
+  FicheShell,
+  type FAct,
+  type Tab,
+} from "../ClientFiche/FicheShell";
+import {
+  useAgenda,
+  type AgendaAppointment,
+  type AppointmentType,
+} from "../../store/agenda";
+import {
+  memberFullName,
+  memberInitials,
+  useTeam,
+  type TeamMember,
+} from "../../store/team";
+import "../ClientFiche/ClientFiche.css";
+import "./AppointmentFiche.css";
+
+const TYPE_COLOR: Record<AppointmentType, string> = {
+  devis: "#007AFF",
+  chantier: "#FF9500",
+  depannage: "#FF3B30",
+};
+
+const TYPE_LABEL: Record<AppointmentType, string> = {
+  devis: "Devis",
+  chantier: "Chantier",
+  depannage: "Dépannage",
+};
+
+function formatAppointmentDate(iso: string) {
+  const d = new Date(`${iso}T12:00:00`);
+  return d.toLocaleDateString("fr-FR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+}
+
+function openMaps(address: string) {
+  const q = encodeURIComponent(address.trim());
+  if (!q) return;
+  window.open(`https://maps.apple.com/?q=${q}`, "_blank", "noopener,noreferrer");
+}
+
+type DeleteSheetProps = {
+  open: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+};
+
+function DeleteActionSheet({ open, onCancel, onConfirm }: DeleteSheetProps) {
+  if (!open) return null;
+  return createPortal(
+    <div
+      className="appt-fiche-sheet-root"
+      role="presentation"
+      onClick={onCancel}
+    >
+      <div
+        className="appt-fiche-sheet"
+        role="dialog"
+        aria-labelledby="appt-delete-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <p id="appt-delete-title" className="appt-fiche-sheet__msg">
+          Ce rendez-vous sera définitivement supprimé de l&apos;agenda.
+        </p>
+        <button
+          type="button"
+          className="appt-fiche-sheet__btn appt-fiche-sheet__btn--danger"
+          onClick={onConfirm}
+        >
+          Supprimer le rendez-vous
+        </button>
+      </div>
+      <button
+        type="button"
+        className="appt-fiche-sheet__btn appt-fiche-sheet__btn--cancel"
+        onClick={onCancel}
+      >
+        Annuler
+      </button>
+    </div>,
+    document.body,
+  );
+}
+
+export type AppointmentFicheProps = {
+  appointment: AgendaAppointment;
+  onRequestEdit: () => void;
+  onRequestDelete: () => void;
+  onOpenEmployee: (member: TeamMember) => void;
+};
+
+export function AppointmentFiche({
+  appointment: a,
+  onRequestEdit,
+  onRequestDelete,
+  onOpenEmployee,
+}: AppointmentFicheProps) {
+  const { members } = useTeam();
+  const [tab, setTab] = useState<Tab>("det");
+  const color = TYPE_COLOR[a.type];
+  const addr = a.address.trim();
+  const subject = a.subject.trim();
+  const notes = a.notes.trim();
+  const assignee = a.employeeId
+    ? members.find((m) => m.id === a.employeeId)
+    : undefined;
+
+  const noop = () => {};
+
+  const acts: FAct[] = [
+    { I: Phone, l: "Appeler", dis: true },
+    {
+      I: Navigation,
+      l: "Itinéraire",
+      on: addr ? () => openMaps(addr) : undefined,
+      dis: !addr,
+    },
+    { I: Receipt, l: "Devis", on: noop },
+    { I: Pencil, l: "Modifier", on: onRequestEdit },
+  ];
+
+  const status = (
+    <div className="appt-fiche__status-line">
+      <span
+        className="appt-fiche__type-pill"
+        style={{
+          color,
+          background: `color-mix(in srgb, ${color} 18%, transparent)`,
+        }}
+      >
+        {TYPE_LABEL[a.type]}
+      </span>
+      <span className="cf-status-muted">
+        {formatAppointmentDate(a.date)} · {a.start} – {a.end}
+      </span>
+    </div>
+  );
+
+  const darkBody =
+    tab === "hist" ? (
+      <p className="cf-empty-hist">Aucun historique pour l&apos;instant.</p>
+    ) : (
+      <>
+        <DBlk>
+          {addr ? (
+            <DRow
+              first
+              l="Adresse"
+              v={addr}
+              on={() => openMaps(addr)}
+            />
+          ) : (
+            <EmptyFieldRow first label="Adresse" />
+          )}
+          {subject ? (
+            <DRow
+              first={!addr}
+              l="Objet"
+              v={subject}
+              on={noop}
+            />
+          ) : null}
+          {assignee ? (
+            <DRow
+              first={!addr && !subject}
+              l="Salarié attribué"
+              v={
+                <span className="appt-fiche__employee-row">
+                  <span
+                    className="appt-fiche__employee-avatar"
+                    style={{ background: assignee.color }}
+                    aria-hidden
+                  >
+                    {memberInitials(assignee)}
+                  </span>
+                  <span className="appt-fiche__employee-name">
+                    {memberFullName(assignee)}
+                  </span>
+                </span>
+              }
+              on={() => onOpenEmployee(assignee)}
+            />
+          ) : (
+            <EmptyFieldRow
+              first={!addr && !subject}
+              label="Salarié attribué"
+              value="Aucun"
+            />
+          )}
+        </DBlk>
+        <DBlk>
+          <div className="cf-notes">
+            <div className="cf-notes-k">Notes</div>
+            <p className={`cf-notes-v${notes ? "" : " is-empty"}`}>
+              {notes || "Aucune note."}
+            </p>
+          </div>
+        </DBlk>
+        <button
+          type="button"
+          className="appt-fiche__delete"
+          onClick={onRequestDelete}
+        >
+          Supprimer le rendez-vous
+        </button>
+      </>
+    );
+
+  return (
+    <div className="client-fiche client-fiche--immersive appt-fiche">
+      <FicheShell
+        name={a.client}
+        status={status}
+        avatar={<DarkAvatar name={a.client} size={120} />}
+        acts={acts}
+        tab={tab}
+        onTab={setTab}
+      >
+        {darkBody}
+      </FicheShell>
+    </div>
+  );
+}
+
+function EmptyFieldRow({
+  label,
+  value = "—",
+  first,
+}: {
+  label: string;
+  value?: string;
+  first?: boolean;
+}) {
+  return (
+    <motion.button
+      type="button"
+      className={`cf-drow${first ? " cf-drow--first" : ""}`}
+      disabled
+    >
+      <span className="cf-drow-text">
+        <span className="cf-drow-label">{label}</span>
+        <span className="cf-drow-value cf-status-muted">{value}</span>
+      </span>
+      <ChevronRight
+        size={18}
+        strokeWidth={2}
+        className="cf-drow-chevron"
+        style={{ opacity: 0.35 }}
+        aria-hidden
+      />
+    </motion.button>
+  );
+}
+
+const OpenAppointmentContext = createContext<(id: string) => void>(() => {});
+
+export function useOpenAppointmentFiche() {
+  return useContext(OpenAppointmentContext);
+}
+
+export function AppointmentFicheProvider({ children }: { children: ReactNode }) {
+  const { appointments, removeAppointment } = useAgenda();
+  const { members } = useTeam();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteSheet, setDeleteSheet] = useState(false);
+  const [employee, setEmployee] = useState<TeamMember | null>(null);
+
+  const appointment = useMemo(
+    () =>
+      selectedId
+        ? appointments.find((a) => a.id === selectedId) ?? null
+        : null,
+    [appointments, selectedId],
+  );
+
+  const open = useCallback(
+    (id: string) => {
+      if (appointments.some((a) => a.id === id)) {
+        setSelectedId(id);
+        setEditOpen(false);
+        setDeleteSheet(false);
+      }
+    },
+    [appointments],
+  );
+
+  const closeFiche = useCallback(() => {
+    setSelectedId(null);
+    setEditOpen(false);
+    setDeleteSheet(false);
+  }, []);
+
+  const confirmDelete = useCallback(() => {
+    if (selectedId) removeAppointment(selectedId);
+    setDeleteSheet(false);
+    setSelectedId(null);
+    setEditOpen(false);
+  }, [removeAppointment, selectedId]);
+
+  const employeeMember = employee
+    ? members.find((m) => m.id === employee.id) ?? employee
+    : null;
+
+  return (
+    <OpenAppointmentContext.Provider value={open}>
+      {children}
+      <PushPage
+        open={!!appointment}
+        onClose={closeFiche}
+        title=""
+        transparentHeader
+      >
+        {appointment ? (
+          <AppointmentFiche
+            appointment={appointment}
+            onRequestEdit={() => setEditOpen(true)}
+            onRequestDelete={() => setDeleteSheet(true)}
+            onOpenEmployee={(m) => setEmployee(m)}
+          />
+        ) : null}
+      </PushPage>
+      <ModalSheet
+        open={editOpen && !!appointment}
+        onClose={() => setEditOpen(false)}
+        title=""
+        headerBackground="#F2F2F7"
+      >
+        {editOpen && appointment ? (
+          <NewAppointment
+            appointmentId={appointment.id}
+            onClose={() => setEditOpen(false)}
+          />
+        ) : null}
+      </ModalSheet>
+      <PushPage
+        open={!!employeeMember}
+        onClose={() => setEmployee(null)}
+        title=""
+        transparentHeader
+      >
+        {employeeMember ? (
+          <EmployeeFiche
+            member={employeeMember}
+            onClose={() => setEmployee(null)}
+          />
+        ) : null}
+      </PushPage>
+      <DeleteActionSheet
+        open={deleteSheet}
+        onCancel={() => setDeleteSheet(false)}
+        onConfirm={confirmDelete}
+      />
+    </OpenAppointmentContext.Provider>
+  );
+}

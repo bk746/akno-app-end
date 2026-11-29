@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAgenda } from "../../store/agenda";
+import { useOpenAppointmentFiche } from "../AppointmentFiche/AppointmentFiche";
 import {
   WeekAppointmentCard,
   type WeekAppointment,
@@ -105,6 +106,7 @@ export function AgendaWeek({ weekOffset, onWeekOffsetChange }: AgendaWeekProps) 
 
   const [now, setNow] = useState(() => new Date());
   const { appointments: storedAppointments } = useAgenda();
+  const openAppointmentFiche = useOpenAppointmentFiche();
 
   const weekStart = useMemo(
     () => startOfWeekMonday(today, weekOffset),
@@ -308,6 +310,7 @@ export function AgendaWeek({ weekOffset, onWeekOffsetChange }: AgendaWeekProps) 
                         today,
                         now,
                       )}
+                      onOpen={() => openAppointmentFiche(rdv.id)}
                     />
                   ))}
                 </ul>

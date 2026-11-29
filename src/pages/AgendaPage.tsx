@@ -23,8 +23,12 @@ import { MorphMenu } from "../components/MorphMenu/MorphMenu";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
 import { NewAppointment } from "../components/NewAppointment/NewAppointment";
 import { NewTask } from "../components/NewTask/NewTask";
-import { AgendaSearch, parseAgendaDateKey } from "../components/AgendaSearch/AgendaSearch";
-import { AgendaProvider } from "../store/agenda";
+import { AgendaSearch } from "../components/AgendaSearch/AgendaSearch";
+import { AgendaProvider, useAgenda } from "../store/agenda";
+import {
+  AppointmentFicheProvider,
+  useOpenAppointmentFiche,
+} from "../components/AppointmentFiche/AppointmentFiche";
 import "./AgendaPage.css";
 
 const SEGMENTS = ["Jour", "Semaine", "Mois", "Équipe"] as const;
@@ -51,6 +55,13 @@ function registerAgendaSearchOpenHandler(handler: () => void) {
   return () => {
     if (agendaSearchOpenHandler === handler) agendaSearchOpenHandler = undefined;
   };
+}
+
+function agendaDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 function startOfWeekMonday(anchor: Date): Date {
@@ -209,6 +220,8 @@ type AgendaPageProps = {
 };
 
 function AgendaPageContent({ headerRef }: AgendaPageProps) {
+  const { appointments } = useAgenda();
+  const openAppointmentFiche = useOpenAppointmentFiche();
   const [segment, setSegment] = useState(0);
   const [plusOpen, setPlusOpen] = useState(false);
   const [appointmentOpen, setAppointmentOpen] = useState(false);
@@ -240,8 +253,14 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
     setSegment(0);
   };
 
-  const pickSearchAppointment = (dateIso: string) => {
-    goToDay(parseAgendaDateKey(dateIso));
+  const todayAppointmentsCount = useMemo(
+    () =>
+      appointments.filter((a) => a.date === agendaDateKey(today)).length,
+    [appointments, today],
+  );
+
+  const openSearchAppointment = (id: string) => {
+    openAppointmentFiche(id);
     setSearchOpen(false);
   };
 
@@ -249,7 +268,7 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
     <>
       <AgendaBotHeader
         label="Agenda"
-        value={0}
+        value={todayAppointmentsCount}
         caption="rendez-vous aujourd'hui"
       />
       <AgendaSegmented active={segment} onChange={setSegment} />
@@ -278,7 +297,7 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
         headerBackground="#F2F2F7"
       >
         {searchOpen ? (
-          <AgendaSearch onSelectAppointment={pickSearchAppointment} />
+          <AgendaSearch onOpenAppointment={openSearchAppointment} />
         ) : null}
       </ModalSheet>
       <MorphMenu
@@ -313,7 +332,9 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
 export function AgendaPage({ headerRef }: AgendaPageProps) {
   return (
     <AgendaProvider>
-      <AgendaPageContent headerRef={headerRef} />
+      <AppointmentFicheProvider>
+        <AgendaPageContent headerRef={headerRef} />
+      </AppointmentFicheProvider>
     </AgendaProvider>
   );
 }

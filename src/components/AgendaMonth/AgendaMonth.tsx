@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAgenda } from "../../store/agenda";
+import { useOpenAppointmentFiche } from "../AppointmentFiche/AppointmentFiche";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   MonthAppointmentCard,
@@ -136,6 +137,7 @@ export function AgendaMonth({ onPickDay: _onPickDay }: AgendaMonthProps) {
   const [selected, setSelected] = useState(() => new Date(today));
   const [now, setNow] = useState(() => new Date());
   const { appointments: storedAppointments } = useAgenda();
+  const openAppointmentFiche = useOpenAppointmentFiche();
 
   const weeks = useMemo(
     () => weeksForMonth(viewYear, viewMonth),
@@ -365,6 +367,7 @@ export function AgendaMonth({ onPickDay: _onPickDay }: AgendaMonthProps) {
                 today,
                 now,
               )}
+              onOpen={() => openAppointmentFiche(rdv.id)}
             />
           ))}
         </ul>

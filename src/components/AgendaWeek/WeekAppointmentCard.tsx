@@ -29,11 +29,13 @@ export const WEEK_TYPE_LABEL: Record<WeekAppointmentType, string> = {
 type WeekAppointmentCardProps = {
   rdv: WeekAppointment;
   inProgress?: boolean;
+  onOpen?: () => void;
 };
 
 export function WeekAppointmentCard({
   rdv,
   inProgress = false,
+  onOpen,
 }: WeekAppointmentCardProps) {
   const color = WEEK_TYPE_COLOR[rdv.type];
   const { members } = useTeam();
@@ -47,6 +49,7 @@ export function WeekAppointmentCard({
       style={
         inProgress ? ({ "--rdv-accent": color } as React.CSSProperties) : undefined
       }
+      onClick={onOpen}
     >
       <span
         className="agenda-day__card-bar"

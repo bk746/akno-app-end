@@ -1,0 +1,123 @@
+.appt-fiche__type-pill {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.appt-fiche__status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 8px;
+  margin-top: 6px;
+}
+
+.appt-fiche__employee-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+}
+
+.appt-fiche__employee-avatar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.appt-fiche__employee-name {
+  font-size: 17px;
+  font-weight: 400;
+  color: #fff;
+}
+
+.appt-fiche__delete {
+  display: block;
+  width: 100%;
+  margin: 8px 0 24px;
+  padding: 16px 20px;
+  background: none;
+  border: none;
+  font-size: 17px;
+  font-weight: 400;
+  color: #ff3b30;
+  cursor: pointer;
+  text-align: center;
+}
+
+.appt-fiche__delete:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.appt-fiche-sheet-root {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px;
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+  background: rgba(0, 0, 0, 0.4);
+  box-sizing: border-box;
+}
+
+.appt-fiche-sheet {
+  width: 100%;
+  max-width: 400px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(20px);
+}
+
+.appt-fiche-sheet__msg {
+  padding: 16px 16px 12px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: center;
+  color: rgba(60, 60, 67, 0.6);
+}
+
+.appt-fiche-sheet__btn {
+  display: block;
+  width: 100%;
+  padding: 16px;
+  border: none;
+  border-top: 0.5px solid rgba(60, 60, 67, 0.18);
+  background: transparent;
+  font-size: 20px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.appt-fiche-sheet__btn--danger {
+  color: #ff3b30;
+  font-weight: 600;
+}
+
+.appt-fiche-sheet__btn--cancel {
+  margin-top: 8px;
+  border-radius: 14px;
+  border-top: none;
+  font-weight: 600;
+  color: #007aff;
+  background: rgba(255, 255, 255, 0.92);
+}

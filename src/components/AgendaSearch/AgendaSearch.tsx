@@ -68,15 +68,15 @@ function Highlight({ text, query }: { text: string; query: string }) {
 }
 
 export type AgendaSearchProps = {
-  onSelectAppointment: (dateIso: string) => void;
+  onOpenAppointment: (id: string) => void;
 };
 
 function AgendaSearchResults({
   query,
-  onSelectAppointment,
+  onOpenAppointment,
 }: {
   query: string;
-  onSelectAppointment: (dateIso: string) => void;
+  onOpenAppointment: (id: string) => void;
 }) {
   const { appointments, tasks } = useAgenda();
   const { members } = useTeam();
@@ -133,7 +133,7 @@ function AgendaSearchResults({
                     <button
                       type="button"
                       className="agenda-search-results__card-btn"
-                      onClick={() => onSelectAppointment(rdv.date)}
+                      onClick={() => onOpenAppointment(rdv.id)}
                     >
                       <span
                         className="agenda-day__card-bar"
@@ -220,7 +220,7 @@ function AgendaSearchResults({
   );
 }
 
-export function AgendaSearch({ onSelectAppointment }: AgendaSearchProps) {
+export function AgendaSearch({ onOpenAppointment }: AgendaSearchProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
 
@@ -270,7 +270,7 @@ export function AgendaSearch({ onSelectAppointment }: AgendaSearchProps) {
         </form>
         <AgendaSearchResults
           query={query}
-          onSelectAppointment={onSelectAppointment}
+          onOpenAppointment={onOpenAppointment}
         />
       </div>
     </div>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { MapPin } from "lucide-react";
 import { useAgenda } from "../../store/agenda";
 import { memberInitials, useTeam } from "../../store/team";
+import { useOpenAppointmentFiche } from "../AppointmentFiche/AppointmentFiche";
 import "./AgendaDay.css";
 
 const DOW_LETTERS = ["L", "M", "M", "J", "V", "S", "D"] as const;
@@ -129,6 +130,7 @@ export function AgendaDay({
   const { appointments: storedAppointments, tasks: storedTasks, toggleTaskDone } =
     useAgenda();
   const { members } = useTeam();
+  const openAppointmentFiche = useOpenAppointmentFiche();
 
   const key = dateKey(selected);
   const appointments = useMemo(
@@ -289,6 +291,7 @@ export function AgendaDay({
                       ? ({ "--rdv-accent": color } as React.CSSProperties)
                       : undefined
                   }
+                  onClick={() => openAppointmentFiche(rdv.id)}
                 >
                   <span
                     className="agenda-day__card-bar"

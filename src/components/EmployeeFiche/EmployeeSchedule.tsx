@@ -18,6 +18,7 @@ import {
   type ScheduleAppointment,
 } from "./employeeScheduleDemo";
 import { useAgenda } from "../../store/agenda";
+import { useOpenAppointmentFiche } from "../AppointmentFiche/AppointmentFiche";
 
 const DOW_LETTERS = ["L", "M", "M", "J", "V", "S", "D"] as const;
 const WEEKS_AROUND = 4;
@@ -77,6 +78,7 @@ export function EmployeeSchedule({ employeeId }: EmployeeScheduleProps) {
   const [weekOffset, setWeekOffset] = useState(0);
   const [selected, setSelected] = useState(() => new Date(today));
   const { appointments: storedAppointments, tasks: storedTasks } = useAgenda();
+  const openAppointmentFiche = useOpenAppointmentFiche();
 
   const weekAppointments = useMemo(() => {
     const weekKeys = new Set(weekDayKeys(today, weekOffset));
@@ -225,7 +227,11 @@ export function EmployeeSchedule({ employeeId }: EmployeeScheduleProps) {
         ) : (
           <ul className="employee-fiche__rdv-cards">
             {dayAppointments.map((rdv) => (
-              <ScheduleCard key={rdv.id} rdv={rdv} />
+              <ScheduleCard
+                key={rdv.id}
+                rdv={rdv}
+                onOpen={() => openAppointmentFiche(rdv.id)}
+              />
             ))}
           </ul>
         )}
@@ -250,10 +256,16 @@ export function EmployeeSchedule({ employeeId }: EmployeeScheduleProps) {
   );
 }
 
-function ScheduleCard({ rdv }: { rdv: ScheduleAppointment }) {
+function ScheduleCard({
+  rdv,
+  onOpen,
+}: {
+  rdv: ScheduleAppointment;
+  onOpen?: () => void;
+}) {
   const color = TYPE_COLOR[rdv.type];
   return (
-    <li className="employee-fiche__rdv-card">
+    <li className="employee-fiche__rdv-card" onClick={onOpen}>
       <span
         className="employee-fiche__rdv-bar"
         style={{ background: color }}
