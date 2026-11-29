@@ -32,12 +32,19 @@ export type ClientFicheProps = Partial<ClientFicheModel> & {
 
 function statusOf(c: ClientFicheModel) {
   if (c.statusLabel && c.statusLabel !== "Client") {
-    const recall = /à rappeler/i.test(c.statusLabel)
-    return <span className={recall ? "cf-status-recall" : "cf-status-muted"}>{c.statusLabel}</span>
+    return (
+      <span className={c.urgent ? "cf-status-urgent" : "cf-status-muted"}>
+        {c.statusLabel}
+      </span>
+    )
   }
   if (c.callback) {
     const extra = c.urgent ? " · urgent" : c.rappelAt ? ` · ${c.rappelAt}` : ""
-    return <span className="cf-status-recall">À rappeler{extra}</span>
+    return (
+      <span className={c.urgent ? "cf-status-urgent" : "cf-status-muted"}>
+        À rappeler{extra}
+      </span>
+    )
   }
   return null
 }
@@ -118,8 +125,12 @@ export function ClientFiche(props: ClientFicheProps) {
         )}
         {(raw || email || addr) ? (
           <DBlk>
-            {raw && <DRow first l="Téléphone" v={ph} on={noop} />}
-            {email && <DRow first={!raw} l="E-mail" v={email} on={noop} />}
+            {raw && (
+              <DRow first l="Téléphone" v={ph} on={noop} link />
+            )}
+            {email && (
+              <DRow first={!raw} l="E-mail" v={email} on={noop} link />
+            )}
             {addr && <DRow first={!raw && !email} l="Adresse" v={addr} on={noop} />}
           </DBlk>
         ) : (
@@ -145,8 +156,6 @@ export function ClientFiche(props: ClientFicheProps) {
         acts={acts}
         tab={tab}
         onTab={setTab}
-        showBack={props.showBack ?? false}
-        onBack={props.onBack}
         onEdit={props.onEdit ?? noop}
       >
         {darkBody}
