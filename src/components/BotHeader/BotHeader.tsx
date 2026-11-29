@@ -109,30 +109,36 @@ export function BotHeader({
     };
   }, []);
 
+  const lookScaleX = 1 - (Math.abs(look.x) / 4) * 0.08;
+
   return (
     <section className="bot-header" aria-label={`${label} · ${status}`}>
-      <div className="bot-header__image-wrap" aria-hidden>
-        <div className="bot-header__sphere">
-          <div className="bot-header__blobs">
-            <div className="bot-header__blob bot-header__blob--lavande" />
-            <div className="bot-header__blob bot-header__blob--peche" />
-            <div className="bot-header__blob bot-header__blob--bleu" />
-          </div>
-          <div className="bot-header__sphere-highlight" />
-          <div
-            className="bot-header__eyes"
-            style={{
-              transform: `translate(calc(-50% + ${look.x}px), calc(-50% + ${look.y}px))`,
-            }}
-          >
+      <div className="bot-header__avatar" aria-hidden>
+        <div className="bot-header__image-wrap">
+          <div className="bot-header__sphere">
+            <div className="bot-header__blobs">
+              <div className="bot-header__blob bot-header__blob--lavande" />
+              <div className="bot-header__blob bot-header__blob--peche" />
+              <div className="bot-header__blob bot-header__blob--bleu" />
+            </div>
+            <div className="bot-header__sphere-volume" />
+            <div className="bot-header__sphere-specular" />
+            <div
+              className="bot-header__eyes"
+              style={{
+                transform: `translate(calc(-50% + ${look.x}px), calc(-50% + ${look.y}px)) scaleX(${lookScaleX})`,
+              }}
+            >
             <span
               className={`bot-header__eye${blinking ? " bot-header__eye--blink" : ""}`}
             />
             <span
               className={`bot-header__eye${blinking ? " bot-header__eye--blink" : ""}`}
             />
+            </div>
           </div>
         </div>
+        <div className="bot-header__ground-shadow" />
       </div>
       <p className="bot-header__status-row">
         <span
