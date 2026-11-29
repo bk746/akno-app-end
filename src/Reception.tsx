@@ -1,14 +1,18 @@
-import type { RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { AppleSheet } from "./components/AppleSheet/AppleSheet";
 import { BotHeader } from "./components/BotHeader/BotHeader";
+import { PushPage } from "./components/PushPage/PushPage";
+import { ClientPage } from "./pages/ClientPage";
 import botReceptionImage from "./assets/bot-reception.png";
 
-const RECALL_ITEMS: {
+export type ClientLineData = {
   name: string;
   motif: string;
   time: string;
   initials: string;
-}[] = [
+};
+
+const RECALL_ITEMS: ClientLineData[] = [
   {
     name: "Isabelle Roche",
     motif: "Panne électrique",
@@ -78,12 +82,7 @@ const RECALL_ITEMS: {
   },
 ];
 
-const RECENT_CALLS: {
-  name: string;
-  motif: string;
-  time: string;
-  initials: string;
-}[] = [
+const RECENT_CALLS: ClientLineData[] = [
   {
     name: "Thomas Petit",
     motif: "Devis salle de bain",
@@ -126,7 +125,59 @@ type ReceptionProps = {
   headerRef: RefObject<HTMLElement | null>;
 };
 
+function RecallLine({
+  item,
+  treated,
+  onInfo,
+}: {
+  item: ClientLineData;
+  treated?: boolean;
+  onInfo: (item: ClientLineData) => void;
+}) {
+  return (
+    <li className="recall-row">
+      <div className="recall-avatar" aria-hidden>
+        {item.initials}
+      </div>
+      <div className="recall-body">
+        <p
+          className={
+            treated ? "recall-name recall-name--treated" : "recall-name"
+          }
+        >
+          {item.name}
+        </p>
+        <p className="recall-motif">{item.motif}</p>
+      </div>
+      <div className="recall-side">
+        <span className="recall-time">{item.time}</span>
+        <button
+          type="button"
+          className="recall-info"
+          aria-label={`Fiche de ${item.name}`}
+          onPointerUp={(e) => {
+            e.stopPropagation();
+            onInfo(item);
+          }}
+        >
+          i
+        </button>
+      </div>
+    </li>
+  );
+}
+
 export function Reception({ headerRef }: ReceptionProps) {
+  const [clientOpen, setClientOpen] = useState(false);
+  const [selectedClient, setSelectedClient] = useState<ClientLineData | null>(
+    null,
+  );
+
+  const openClient = (item: ClientLineData) => {
+    setSelectedClient(item);
+    setClientOpen(true);
+  };
+
   return (
     <>
       <BotHeader
@@ -139,44 +190,31 @@ export function Reception({ headerRef }: ReceptionProps) {
       <AppleSheet title="À rappeler" headerRef={headerRef}>
         <ul className="recall-list">
           {RECALL_ITEMS.map((item) => (
-            <li key={`${item.name}-${item.time}`} className="recall-row">
-              <div className="recall-avatar" aria-hidden>
-                {item.initials}
-              </div>
-              <div className="recall-body">
-                <p className="recall-name">{item.name}</p>
-                <p className="recall-motif">{item.motif}</p>
-              </div>
-              <div className="recall-side">
-                <span className="recall-time">{item.time}</span>
-                <span className="recall-info" aria-hidden>
-                  i
-                </span>
-              </div>
-            </li>
+            <RecallLine key={`${item.name}-${item.time}`} item={item} onInfo={openClient} />
           ))}
         </ul>
         <h3 className="recall-section-title">Appels récents</h3>
         <ul className="recall-list">
           {RECENT_CALLS.map((item) => (
-            <li key={`${item.name}-${item.time}`} className="recall-row">
-              <div className="recall-avatar" aria-hidden>
-                {item.initials}
-              </div>
-              <div className="recall-body">
-                <p className="recall-name recall-name--treated">{item.name}</p>
-                <p className="recall-motif">{item.motif}</p>
-              </div>
-              <div className="recall-side">
-                <span className="recall-time">{item.time}</span>
-                <span className="recall-info" aria-hidden>
-                  i
-                </span>
-              </div>
-            </li>
+            <RecallLine
+              key={`${item.name}-${item.time}`}
+              item={item}
+              treated
+              onInfo={openClient}
+            />
           ))}
         </ul>
       </AppleSheet>
+      <PushPage
+        open={clientOpen}
+        onClose={() => {
+          setClientOpen(false);
+          setSelectedClient(null);
+        }}
+        title=""
+      >
+        {selectedClient ? <ClientPage {...selectedClient} /> : null}
+      </PushPage>
     </>
   );
 }

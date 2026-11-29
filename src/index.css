@@ -212,14 +212,21 @@ body {
   justify-content: center;
   width: 24px;
   height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
   background: #e5e5ea;
   color: #8e8e93;
   font-size: 13px;
   font-weight: 600;
   font-style: italic;
-  pointer-events: none;
+  font-family: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
   user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
