@@ -1,6 +1,8 @@
 .agenda-day {
   box-sizing: border-box;
+  min-height: 100dvh;
   padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
+  background: #ffffff;
 }
 
 .agenda-day__header {
