@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 
 const SNAP_EASING = "0.45s cubic-bezier(0.32, 0.72, 0, 1)";
+const SNAP_DURATION_MS = 450;
 const SNAP_TRANSITION = `transform ${SNAP_EASING}`;
 const VEIL_TRANSITION = `opacity ${SNAP_EASING}`;
 const BAR_TRANSITION = `opacity ${SNAP_EASING}, transform ${SNAP_EASING}`;
@@ -176,6 +177,10 @@ export function Sheet({ topBarRef }: SheetProps) {
   const reducedMotionRef = useRef(false);
   const pendingYRef = useRef<number | null>(null);
   const rafIdRef = useRef<number | null>(null);
+  const listScrollResetRef = useRef<{
+    timer: ReturnType<typeof setTimeout>;
+    onEnd: (e: TransitionEvent) => void;
+  } | null>(null);
 
   const snapPositions = useCallback((): [number, number, number] => {
     const { minY, midY, maxY } = limitsRef.current;
@@ -304,11 +309,62 @@ export function Sheet({ topBarRef }: SheetProps) {
     [clearSnapAnimation, paintMotionFrame, updateContentLock],
   );
 
+  const cancelPendingListScrollReset = useCallback(() => {
+    const pending = listScrollResetRef.current;
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    sheetRef.current?.removeEventListener("transitionend", pending.onEnd);
+    listScrollResetRef.current = null;
+  }, []);
+
+  const scheduleListScrollResetAfterLowSnap = useCallback(() => {
+    cancelPendingListScrollReset();
+    const list = contentRef.current;
+    const sheet = sheetRef.current;
+    if (!list) return;
+
+    const run = () => {
+      if (dragRef.current.active || gestureRef.current.tracking) return;
+      list.scrollTo({ top: 0, behavior: "smooth" });
+    };
+
+    const useMotion = !reducedMotionRef.current;
+    if (useMotion && sheet) {
+      let settled = false;
+      const settle = () => {
+        if (settled) return;
+        settled = true;
+        const pending = listScrollResetRef.current;
+        if (pending) {
+          clearTimeout(pending.timer);
+          sheet.removeEventListener("transitionend", pending.onEnd);
+          listScrollResetRef.current = null;
+        }
+        run();
+      };
+      const onEnd = (e: TransitionEvent) => {
+        if (e.propertyName !== "transform") return;
+        settle();
+      };
+      const timer = window.setTimeout(settle, SNAP_DURATION_MS);
+      sheet.addEventListener("transitionend", onEnd);
+      listScrollResetRef.current = { timer, onEnd };
+    } else {
+      requestAnimationFrame(run);
+    }
+  }, [cancelPendingListScrollReset]);
+
   const snapTo = useCallback(
     (y: number) => {
+      cancelPendingListScrollReset();
+      const { maxY } = limitsRef.current;
+      const toLow = Math.abs(y - maxY) <= HIGH_SNAP_TOLERANCE;
       applyTransform(y, true);
+      if (toLow) {
+        scheduleListScrollResetAfterLowSnap();
+      }
     },
-    [applyTransform],
+    [applyTransform, cancelPendingListScrollReset, scheduleListScrollResetAfterLowSnap],
   );
 
   const measureLimits = useCallback(() => {
