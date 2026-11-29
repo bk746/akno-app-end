@@ -14,19 +14,19 @@ import type { Chantier } from "../../store/chantiers";
 import { CHANTIER_STATUS_COLOR } from "../../store/chantiers";
 import "./ChantierMap.css";
 
-const CARTO_RASTER_STYLE: StyleSpecification = {
+const PLAN_RASTER_STYLE: StyleSpecification = {
   version: 8,
   sources: {
-    carto: {
+    plan: {
       type: "raster",
       tileSize: 256,
-      tiles: ["a", "b", "c", "d"].map(
-        (s) =>
-          `https://${s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png`,
-      ),
+      maxzoom: 19,
+      tiles: [
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+      ],
     },
   },
-  layers: [{ id: "carto", type: "raster", source: "carto" }],
+  layers: [{ id: "plan", type: "raster", source: "plan" }],
 };
 
 const ESRI_RASTER_STYLE: StyleSpecification = {
@@ -127,7 +127,7 @@ function statusClass(status: Chantier["status"]) {
 }
 
 function styleForMode(mode: BasemapMode) {
-  return mode === "plan" ? CARTO_RASTER_STYLE : ESRI_RASTER_STYLE;
+  return mode === "plan" ? PLAN_RASTER_STYLE : ESRI_RASTER_STYLE;
 }
 
 export type ChantierMapHandle = {
@@ -285,7 +285,7 @@ export const ChantierMap = forwardRef<ChantierMapHandle, ChantierMapProps>(
 
     const attributionText =
       basemap === "plan"
-        ? "© OpenStreetMap · © CARTO"
+        ? "Esri, HERE, Garmin, © OpenStreetMap"
         : "Esri, Maxar, Earthstar Geographics";
 
     const toggleBasemap = () => {
