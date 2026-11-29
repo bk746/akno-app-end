@@ -79,15 +79,16 @@ body {
   border-radius: 50%;
   background: transparent;
   color: #fff;
-  transition:
-    transform 0.2s cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 0.2s cubic-bezier(0.32, 0.72, 0, 1);
+  outline: none;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-.top-bar__btn:active {
-  opacity: 0.6;
-  transform: scale(0.92);
+.top-bar__btn:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.45);
+  outline-offset: 2px;
 }
 
 .top-bar__icon {
@@ -95,6 +96,13 @@ body {
   flex-shrink: 0;
   width: auto;
   height: auto;
+  opacity: 1;
+  transition: opacity 0.25s ease-out;
+}
+
+.top-bar__btn:active .top-bar__icon {
+  opacity: 0.35;
+  transition: opacity 0s;
 }
 
 .top-bar__icon--plus,

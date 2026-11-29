@@ -116,14 +116,30 @@ html.modal-sheet-open body {
   border-radius: 50%;
   background: #e5e5ea;
   color: #3c3c43;
+  outline: none;
   transform: translateY(-50%);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+.modal-sheet-close:focus-visible {
+  outline: 2px solid rgba(60, 60, 67, 0.35);
+  outline-offset: 2px;
 }
 
 .modal-sheet-close svg {
   display: block;
   width: 14px;
   height: 14px;
+  opacity: 1;
+  transition: opacity 0.25s ease-out;
+}
+
+.modal-sheet-close:active svg {
+  opacity: 0.35;
+  transition: opacity 0s;
 }
 
 .modal-sheet-content {
