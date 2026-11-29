@@ -17,7 +17,6 @@ import {
   type PanInfo,
 } from "motion/react";
 import { ChantierCard } from "../components/ChantierCard";
-import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import ChMap, {
   TILES,
   type MapApi,
@@ -39,12 +38,17 @@ import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/ChantierMap/ChantierMap.css";
 import "./ChantierPage.css";
 
-function sheetBottomPaddingPx() {
-  return Math.round(window.innerHeight * 0.35 + 24);
-}
-
+const CARD_WIDTH_VW = 88;
 const DETAIL_SPRING = { type: "spring", stiffness: 380, damping: 36 } as const;
 const DETAIL_HALF_RATIO = 0.55;
+
+function mapBottomInsetPx() {
+  return Math.round(96 + 200 + 40 + 24);
+}
+
+function carouselFlyOffsetY() {
+  return Math.round(mapBottomInsetPx() / 2);
+}
 
 /** Décalage pour centrer le repère dans la zone de carte au-dessus de la feuille détail. */
 function detailOffsetY() {
@@ -248,7 +252,7 @@ function sortChantiers(chantiers: Chantier[]) {
   });
 }
 
-function ChantierCardCarousel({
+function ChantierFloatingCarousel({
   chantiers,
   onSelect,
   onCentered,
@@ -262,6 +266,7 @@ function ChantierCardCarousel({
   const cardRefs = useRef(new Map<string, HTMLDivElement>());
   const centeredIdRef = useRef<string | null>(null);
   const scrollRaf = useRef<number | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
 
   const pickCentered = useCallback(() => {
     const root = scrollRef.current;
@@ -269,16 +274,19 @@ function ChantierCardCarousel({
     const mid = root.scrollLeft + root.clientWidth / 2;
     let bestId: string | null = null;
     let bestDist = Number.POSITIVE_INFINITY;
-    for (const c of sorted) {
+    let bestIndex = 0;
+    sorted.forEach((c, index) => {
       const el = cardRefs.current.get(c.id);
-      if (!el) continue;
+      if (!el) return;
       const cardMid = el.offsetLeft + el.offsetWidth / 2;
       const dist = Math.abs(cardMid - mid);
       if (dist < bestDist) {
         bestDist = dist;
         bestId = c.id;
+        bestIndex = index;
       }
-    }
+    });
+    setActiveIndex(bestIndex);
     if (!bestId || bestId === centeredIdRef.current) return;
     centeredIdRef.current = bestId;
     const ch = sorted.find((x) => x.id === bestId);
@@ -298,39 +306,81 @@ function ChantierCardCarousel({
     return () => cancelAnimationFrame(id);
   }, [pickCentered]);
 
+  const sidePad = `${(100 - CARD_WIDTH_VW) / 2}vw`;
+
   return (
     <div
-      ref={scrollRef}
-      onScroll={onScroll}
       style={{
+        pointerEvents: "auto",
         display: "flex",
-        gap: 12,
-        overflowX: "auto",
-        overflowY: "hidden",
-        scrollSnapType: "x mandatory",
-        WebkitOverflowScrolling: "touch",
-        padding: "4px 7.5vw 12px",
-        margin: "0 -7.5vw",
-        scrollbarWidth: "none",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 10,
+        width: "100%",
       }}
     >
-      {sorted.map((c) => (
-        <div
-          key={c.id}
-          ref={(node) => {
-            if (node) cardRefs.current.set(c.id, node);
-            else cardRefs.current.delete(c.id);
-          }}
-          style={{
-            flex: "0 0 85vw",
-            width: "85vw",
-            scrollSnapAlign: "center",
-            scrollSnapStop: "always",
-          }}
-        >
-          <ChantierCard chantier={c} onClick={() => onSelect(c)} />
-        </div>
-      ))}
+      <div
+        ref={scrollRef}
+        onScroll={onScroll}
+        style={{
+          display: "flex",
+          gap: 12,
+          width: "100%",
+          overflowX: "auto",
+          overflowY: "hidden",
+          scrollSnapType: "x mandatory",
+          WebkitOverflowScrolling: "touch",
+          padding: `0 ${sidePad}`,
+          scrollbarWidth: "none",
+        }}
+      >
+        {sorted.map((c) => (
+          <div
+            key={c.id}
+            ref={(node) => {
+              if (node) cardRefs.current.set(c.id, node);
+              else cardRefs.current.delete(c.id);
+            }}
+            style={{
+              flex: `0 0 ${CARD_WIDTH_VW}vw`,
+              width: `${CARD_WIDTH_VW}vw`,
+              scrollSnapAlign: "center",
+              scrollSnapStop: "always",
+            }}
+          >
+            <ChantierCard chantier={c} onClick={() => onSelect(c)} />
+          </div>
+        ))}
+      </div>
+      <div
+        role="tablist"
+        aria-label="Chantiers"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 6,
+        }}
+      >
+        {sorted.map((c, i) => (
+          <span
+            key={c.id}
+            role="tab"
+            aria-selected={i === activeIndex}
+            aria-label={c.title}
+            style={{
+              display: "block",
+              width: i === activeIndex ? 18 : 6,
+              height: 6,
+              borderRadius: 999,
+              background: "#FFFFFF",
+              opacity: i === activeIndex ? 1 : 0.45,
+              transition: "width 0.25s ease, opacity 0.25s ease",
+              boxShadow: "0 1px 4px rgba(0,0,0,0.25)",
+            }}
+          />
+        ))}
+      </div>
     </div>
   );
 }
@@ -357,16 +407,16 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   );
 
   useEffect(() => {
-    if (fittedRef.current || chantiers.length === 0) return;
+    if (fittedRef.current || chantiers.length === 0 || ficheChantier) return;
     const id = requestAnimationFrame(() => {
       mapRef.current?.fit(
         chantiers.map((c) => ({ lat: c.lat, lng: c.lng })),
-        { top: 100, bottom: sheetBottomPaddingPx() },
+        { top: 72, bottom: mapBottomInsetPx() },
       );
       fittedRef.current = true;
     });
     return () => cancelAnimationFrame(id);
-  }, [chantiers, mapkitFailed]);
+  }, [chantiers, mapkitFailed, ficheChantier]);
 
   const handleMapkitUnavailable = useCallback(() => {
     fittedRef.current = false;
@@ -385,8 +435,10 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
 
   const flyToChantier = useCallback((c: Chantier) => {
     setSelectedId(c.id);
-    const offsetY = Math.round(window.innerHeight * 0.12);
-    mapRef.current?.flyTo(c.lat, c.lng, { zoom: 15, offsetY });
+    mapRef.current?.flyTo(c.lat, c.lng, {
+      zoom: 15,
+      offsetY: carouselFlyOffsetY(),
+    });
   }, []);
 
   const openChantier = useCallback(
@@ -459,13 +511,24 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           <p>{attributionText}</p>
         </div>
       ) : null}
-      <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
-        <ChantierCardCarousel
-          chantiers={chantiers}
-          onSelect={openChantier}
-          onCentered={onCarouselCentered}
-        />
-      </AppleSheet>
+      {!ficheChantier ? (
+        <div
+          style={{
+            position: "fixed",
+            left: 0,
+            right: 0,
+            bottom: "calc(96px + env(safe-area-inset-bottom, 0px))",
+            zIndex: 5,
+            pointerEvents: "none",
+          }}
+        >
+          <ChantierFloatingCarousel
+            chantiers={chantiers}
+            onSelect={openChantier}
+            onCentered={onCarouselCentered}
+          />
+        </div>
+      ) : null}
       <ChantierDetailSheet />
     </>
   );

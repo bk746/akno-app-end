@@ -172,3 +172,9 @@ export const CHANTIER_STATUS_COLOR: Record<ChantierStatus, string> = {
   "À venir": "#007AFF",
   Terminé: "#34C759",
 };
+
+/** Libellés étendus pour l’UI carte (ex. En retard). */
+export const CHANTIER_STATUS_COLOR_EXTENDED: Record<string, string> = {
+  ...CHANTIER_STATUS_COLOR,
+  "En retard": "#FF3B30",
+};
