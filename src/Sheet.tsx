@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 
-const SNAP_EASING = "0.5s cubic-bezier(0.32, 0.72, 0, 1)";
+const SNAP_EASING = "0.45s cubic-bezier(0.32, 0.72, 0, 1)";
 const SNAP_TRANSITION = `transform ${SNAP_EASING}`;
 const VEIL_TRANSITION = `opacity ${SNAP_EASING}`;
 const BAR_TRANSITION = `opacity ${SNAP_EASING}, transform ${SNAP_EASING}`;
-const VELOCITY_THRESHOLD = 0.5;
+const VELOCITY_WINDOW_MS = 80;
+const VELOCITY_PROJECTION_MS = 200;
 const GESTURE_SLOP = 4;
 const HIGH_SNAP_TOLERANCE = 2;
 
@@ -164,6 +165,8 @@ export function Sheet({ topBarRef }: SheetProps) {
     startScrollTop: 0,
   });
   const reducedMotionRef = useRef(false);
+  const pendingYRef = useRef<number | null>(null);
+  const rafIdRef = useRef<number | null>(null);
 
   const snapPositions = useCallback((): [number, number, number] => {
     const { minY, midY, maxY } = limitsRef.current;
@@ -172,34 +175,65 @@ export function Sheet({ topBarRef }: SheetProps) {
 
   const getRoot = () => sheetRef.current?.parentElement ?? null;
 
-  const applyVeilPosition = useCallback((y: number, transition: string) => {
-    const veil = veilRef.current;
-    if (!veil) return;
-    const { midY, minY } = limitsRef.current;
-    veil.style.opacity = String(computeVeilOpacity(y, midY, minY));
-    veil.style.transition = transition;
-  }, []);
-
-  const applyTopBarPosition = useCallback(
-    (y: number, transition: string) => {
+  const paintMotionFrame = useCallback(
+    (
+      y: number,
+      transitions: {
+        sheet: string;
+        veil: string;
+        bar: string;
+      },
+    ) => {
+      const sheet = sheetRef.current;
+      const veil = veilRef.current;
       const bar = topBarRef.current;
-      if (!bar) return;
       const { midY, minY } = limitsRef.current;
-      const p = computeBarProgress(y, midY, minY);
-      bar.style.opacity = String(1 - p);
-      bar.style.transform = `translateY(${-8 * p}px) scale(${1 - 0.04 * p})`;
-      bar.style.transition = transition;
-      bar.style.pointerEvents = p >= 1 ? "none" : "";
+
+      if (sheet) {
+        sheet.style.transform = `translate3d(0, ${y}px, 0)`;
+        sheet.style.transition = transitions.sheet;
+      }
+      if (veil) {
+        veil.style.opacity = String(computeVeilOpacity(y, midY, minY));
+        veil.style.transition = transitions.veil;
+      }
+      if (bar) {
+        const p = computeBarProgress(y, midY, minY);
+        bar.style.opacity = String(1 - p);
+        bar.style.transform = `translateY(${-8 * p}px) scale(${1 - 0.04 * p})`;
+        bar.style.transition = transitions.bar;
+        bar.style.pointerEvents = p >= 1 ? "none" : "";
+      }
     },
     [topBarRef],
   );
 
-  const applySheetPosition = useCallback((y: number, transition: string) => {
-    const sheet = sheetRef.current;
-    if (!sheet) return;
-    sheet.style.transform = `translateY(${y}px)`;
-    sheet.style.transition = transition;
+  const cancelScheduledFrame = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+    pendingYRef.current = null;
   }, []);
+
+  const scheduleMotionFrame = useCallback(
+    (y: number) => {
+      pendingYRef.current = y;
+      if (rafIdRef.current !== null) return;
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        const nextY = pendingYRef.current;
+        if (nextY === null) return;
+        pendingYRef.current = null;
+        paintMotionFrame(nextY, {
+          sheet: "none",
+          veil: "none",
+          bar: "none",
+        });
+      });
+    },
+    [paintMotionFrame],
+  );
 
   const updateContentLock = useCallback(
     (y: number) => {
@@ -233,48 +267,41 @@ export function Sheet({ topBarRef }: SheetProps) {
   const clearSnapAnimation = useCallback(() => {
     sheetRef.current?.classList.remove("sheet--animating");
     veilRef.current?.classList.remove("sheet-veil--animating");
-  }, []);
+    setDraggingUi(false);
+  }, [setDraggingUi]);
 
   const applyTransform = useCallback(
     (y: number, animate: boolean) => {
       translateRef.current = y;
-      applySheetPosition(
-        y,
-        animate && !reducedMotionRef.current ? SNAP_TRANSITION : "none",
-      );
-      applyVeilPosition(
-        y,
-        animate && !reducedMotionRef.current ? VEIL_TRANSITION : "none",
-      );
-      applyTopBarPosition(
-        y,
-        animate && !reducedMotionRef.current ? BAR_TRANSITION : "none",
-      );
+      const useMotion = animate && !reducedMotionRef.current;
+      paintMotionFrame(y, {
+        sheet: useMotion ? SNAP_TRANSITION : "none",
+        veil: useMotion ? VEIL_TRANSITION : "none",
+        bar: useMotion ? BAR_TRANSITION : "none",
+      });
       updateContentLock(y);
 
-      if (animate && !reducedMotionRef.current) {
+      const root = getRoot();
+      if (useMotion) {
         const sheet = sheetRef.current;
         if (!sheet) return;
+        root?.classList.add("animating-sheet");
         sheet.classList.add("sheet--animating");
         veilRef.current?.classList.add("sheet-veil--animating");
 
         const onEnd = (e: TransitionEvent) => {
           if (e.propertyName !== "transform") return;
+          root?.classList.remove("animating-sheet");
           clearSnapAnimation();
           sheet.removeEventListener("transitionend", onEnd);
         };
         sheet.addEventListener("transitionend", onEnd);
       } else {
+        root?.classList.remove("animating-sheet");
         clearSnapAnimation();
       }
     },
-    [
-      applySheetPosition,
-      applyTopBarPosition,
-      applyVeilPosition,
-      clearSnapAnimation,
-      updateContentLock,
-    ],
+    [clearSnapAnimation, paintMotionFrame, updateContentLock],
   );
 
   const snapTo = useCallback(
@@ -300,27 +327,21 @@ export function Sheet({ topBarRef }: SheetProps) {
     if (dragRef.current.active) return;
     const y = snapPositions()[snapIndexRef.current];
     translateRef.current = y;
-    applyVeilPosition(y, "none");
-    applyTopBarPosition(y, "none");
+    paintMotionFrame(y, { sheet: "none", veil: "none", bar: "none" });
     updateContentLock(y);
-    applySheetPosition(y, "none");
-  }, [
-    snapPositions,
-    applySheetPosition,
-    applyTopBarPosition,
-    applyVeilPosition,
-    updateContentLock,
-  ]);
+  }, [snapPositions, paintMotionFrame, updateContentLock]);
 
   const beginSheetDrag = useCallback(() => {
-    clearSnapAnimation();
+    cancelScheduledFrame();
+    sheetRef.current?.classList.remove("sheet--animating");
+    veilRef.current?.classList.remove("sheet-veil--animating");
     setDraggingUi(true);
     const sheet = sheetRef.current;
     const veil = veilRef.current;
     sheet?.style.setProperty("transition", "none");
     veil?.style.setProperty("transition", "none");
     topBarRef.current?.style.setProperty("transition", "none");
-  }, [clearSnapAnimation, setDraggingUi, topBarRef]);
+  }, [cancelScheduledFrame, setDraggingUi, topBarRef]);
 
   const moveSheetDrag = useCallback(
     (clientY: number) => {
@@ -329,48 +350,59 @@ export function Sheet({ topBarRef }: SheetProps) {
       const { minY, maxY } = limitsRef.current;
       const y = withRubberBand(raw, minY, maxY);
       translateRef.current = y;
-      applySheetPosition(y, "none");
-      applyVeilPosition(y, "none");
-      applyTopBarPosition(y, "none");
+      scheduleMotionFrame(y);
 
       const now = performance.now();
-      const samples = dragRef.current.samples.filter((s) => now - s.t < 120);
+      const samples = dragRef.current.samples.filter(
+        (s) => now - s.t < VELOCITY_WINDOW_MS * 2,
+      );
       samples.push({ y: clientY, t: now });
       dragRef.current.samples = samples;
     },
-    [applySheetPosition, applyTopBarPosition, applyVeilPosition],
+    [scheduleMotionFrame],
   );
 
   const finishSheetDrag = useCallback(() => {
     if (!dragRef.current.active) return;
     dragRef.current.active = false;
-    setDraggingUi(false);
+
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+    if (pendingYRef.current !== null) {
+      paintMotionFrame(pendingYRef.current, {
+        sheet: "none",
+        veil: "none",
+        bar: "none",
+      });
+      pendingYRef.current = null;
+    } else {
+      paintMotionFrame(translateRef.current, {
+        sheet: "none",
+        veil: "none",
+        bar: "none",
+      });
+    }
 
     const positions = snapPositions();
-    const samples = dragRef.current.samples;
+    const now = performance.now();
+    const recent = dragRef.current.samples.filter(
+      (s) => now - s.t <= VELOCITY_WINDOW_MS,
+    );
     let velocity = 0;
-    if (samples.length >= 2) {
-      const first = samples[0];
-      const last = samples[samples.length - 1];
+    if (recent.length >= 2) {
+      const first = recent[0];
+      const last = recent[recent.length - 1];
       const dt = last.t - first.t;
       if (dt > 0) velocity = (last.y - first.y) / dt;
     }
 
-    const currentIndex = nearestSnapIndex(translateRef.current, positions);
-    let target = positions[currentIndex];
-
-    if (Math.abs(velocity) > VELOCITY_THRESHOLD) {
-      if (velocity > 0) {
-        target = positions[Math.min(2, currentIndex + 1)];
-      } else {
-        target = positions[Math.max(0, currentIndex - 1)];
-      }
-    } else {
-      target = positions[nearestSnapIndex(translateRef.current, positions)];
-    }
+    const projectedY = translateRef.current + velocity * VELOCITY_PROJECTION_MS;
+    const target = positions[nearestSnapIndex(projectedY, positions)];
 
     snapTo(target);
-  }, [setDraggingUi, snapPositions, snapTo]);
+  }, [paintMotionFrame, snapPositions, snapTo]);
 
   useEffect(() => {
     reducedMotionRef.current = window.matchMedia(

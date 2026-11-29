@@ -67,7 +67,8 @@ body {
   backdrop-filter: blur(24px) saturate(180%);
 }
 
-.root.dragging .top-bar__pill {
+.root.dragging .top-bar__pill,
+.root.animating-sheet .top-bar__pill {
   background: rgba(120, 120, 128, 0.48);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -170,6 +171,7 @@ body {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
+  contain: content;
   padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
 }
 
@@ -200,6 +202,8 @@ body {
   gap: 12px;
   height: 64px;
   padding: 0 20px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
 }
 
 .recall-row::after {
@@ -279,7 +283,8 @@ body {
   user-select: none;
 }
 
-.sheet--dragging {
+.sheet--dragging,
+.sheet--animating {
   will-change: transform;
 }
 
