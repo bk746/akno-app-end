@@ -4,45 +4,64 @@
   padding: 0;
   overflow: hidden;
   list-style: none;
-  transition: height 0.25s ease;
 }
 
 .swipe-row--collapsing {
   overflow: hidden;
+  transition: height 0.3s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-.swipe-row__under {
+.swipe-row__viewport {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+}
+
+.swipe-row__action {
   position: absolute;
   top: 0;
   bottom: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 0 20px;
+  justify-content: center;
+  gap: 4px;
+  width: 80px;
+  margin: 0;
+  padding: 0 8px;
+  border: none;
   color: #fff;
-  font-size: 15px;
+  font-family: inherit;
+  font-size: 13px;
   font-weight: 600;
-  pointer-events: none;
-  user-select: none;
+  line-height: 1.15;
+  text-align: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: width 0.35s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-.swipe-row__under--left {
+.swipe-row__action--call {
   left: 0;
-  justify-content: flex-start;
   background: #007aff;
 }
 
-.swipe-row__under--right {
+.swipe-row__action--recall {
   right: 0;
-  justify-content: flex-end;
   background: #34c759;
 }
 
-.swipe-row__under-icon {
-  flex: none;
+.swipe-row__action--full {
+  width: 100%;
+  z-index: 0;
+}
+
+.swipe-row__action-icon {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
+  color: #fff;
 }
 
 .swipe-row__surface {
@@ -53,11 +72,10 @@
   touch-action: pan-y;
 }
 
-.swipe-row__surface--dragging {
-  transition: none;
+.swipe-row__surface--horizontal {
   touch-action: none;
 }
 
 .swipe-row__surface--settle {
-  transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform 0.35s cubic-bezier(0.32, 0.72, 0, 1);
 }
