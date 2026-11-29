@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from "react";
+
 import "./BotHeader.css";
 
 export type BotHeaderStatus = "En ligne" | "Hors ligne";
@@ -10,26 +12,129 @@ export type BotHeaderProps = {
   caption: string;
 };
 
+function randomBetween(min: number, max: number): number {
+  return min + Math.random() * (max - min);
+}
+
 export function BotHeader({
-  image,
+  image: _image,
   status,
   label,
   value,
   caption,
 }: BotHeaderProps) {
+  void _image;
+
   const isOnline = status === "En ligne";
+  const [blinking, setBlinking] = useState(false);
+  const [look, setLook] = useState({ x: 0, y: 0 });
+  const timeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const reducedMotionRef = useRef(false);
+
+  useEffect(() => {
+    reducedMotionRef.current = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => {
+      reducedMotionRef.current = mq.matches;
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    const timeouts = timeoutsRef.current;
+    let cancelled = false;
+
+    const pushTimeout = (fn: () => void, ms: number) => {
+      const id = window.setTimeout(() => {
+        if (!cancelled) fn();
+      }, ms);
+      timeouts.push(id);
+    };
+
+    const triggerBlink = () => {
+      setBlinking(true);
+      pushTimeout(() => setBlinking(false), 150);
+    };
+
+    const scheduleBlink = () => {
+      if (cancelled) return;
+      const delay = randomBetween(3000, 6000);
+      pushTimeout(() => {
+        if (cancelled) return;
+        triggerBlink();
+        if (Math.random() < 0.35) {
+          pushTimeout(() => triggerBlink(), 220);
+        }
+        scheduleBlink();
+      }, delay);
+    };
+
+    const scheduleLook = () => {
+      if (cancelled) return;
+      if (reducedMotionRef.current) {
+        pushTimeout(scheduleLook, randomBetween(2000, 5000));
+        return;
+      }
+      const delay = randomBetween(2000, 5000);
+      pushTimeout(() => {
+        if (cancelled) return;
+        if (reducedMotionRef.current) {
+          scheduleLook();
+          return;
+        }
+        const angle = Math.random() * Math.PI * 2;
+        const dist = Math.random() * 6;
+        setLook({
+          x: Math.cos(angle) * dist,
+          y: Math.sin(angle) * dist,
+        });
+        pushTimeout(() => {
+          if (cancelled) return;
+          setLook({ x: 0, y: 0 });
+          pushTimeout(scheduleLook, randomBetween(400, 900));
+        }, randomBetween(500, 1200));
+      }, delay);
+    };
+
+    scheduleBlink();
+    scheduleLook();
+
+    return () => {
+      cancelled = true;
+      timeouts.forEach((id) => clearTimeout(id));
+      timeouts.length = 0;
+    };
+  }, []);
 
   return (
     <section className="bot-header" aria-label={`${label} · ${status}`}>
-      <div className="bot-header__image-wrap">
-        <img
-          className="bot-header__image"
-          src={image}
-          alt=""
-          width={120}
-          height={120}
-          draggable={false}
-        />
+      <div className="bot-header__image-wrap" aria-hidden>
+        <div className="bot-header__sphere">
+          <div className="bot-header__blobs">
+            <div className="bot-header__blob bot-header__blob--1" />
+            <div className="bot-header__blob bot-header__blob--2" />
+            <div className="bot-header__blob bot-header__blob--3" />
+            <div className="bot-header__blob bot-header__blob--4" />
+          </div>
+          <div className="bot-header__sphere-highlight" />
+          <div className="bot-header__sphere-shade" />
+          <div
+            className="bot-header__eyes"
+            style={{
+              transform: `translate(calc(-50% + ${look.x}px), calc(-58% + ${look.y}px))`,
+            }}
+          >
+            <span
+              className={`bot-header__eye${blinking ? " bot-header__eye--blink" : ""}`}
+            />
+            <span
+              className={`bot-header__eye${blinking ? " bot-header__eye--blink" : ""}`}
+            />
+          </div>
+        </div>
       </div>
       <p className="bot-header__status-row">
         <span
