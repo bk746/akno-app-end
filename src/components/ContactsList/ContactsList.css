@@ -1,0 +1,177 @@
+.contacts-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  background: #fff;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.contacts-list__main {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.contacts-list__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 0 28px 8px 0;
+}
+
+.contacts-list__section-title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 4px 16px 6px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #8e8e93;
+  background: #fff;
+}
+
+.contacts-list__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contacts-list__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 52px;
+  margin: 0;
+  padding: 0 16px 0 16px;
+  border: none;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.contacts-list__row::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: calc(16px + 36px + 12px);
+  height: 0.5px;
+  background: rgba(60, 60, 67, 0.18);
+}
+
+.contacts-list__rows li:last-child .contacts-list__row::after {
+  display: none;
+}
+
+.contacts-list__row:active {
+  background: rgba(60, 60, 67, 0.06);
+}
+
+.contacts-list__avatar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #9aa8b5 0%, #5c7a99 100%);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.contacts-list__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: #000;
+}
+
+.contacts-list__index {
+  position: absolute;
+  top: 8px;
+  right: 2px;
+  bottom: 8px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  padding: 4px 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+.contacts-list__index-letter {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  color: #007aff;
+}
+
+.contacts-list__search-wrap {
+  flex: none;
+  padding: 8px 16px calc(env(safe-area-inset-bottom, 0px) + 10px);
+  background: #fff;
+}
+
+.contacts-list__search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(118, 118, 128, 0.12);
+}
+
+.contacts-list__search-icon {
+  flex: none;
+  color: rgba(60, 60, 67, 0.55);
+}
+
+.contacts-list__search-input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #000;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.25;
+  outline: none;
+  font-family: inherit;
+}
+
+.contacts-list__search-input::placeholder {
+  color: rgba(60, 60, 67, 0.35);
+}

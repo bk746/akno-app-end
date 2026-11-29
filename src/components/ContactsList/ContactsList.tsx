@@ -1,0 +1,232 @@
+import { useMemo, useRef, useState } from "react";
+import { Search } from "lucide-react";
+import ClientFiche, { clientFromRow } from "../ClientFiche/ClientFiche";
+import { hapticTap } from "../ClientFiche/haptics";
+import { PushPage } from "../PushPage/PushPage";
+import "./ContactsList.css";
+
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+
+const DEMO_CONTACTS: { id: string; name: string }[] = [
+  { id: "1", name: "Amélie Renard" },
+  { id: "2", name: "Bruno Cavalli" },
+  { id: "3", name: "Chloé Martin" },
+  { id: "4", name: "Claire Dubois" },
+  { id: "5", name: "David Nguyen" },
+  { id: "6", name: "Éléonore Vasseur" },
+  { id: "7", name: "Fatima El Amrani" },
+  { id: "8", name: "Guillaume Perret" },
+  { id: "9", name: "Hélène Girard" },
+  { id: "10", name: "Inès Fontaine" },
+  { id: "11", name: "Isabelle Roche" },
+  { id: "12", name: "Jacques Mercier" },
+  { id: "13", name: "Julien Morel" },
+  { id: "14", name: "Karim Haddad" },
+  { id: "15", name: "Léa Bonnet" },
+  { id: "16", name: "Marc Legrand" },
+  { id: "17", name: "Paul Garnier" },
+  { id: "18", name: "Sarah Martin" },
+  { id: "19", name: "Sophie Bernard" },
+  { id: "20", name: "Thomas Petit" },
+];
+
+function stripAccents(s: string): string {
+  return s.normalize("NFD").replace(/\p{M}/gu, "");
+}
+
+function normalizeForSearch(s: string): string {
+  return stripAccents(s).toLowerCase();
+}
+
+function sectionLetter(name: string): string {
+  const base = stripAccents(name).trim();
+  const c = base.charAt(0).toUpperCase();
+  return /[A-Z]/.test(c) ? c : "#";
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return `${parts[0].charAt(0)}${parts[parts.length - 1].charAt(0)}`.toUpperCase();
+  }
+  return name.slice(0, 2).toUpperCase();
+}
+
+function groupByLetter(
+  contacts: { id: string; name: string }[],
+): { letter: string; items: typeof DEMO_CONTACTS }[] {
+  const sorted = [...contacts].sort((a, b) =>
+    a.name.localeCompare(b.name, "fr", { sensitivity: "base" }),
+  );
+  const map = new Map<string, typeof DEMO_CONTACTS>();
+  for (const c of sorted) {
+    const letter = sectionLetter(c.name);
+    const list = map.get(letter) ?? [];
+    list.push(c);
+    map.set(letter, list);
+  }
+  const letters = [...map.keys()].sort((a, b) =>
+    a.localeCompare(b, "fr", { sensitivity: "base" }),
+  );
+  return letters.map((letter) => ({ letter, items: map.get(letter)! }));
+}
+
+export function ContactsList() {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const indexRef = useRef<HTMLDivElement>(null);
+  const indexLetterRef = useRef<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [clientOpen, setClientOpen] = useState(false);
+  const [selectedName, setSelectedName] = useState<string | null>(null);
+
+  const filtered = useMemo(() => {
+    const q = normalizeForSearch(query.trim());
+    if (!q) return DEMO_CONTACTS;
+    return DEMO_CONTACTS.filter((c) =>
+      normalizeForSearch(c.name).includes(q),
+    );
+  }, [query]);
+
+  const sections = useMemo(() => groupByLetter(filtered), [filtered]);
+
+  const scrollToLetter = (letter: string) => {
+    const root = scrollRef.current;
+    if (!root) return;
+    const section = root.querySelector<HTMLElement>(
+      `[data-contacts-section="${letter}"]`,
+    );
+    if (section) {
+      section.scrollIntoView({ block: "start", behavior: "auto" });
+      if (indexLetterRef.current !== letter) {
+        indexLetterRef.current = letter;
+        void hapticTap("select");
+      }
+    }
+  };
+
+  const letterFromPointer = (clientY: number): string | null => {
+    const el = indexRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (clientY < rect.top || clientY > rect.bottom) return null;
+    const ratio = (clientY - rect.top) / rect.height;
+    const i = Math.min(
+      LETTERS.length - 1,
+      Math.max(0, Math.floor(ratio * LETTERS.length)),
+    );
+    return LETTERS[i];
+  };
+
+  const onIndexPointerDown = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const letter = letterFromPointer(e.clientY);
+    if (letter) scrollToLetter(letter);
+    indexRef.current?.setPointerCapture(e.pointerId);
+  };
+
+  const onIndexPointerMove = (e: React.PointerEvent) => {
+    if (!indexRef.current?.hasPointerCapture(e.pointerId)) return;
+    const letter = letterFromPointer(e.clientY);
+    if (letter) scrollToLetter(letter);
+  };
+
+  const onIndexPointerEnd = () => {
+    indexLetterRef.current = null;
+  };
+
+  const openClient = (name: string) => {
+    setSelectedName(name);
+    setClientOpen(true);
+  };
+
+  return (
+    <div className="contacts-list">
+      <div className="contacts-list__main">
+        <div ref={scrollRef} className="contacts-list__scroll">
+          {sections.map(({ letter, items }) => (
+            <section
+              key={letter}
+              className="contacts-list__section"
+              data-contacts-section={letter}
+            >
+              <h3 className="contacts-list__section-title">{letter}</h3>
+              <ul className="contacts-list__rows">
+                {items.map((contact) => (
+                  <li key={contact.id}>
+                    <button
+                      type="button"
+                      className="contacts-list__row"
+                      onClick={() => openClient(contact.name)}
+                    >
+                      <span className="contacts-list__avatar" aria-hidden>
+                        {initials(contact.name)}
+                      </span>
+                      <span className="contacts-list__name">{contact.name}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+
+        <div
+          ref={indexRef}
+          className="contacts-list__index"
+          aria-label="Index alphabétique"
+          onPointerDown={onIndexPointerDown}
+          onPointerMove={onIndexPointerMove}
+          onPointerUp={onIndexPointerEnd}
+          onPointerCancel={onIndexPointerEnd}
+        >
+          {LETTERS.map((letter) => (
+            <span key={letter} className="contacts-list__index-letter">
+              {letter}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="contacts-list__search-wrap">
+        <label className="contacts-list__search">
+          <Search
+            className="contacts-list__search-icon"
+            size={17}
+            strokeWidth={2.2}
+            aria-hidden
+          />
+          <input
+            type="search"
+            className="contacts-list__search-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Recherche"
+            enterKeyHint="search"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+          />
+        </label>
+      </div>
+
+      <PushPage
+        open={clientOpen}
+        onClose={() => {
+          setClientOpen(false);
+          setSelectedName(null);
+        }}
+        title=""
+        transparentHeader
+      >
+        {selectedName ? (
+          <ClientFiche
+            {...clientFromRow({ name: selectedName, recall: false })}
+            showBack={false}
+          />
+        ) : null}
+      </PushPage>
+    </div>
+  );
+}
+
+export default ContactsList;
