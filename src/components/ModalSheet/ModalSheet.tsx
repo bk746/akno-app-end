@@ -17,6 +17,8 @@ const DISMISS_FRACTION = 0.25;
 const VELOCITY_WINDOW_MS = 80;
 const VELOCITY_PROJECTION_MS = 200;
 const FAST_VELOCITY = 0.8;
+const SHEET_TOP_INSET = 20;
+const RECESS_BG = "#1C1C1E";
 
 type ModalSheetProps = {
   backdropRef: RefObject<HTMLElement | null>;
@@ -38,6 +40,8 @@ export function ModalSheet({ backdropRef, onClosed }: ModalSheetProps) {
   const overlayRef = useRef<HTMLButtonElement>(null);
   const portalRef = useRef<HTMLDivElement>(null);
   const sheetHeightRef = useRef(0);
+  const safeTopRef = useRef(0);
+  const rootBgRef = useRef("");
   const translateYRef = useRef(0);
   const closingRef = useRef(false);
   const finishedRef = useRef(false);
@@ -51,27 +55,41 @@ export function ModalSheet({ backdropRef, onClosed }: ModalSheetProps) {
 
   const measureSheetHeight = useCallback(() => {
     const safeTop = readSafeAreaInsetTop();
-    sheetHeightRef.current = window.innerHeight - (safeTop + 10);
+    safeTopRef.current = safeTop;
+    sheetHeightRef.current =
+      window.innerHeight - (safeTop + SHEET_TOP_INSET);
   }, []);
+
+  const applyRootRecess = useCallback(
+    (progress: number) => {
+      const root = backdropRef.current;
+      if (!root) return;
+
+      const recessY = (safeTopRef.current - 4) * (1 - progress);
+      const scale = BACKDROP_SCALE + (1 - BACKDROP_SCALE) * progress;
+      const radius = BACKDROP_RADIUS * (1 - progress);
+      root.style.transformOrigin = "top center";
+      root.style.transform = `translateY(${recessY}px) scale(${scale})`;
+      root.style.borderRadius = `${radius}px`;
+      root.style.backgroundColor =
+        progress >= 1 ? rootBgRef.current : RECESS_BG;
+    },
+    [backdropRef],
+  );
 
   const applyPresentedStyles = useCallback(
     (progress: number) => {
       const sheet = sheetRef.current;
       const overlay = overlayRef.current;
-      const root = backdropRef.current;
-      if (!sheet || !overlay || !root) return;
+      if (!sheet || !overlay) return;
 
       const y = progress * sheetHeightRef.current;
       translateYRef.current = y;
       sheet.style.transform = `translate3d(0, ${y}px, 0)`;
-
-      const scale = BACKDROP_SCALE + (1 - BACKDROP_SCALE) * progress;
-      const radius = BACKDROP_RADIUS * (1 - progress);
-      root.style.transform = `scale(${scale})`;
-      root.style.borderRadius = `${radius}px`;
+      applyRootRecess(progress);
       overlay.style.opacity = String(OVERLAY_OPACITY * (1 - progress));
     },
-    [backdropRef],
+    [applyRootRecess],
   );
 
   const clearMotion = useCallback(
@@ -84,30 +102,30 @@ export function ModalSheet({ backdropRef, onClosed }: ModalSheetProps) {
       const duration = target === "open" ? OPEN_MS : CLOSE_MS;
       const ease = EASING;
       sheet.style.transition = `transform ${duration}ms ${ease}`;
-      root.style.transition = `transform ${duration}ms ${ease}, border-radius ${duration}ms ${ease}`;
+      root.style.transition = `transform ${duration}ms ${ease}, border-radius ${duration}ms ${ease}, background-color ${duration}ms ${ease}`;
       overlay.style.transition = `opacity ${duration}ms ${ease}`;
 
       if (target === "open") {
         sheet.style.transform = "translate3d(0, 0, 0)";
-        root.style.transform = `scale(${BACKDROP_SCALE})`;
-        root.style.borderRadius = `${BACKDROP_RADIUS}px`;
+        applyRootRecess(0);
         overlay.style.opacity = String(OVERLAY_OPACITY);
         translateYRef.current = 0;
       } else {
         sheet.style.transform = "translate3d(0, 100%, 0)";
-        root.style.transform = "scale(1)";
+        applyRootRecess(1);
         root.style.borderRadius = "0px";
         overlay.style.opacity = "0";
         translateYRef.current = sheetHeightRef.current;
       }
     },
-    [backdropRef],
+    [applyRootRecess, backdropRef],
   );
 
   const prepareRootForRecess = useCallback(() => {
     const root = backdropRef.current;
     if (!root) return;
-    root.style.transformOrigin = "center center";
+    rootBgRef.current = getComputedStyle(root).backgroundColor;
+    root.style.transformOrigin = "top center";
     root.style.overflow = "hidden";
     root.style.border = "none";
     root.style.outline = "none";
@@ -125,6 +143,7 @@ export function ModalSheet({ backdropRef, onClosed }: ModalSheetProps) {
     root.style.border = "";
     root.style.outline = "";
     root.style.boxShadow = "";
+    root.style.backgroundColor = rootBgRef.current || "";
     document.documentElement.classList.remove("modal-sheet-open");
   }, [backdropRef]);
 
@@ -231,8 +250,9 @@ export function ModalSheet({ backdropRef, onClosed }: ModalSheetProps) {
     sheet.style.transition = "none";
     sheet.style.transform = "translate3d(0, 100%, 0)";
     root.style.transition = "none";
-    root.style.transform = "scale(1)";
+    root.style.transform = "translateY(0px) scale(1)";
     root.style.borderRadius = "0px";
+    root.style.backgroundColor = rootBgRef.current;
     overlay.style.transition = "none";
     overlay.style.opacity = "0";
 
