@@ -3,7 +3,6 @@ import { AppleSheet } from "./components/AppleSheet/AppleSheet";
 import { BotHeader } from "./components/BotHeader/BotHeader";
 import ClientFiche, { clientFromRow } from "./components/ClientFiche/ClientFiche";
 import { PushPage } from "./components/PushPage/PushPage";
-import { SwipeRow } from "./components/SwipeRow/SwipeRow";
 import botReceptionImage from "./assets/bot-reception.png";
 
 export type ClientLineData = {
@@ -126,26 +125,17 @@ type ReceptionProps = {
   headerRef: RefObject<HTMLElement | null>;
 };
 
-function phoneForRecallItem(item: ClientLineData): string {
-  const name = item.name.trim();
-  if (/^[\d\s+().-]+$/.test(name)) return name;
-  return clientFromRow({ name: item.name }).phone ?? "";
-}
-
 function RecallLine({
   item,
   treated,
   onInfo,
-  as = "li",
 }: {
   item: ClientLineData;
   treated?: boolean;
   onInfo: (item: ClientLineData, recall: boolean) => void;
-  as?: "li" | "div";
 }) {
-  const Tag = as;
   return (
-    <Tag className="recall-row">
+    <li className="recall-row">
       <div className="recall-avatar" aria-hidden>
         {item.initials}
       </div>
@@ -173,12 +163,11 @@ function RecallLine({
           i
         </button>
       </div>
-    </Tag>
+    </li>
   );
 }
 
 export function Reception({ headerRef }: ReceptionProps) {
-  const [recallItems, setRecallItems] = useState(RECALL_ITEMS);
   const [clientOpen, setClientOpen] = useState(false);
   const [selectedClient, setSelectedClient] = useState<{
     row: ClientLineData;
@@ -201,21 +190,12 @@ export function Reception({ headerRef }: ReceptionProps) {
       />
       <AppleSheet title="À rappeler" headerRef={headerRef}>
         <ul className="recall-list">
-          {recallItems.map((item) => (
-            <SwipeRow
+          {RECALL_ITEMS.map((item) => (
+            <RecallLine
               key={`${item.name}-${item.time}`}
-              phone={phoneForRecallItem(item)}
-              onRecalled={() =>
-                setRecallItems((prev) =>
-                  prev.filter(
-                    (row) =>
-                      row.name !== item.name || row.time !== item.time,
-                  ),
-                )
-              }
-            >
-              <RecallLine as="div" item={item} onInfo={openClient} />
-            </SwipeRow>
+              item={item}
+              onInfo={openClient}
+            />
           ))}
         </ul>
         <h3 className="recall-section-title">Appels récents</h3>
