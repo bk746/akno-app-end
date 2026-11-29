@@ -6,6 +6,7 @@ import PlusIcon from "./assets/icons/plus.svg?react";
 
 export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
   const [modalOpen, setModalOpen] = useState(false);
+  const [isContactsOpen, setIsContactsOpen] = useState(false);
 
   return (
     <header ref={ref} className="top-bar">
@@ -22,7 +23,15 @@ export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
         >
           <PlusIcon className="top-bar__icon top-bar__icon--plus" aria-hidden />
         </button>
-        <button type="button" className="top-bar__btn" aria-label="Contacts">
+        <button
+          type="button"
+          className="top-bar__btn"
+          aria-label="Contacts"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!isContactsOpen) setIsContactsOpen(true);
+          }}
+        >
           <Person2Icon
             className="top-bar__icon top-bar__icon--person"
             aria-hidden
@@ -39,6 +48,11 @@ export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title="Keryan"
+      />
+      <ModalSheet
+        open={isContactsOpen}
+        onClose={() => setIsContactsOpen(false)}
+        title="Contacts"
       />
     </header>
   );
