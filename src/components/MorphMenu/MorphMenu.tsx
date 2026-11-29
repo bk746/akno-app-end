@@ -187,7 +187,7 @@ export function MorphMenu({
       }
     : {
         ...closedFrame,
-        opacity: retracting ? ([1, 1, 0] as const) : 1,
+        opacity: retracting ? [1, 1, 0] : 1,
         backgroundColor: retracting ? pillBg : PANEL_BG,
         borderColor: retracting ? "rgba(255, 255, 255, 0)" : PANEL_BORDER,
         boxShadow: retracting ? "0 12px 40px rgba(0, 0, 0, 0)" : PANEL_SHADOW,
