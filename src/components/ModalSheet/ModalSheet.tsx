@@ -9,22 +9,15 @@ import "./ModalSheet.css";
 
 const OPEN_MS = 500;
 const OPEN_SPRING_MS = 600;
+const OPEN_FALLBACK_MS = 500;
 const CLOSE_MS = 400;
 const EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 const SPRING_DAMPING = 0.86;
 const SPRING_RESPONSE_S = 0.5;
 const SPRING_OVERSHOOT_PX = 3;
 const SPRING_TRAVEL_PX = 700;
-const OPEN_SPRING_EASING = buildOpenSpringEasing();
 
-function supportsCssLinearEasing(): boolean {
-  if (typeof CSS === "undefined" || !CSS.supports) return false;
-  return CSS.supports("transition-timing-function", "linear(0, 1)");
-}
-
-function buildOpenSpringEasing(): string {
-  if (!supportsCssLinearEasing()) return EASING;
-
+function buildOpenSpringLinearEasing(): string {
   const steps = 40;
   const duration = OPEN_SPRING_MS / 1000;
   const maxY = 1 + SPRING_OVERSHOOT_PX / SPRING_TRAVEL_PX;
@@ -45,6 +38,22 @@ function buildOpenSpringEasing(): string {
   }
   parts.push("1");
   return `linear(${parts.join(", ")})`;
+}
+
+function isValidLinearEasing(easing: string): boolean {
+  if (typeof document === "undefined") return false;
+  const probe = document.createElement("div");
+  probe.style.transitionTimingFunction = easing;
+  const computed = getComputedStyle(probe).transitionTimingFunction;
+  return computed.includes("linear");
+}
+
+function resolveOpenAnimation(): { durationMs: number; easing: string } {
+  const linear = buildOpenSpringLinearEasing();
+  if (isValidLinearEasing(linear)) {
+    return { durationMs: OPEN_SPRING_MS, easing: linear };
+  }
+  return { durationMs: OPEN_FALLBACK_MS, easing: EASING };
 }
 const BACKDROP_SCALE = 0.92;
 const BACKDROP_RADIUS = 12;
@@ -118,11 +127,12 @@ export function ModalSheet({ backdropRef, onClosed }: ModalSheetProps) {
       if (!sheet || !overlay || !root) return;
 
       if (target === "open") {
-        const duration = springOpen ? OPEN_SPRING_MS : OPEN_MS;
-        const ease = springOpen ? OPEN_SPRING_EASING : EASING;
-        sheet.style.transition = `transform ${duration}ms ${ease}`;
-        root.style.transition = `transform ${duration}ms ${ease}, border-radius ${duration}ms ${ease}`;
-        overlay.style.transition = `opacity ${duration}ms ${ease}`;
+        const { durationMs, easing } = springOpen
+          ? resolveOpenAnimation()
+          : { durationMs: OPEN_MS, easing: EASING };
+        sheet.style.transition = `transform ${durationMs}ms ${easing}`;
+        root.style.transition = `transform ${durationMs}ms ${easing}, border-radius ${durationMs}ms ${easing}`;
+        overlay.style.transition = `opacity ${durationMs}ms ${easing}`;
         if (springOpen) {
           sheet.classList.add("modal-sheet--opening");
         }
@@ -281,8 +291,14 @@ export function ModalSheet({ backdropRef, onClosed }: ModalSheetProps) {
     void sheet.offsetHeight;
     portalRef.current?.classList.add("modal-sheet-portal--active");
 
-    requestAnimationFrame(() => {
+    const runMountOpen = () => {
       clearMotion("open", true);
+    };
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        runMountOpen();
+      });
     });
 
     const onSheetTransitionEnd = (e: TransitionEvent) => {
