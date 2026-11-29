@@ -117,8 +117,19 @@ body {
 .recall-list {
   margin: 0;
   padding: 0;
-  padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
   list-style: none;
+}
+
+.recall-list:last-of-type {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
+}
+
+.recall-section-title {
+  margin: 28px 0 0;
+  padding: 0 20px 8px;
+  font-size: 22px;
+  font-weight: 700;
+  color: #000;
 }
 
 .recall-row {
@@ -168,6 +179,10 @@ body {
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.recall-name--treated {
+  color: #000;
 }
 
 .recall-motif {

@@ -78,6 +78,50 @@ const RECALL_ITEMS: {
   },
 ];
 
+const RECENT_CALLS: {
+  name: string;
+  motif: string;
+  time: string;
+  initials: string;
+}[] = [
+  {
+    name: "Thomas Petit",
+    motif: "Devis salle de bain",
+    time: "08:42",
+    initials: "TP",
+  },
+  {
+    name: "Claire Dubois",
+    motif: "RDV confirmé",
+    time: "08:15",
+    initials: "CD",
+  },
+  {
+    name: "Marc Legrand",
+    motif: "Question facture",
+    time: "Hier",
+    initials: "ML",
+  },
+  {
+    name: "Sarah Martin",
+    motif: "Urgence fuite",
+    time: "Hier",
+    initials: "SM",
+  },
+  {
+    name: "Paul Garnier",
+    motif: "Renseignement",
+    time: "Lun.",
+    initials: "PG",
+  },
+  {
+    name: "Léa Bonnet",
+    motif: "Demande de devis",
+    time: "Lun.",
+    initials: "LB",
+  },
+];
+
 type ReceptionProps = {
   headerRef: RefObject<HTMLElement | null>;
 };
@@ -93,26 +137,46 @@ export function Reception({ headerRef }: ReceptionProps) {
         caption="appels reçus cette semaine"
       />
       <AppleSheet title="À rappeler" headerRef={headerRef}>
-      <ul className="recall-list">
-        {RECALL_ITEMS.map((item) => (
-          <li key={`${item.name}-${item.time}`} className="recall-row">
-            <div className="recall-avatar" aria-hidden>
-              {item.initials}
-            </div>
-            <div className="recall-body">
-              <p className="recall-name">{item.name}</p>
-              <p className="recall-motif">{item.motif}</p>
-            </div>
-            <div className="recall-side">
-              <span className="recall-time">{item.time}</span>
-              <span className="recall-info" aria-hidden>
-                i
-              </span>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </AppleSheet>
+        <ul className="recall-list">
+          {RECALL_ITEMS.map((item) => (
+            <li key={`${item.name}-${item.time}`} className="recall-row">
+              <div className="recall-avatar" aria-hidden>
+                {item.initials}
+              </div>
+              <div className="recall-body">
+                <p className="recall-name">{item.name}</p>
+                <p className="recall-motif">{item.motif}</p>
+              </div>
+              <div className="recall-side">
+                <span className="recall-time">{item.time}</span>
+                <span className="recall-info" aria-hidden>
+                  i
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <h3 className="recall-section-title">Appels récents</h3>
+        <ul className="recall-list">
+          {RECENT_CALLS.map((item) => (
+            <li key={`${item.name}-${item.time}`} className="recall-row">
+              <div className="recall-avatar" aria-hidden>
+                {item.initials}
+              </div>
+              <div className="recall-body">
+                <p className="recall-name recall-name--treated">{item.name}</p>
+                <p className="recall-motif">{item.motif}</p>
+              </div>
+              <div className="recall-side">
+                <span className="recall-time">{item.time}</span>
+                <span className="recall-info" aria-hidden>
+                  i
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </AppleSheet>
     </>
   );
 }
