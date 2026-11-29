@@ -65,7 +65,7 @@ function ActBtn({ a }: { a: FAct }) {
       className="cf-act"
       aria-label={a.l}
     >
-      <span className="cf-act-circle cf-glass-dark" style={{ opacity: on ? 1 : 0.4 }}>
+      <span className="cf-act-circle glass" style={{ opacity: on ? 1 : 0.4 }}>
         <a.I size={20} strokeWidth={1.75} />
       </span>
     </motion.button>
@@ -86,7 +86,7 @@ export function Segmented<T extends string>({
   layoutId: string
 }) {
   return (
-    <div role="tablist" aria-label={label} className="cf-seg cf-glass-dark">
+    <div role="tablist" aria-label={label} className="cf-seg glass">
       {items.map(([k, l]) => {
         const on = value === k
         return (
@@ -109,7 +109,7 @@ export function Segmented<T extends string>({
               <motion.span
                 layoutId={layoutId}
                 aria-hidden
-                className="cf-seg-pill"
+                className="cf-seg-pill glass glass--bright"
                 transition={{
                   type: "spring",
                   stiffness: 520,
@@ -194,7 +194,7 @@ export function FicheShell({
         {onEdit ? (
           <motion.button
             type="button"
-            className="cf-edit cf-glass-dark"
+            className="cf-edit glass"
             aria-label={editLabel}
             whileTap={PRESS_TAP}
             transition={PRESS_SPRING}
