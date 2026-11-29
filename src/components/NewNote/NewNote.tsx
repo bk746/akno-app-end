@@ -120,6 +120,8 @@ export function NewNote({ onClose }: NewNoteProps) {
             />
           </label>
         </div>
+
+        <p className="new-note__hint">La note apparaîtra dans Réception.</p>
       </div>
 
       <div className="new-note__footer">
