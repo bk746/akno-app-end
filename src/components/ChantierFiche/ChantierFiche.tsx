@@ -32,6 +32,7 @@ import {
   CHANTIER_STATUS_COLOR,
   useChantiers,
   type ChantierEvent,
+  type JournalEntry,
   type Chantier,
   type ChantierDocument,
   type ChantierDocumentStatus,
@@ -275,6 +276,8 @@ export function ChantierFiche({
     markChantierDone,
     updateChantier,
     deleteChantier,
+    addJournalEntry,
+    deleteJournalEntry,
   } = useChantiers();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -712,6 +715,11 @@ export function ChantierFiche({
           padding: "24px 16px calc(140px + env(safe-area-inset-bottom, 0px))",
         }}
       >
+        <JournalSection
+          entries={c.journal}
+          onAdd={(entry) => addJournalEntry(c.id, entry)}
+          onDelete={(id) => deleteJournalEntry(c.id, id)}
+        />
         <PhotosSection
           sectionRef={photosSectionRef}
           photos={photos}
@@ -819,6 +827,399 @@ async function photoToDataUrl(file: File): Promise<string> {
   } catch {
     return original;
   }
+}
+
+function formatJournalDate(iso: string) {
+  const d = new Date(iso);
+  const day = d.toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+  const time = d.toLocaleTimeString("fr-FR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `${day}, ${time}`;
+}
+
+const SWIPE_DELETE_PX = 90;
+
+function JournalRow({
+  entry,
+  last,
+  onDelete,
+}: {
+  entry: JournalEntry;
+  last: boolean;
+  onDelete: () => void;
+}) {
+  const [dx, setDx] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [gone, setGone] = useState(false);
+  const startRef = useRef<{ x: number; y: number } | null>(null);
+  const lockedRef = useRef(false);
+
+  const end = () => {
+    startRef.current = null;
+    lockedRef.current = false;
+    setDragging(false);
+    if (dx <= -SWIPE_DELETE_PX) {
+      setGone(true);
+      setDx(-400);
+      window.setTimeout(onDelete, 180);
+    } else {
+      setDx(0);
+    }
+  };
+
+  return (
+    <div
+      style={{
+        position: "relative",
+        overflow: "hidden",
+        background: "#FF3B30",
+        maxHeight: gone ? 0 : 600,
+        opacity: gone ? 0 : 1,
+        transition: gone ? "max-height 0.2s ease 0.1s, opacity 0.2s" : undefined,
+      }}
+    >
+      <span
+        aria-hidden
+        style={{
+          position: "absolute",
+          top: 0,
+          right: 20,
+          bottom: 0,
+          display: "flex",
+          alignItems: "center",
+          color: "#FFFFFF",
+          fontSize: 17,
+          fontWeight: 600,
+        }}
+      >
+        Supprimer
+      </span>
+      <div
+        onPointerDown={(e) => {
+          startRef.current = { x: e.clientX, y: e.clientY };
+          lockedRef.current = false;
+        }}
+        onPointerMove={(e) => {
+          const st = startRef.current;
+          if (!st) return;
+          const mx = e.clientX - st.x;
+          const my = e.clientY - st.y;
+          if (!lockedRef.current) {
+            if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my)) {
+              lockedRef.current = true;
+              setDragging(true);
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } else if (Math.abs(my) > 8) {
+              startRef.current = null;
+              return;
+            } else {
+              return;
+            }
+          }
+          setDx(Math.min(0, mx));
+        }}
+        onPointerUp={end}
+        onPointerCancel={end}
+        style={{
+          display: "flex",
+          alignItems: "flex-start",
+          gap: 12,
+          padding: "12px 16px",
+          background: "#FFFFFF",
+          borderBottom: last ? "none" : "0.5px solid rgba(60, 60, 67, 0.2)",
+          transform: `translateX(${dx}px)`,
+          transition: dragging
+            ? "none"
+            : "transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
+          touchAction: "pan-y",
+          userSelect: "none",
+          WebkitUserSelect: "none",
+        }}
+      >
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.3, color: "#8E8E93" }}>
+            {formatJournalDate(entry.date)}
+          </p>
+          {entry.text ? (
+            <p
+              style={{
+                margin: "2px 0 0",
+                fontSize: 17,
+                lineHeight: 1.3,
+                color: "#000",
+                whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
+              }}
+            >
+              {entry.text}
+            </p>
+          ) : null}
+        </div>
+        {entry.photo ? (
+          <img
+            src={entry.photo}
+            alt=""
+            draggable={false}
+            style={{
+              flex: "none",
+              width: 56,
+              height: 56,
+              borderRadius: 8,
+              objectFit: "cover",
+            }}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function JournalSection({
+  entries,
+  onAdd,
+  onDelete,
+}: {
+  entries: JournalEntry[];
+  onAdd: (entry: { text: string; photo?: string }) => "ok" | "storage_full";
+  onDelete: (id: string) => void;
+}) {
+  const [composing, setComposing] = useState(false);
+  const [text, setText] = useState("");
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [full, setFull] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const areaRef = useRef<HTMLTextAreaElement>(null);
+
+  const sorted = useMemo(
+    () => [...entries].sort((a, b) => b.date.localeCompare(a.date)),
+    [entries],
+  );
+
+  const close = () => {
+    setComposing(false);
+    setText("");
+    setPhoto(null);
+    setFull(false);
+  };
+
+  const canSave = text.trim().length > 0 || photo !== null;
+
+  const save = () => {
+    if (!canSave) return;
+    const result = onAdd({
+      text: text.trim(),
+      ...(photo ? { photo } : {}),
+    });
+    if (result === "storage_full") {
+      setFull(true);
+      return;
+    }
+    close();
+  };
+
+  const smallPill: CSSProperties = {
+    display: "flex",
+    alignItems: "center",
+    gap: 4,
+    height: 34,
+    margin: 0,
+    padding: "0 14px",
+    border: "none",
+    borderRadius: 17,
+    background: "#FFFFFF",
+    color: "#007AFF",
+    fontFamily: "inherit",
+    fontSize: 17,
+    cursor: "pointer",
+    WebkitTapHighlightColor: "transparent",
+  };
+
+  return (
+    <section style={{ marginBottom: 28 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+          marginBottom: 12,
+        }}
+      >
+        <h3 style={sectionTitle}>Journal</h3>
+        {!composing ? (
+          <button
+            type="button"
+            style={smallPill}
+            onClick={() => {
+              setComposing(true);
+              requestAnimationFrame(() => areaRef.current?.focus());
+            }}
+          >
+            <Plus size={18} strokeWidth={2.4} aria-hidden />
+            Note
+          </button>
+        ) : null}
+      </div>
+
+      {composing ? (
+        <div
+          style={{
+            marginBottom: 12,
+            padding: 12,
+            borderRadius: 12,
+            background: "#FFFFFF",
+          }}
+        >
+          <textarea
+            ref={areaRef}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Écrire une note…"
+            rows={3}
+            style={{
+              display: "block",
+              width: "100%",
+              boxSizing: "border-box",
+              border: "none",
+              outline: "none",
+              resize: "none",
+              background: "transparent",
+              fontFamily: "inherit",
+              fontSize: 17,
+              lineHeight: 1.3,
+              color: "#000",
+            }}
+          />
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f && f.type.startsWith("image/")) {
+                setPhoto(await photoToDataUrl(f));
+              }
+            }}
+          />
+          {photo ? (
+            <div style={{ position: "relative", width: 72, marginTop: 8 }}>
+              <img
+                src={photo}
+                alt=""
+                style={{
+                  display: "block",
+                  width: 72,
+                  height: 72,
+                  borderRadius: 8,
+                  objectFit: "cover",
+                }}
+              />
+              <button
+                type="button"
+                aria-label="Retirer la photo"
+                onClick={() => setPhoto(null)}
+                style={{
+                  position: "absolute",
+                  top: -6,
+                  right: -6,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: 22,
+                  height: 22,
+                  padding: 0,
+                  border: "none",
+                  borderRadius: "50%",
+                  background: "rgba(60, 60, 67, 0.8)",
+                  color: "#FFFFFF",
+                }}
+              >
+                <X size={13} strokeWidth={2.6} aria-hidden />
+              </button>
+            </div>
+          ) : null}
+          {full ? (
+            <p role="alert" style={{ margin: "8px 0 0", fontSize: 15, color: "#FF3B30" }}>
+              Stockage plein
+            </p>
+          ) : null}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              marginTop: 10,
+            }}
+          >
+            <button
+              type="button"
+              style={{ ...smallPill, background: "#F2F2F7" }}
+              onClick={() => fileRef.current?.click()}
+            >
+              <Camera size={18} strokeWidth={2.2} aria-hidden />
+              Photo
+            </button>
+            <span style={{ flex: 1 }} />
+            <button
+              type="button"
+              style={{ ...smallPill, background: "#F2F2F7" }}
+              onClick={close}
+            >
+              Annuler
+            </button>
+            <button
+              type="button"
+              disabled={!canSave}
+              style={{
+                ...smallPill,
+                background: "#007AFF",
+                color: "#FFFFFF",
+                fontWeight: 600,
+                opacity: canSave ? 1 : 0.4,
+              }}
+              onClick={save}
+            >
+              Ajouter
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {sorted.length === 0 ? (
+        !composing ? (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              height: 64,
+              borderRadius: 12,
+              background: "#FFFFFF",
+              color: "#8E8E93",
+              fontSize: 17,
+            }}
+          >
+            Aucune note pour l'instant
+          </div>
+        ) : null
+      ) : (
+        <div style={{ borderRadius: 12, overflow: "hidden", background: "#FFFFFF" }}>
+          {sorted.map((e, i) => (
+            <JournalRow
+              key={e.id}
+              entry={e}
+              last={i === sorted.length - 1}
+              onDelete={() => onDelete(e.id)}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
 }
 
 function PhotosSection({

@@ -54,6 +54,16 @@ export type Chantier = {
   photos: ChantierPhoto[];
   documents: ChantierDocument[];
   history: ChantierEvent[];
+  journal: JournalEntry[];
+};
+
+export type JournalEntry = {
+  id: string;
+  /** ISO 8601 (date et heure de la note) */
+  date: string;
+  text: string;
+  /** Photo redimensionnée (data URL), optionnelle. */
+  photo?: string;
 };
 
 export type ChantierEvent = {
@@ -82,12 +92,12 @@ export type ChantierPhoto = {
 
 type ChantierInput = Omit<
   Chantier,
-  "address" | "employeeIds" | "photos" | "documents" | "history"
+  "address" | "employeeIds" | "photos" | "documents" | "history" | "journal"
 > &
   Partial<
     Pick<
       Chantier,
-      "address" | "employeeIds" | "photos" | "documents" | "history"
+      "address" | "employeeIds" | "photos" | "documents" | "history" | "journal"
     >
   >;
 
@@ -248,6 +258,7 @@ function withCompatFields(raw: ChantierInput): Chantier {
     employeeIds: [...equipe],
     photos: normalizePhotos(raw.photos),
     history: Array.isArray(raw.history) ? raw.history : [],
+    journal: Array.isArray(raw.journal) ? raw.journal : [],
     documents: Array.isArray(raw.documents)
       ? raw.documents
       : (DEMO_DOCUMENTS[raw.id] ?? []),
@@ -331,6 +342,13 @@ type ChantiersContextValue = {
   ) => void;
   /** Met à jour les champs éditables d'un chantier. */
   updateChantier: (chantierId: string, patch: ChantierEditPatch) => void;
+  /** Ajoute une note au journal (date et heure = maintenant). */
+  addJournalEntry: (
+    chantierId: string,
+    entry: { text: string; photo?: string },
+  ) => AddPhotosResult;
+  /** Supprime une note du journal. */
+  deleteJournalEntry: (chantierId: string, entryId: string) => void;
   /** Supprime définitivement le chantier. */
   deleteChantier: (chantierId: string) => void;
   /** Passe le chantier en Terminé (100 %). */
@@ -484,6 +502,48 @@ function useChantiersState(): ChantiersContextValue {
     [],
   );
 
+  const addJournalEntry = useCallback(
+    (
+      chantierId: string,
+      entry: { text: string; photo?: string },
+    ): AddPhotosResult => {
+      const created: JournalEntry = {
+        id: newPhotoId(),
+        date: new Date().toISOString(),
+        text: entry.text,
+        ...(entry.photo ? { photo: entry.photo } : {}),
+      };
+      let result: AddPhotosResult = "ok";
+      setChantiers((prev) => {
+        const next = prev.map((c) =>
+          c.id === chantierId
+            ? { ...c, journal: [...c.journal, created] }
+            : c,
+        );
+        if (!writeStorage(next)) {
+          result = "storage_full";
+          return prev;
+        }
+        return next;
+      });
+      return result;
+    },
+    [],
+  );
+
+  const deleteJournalEntry = useCallback(
+    (chantierId: string, entryId: string) => {
+      setChantiers((prev) =>
+        prev.map((c) =>
+          c.id === chantierId
+            ? { ...c, journal: c.journal.filter((e) => e.id !== entryId) }
+            : c,
+        ),
+      );
+    },
+    [],
+  );
+
   const deleteChantier = useCallback((chantierId: string) => {
     setChantiers((prev) => prev.filter((c) => c.id !== chantierId));
   }, []);
@@ -517,6 +577,8 @@ function useChantiersState(): ChantiersContextValue {
     extendChantier,
     markChantierDone,
     updateChantier,
+    addJournalEntry,
+    deleteJournalEntry,
     deleteChantier,
   };
 }
