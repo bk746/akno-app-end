@@ -32,6 +32,38 @@ const SHEET_TITLES = ["Devis", "Factures", "Relances"] as const;
 
 const METRIC_VALUE_STRINGS = DEMO_METRICS.map((m) => m.value);
 
+const FACTURATION_PAGE_CSS = `
+.facturation-page-root {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.facturation-page-root .sheet-content {
+  overscroll-behavior: contain;
+}
+
+.facturation-page-root .facturation-sheet-scroll {
+  background: #fff;
+}
+
+.facturation-page-root
+  .facturation-sheet-scroll:has(.facturation-devis-list)::after {
+  content: "";
+  display: block;
+  height: 50vh;
+  background: #fff;
+  pointer-events: none;
+}
+
+.facturation-devis-row:active {
+  transform: scale(0.98);
+}
+`;
+
 function FacturationBotEyes({ g = EYES }: { g?: EyeG }) {
   const reduce = useReducedMotion();
   const [blink, setBlink] = useState(false);
@@ -199,15 +231,23 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
 
   return (
     <>
-      <FacturationBotHeader value={value} caption={caption} />
-      <SegmentedSwipe active={segment} onChange={setSegment} />
-      <AppleSheet title={sheetTitle} headerRef={headerRef}>
-        {segment === 0 ? (
-          <DevisList />
-        ) : (
-          <FacturationSheetEmpty segment={segment} />
-        )}
-      </AppleSheet>
+      <style>{FACTURATION_PAGE_CSS}</style>
+      <div className="facturation-page-root">
+        <FacturationBotHeader value={value} caption={caption} />
+        <SegmentedSwipe active={segment} onChange={setSegment} />
+        <AppleSheet title={sheetTitle} headerRef={headerRef}>
+          <div
+            className="facturation-sheet-scroll"
+            data-facturation-scroll
+          >
+            {segment === 0 ? (
+              <DevisList />
+            ) : (
+              <FacturationSheetEmpty segment={segment} />
+            )}
+          </div>
+        </AppleSheet>
+      </div>
     </>
   );
 }
