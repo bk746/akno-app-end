@@ -98,16 +98,13 @@ function ChantierDetailSheetPanel({
   onClose: () => void;
   onOpenEmployee: ChantierFicheProps["onOpenEmployee"];
 }) {
-  const [snap, setSnap] = useState<DetailSnap>("half");
   const snapRef = useRef<DetailSnap>("half");
   const sheetRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const controls = useAnimationControls();
   const dragControls = useDragControls();
   const closingRef = useRef(false);
-  const pendingPointerRef = useRef<{ event: PointerEvent; y: number } | null>(
-    null,
-  );
+  const pendingPointerRef = useRef<{ x: number; y: number } | null>(null);
 
   const sheetHeight = () =>
     sheetRef.current?.offsetHeight || window.innerHeight;
@@ -120,7 +117,6 @@ function ChantierDetailSheetPanel({
   const goTo = useCallback(
     (to: DetailSnap) => {
       snapRef.current = to;
-      setSnap(to);
       if (to === "half") contentRef.current?.scrollTo({ top: 0 });
       void controls.start({ y: snapOffset(to), transition: DETAIL_SPRING });
     },
@@ -165,35 +161,26 @@ function ChantierDetailSheetPanel({
     [goTo, requestClose],
   );
 
+  // iOS : sans preventDefault au premier touchmove, le pan natif (pan-y)
+  // déclenche pointercancel et la feuille ne reçoit plus les pointermove.
   useEffect(() => {
     const el = contentRef.current;
     if (!el) return undefined;
-    let startY: number | null = null;
-    let dragging = false;
+    let start: { x: number; y: number } | null = null;
 
     const onTouchStart = (e: TouchEvent) => {
-      startY = e.touches[0]?.clientY ?? null;
-      dragging = false;
+      const t = e.touches[0];
+      start = t ? { x: t.clientX, y: t.clientY } : null;
     };
     const onTouchMove = (e: TouchEvent) => {
-      if (snapRef.current !== "full" || startY == null) return;
-      if (dragging) {
-        e.preventDefault();
-        return;
-      }
       const t = e.touches[0];
-      const pending = pendingPointerRef.current;
-      if (!t || !pending) return;
-      if (el.scrollTop <= 0 && t.clientY - startY > 4) {
-        e.preventDefault();
-        dragging = true;
-        startSheetDrag(pending.event);
-      }
+      if (!t || !start || el.scrollTop > 0) return;
+      const dy = t.clientY - start.y;
+      const dx = t.clientX - start.x;
+      if (dy > 0 && dy >= Math.abs(dx)) e.preventDefault();
     };
     const onTouchEnd = () => {
-      startY = null;
-      dragging = false;
-      pendingPointerRef.current = null;
+      start = null;
     };
 
     el.addEventListener("touchstart", onTouchStart, { passive: true });
@@ -206,25 +193,26 @@ function ChantierDetailSheetPanel({
       el.removeEventListener("touchend", onTouchEnd);
       el.removeEventListener("touchcancel", onTouchEnd);
     };
-  }, [startSheetDrag]);
+  }, []);
 
   const onContentPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (snapRef.current === "half") {
-      startSheetDrag(e);
-      return;
-    }
-    pendingPointerRef.current = { event: e.nativeEvent, y: e.clientY };
+    pendingPointerRef.current = { x: e.clientX, y: e.clientY };
   };
 
   const onContentPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === "touch") return;
     const pending = pendingPointerRef.current;
     const el = contentRef.current;
-    if (!pending || !el || snapRef.current !== "full") return;
-    if (el.scrollTop <= 0 && e.clientY - pending.y > 4) {
+    if (!pending || !el || el.scrollTop > 0) return;
+    const dy = e.clientY - pending.y;
+    const dx = e.clientX - pending.x;
+    if (dy > 8 && dy > Math.abs(dx)) {
       pendingPointerRef.current = null;
-      startSheetDrag(pending.event);
+      startSheetDrag(e);
     }
+  };
+
+  const clearPendingPointer = () => {
+    pendingPointerRef.current = null;
   };
 
   return (
@@ -255,7 +243,6 @@ function ChantierDetailSheetPanel({
         borderRadius: "40px 40px 0 0",
         boxShadow: "0 -4px 24px rgba(0, 0, 0, 0.12)",
         overflow: "hidden",
-        touchAction: "none",
       }}
     >
       <div
@@ -284,13 +271,17 @@ function ChantierDetailSheetPanel({
         ref={contentRef}
         onPointerDown={onContentPointerDown}
         onPointerMove={onContentPointerMove}
+        onPointerUp={clearPendingPointer}
+        onPointerCancel={clearPendingPointer}
         style={{
           flex: 1,
           minHeight: 0,
-          overflowY: snap === "full" ? "auto" : "hidden",
+          overflowY: "auto",
           WebkitOverflowScrolling: "touch",
           overscrollBehavior: "contain",
-          touchAction: snap === "full" ? "pan-y" : "none",
+          touchAction: "pan-y",
+          paddingBottom: "calc(110px + env(safe-area-inset-bottom, 0px))",
+          boxSizing: "border-box",
         }}
       >
         <ChantierFiche

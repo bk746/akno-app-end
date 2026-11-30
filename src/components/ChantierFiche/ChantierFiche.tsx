@@ -268,11 +268,14 @@ export function ChantierFiche({
 
         <div
           style={{
-            display: "flex",
+            display: "grid",
+            gridTemplateColumns: "repeat(4, 1fr)",
             gap: 8,
+            width: "calc(100% + 32px)",
             marginTop: 16,
-            overflowX: "auto",
-            scrollbarWidth: "none",
+            marginInline: -16,
+            paddingInline: 16,
+            boxSizing: "border-box",
           }}
         >
           {pills.map(({ I, l, on, primary }) => (
@@ -283,24 +286,36 @@ export function ChantierFiche({
               disabled={!on}
               style={{
                 display: "flex",
+                flexDirection: "column",
                 alignItems: "center",
-                gap: 6,
-                flex: "none",
-                height: 36,
-                padding: "0 14px",
+                justifyContent: "center",
+                gap: 2,
+                minWidth: 0,
+                height: 44,
+                padding: "0 4px",
                 border: "none",
-                borderRadius: 18,
+                borderRadius: 12,
                 background: primary ? "#007AFF" : "rgba(120, 120, 128, 0.12)",
                 color: primary ? "#FFFFFF" : "#007AFF",
-                fontSize: 15,
+                fontSize: 12,
                 fontWeight: 600,
+                lineHeight: 1.1,
                 opacity: on ? 1 : 0.4,
                 cursor: on ? "pointer" : "default",
                 WebkitTapHighlightColor: "transparent",
               }}
             >
-              <I size={16} strokeWidth={2.3} aria-hidden />
-              {l}
+              <I size={16} strokeWidth={2.3} aria-hidden style={{ flex: "none" }} />
+              <span
+                style={{
+                  maxWidth: "100%",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {l}
+              </span>
             </button>
           ))}
         </div>
