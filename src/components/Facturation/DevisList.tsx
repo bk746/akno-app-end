@@ -1,6 +1,4 @@
-import { useMemo, useState, type CSSProperties } from "react";
-import { PushPage } from "../PushPage/PushPage";
-import { DevisFiche } from "./DevisFiche";
+import { useMemo, useRef, type CSSProperties, type PointerEvent } from "react";
 import {
   DEMO_DEVIS,
   DEVIS_STATUS_COLOR,
@@ -52,17 +50,30 @@ const LIST: CSSProperties = {
   listStyle: "none",
 };
 
+const TAP_SLOP_PX = 8;
+const TAP_MAX_MS = 300;
+
 const ROW: CSSProperties = {
   position: "relative",
   display: "flex",
   alignItems: "center",
   gap: 12,
   boxSizing: "border-box",
+  width: "100%",
   height: 68,
+  margin: 0,
   padding: "12px 20px",
-  listStyle: "none",
+  border: "none",
+  background: "#fff",
+  textAlign: "left",
+  font: "inherit",
+  color: "inherit",
   cursor: "pointer",
+  pointerEvents: "auto",
+  touchAction: "manipulation",
   WebkitTapHighlightColor: "transparent",
+  WebkitAppearance: "none",
+  appearance: "none",
 };
 
 const SEPARATOR: CSSProperties = {
@@ -154,36 +165,79 @@ function DevisRow({
   const statusColor = DEVIS_STATUS_COLOR[devis.status];
   const statusLabel = DEVIS_STATUS_LABEL[devis.status];
   const amount = formatDevisAmountTtc(devis.amountTtc);
+  const tapRef = useRef<{
+    x: number;
+    y: number;
+    t: number;
+    pointerId: number;
+    cancelled: boolean;
+  } | null>(null);
+
+  const onPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    tapRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      t: e.timeStamp,
+      pointerId: e.pointerId,
+      cancelled: false,
+    };
+  };
+
+  const onPointerMove = (e: PointerEvent<HTMLButtonElement>) => {
+    const start = tapRef.current;
+    if (!start || start.cancelled || e.pointerId !== start.pointerId) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (Math.hypot(dx, dy) >= TAP_SLOP_PX) {
+      start.cancelled = true;
+    }
+  };
+
+  const finishTap = (e: PointerEvent<HTMLButtonElement>) => {
+    const start = tapRef.current;
+    tapRef.current = null;
+    if (!start || e.pointerId !== start.pointerId) return;
+    if (start.cancelled) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    const dt = e.timeStamp - start.t;
+    if (Math.hypot(dx, dy) < TAP_SLOP_PX && dt < TAP_MAX_MS) {
+      e.preventDefault();
+      e.stopPropagation();
+      onOpen(devis.id);
+    }
+  };
 
   return (
-    <li
-      className="facturation-devis-row"
-      style={ROW}
-      role="button"
-      tabIndex={0}
-      aria-label={`${devis.clientName}, ${amount}, ${statusLabel}`}
-      onClick={() => onOpen(devis.id)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onOpen(devis.id);
-        }
-      }}
-    >
-      <div style={{ ...AVATAR, background: statusColor }} aria-hidden>
-        {devis.initials}
-      </div>
-      <div style={COL}>
-        <div style={LINE}>
-          <p style={NAME}>{devis.clientName}</p>
-          <span style={AMOUNT}>{amount}</span>
-        </div>
-        <div style={LINE}>
-          <p style={SUBJECT}>{devis.subject}</p>
-          <span style={DATE}>{devis.dateShort}</span>
-        </div>
-      </div>
-      <div style={SEPARATOR} aria-hidden />
+    <li style={{ margin: 0, padding: 0, listStyle: "none" }}>
+      <button
+        type="button"
+        className="facturation-devis-row"
+        style={ROW}
+        aria-label={`${devis.clientName}, ${amount}, ${statusLabel}`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={finishTap}
+        onPointerCancel={() => {
+          tapRef.current = null;
+        }}
+      >
+        <span style={{ ...AVATAR, background: statusColor }} aria-hidden>
+          {devis.initials}
+        </span>
+        <span style={COL}>
+          <span style={LINE}>
+            <span style={NAME}>{devis.clientName}</span>
+            <span style={AMOUNT}>{amount}</span>
+          </span>
+          <span style={LINE}>
+            <span style={SUBJECT}>{devis.subject}</span>
+            <span style={DATE}>{devis.dateShort}</span>
+          </span>
+        </span>
+        <span style={SEPARATOR} aria-hidden />
+      </button>
     </li>
   );
 }
@@ -212,20 +266,11 @@ function DevisSection({
   );
 }
 
-export function DevisList() {
-  const [ficheOpen, setFicheOpen] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+export type DevisListProps = {
+  onOpenDevis: (id: string) => void;
+};
 
-  const openFiche = (id: string) => {
-    setSelectedId(id);
-    setFicheOpen(true);
-  };
-
-  const closeFiche = () => {
-    setFicheOpen(false);
-    setSelectedId(null);
-  };
-
+export function DevisList({ onOpenDevis }: DevisListProps) {
   const aValider = useMemo(
     () =>
       sortNewestFirst(
@@ -245,33 +290,23 @@ export function DevisList() {
   const showRecents = autres.length > 0;
 
   return (
-    <>
-      <div className="facturation-devis-list" style={LIST_ROOT}>
-        {showAValider ? (
-          <DevisSection
-            title={`À valider (${aValider.length})`}
-            items={aValider}
-            first
-            onOpen={openFiche}
-          />
-        ) : null}
-        {showRecents ? (
-          <DevisSection
-            title="Récents"
-            items={autres}
-            first={!showAValider}
-            onOpen={openFiche}
-          />
-        ) : null}
-      </div>
-      <PushPage
-        open={ficheOpen}
-        onClose={closeFiche}
-        title=""
-        transparentHeader
-      >
-        {selectedId ? <DevisFiche devisId={selectedId} /> : null}
-      </PushPage>
-    </>
+    <div className="facturation-devis-list" style={LIST_ROOT}>
+      {showAValider ? (
+        <DevisSection
+          title={`À valider (${aValider.length})`}
+          items={aValider}
+          first
+          onOpen={onOpenDevis}
+        />
+      ) : null}
+      {showRecents ? (
+        <DevisSection
+          title="Récents"
+          items={autres}
+          first={!showAValider}
+          onOpen={onOpenDevis}
+        />
+      ) : null}
+    </div>
   );
 }

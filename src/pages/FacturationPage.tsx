@@ -10,7 +10,9 @@ import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { AnimatedNumber } from "../components/Facturation/AnimatedNumber";
 import { SegmentedSwipe } from "../components/Facturation/SegmentedSwipe";
 import { DevisList } from "../components/Facturation/DevisList";
+import { DevisFiche } from "../components/Facturation/DevisFiche";
 import { FacturationSheetEmpty } from "../components/Facturation/FacturationSheetEmpty";
+import { PushPage } from "../components/PushPage/PushPage";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/BotHeader/BotHeader.css";
@@ -226,8 +228,20 @@ type FacturationPageProps = {
 
 export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [segment, setSegment] = useState(1);
+  const [devisFicheOpen, setDevisFicheOpen] = useState(false);
+  const [devisFicheId, setDevisFicheId] = useState<string | null>(null);
   const { value, caption } = DEMO_METRICS[segment];
   const sheetTitle = segment === 0 ? "" : SHEET_TITLES[segment];
+
+  const openDevisFiche = (id: string) => {
+    setDevisFicheId(id);
+    setDevisFicheOpen(true);
+  };
+
+  const closeDevisFiche = () => {
+    setDevisFicheOpen(false);
+    setDevisFicheId(null);
+  };
 
   return (
     <>
@@ -241,12 +255,20 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
             data-facturation-scroll
           >
             {segment === 0 ? (
-              <DevisList />
+              <DevisList onOpenDevis={openDevisFiche} />
             ) : (
               <FacturationSheetEmpty segment={segment} />
             )}
           </div>
         </AppleSheet>
+        <PushPage
+          open={devisFicheOpen}
+          onClose={closeDevisFiche}
+          title=""
+          transparentHeader
+        >
+          {devisFicheId ? <DevisFiche devisId={devisFicheId} /> : null}
+        </PushPage>
       </div>
     </>
   );
