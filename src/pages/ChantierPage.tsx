@@ -19,7 +19,6 @@ import ChMap, {
 } from "../components/ChantierMap/ChMap";
 import AppleMap, {
   bootstrapMapkitEarly,
-  hasSavedMapRegion,
   type AppleMapApi,
   type ChantierMapAnchors,
   type UserLocateResult,
@@ -549,8 +548,8 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const [userLoc, setUserLoc] = useState<UserLoc | null>(null);
   const [locDenied, setLocDenied] = useState(false);
   const locTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const filterInitRef = useRef(true);
-  const restoredRegionRef = useRef(hasSavedMapRegion());
+  const placedIdRef = useRef<string | null>(null);
+  const initialPlacedRef = useRef(false);
 
   const visibleChantiers = useMemo(
     () => chantiersForFilter(chantiers, filter),
@@ -667,15 +666,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   );
 
   useEffect(() => {
-    if (!filterInitRef.current) return;
-    filterInitRef.current = false;
-    if (filter !== "all" && !restoredRegionRef.current) {
-      fitVisible(visibleChantiers);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
     const toFit = chantiersForFilter(chantiers, filter);
     if (fittedRef.current || toFit.length === 0 || ficheChantier) return;
     if (!mapkitFailed) {
@@ -691,6 +681,19 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     });
     return () => cancelAnimationFrame(id);
   }, [chantiers, filter, mapkitFailed, ficheChantier]);
+
+  // Ouverture : un seul cadrage, direct, sur la première carte du carrousel.
+  useEffect(() => {
+    if (initialPlacedRef.current || mapkitFailed || ficheChantier) return;
+    const first = sortChantiers(visibleChantiers)[0];
+    if (!first) return;
+    initialPlacedRef.current = true;
+    placedIdRef.current = first.id;
+    setSelectedId(first.id);
+    appleMapRef.current?.flyToChantier(first.lat, first.lng, getMapAnchors(), {
+      instant: true,
+    });
+  }, [visibleChantiers, mapkitFailed, ficheChantier, getMapAnchors]);
 
   const handleMapkitUnavailable = useCallback(() => {
     fittedRef.current = false;
@@ -709,6 +712,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   }, [active, headerRef]);
 
   const flyToChantier = useCallback((c: Chantier) => {
+    placedIdRef.current = c.id;
     setSelectedId(c.id);
     const offsetY = carouselFlyOffsetY();
     if (!mapkitFailed) {
@@ -746,6 +750,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const openChantier = useCallback(
     (c: Chantier) => {
+      placedIdRef.current = c.id;
       setSelectedId(c.id);
       const offsetY = detailOffsetY();
       if (!mapkitFailed) {
@@ -764,12 +769,8 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const onCarouselCentered = useCallback(
     (c: Chantier) => {
-      if (restoredRegionRef.current) {
-        // Zone restaurée depuis la session : on garde la vue, sans animation.
-        restoredRegionRef.current = false;
-        setSelectedId(c.id);
-        return;
-      }
+      // Chantier déjà cadré à l'ouverture : pas de vol.
+      if (placedIdRef.current === c.id) return;
       if (!ficheChantier) flyToChantier(c);
     },
     [ficheChantier, flyToChantier],

@@ -389,39 +389,9 @@ function setView(
 const VIGNETTE =
   "linear-gradient(180deg, rgba(0,0,0,0.225) 0%, rgba(0,0,0,0) 180px), linear-gradient(0deg, rgba(0,0,0,0.175) 0%, rgba(0,0,0,0) 260px)";
 
-const REGION_STORAGE_KEY = "akno-chantier-map-region";
-const REGION_SAVE_DEBOUNCE_MS = 200;
-
-type SavedRegion = { lat: number; lng: number; latSpan: number; lngSpan: number };
-
-function readSavedRegion(): SavedRegion | null {
-  try {
-    const raw = sessionStorage.getItem(REGION_STORAGE_KEY);
-    if (!raw) return null;
-    const r = JSON.parse(raw) as Partial<SavedRegion>;
-    const vals = [r.lat, r.lng, r.latSpan, r.lngSpan];
-    if (!vals.every((n) => typeof n === "number" && Number.isFinite(n))) {
-      return null;
-    }
-    if ((r.latSpan as number) <= 0 || (r.lngSpan as number) <= 0) return null;
-    return r as SavedRegion;
-  } catch {
-    return null;
-  }
-}
-
-function writeSavedRegion(r: SavedRegion) {
-  try {
-    sessionStorage.setItem(REGION_STORAGE_KEY, JSON.stringify(r));
-  } catch {
-    /* ignore */
-  }
-}
-
-/** Une zone a déjà été affichée pendant cette session (restaurée à l'ouverture). */
-export function hasSavedMapRegion(): boolean {
-  return readSavedRegion() != null;
-}
+/** Dernier cadrage instantané (ouverture) : le warmup des tuiles y revient. */
+let placedRegion: { lat: number; lng: number; latSpan: number; lngSpan: number } | null =
+  null;
 
 const FLY_SPAN_NEAR = 0.006;
 const FLY_SPAN_MID_BULGE = 1.4;
@@ -474,6 +444,7 @@ export type AppleMapApi = MapApi & {
     lat: number,
     lng: number,
     anchors?: ChantierMapAnchors,
+    opts?: { instant?: boolean },
   ) => void;
 };
 
@@ -545,7 +516,8 @@ async function warmChantierMapTiles(m: any, mk: any, sites: ChantierSite[]) {
       await delayMs(TILE_WARM_DWELL_MS);
     }
   }
-  if (home) applyMapRegionState(m, mk, home, false);
+  const back = placedRegion ?? home;
+  if (back) applyMapRegionState(m, mk, back, false);
 }
 
 function scheduleChantierTileWarmup(
@@ -564,15 +536,17 @@ function scheduleChantierTileWarmup(
     void warmChantierMapTiles(m, mk, sites);
   };
 
-  const onReady = () => {
-    m.removeEventListener("region-change-end", onReady);
-    startWarmup();
+  // Le warmup démarre après le cadrage d'ouverture (ou après 2 s au plus tard).
+  const t0 = performance.now();
+  const poll = () => {
+    if (chantierTilesWarmedThisSession) return;
+    if (placedRegion || performance.now() - t0 > 2000) {
+      startWarmup();
+      return;
+    }
+    window.setTimeout(poll, 100);
   };
-  m.addEventListener("region-change-end", onReady);
-  window.setTimeout(() => {
-    m.removeEventListener("region-change-end", onReady);
-    startWarmup();
-  }, 80);
+  poll();
 }
 
 function revealMapSurface(
@@ -822,6 +796,7 @@ function runFlyToChantier(
   lat: number,
   lng: number,
   _anchors?: ChantierMapAnchors,
+  instant = false,
 ) {
   const mk = window.mapkit;
   if (!mk) return;
@@ -843,6 +818,14 @@ function runFlyToChantier(
 
   const to = resolveShowItemsRegion(m, mk, annotation, pad);
   if (!to) return;
+
+  if (instant) {
+    // Ouverture : un seul cadrage direct, sans animation (span final, même padding).
+    chantierFlyTarget = { lat: latN, lng: lngN };
+    placedRegion = to;
+    applyMapRegionState(m, mk, to, false);
+    return;
+  }
 
   let durationMs = FLY_DURATION_BASE_MS;
   const prev = chantierFlyTarget;
@@ -949,6 +932,7 @@ function scheduleFlyToChantier(
   anchors: ChantierMapAnchors | undefined,
   getEl: () => HTMLDivElement | null,
   attempt = 0,
+  instant = false,
 ) {
   const latN = Number(lat);
   const lngN = Number(lng);
@@ -958,7 +942,7 @@ function scheduleFlyToChantier(
   if (!vp) {
     if (attempt < 10) {
       requestAnimationFrame(() =>
-        scheduleFlyToChantier(m, latN, lngN, anchors, getEl, attempt + 1),
+        scheduleFlyToChantier(m, latN, lngN, anchors, getEl, attempt + 1, instant),
       );
     }
     return;
@@ -966,13 +950,13 @@ function scheduleFlyToChantier(
   if (!findChantierAnnotation(latN, lngN)) {
     if (attempt < 10) {
       requestAnimationFrame(() =>
-        scheduleFlyToChantier(m, latN, lngN, anchors, getEl, attempt + 1),
+        scheduleFlyToChantier(m, latN, lngN, anchors, getEl, attempt + 1, instant),
       );
     }
     return;
   }
   if (typeof m.resize === "function") m.resize();
-  runFlyToChantier(m, latN, lngN, anchors);
+  runFlyToChantier(m, latN, lngN, anchors, instant);
 }
 
 const PIN_BIG_PX = 56;
@@ -1146,7 +1130,6 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
     map: any;
     select: (e: any) => void;
     moveStart: () => void;
-    regionEnd: () => void;
   } | null>(null);
   const appliedRef = useRef(
     new Map<
@@ -1155,7 +1138,6 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
     >(),
   );
   const revealCleanupRef = useRef<(() => void) | null>(null);
-  const regionSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [mapDisplayed, setMapDisplayed] = useState(preload);
 
   const run = (fn: (m: any) => void) => {
@@ -1242,12 +1224,20 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
             { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
           );
         },
-        flyToChantier: (lat, lng, anchors) => {
+        flyToChantier: (lat, lng, anchors, opts) => {
           const latN = Number(lat);
           const lngN = Number(lng);
           if (!Number.isFinite(latN) || !Number.isFinite(lngN)) return;
           run((m) => {
-            scheduleFlyToChantier(m, latN, lngN, anchors, () => el.current);
+            scheduleFlyToChantier(
+              m,
+              latN,
+              lngN,
+              anchors,
+              () => el.current,
+              0,
+              opts?.instant === true,
+            );
           });
         },
       };
@@ -1287,9 +1277,6 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         setView(m, initial.lat, initial.lng, initial.zoom, 0, false, vp);
         unlockCameraZoomRange(m, mk);
         applyMapPadding(m);
-        // Dernière zone affichée : restaurée tout de suite, avant les chantiers.
-        const saved = !preload ? readSavedRegion() : null;
-        if (saved) applyMapRegionState(m, mk, saved, false);
       } else {
         if (host.parentElement !== mount) {
           mount.appendChild(host);
@@ -1316,19 +1303,9 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
           m.selectedAnnotation = null;
         };
         const moveStart = () => cb.current.onMoveStart?.();
-        const regionEnd = () => {
-          if (preload) return;
-          if (regionSaveTimerRef.current) clearTimeout(regionSaveTimerRef.current);
-          regionSaveTimerRef.current = setTimeout(() => {
-            regionSaveTimerRef.current = null;
-            const r = readMapRegion(m);
-            if (r) writeSavedRegion(r);
-          }, REGION_SAVE_DEBOUNCE_MS);
-        };
         m.addEventListener("select", select);
         m.addEventListener("region-change-start", moveStart);
-        m.addEventListener("region-change-end", regionEnd);
-        listenersRef.current = { map: m, select, moveStart, regionEnd };
+        listenersRef.current = { map: m, select, moveStart };
       }
 
       const queue = pending.current;
@@ -1370,11 +1347,6 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       if (attached) {
         attached.map.removeEventListener("select", attached.select);
         attached.map.removeEventListener("region-change-start", attached.moveStart);
-        attached.map.removeEventListener("region-change-end", attached.regionEnd);
-        if (regionSaveTimerRef.current) {
-          clearTimeout(regionSaveTimerRef.current);
-          regionSaveTimerRef.current = null;
-        }
         listenersRef.current = null;
       }
       mapListenersAttached.current = false;
