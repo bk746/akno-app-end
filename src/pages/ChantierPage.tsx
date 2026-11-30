@@ -660,21 +660,23 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           />
         ) : null}
       </ModalSheet>
-      <PushPage
+      <ModalSheet
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
-        title="Historique"
+        title=""
+        headerBackground="#F2F2F7"
       >
         {historyOpen ? (
           <ChantierHistory
             chantiers={chantiers}
+            onClose={() => setHistoryOpen(false)}
             onSelect={(c) => {
               setHistoryOpen(false);
               openChantier(c);
             }}
           />
         ) : null}
-      </PushPage>
+      </ModalSheet>
       <PushPage
         open={!!employeeMember}
         onClose={closeEmployee}

@@ -1,9 +1,11 @@
 import { useMemo, type CSSProperties } from "react";
 import { ChevronRight } from "lucide-react";
 import { CHANTIER_STATUS_COLOR, type Chantier } from "../../store/chantiers";
+import "../NewNote/NewNote.css";
 
 type ChantierHistoryProps = {
   chantiers: Chantier[];
+  onClose: () => void;
   onSelect: (chantier: Chantier) => void;
 };
 
@@ -47,7 +49,11 @@ const groupStyle: CSSProperties = {
   overflow: "hidden",
 };
 
-export function ChantierHistory({ chantiers, onSelect }: ChantierHistoryProps) {
+export function ChantierHistory({
+  chantiers,
+  onClose,
+  onSelect,
+}: ChantierHistoryProps) {
   const groups = useMemo<MonthGroup[]>(() => {
     const sorted = [...chantiers].sort((a, b) =>
       b.startDate.localeCompare(a.startDate),
@@ -63,18 +69,54 @@ export function ChantierHistory({ chantiers, onSelect }: ChantierHistoryProps) {
   }, [chantiers]);
 
   return (
-    <div
-      style={{
-        background: "#F2F2F7",
-        minHeight: "100%",
-        padding: "8px 0 calc(40px + env(safe-area-inset-bottom, 0px))",
-        boxSizing: "border-box",
-      }}
-    >
+  <div className="new-note chantier-history">
+      <style>{`.modal-sheet:has(.chantier-history) .modal-sheet-close{display:none!important}`}</style>
+      <div
+        className="chantier-history__bar"
+        style={{
+          position: "absolute",
+          top: -44,
+          right: 20,
+          left: 20,
+          zIndex: 2,
+          display: "flex",
+          alignItems: "center",
+          height: 44,
+          pointerEvents: "none",
+        }}
+      >
+        <h1
+          className="new-note__title"
+          style={{ position: "static", flex: 1, height: 44, padding: 0 }}
+        >
+          Historique
+        </h1>
+        <button
+          type="button"
+          onClick={onClose}
+          style={{
+            pointerEvents: "auto",
+            margin: 0,
+            padding: "0 4px",
+            border: "none",
+            background: "transparent",
+            color: "#007AFF",
+            fontFamily: "inherit",
+            fontSize: 17,
+            fontWeight: 600,
+            cursor: "pointer",
+            WebkitTapHighlightColor: "transparent",
+          }}
+        >
+          OK
+        </button>
+      </div>
+
+      <div className="new-note__scroll" style={{ paddingTop: 12 }}>
       {groups.length === 0 ? (
         <p
           style={{
-            margin: "24px 32px",
+            margin: "24px 16px",
             fontSize: 17,
             color: "#8E8E93",
             textAlign: "center",
@@ -177,6 +219,7 @@ export function ChantierHistory({ chantiers, onSelect }: ChantierHistoryProps) {
           </section>
         ))
       )}
+      </div>
     </div>
   );
 }
