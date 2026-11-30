@@ -282,9 +282,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
           title=""
           transparentHeader
         >
-          {devisFicheId ? (
-            <DevisFiche devisId={devisFicheId} onClose={closeDevisFiche} />
-          ) : null}
+          {devisFicheId ? <DevisFiche devisId={devisFicheId} /> : null}
         </PushPage>,
         document.body,
       )}
@@ -296,10 +294,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
           transparentHeader
         >
           {factureFicheId ? (
-            <FactureFiche
-              factureId={factureFicheId}
-              onClose={closeFactureFiche}
-            />
+            <FactureFiche factureId={factureFicheId} />
           ) : null}
         </PushPage>,
         document.body,

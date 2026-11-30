@@ -1,19 +1,5 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
-} from "react";
-import {
-  ChevronLeft,
-  Ellipsis,
-  FileText,
-  Pencil,
-  Send,
-} from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Ellipsis, FileText, Pencil, Send } from "lucide-react";
 import { DevisApercu } from "./DevisApercu";
 import {
   DEVIS_STATUS_COLOR,
@@ -27,7 +13,10 @@ import {
 const BG = "#f2f2f7";
 const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
 const NAV_H = 44;
-const NAV_Z = 200;
+/** Sous `.push-page-back` (z-index 100) — comme `.cf-head` (70) sur la fiche client. */
+const NAV_Z = 70;
+/** Espace pour le bouton rond PushPage (left 16px + 44px). */
+const PUSH_BACK_GUTTER = 60;
 const COLLAPSE_PX = 100;
 const FOOTER_PAD_Y = 12;
 const FOOTER_BTN_H = 50;
@@ -94,65 +83,6 @@ function logAction(action: string, devis: DevisDetail) {
   console.log(`[DevisFiche] ${action}`, devis.number);
 }
 
-const BACK_BTN: CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "flex-start",
-  gap: 1,
-  boxSizing: "border-box",
-  minWidth: 44,
-  minHeight: 44,
-  margin: 0,
-  padding: "0 8px 0 4px",
-  border: "none",
-  background: "transparent",
-  color: "#007aff",
-  fontSize: 17,
-  fontWeight: 400,
-  lineHeight: 1.2,
-  cursor: "pointer",
-  pointerEvents: "auto",
-  touchAction: "manipulation",
-  WebkitTapHighlightColor: "transparent",
-};
-
-/** PushPage transparentHeader : `.push-page-nav` couvre tout l'écran en z-index 100 au-dessus du contenu. */
-function usePushPageFicheLayer(
-  shellRef: import("react").RefObject<HTMLDivElement | null>,
-) {
-  useLayoutEffect(() => {
-    const root = shellRef.current;
-    const page = root?.closest<HTMLElement>(".push-page");
-    const content = root?.closest<HTMLElement>(".push-page-content");
-    const nav = page?.querySelector<HTMLElement>(".push-page-nav");
-    if (!content || !nav) return;
-
-    const prevNavDisplay = nav.style.display;
-    const prevContentZ = content.style.zIndex;
-    const prevContentPos = content.style.position;
-
-    nav.style.display = "none";
-    content.style.position = "relative";
-    content.style.zIndex = "101";
-
-    return () => {
-      nav.style.display = prevNavDisplay;
-      content.style.zIndex = prevContentZ;
-      content.style.position = prevContentPos;
-    };
-  }, []);
-}
-
-function useFicheBack(onClose: () => void) {
-  return useCallback(
-    (e: ReactPointerEvent<HTMLButtonElement>) => {
-      e.stopPropagation();
-      onClose();
-    },
-    [onClose],
-  );
-}
-
 function TopNav({
   clientName,
   scrollProgress,
@@ -160,7 +90,6 @@ function TopNav({
   menuOpen,
   onMenuToggle,
   onMenuClose,
-  onClose,
 }: {
   clientName: string;
   scrollProgress: number;
@@ -168,10 +97,7 @@ function TopNav({
   menuOpen: boolean;
   onMenuToggle: () => void;
   onMenuClose: () => void;
-  onClose: () => void;
 }) {
-  const handleBack = useFicheBack(onClose);
-
   return (
     <header
       style={{
@@ -192,16 +118,10 @@ function TopNav({
           boxSizing: "border-box",
         }}
       >
-        <button
-          type="button"
-          aria-label="Retour"
-          onPointerUp={handleBack}
-          onClick={handleBack}
-          style={BACK_BTN}
-        >
-          <ChevronLeft size={17} strokeWidth={2} aria-hidden />
-          Devis
-        </button>
+        <span
+          style={{ width: PUSH_BACK_GUTTER, flexShrink: 0 }}
+          aria-hidden
+        />
         <div
           style={{
             flex: 1,
@@ -608,17 +528,13 @@ function FixedPrimaryAction({
 
 type DevisFicheProps = {
   devisId: string;
-  onClose: () => void;
 };
 
-export function DevisFiche({ devisId, onClose }: DevisFicheProps) {
-  const shellRef = useRef<HTMLDivElement>(null);
+export function DevisFiche({ devisId }: DevisFicheProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [apercuOpen, setApercuOpen] = useState(false);
-
-  usePushPageFicheLayer(shellRef);
 
   const devis = getDevisDetail(devisId);
 
@@ -636,8 +552,7 @@ export function DevisFiche({ devisId, onClose }: DevisFicheProps) {
 
   if (!devis) {
     return (
-      <div ref={shellRef} style={SHELL}>
-        <EmptyStateNav onClose={onClose} />
+      <div style={SHELL}>
         <div style={SCROLL}>
           <p style={{ padding: 24, color: "#8e8e93", textAlign: "center" }}>
             Devis introuvable
@@ -651,7 +566,7 @@ export function DevisFiche({ devisId, onClose }: DevisFicheProps) {
   const statusLabel = DEVIS_STATUS_LABEL[devis.status];
 
   return (
-    <div ref={shellRef} style={SHELL}>
+    <div style={SHELL}>
       <TopNav
         clientName={devis.clientName}
         scrollProgress={scrollProgress}
@@ -659,7 +574,6 @@ export function DevisFiche({ devisId, onClose }: DevisFicheProps) {
         menuOpen={menuOpen}
         onMenuToggle={() => setMenuOpen((v) => !v)}
         onMenuClose={() => setMenuOpen(false)}
-        onClose={onClose}
       />
 
       <div ref={scrollRef} style={SCROLL}>
@@ -844,43 +758,6 @@ function DevisQuickActions({
         onPress={onPdf}
       />
     </div>
-  );
-}
-
-function EmptyStateNav({ onClose }: { onClose: () => void }) {
-  const handleBack = useFicheBack(onClose);
-
-  return (
-    <header
-      style={{
-        position: "absolute",
-        insetInline: 0,
-        top: 0,
-        zIndex: NAV_Z,
-        paddingTop: NAV_TOP,
-        pointerEvents: "none",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          height: NAV_H,
-          padding: "0 8px",
-        }}
-      >
-        <button
-          type="button"
-          aria-label="Retour"
-          onPointerUp={handleBack}
-          onClick={handleBack}
-          style={BACK_BTN}
-        >
-          <ChevronLeft size={17} strokeWidth={2} aria-hidden />
-          Devis
-        </button>
-      </div>
-    </header>
   );
 }
 
