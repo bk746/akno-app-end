@@ -5,8 +5,9 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
+import { AnimatedNumber } from "../components/Facturation/AnimatedNumber";
 import { FacturationSegmented } from "../components/Facturation/FacturationSegmented";
 import { FacturationSheetEmpty } from "../components/Facturation/FacturationSheetEmpty";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
@@ -27,11 +28,6 @@ const DEMO_METRICS = [
 ] as const;
 
 const SHEET_TITLES = ["Devis", "Factures", "Relances"] as const;
-
-const METRIC_FADE = {
-  duration: 0.22,
-  ease: [0.32, 0.72, 0, 1] as const,
-};
 
 function FacturationBotEyes({ g = EYES }: { g?: EyeG }) {
   const reduce = useReducedMotion();
@@ -160,11 +156,9 @@ export const FacturationTopBar = forwardRef<HTMLElement>(
 );
 
 function FacturationBotHeader({
-  segment,
   value,
   caption,
 }: {
-  segment: number;
   value: string;
   caption: string;
 }) {
@@ -182,19 +176,7 @@ function FacturationBotHeader({
         />
         <span>Relance activée</span>
       </p>
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={segment}
-          className="facturation-page__stats"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={METRIC_FADE}
-        >
-          <p className="bot-header__value facturation-page__amount">{value}</p>
-          <p className="bot-header__caption">{caption}</p>
-        </motion.div>
-      </AnimatePresence>
+      <AnimatedNumber value={value} caption={caption} />
     </section>
   );
 }
@@ -210,11 +192,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
 
   return (
     <>
-      <FacturationBotHeader
-        segment={segment}
-        value={value}
-        caption={caption}
-      />
+      <FacturationBotHeader value={value} caption={caption} />
       <FacturationSegmented active={segment} onChange={setSegment} />
       <AppleSheet title={sheetTitle} headerRef={headerRef}>
         <FacturationSheetEmpty segment={segment} />
