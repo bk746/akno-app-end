@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FocusEvent,
+} from "react";
 import { Check } from "lucide-react";
 import {
   memberFullName,
@@ -11,6 +19,7 @@ import type {
 } from "../../store/chantiers";
 import type { Chantier } from "../../store/chantiers";
 import "../NewNote/NewNote.css";
+import "./NewChantier.css";
 
 const STATUS_OPTIONS: ChantierStatusInput[] = [
   "En cours",
@@ -31,12 +40,6 @@ export type NewChantierProps = {
   submitLabel?: string;
   savingLabel?: string;
 };
-
-/** Fond de la feuille prolongé sous l'écran : jamais de noir visible (clavier iOS). */
-const FORM_BACKDROP_CSS = `
-.modal-sheet:has(.chantier-form){background:#f2f2f7}
-.modal-sheet:has(.chantier-form)::after{background:#f2f2f7}
-`;
 
 function isoToday(offsetDays = 0) {
   const d = new Date();
@@ -79,6 +82,7 @@ export function NewChantier({
   savingLabel = "Ajout…",
 }: NewChantierProps) {
   const { members } = useTeam();
+  const formRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const mountedRef = useRef(true);
@@ -113,25 +117,24 @@ export function NewChantier({
     [members],
   );
 
-  // Le <html> est noir pendant l'ouverture d'une feuille : on le passe en
-  // #F2F2F7 le temps du formulaire pour masquer tout décalage iOS.
-  useEffect(() => {
-    const html = document.documentElement;
-    const body = document.body;
-    const prevHtml = html.style.background;
-    const prevBody = body.style.background;
-    html.style.background = "#F2F2F7";
-    body.style.background = "#F2F2F7";
-    return () => {
-      html.style.background = prevHtml;
-      body.style.background = prevBody;
-    };
-  }, []);
-
-  const resetPageScroll = () => {
+  /** Comme NewNote : structure scroll + correction du décalage iOS au blur. */
+  const resetPageScroll = useCallback(() => {
     window.scrollTo(0, 0);
     window.setTimeout(() => window.scrollTo(0, 0), 150);
-  };
+  }, []);
+
+  const handleFieldBlur = useCallback(() => {
+    resetPageScroll();
+  }, [resetPageScroll]);
+
+  const handleFormFocusOut = useCallback(
+    (e: FocusEvent<HTMLDivElement>) => {
+      const next = e.relatedTarget as Node | null;
+      if (next && formRef.current?.contains(next)) return;
+      resetPageScroll();
+    },
+    [resetPageScroll],
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -175,8 +178,11 @@ export function NewChantier({
   };
 
   return (
-    <div className="new-note chantier-form" onBlur={resetPageScroll}>
-      <style>{FORM_BACKDROP_CSS}</style>
+    <div
+      ref={formRef}
+      className="new-note chantier-form"
+      onFocusOut={handleFormFocusOut}
+    >
       <h1 className="new-note__title">{heading}</h1>
 
       <div className="new-note__scroll">
@@ -189,6 +195,7 @@ export function NewChantier({
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Objet du chantier"
             autoComplete="off"
+            onBlur={handleFieldBlur}
           />
           <div className="new-note__sep" />
           <input
@@ -198,6 +205,7 @@ export function NewChantier({
             onChange={(e) => setClient(e.target.value)}
             placeholder="Client"
             autoComplete="off"
+            onBlur={handleFieldBlur}
           />
           <div className="new-note__sep" />
           <input
@@ -207,6 +215,7 @@ export function NewChantier({
             onChange={(e) => setAddress(e.target.value)}
             placeholder="Adresse"
             autoComplete="street-address"
+            onBlur={handleFieldBlur}
           />
           <div className="new-note__sep" />
           <input
@@ -216,6 +225,7 @@ export function NewChantier({
             onChange={(e) => setPhone(e.target.value)}
             placeholder="Téléphone"
             autoComplete="tel"
+            onBlur={handleFieldBlur}
           />
         </div>
 
@@ -227,6 +237,7 @@ export function NewChantier({
               style={inlineInput}
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
+              onBlur={handleFieldBlur}
             />
           </label>
           <div className="new-note__sep" />
@@ -238,6 +249,7 @@ export function NewChantier({
               value={endDate}
               min={startDate}
               onChange={(e) => setEndDate(e.target.value)}
+              onBlur={handleFieldBlur}
             />
           </label>
           <div className="new-note__sep" />
@@ -249,6 +261,7 @@ export function NewChantier({
               onChange={(e) =>
                 setStatus(e.target.value as ChantierStatusInput)
               }
+              onBlur={handleFieldBlur}
             >
               {STATUS_OPTIONS.map((s) => (
                 <option key={s} value={s}>
@@ -351,6 +364,7 @@ export function NewChantier({
             }}
             placeholder="Notes"
             rows={3}
+            onBlur={handleFieldBlur}
           />
         </div>
       </div>

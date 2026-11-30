@@ -1,0 +1,33 @@
+/* Clavier iOS (PWA) : prolonger #F2F2F7 sous la feuille pour ne jamais voir le noir du html. */
+.chantier-form {
+  background: #f2f2f7;
+}
+
+.chantier-form::after {
+  content: "";
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 120vh;
+  background: #f2f2f7;
+  pointer-events: none;
+  z-index: -1;
+}
+
+html.modal-sheet-open:has(.chantier-form),
+html.modal-sheet-open:has(.chantier-form) body {
+  background: #f2f2f7 !important;
+}
+
+.modal-sheet:has(.chantier-form) {
+  background: #f2f2f7;
+}
+
+.modal-sheet:has(.chantier-form)::after {
+  background: #f2f2f7;
+}
+
+.chantier-form .new-note__scroll {
+  padding-bottom: max(16px, 50vh);
+}
