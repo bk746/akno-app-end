@@ -1,6 +1,7 @@
 import {
   createContext,
   createElement,
+  useCallback,
   useContext,
   useEffect,
   useState,
@@ -28,12 +29,82 @@ export type Chantier = {
   endDate: string;
   notes: string;
   phone: string;
+  /** Photos du chantier en dataURL. */
+  photos: string[];
+  documents: ChantierDocument[];
 };
 
-function withCompatFields(
-  raw: Omit<Chantier, "address" | "employeeIds"> &
-    Partial<Pick<Chantier, "address" | "employeeIds">>,
-): Chantier {
+export type ChantierDocumentStatus = "Signé" | "Payée" | "En attente";
+
+export type ChantierDocument = {
+  id: string;
+  title: string;
+  amount: number;
+  date: string;
+  status: ChantierDocumentStatus;
+};
+
+type ChantierInput = Omit<
+  Chantier,
+  "address" | "employeeIds" | "photos" | "documents"
+> &
+  Partial<Pick<Chantier, "address" | "employeeIds" | "photos" | "documents">>;
+
+/** Documents de démo par chantier — retirer avec DEMO_CHANTIERS. */
+const DEMO_DOCUMENTS: Record<string, ChantierDocument[]> = {
+  "demo-chantier-annecy-sdb": [
+    {
+      id: "doc-sdb-devis-3",
+      title: "Devis N° 3",
+      amount: 8450,
+      date: "2026-10-28",
+      status: "Signé",
+    },
+    {
+      id: "doc-sdb-facture-12",
+      title: "Facture d'acompte N° 12",
+      amount: 2535,
+      date: "2026-11-04",
+      status: "Payée",
+    },
+  ],
+  "demo-chantier-seynod": [
+    {
+      id: "doc-seynod-devis-7",
+      title: "Devis N° 7",
+      amount: 23900,
+      date: "2026-11-18",
+      status: "En attente",
+    },
+  ],
+  "demo-chantier-poisy": [
+    {
+      id: "doc-poisy-devis-5",
+      title: "Devis N° 5",
+      amount: 6120,
+      date: "2026-10-09",
+      status: "Signé",
+    },
+    {
+      id: "doc-poisy-facture-15",
+      title: "Facture N° 15",
+      amount: 3060,
+      date: "2026-11-20",
+      status: "En attente",
+    },
+  ],
+  "demo-chantier-annecy-le-vieux": [
+    {
+      id: "doc-cedres-facture-9",
+      title: "Facture N° 9",
+      amount: 14280,
+      date: "2026-10-20",
+      status: "Payée",
+    },
+  ],
+};
+
+function withCompatFields(raw: ChantierInput): Chantier {
   const adresse = raw.adresse ?? raw.address ?? "";
   const equipe = raw.equipe ?? raw.employeeIds ?? [];
   return {
@@ -42,6 +113,10 @@ function withCompatFields(
     equipe,
     address: adresse,
     employeeIds: [...equipe],
+    photos: Array.isArray(raw.photos) ? raw.photos : [],
+    documents: Array.isArray(raw.documents)
+      ? raw.documents
+      : (DEMO_DOCUMENTS[raw.id] ?? []),
   };
 }
 
@@ -111,13 +186,14 @@ export const DEMO_CHANTIERS: Chantier[] = [
 
 type ChantiersContextValue = {
   chantiers: Chantier[];
+  addPhotos: (chantierId: string, dataUrls: string[]) => void;
 };
 
 const ChantiersContext = createContext<ChantiersContextValue | null>(null);
 
 function normalizeList(items: unknown[]): Chantier[] {
   return items.map((item) =>
-    withCompatFields(item as Parameters<typeof withCompatFields>[0]),
+    withCompatFields(item as ChantierInput),
   );
 }
 
@@ -151,7 +227,16 @@ function useChantiersState(): ChantiersContextValue {
     writeStorage(chantiers);
   }, [chantiers]);
 
-  return { chantiers };
+  const addPhotos = useCallback((chantierId: string, dataUrls: string[]) => {
+    if (dataUrls.length === 0) return;
+    setChantiers((prev) =>
+      prev.map((c) =>
+        c.id === chantierId ? { ...c, photos: [...c.photos, ...dataUrls] } : c,
+      ),
+    );
+  }, []);
+
+  return { chantiers, addPhotos };
 }
 
 export function ChantiersProvider({ children }: { children: ReactNode }) {

@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
   type ReactNode,
@@ -11,9 +12,11 @@ import {
 import {
   Camera,
   ChevronRight,
+  FileText,
   MapPin,
   Navigation,
   Phone,
+  Plus,
   Receipt,
   Share,
   X,
@@ -24,6 +27,8 @@ import {
   CHANTIER_STATUS_COLOR,
   useChantiers,
   type Chantier,
+  type ChantierDocument,
+  type ChantierDocumentStatus,
 } from "../../store/chantiers";
 import {
   memberFullName,
@@ -316,7 +321,7 @@ export function ChantierFiche({
         ) : null}
       </div>
 
-      <div style={{ background: "#F2F2F7", padding: "20px 0 140px" }}>
+      <div style={{ background: "#F2F2F7", padding: "20px 0 4px" }}>
         <p style={groupLabel}>Détails</p>
         <div style={groupStyle}>
           <Row label="Client" value={c.client} />
@@ -379,7 +384,331 @@ export function ChantierFiche({
           <Row value="Aucun historique pour l'instant." muted />
         </div>
       </div>
+
+      <div
+        style={{
+          padding: "24px 16px calc(140px + env(safe-area-inset-bottom, 0px))",
+        }}
+      >
+        <PhotosSection chantierId={c.id} photos={c.photos} />
+        <DocumentsSection documents={c.documents} />
+        <p
+          style={{
+            margin: "12px 0 0",
+            fontSize: 15,
+            lineHeight: 1.35,
+            color: "#8E8E93",
+          }}
+        >
+          Les photos du chantier se joignent au devis et aux factures.
+        </p>
+      </div>
     </div>
+  );
+}
+
+const sectionTitle: CSSProperties = {
+  margin: 0,
+  fontSize: 22,
+  fontWeight: 700,
+  lineHeight: 1.2,
+  color: "#000",
+};
+
+const PHOTO_MAX_EDGE_PX = 1280;
+const PHOTO_JPEG_QUALITY = 0.75;
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Réduit la photo pour tenir dans le localStorage du store chantiers. */
+async function photoToDataUrl(file: File): Promise<string> {
+  const original = await readFileAsDataUrl(file);
+  try {
+    const img = new Image();
+    img.src = original;
+    await img.decode();
+    const scale = Math.min(
+      1,
+      PHOTO_MAX_EDGE_PX / Math.max(img.naturalWidth, img.naturalHeight),
+    );
+    const w = Math.round(img.naturalWidth * scale);
+    const h = Math.round(img.naturalHeight * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return original;
+    ctx.drawImage(img, 0, 0, w, h);
+    return canvas.toDataURL("image/jpeg", PHOTO_JPEG_QUALITY);
+  } catch {
+    return original;
+  }
+}
+
+function PhotosSection({
+  chantierId,
+  photos,
+}: {
+  chantierId: string;
+  photos: string[];
+}) {
+  const { addPhotos } = useChantiers();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const onFiles = async (files: FileList | null) => {
+    const list = Array.from(files ?? []).filter((f) =>
+      f.type.startsWith("image/"),
+    );
+    if (inputRef.current) inputRef.current.value = "";
+    if (list.length === 0) return;
+    const urls = await Promise.all(list.map(photoToDataUrl));
+    addPhotos(chantierId, urls);
+  };
+
+  return (
+    <section>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+          marginBottom: 12,
+        }}
+      >
+        <h3 style={sectionTitle}>Photos</h3>
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+            height: 34,
+            padding: "0 14px",
+            border: "none",
+            borderRadius: 17,
+            background: "#F2F2F7",
+            color: "#000",
+            fontFamily: "inherit",
+            fontSize: 17,
+            cursor: "pointer",
+            WebkitTapHighlightColor: "transparent",
+          }}
+        >
+          <Plus size={18} strokeWidth={2.4} aria-hidden />
+          Ajouter
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => void onFiles(e.target.files)}
+        />
+      </div>
+
+      {photos.length === 0 ? (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            height: 100,
+            borderRadius: 20,
+            background: "#F2F2F7",
+            color: "#8E8E93",
+            fontSize: 17,
+          }}
+        >
+          <Camera size={20} strokeWidth={2} aria-hidden />
+          Aucune photo pour l'instant
+        </div>
+      ) : (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(3, 1fr)",
+            gap: 8,
+          }}
+        >
+          {photos.map((src, i) => (
+            <img
+              key={`${i}-${src.length}`}
+              src={src}
+              alt={`Photo ${i + 1}`}
+              style={{
+                display: "block",
+                width: "100%",
+                aspectRatio: "1 / 1",
+                objectFit: "cover",
+                borderRadius: 12,
+                background: "#F2F2F7",
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+const DOC_STATUS_COLOR: Record<ChantierDocumentStatus, string> = {
+  Signé: "#34C759",
+  Payée: "#34C759",
+  "En attente": "#FF9500",
+};
+
+const DOC_ICON_PX = 44;
+const DOC_ROW_INSET_PX = 16;
+const DOC_ICON_GAP_PX = 12;
+
+function formatAmount(amount: number) {
+  return amount.toLocaleString("fr-FR", {
+    style: "currency",
+    currency: "EUR",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+}
+
+function formatDocDate(iso: string) {
+  return new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function DocumentsSection({ documents }: { documents: ChantierDocument[] }) {
+  return (
+    <section style={{ marginTop: 28 }}>
+      <h3 style={{ ...sectionTitle, marginBottom: 12 }}>Documents liés</h3>
+      <div
+        style={{
+          background: "#FFFFFF",
+          border: "0.5px solid #E5E5EA",
+          borderRadius: 16,
+          overflow: "hidden",
+        }}
+      >
+        {documents.length === 0 ? (
+          <p
+            style={{
+              margin: 0,
+              padding: "14px 16px",
+              fontSize: 17,
+              color: "#8E8E93",
+            }}
+          >
+            Aucun document lié.
+          </p>
+        ) : (
+          documents.map((d, i) => (
+            <div
+              key={d.id}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: DOC_ICON_GAP_PX,
+                paddingLeft: DOC_ROW_INSET_PX,
+              }}
+            >
+              <span
+                aria-hidden
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flex: "none",
+                  width: DOC_ICON_PX,
+                  height: DOC_ICON_PX,
+                  borderRadius: 12,
+                  background: "#F2F2F7",
+                  color: "#007AFF",
+                }}
+              >
+                <FileText size={22} strokeWidth={2} />
+              </span>
+              <div
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  padding: `12px ${DOC_ROW_INSET_PX}px 12px 0`,
+                  borderBottom:
+                    i === documents.length - 1
+                      ? "none"
+                      : "0.5px solid #E5E5EA",
+                }}
+              >
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <p
+                    style={{
+                      margin: 0,
+                      fontSize: 17,
+                      lineHeight: 1.25,
+                      color: "#000",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {d.title}
+                  </p>
+                  <p
+                    style={{
+                      margin: "2px 0 0",
+                      fontSize: 15,
+                      lineHeight: 1.3,
+                      color: "#8E8E93",
+                    }}
+                  >
+                    <span style={{ fontWeight: 700, color: "#000" }}>
+                      {formatAmount(d.amount)}
+                    </span>
+                    {" · "}
+                    {formatDocDate(d.date)}
+                  </p>
+                </div>
+                <span
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    flex: "none",
+                    fontSize: 15,
+                    color: "#3C3C43",
+                  }}
+                >
+                  <span
+                    aria-hidden
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: "50%",
+                      background: DOC_STATUS_COLOR[d.status],
+                    }}
+                  />
+                  {d.status}
+                </span>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </section>
   );
 }
 
