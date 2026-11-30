@@ -374,6 +374,10 @@ const VIGNETTE =
 
 const FLY_SPAN_NEAR = 0.006;
 const TILE_WARM_DWELL_MS = 400;
+const FLY_DURATION_BASE_MS = 1100;
+const FLY_DURATION_FAR_EXTRA_MS = 400;
+const FLY_FAR_DISTANCE_M = 3000;
+const FLY_SPAN_MID_BULGE = 1.4;
 const FLY_PADDING_SIDE_PX = 24;
 const FLY_PADDING_TOP_BASE_PX = 110;
 const CHANTIER_CARD_HEIGHT_PX = 140;
@@ -384,6 +388,15 @@ const FLY_PADDING_BOTTOM_EXTRA_PX = 24;
 /** Annotations chantier (partagées avec flyToChantier hors composant). */
 const chantierFlyAnnotations = new Map<string, any>();
 let chantierTilesWarmedThisSession = false;
+let chantierFlyRafId: number | null = null;
+let chantierFlyTarget: { lat: number; lng: number } | null = null;
+
+type MapRegionState = {
+  lat: number;
+  lng: number;
+  latSpan: number;
+  lngSpan: number;
+};
 let cachedChantierFlyPadding: {
   top: number;
   right: number;
@@ -465,6 +478,79 @@ function maybeWarmChantierTiles(m: any, mk: any, items: MapItem[]) {
   void warmChantierMapTiles(m, mk, sites);
 }
 
+function haversineMeters(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(a));
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+/** Courbe ease-in-out (équivalent cubic-bezier 0.45, 0, 0.25, 1). */
+function easeInOutCubic(t: number): number {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+}
+
+function readMapRegion(m: any): MapRegionState | null {
+  const r = m?.region;
+  const c = r?.center;
+  const s = r?.span;
+  if (!c || !s) return null;
+  const lat = Number(c.latitude);
+  const lng = Number(c.longitude);
+  const latSpan = Number(s.latitudeDelta);
+  const lngSpan = Number(s.longitudeDelta);
+  if (![lat, lng, latSpan, lngSpan].every((n) => Number.isFinite(n))) return null;
+  return { lat, lng, latSpan, lngSpan };
+}
+
+function applyMapRegionState(
+  m: any,
+  mk: any,
+  state: MapRegionState,
+  animate: boolean,
+): boolean {
+  if (
+    !Number.isFinite(state.lat) ||
+    !Number.isFinite(state.lng) ||
+    !Number.isFinite(state.latSpan) ||
+    !Number.isFinite(state.lngSpan) ||
+    state.latSpan <= 0 ||
+    state.lngSpan <= 0
+  ) {
+    return false;
+  }
+  return setRegionIfValid(
+    m,
+    mk,
+    new mk.CoordinateRegion(
+      new mk.Coordinate(state.lat, state.lng),
+      new mk.CoordinateSpan(state.latSpan, state.lngSpan),
+    ),
+    animate,
+  );
+}
+
+function cancelChantierFlyAnimation() {
+  if (chantierFlyRafId != null) {
+    cancelAnimationFrame(chantierFlyRafId);
+    chantierFlyRafId = null;
+  }
+}
+
 function findChantierAnnotation(lat: number, lng: number): any | null {
   for (const a of chantierFlyAnnotations.values()) {
     const c = a?.coordinate;
@@ -512,11 +598,12 @@ function chantierFlyPaddingPx(): {
   return cachedChantierFlyPadding;
 }
 
-function showChantierInVisibleArea(
+function invokeShowItemsForChantier(
   m: any,
   mk: any,
   annotation: any,
   pad: { top: number; right: number; bottom: number; left: number },
+  animate: boolean,
 ): boolean {
   if (!m?.showItems || !mk?.Padding || !mk?.CoordinateSpan) return false;
   const { top, right, bottom, left } = pad;
@@ -526,7 +613,7 @@ function showChantierInVisibleArea(
   try {
     applyMapPadding(m);
     m.showItems([annotation], {
-      animate: true,
+      animate,
       padding: new mk.Padding(top, right, bottom, left),
       minimumSpan: new mk.CoordinateSpan(FLY_SPAN_NEAR, FLY_SPAN_NEAR),
     });
@@ -534,6 +621,21 @@ function showChantierInVisibleArea(
   } catch {
     return false;
   }
+}
+
+/** Région cible identique à showItems (padding + minimumSpan), sans laisser la carte dessus. */
+function resolveShowItemsRegion(
+  m: any,
+  mk: any,
+  annotation: any,
+  pad: { top: number; right: number; bottom: number; left: number },
+): MapRegionState | null {
+  const before = readMapRegion(m);
+  if (!before) return null;
+  if (!invokeShowItemsForChantier(m, mk, annotation, pad, false)) return null;
+  const target = readMapRegion(m);
+  applyMapRegionState(m, mk, before, false);
+  return target;
 }
 
 function regionForChantier(
@@ -598,7 +700,55 @@ function runFlyToChantier(
   const pad = chantierFlyPaddingPx();
   if (!pad) return;
 
-  showChantierInVisibleArea(m, mk, annotation, pad);
+  cancelChantierFlyAnimation();
+
+  const from = readMapRegion(m);
+  if (!from) return;
+
+  const to = resolveShowItemsRegion(m, mk, annotation, pad);
+  if (!to) return;
+
+  let durationMs = FLY_DURATION_BASE_MS;
+  const prev = chantierFlyTarget;
+  if (
+    prev != null &&
+    haversineMeters(prev.lat, prev.lng, latN, lngN) >= FLY_FAR_DISTANCE_M
+  ) {
+    durationMs += FLY_DURATION_FAR_EXTRA_MS;
+  }
+  chantierFlyTarget = { lat: latN, lng: lngN };
+
+  const t0 = performance.now();
+  const spanBulgeAmp = FLY_SPAN_MID_BULGE - 1;
+
+  const frame = (now: number) => {
+    const elapsed = now - t0;
+    const p = Math.min(1, Math.max(0, elapsed / durationMs));
+    const eased = easeInOutCubic(p);
+    const bulge = 1 + spanBulgeAmp * Math.sin(Math.PI * p);
+
+    const next: MapRegionState = {
+      lat: lerp(from.lat, to.lat, eased),
+      lng: lerp(from.lng, to.lng, eased),
+      latSpan: lerp(from.latSpan, to.latSpan, eased) * bulge,
+      lngSpan: lerp(from.lngSpan, to.lngSpan, eased) * bulge,
+    };
+
+    if (!applyMapRegionState(m, mk, next, false)) {
+      chantierFlyRafId = null;
+      return;
+    }
+
+    if (p < 1) {
+      chantierFlyRafId = requestAnimationFrame(frame);
+      return;
+    }
+
+    applyMapRegionState(m, mk, to, false);
+    chantierFlyRafId = null;
+  };
+
+  chantierFlyRafId = requestAnimationFrame(frame);
 }
 
 function mapViewportReady(
