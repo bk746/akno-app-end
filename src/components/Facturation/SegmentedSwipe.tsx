@@ -3,8 +3,14 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
 } from "react";
-import { motion, useMotionValue, useSpring } from "motion/react";
+import {
+  motion,
+  useMotionValue,
+  useSpring,
+  useTransform,
+} from "motion/react";
 import { hapticTap } from "../ClientFiche/haptics";
 import "./FacturationSegmented.css";
 
@@ -12,6 +18,21 @@ const SEGMENTS = ["Devis", "Factures", "Relances"] as const;
 const SPRING = { stiffness: 400, damping: 32 };
 const TAP_SLOP_PX = 8;
 const DRAG_SCALE = 1.04;
+
+const LABEL_INK: CSSProperties = {
+  flex: 1,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minWidth: 0,
+  margin: 0,
+  padding: "0 4px",
+  color: "#000",
+  fontSize: 13,
+  fontWeight: 600,
+  lineHeight: 1.2,
+  letterSpacing: "-0.01em",
+};
 
 export type SegmentedSwipeProps = {
   active: number;
@@ -21,8 +42,8 @@ export type SegmentedSwipeProps = {
 export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const segmentRef = useRef(0);
+  const [trackWidth, setTrackWidth] = useState(0);
   const [loupe, setLoupe] = useState(false);
-  const [liveIndex, setLiveIndex] = useState(active);
 
   const dragRef = useRef({
     dragging: false,
@@ -37,9 +58,15 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
   const scale = useMotionValue(1);
   const springScale = useSpring(scale, SPRING);
 
+  const pillX = useTransform([x, springX], ([dragX, snapX]) =>
+    loupe ? (dragX as number) : (snapX as number),
+  );
+  const labelNudge = useTransform(pillX, (v) => -v);
+
   const measure = useCallback(() => {
     const track = trackRef.current;
     if (!track) return;
+    setTrackWidth(track.clientWidth);
     segmentRef.current = track.clientWidth / SEGMENTS.length;
     x.set(active * segmentRef.current);
   }, [active, x]);
@@ -55,7 +82,6 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
     x.set(active * segmentRef.current);
     scale.set(1);
     setLoupe(false);
-    setLiveIndex(active);
   }, [active, x, scale]);
 
   const snapToIndex = (index: number, haptic = true) => {
@@ -63,7 +89,6 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
     x.set(clamped * segmentRef.current);
     scale.set(1);
     setLoupe(false);
-    setLiveIndex(clamped);
     if (clamped !== active) {
       onChange(clamped);
       if (haptic) void hapticTap("select");
@@ -112,10 +137,6 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
     const max = segmentRef.current * (SEGMENTS.length - 1);
     const nextX = Math.max(0, Math.min(drag.startOffset + dx, max));
     x.set(nextX);
-    const nearest = Math.round(nextX / Math.max(segmentRef.current, 1));
-    setLiveIndex(
-      Math.max(0, Math.min(SEGMENTS.length - 1, nearest)),
-    );
   };
 
   const onTrackPointerUp = (e: React.PointerEvent) => {
@@ -145,7 +166,6 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
   };
 
   const seg = segmentRef.current;
-  const highlightIndex = loupe ? liveIndex : active;
 
   return (
     <div
@@ -166,29 +186,59 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
         onPointerUp={onTrackPointerUp}
         onPointerCancel={onTrackPointerUp}
       >
+        {SEGMENTS.map((label, index) => (
+          <button
+            key={label}
+            type="button"
+            role="tab"
+            data-segment-index={index}
+            aria-selected={index === active}
+            className="facturation-seg__btn"
+          >
+            {label}
+          </button>
+        ))}
         <motion.div
           className="facturation-seg__capsule"
           style={{
             width: seg || `${100 / SEGMENTS.length}%`,
-            x: loupe ? x : springX,
+            x: pillX,
             scale: springScale,
+            zIndex: 2,
           }}
         />
-        {SEGMENTS.map((label, index) => {
-          const isActive = index === highlightIndex;
-          return (
-            <button
-              key={label}
-              type="button"
-              role="tab"
-              data-segment-index={index}
-              aria-selected={index === active}
-              className={`facturation-seg__btn${isActive ? " facturation-seg__btn--active" : ""}`}
-            >
-              {label}
-            </button>
-          );
-        })}
+        <motion.div
+          aria-hidden
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            height: "100%",
+            width: seg || `${100 / SEGMENTS.length}%`,
+            borderRadius: 15,
+            overflow: "hidden",
+            zIndex: 3,
+            pointerEvents: "none",
+            x: pillX,
+            scale: springScale,
+          }}
+        >
+          <motion.div
+            style={{
+              display: "flex",
+              alignItems: "stretch",
+              width: trackWidth || "100%",
+              height: "100%",
+              x: labelNudge,
+            }}
+          >
+            {SEGMENTS.map((label) => (
+              <span key={label} style={LABEL_INK}>
+                {label}
+              </span>
+            ))}
+          </motion.div>
+        </motion.div>
       </div>
     </div>
   );
