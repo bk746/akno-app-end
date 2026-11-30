@@ -17,10 +17,7 @@ declare global {
 const MAPKIT_SRC = "https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.js";
 const LOAD_TIMEOUT_MS = 8000;
 const TOKEN_STORAGE_KEY = "akno_mapkit_token";
-const TOKEN_REFRESH_MARGIN_S = 60;
-const TAB_BAR_CLEARANCE_PX = 96;
-/** Hauteur de la zone carrousel (carte + pagination) au-dessus de la TabBar. */
-const CAROUSEL_OVERLAY_PX = 252;
+const TOKEN_REFRESH_MARGIN_S = 120;
 
 const HELMET_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"/><path d="M14 6a6 6 0 0 1 6 6v3"/><path d="M4 15v-3a6 6 0 0 1 6-6"/><rect x="2" y="15" width="20" height="4" rx="1" fill="#fff"/></svg>`;
 const HELMET_URL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(HELMET_SVG)}`;
@@ -45,32 +42,53 @@ export function setAppleMapPreloadMount(node: HTMLDivElement | null) {
   preloadMountNode = node;
 }
 
-function readSafeAreaBottom(): number {
-  if (typeof document === "undefined") return 0;
+let cachedSafeAreaTopPx: number | null = null;
+let cachedSafeAreaBottomPx: number | null = null;
+
+const SAFE_AREA_TOP_FALLBACK_PX = 47;
+
+function readSafeAreaTopPx(): number {
+  if (cachedSafeAreaTopPx != null) return cachedSafeAreaTopPx;
+  if (typeof document === "undefined") {
+    cachedSafeAreaTopPx = SAFE_AREA_TOP_FALLBACK_PX;
+    return cachedSafeAreaTopPx;
+  }
+  const probe = document.createElement("div");
+  probe.style.cssText =
+    "position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top);";
+  document.body.appendChild(probe);
+  const px = parseFloat(getComputedStyle(probe).paddingTop);
+  probe.remove();
+  cachedSafeAreaTopPx =
+    Number.isFinite(px) && px >= 0 ? px : SAFE_AREA_TOP_FALLBACK_PX;
+  return cachedSafeAreaTopPx;
+}
+
+function readSafeAreaBottomPx(): number {
+  if (cachedSafeAreaBottomPx != null) return cachedSafeAreaBottomPx;
+  if (typeof document === "undefined") {
+    cachedSafeAreaBottomPx = 0;
+    return 0;
+  }
   const probe = document.createElement("div");
   probe.style.cssText =
     "position:fixed;visibility:hidden;padding-bottom:env(safe-area-inset-bottom);";
   document.body.appendChild(probe);
-  const px = parseFloat(getComputedStyle(probe).paddingBottom) || 0;
+  const px = parseFloat(getComputedStyle(probe).paddingBottom);
   probe.remove();
-  return px;
+  cachedSafeAreaBottomPx = Number.isFinite(px) && px >= 0 ? px : 0;
+  return cachedSafeAreaBottomPx;
 }
 
-function mapPaddingBottomPx() {
-  return (
-    TAB_BAR_CLEARANCE_PX + readSafeAreaBottom() + CAROUSEL_OVERLAY_PX
-  );
-}
-
+/** Insets chantier pour showItems (sans map.padding global). */
 function applyMapPadding(m: any) {
   const mk = window.mapkit;
   if (!mk || !m) return;
-  const bottom = mapPaddingBottomPx();
   try {
     if (mk.Padding) {
-      m.padding = new mk.Padding({ top: 0, right: 0, bottom, left: 0 });
+      m.padding = new mk.Padding(0, 0, 0, 0);
     } else {
-      m.padding = { top: 0, right: 0, bottom, left: 0 };
+      m.padding = { top: 0, right: 0, bottom: 0, left: 0 };
     }
   } catch {
     /* ignore */
@@ -185,6 +203,11 @@ function loadMapkit(): Promise<any> {
       mk.init({
         language: "fr",
         authorizationCallback: (done: (token: string) => void) => {
+          const cached = readTokenCache();
+          if (cached) {
+            done(cached.token);
+            return;
+          }
           getMapkitToken().then(done).catch(fail);
         },
       });
@@ -287,13 +310,22 @@ const FLY_SPAN_NEAR = 0.004;
 const FLY_DUR_WIDE_MS = 400;
 const FLY_NEAR_SKIP_M = 1500;
 const FLY_PADDING_SIDE_PX = 24;
-const FALLBACK_FLY_PADDING_BOTTOM_PX = 330;
+const FLY_PADDING_TOP_BASE_PX = 110;
+const CHANTIER_CARD_HEIGHT_PX = 132;
+const CHANTIER_CARD_TO_CHROME_GAP_PX = 12;
+const TAB_BAR_AND_MARGIN_PX = 100;
+const FLY_PADDING_BOTTOM_EXTRA_PX = 24;
 
 let flyToken = 0;
 let lastChantierFly: { lat: number; lng: number } | null = null;
 /** Annotations chantier (partagées avec flyToChantier hors composant). */
 const chantierFlyAnnotations = new Map<string, any>();
-let cachedChantierFlyPadding: { top: number; bottom: number } | null = null;
+let cachedChantierFlyPadding: {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+} | null = null;
 
 export type ChantierMapAnchors = {
   topBar: HTMLElement | null;
@@ -325,8 +357,6 @@ function haversineMeters(
   return 2 * 6371000 * Math.asin(Math.sqrt(a));
 }
 
-const FALLBACK_TOP_BAR_PX = 100;
-
 function findChantierAnnotation(lat: number, lng: number): any | null {
   for (const a of chantierFlyAnnotations.values()) {
     const c = a?.coordinate;
@@ -345,62 +375,33 @@ function findChantierAnnotation(lat: number, lng: number): any | null {
   return null;
 }
 
-function measureChantierFlyPadding(anchors?: ChantierMapAnchors): {
+function chantierFlyPaddingPx(): {
   top: number;
   right: number;
   bottom: number;
   left: number;
 } | null {
-  if (cachedChantierFlyPadding) {
-    const { top, bottom } = cachedChantierFlyPadding;
-    if ([top, bottom].every((n) => Number.isFinite(n) && n >= 0)) {
-      return {
-        top,
-        right: FLY_PADDING_SIDE_PX,
-        bottom,
-        left: FLY_PADDING_SIDE_PX,
-      };
-    }
+  if (cachedChantierFlyPadding) return cachedChantierFlyPadding;
+
+  const top = FLY_PADDING_TOP_BASE_PX + readSafeAreaTopPx();
+  const bottom =
+    CHANTIER_CARD_HEIGHT_PX +
+    CHANTIER_CARD_TO_CHROME_GAP_PX +
+    TAB_BAR_AND_MARGIN_PX +
+    readSafeAreaBottomPx() +
+    FLY_PADDING_BOTTOM_EXTRA_PX;
+
+  if (![top, bottom, FLY_PADDING_SIDE_PX].every((n) => Number.isFinite(n) && n >= 0)) {
+    return null;
   }
 
-  let top = FALLBACK_TOP_BAR_PX + 20;
-  let bottom = FALLBACK_FLY_PADDING_BOTTOM_PX;
-
-  if (anchors?.topBar) {
-    const r = anchors.topBar.getBoundingClientRect();
-    if (Number.isFinite(r.height) && r.height > 0) {
-      const t = r.height + 20;
-      if (Number.isFinite(t)) top = t;
-    }
-  }
-
-  if (anchors?.carousel) {
-    const r = anchors.carousel.getBoundingClientRect();
-    const vh = window.innerHeight;
-    if (
-      Number.isFinite(r.top) &&
-      Number.isFinite(vh) &&
-      vh > 0 &&
-      r.top > 0 &&
-      r.top <= vh
-    ) {
-      const b = vh - r.top + 20;
-      if (Number.isFinite(b) && b > 0) bottom = b;
-    }
-  }
-
-  if (![top, bottom].every((n) => Number.isFinite(n) && n >= 0)) {
-    top = FALLBACK_TOP_BAR_PX + 20;
-    bottom = FALLBACK_FLY_PADDING_BOTTOM_PX;
-  }
-
-  cachedChantierFlyPadding = { top, bottom };
-  return {
+  cachedChantierFlyPadding = {
     top,
     right: FLY_PADDING_SIDE_PX,
     bottom,
     left: FLY_PADDING_SIDE_PX,
   };
+  return cachedChantierFlyPadding;
 }
 
 function showChantierInVisibleArea(
@@ -415,6 +416,7 @@ function showChantierInVisibleArea(
     return false;
   }
   try {
+    applyMapPadding(m);
     m.showItems([annotation], {
       animate: true,
       padding: new mk.Padding(top, right, bottom, left),
@@ -492,7 +494,7 @@ function runFlyToChantier(
   const annotation = findChantierAnnotation(latN, lngN);
   if (!annotation) return;
 
-  const pad = measureChantierFlyPadding(anchors);
+  const pad = chantierFlyPaddingPx();
   if (!pad) return;
 
   (async () => {

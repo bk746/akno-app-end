@@ -41,7 +41,7 @@ import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/ChantierMap/ChantierMap.css";
 import "./ChantierPage.css";
 
-const CAROUSEL_CARD_WIDTH = "calc(100vw - 48px)";
+const CAROUSEL_CARD_WIDTH = "calc(100vw - 64px)";
 const DETAIL_SPRING = { type: "spring", stiffness: 380, damping: 36 } as const;
 const DETAIL_HALF_RATIO = 0.55;
 

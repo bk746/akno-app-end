@@ -6,7 +6,7 @@ import {
 } from "../store/chantiers";
 import { memberInitials, useTeam } from "../store/team";
 
-const CARD_HEIGHT_PX = 232;
+export const CHANTIER_CARD_HEIGHT_PX = 132;
 
 function formatCardDates(start: string, end: string) {
   const fmt = (iso: string) =>
@@ -86,16 +86,18 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
         }
       }}
       style={{
+        position: "relative",
         display: "flex",
         flexDirection: "column",
         alignItems: "stretch",
         justifyContent: "flex-start",
-        gap: 12,
+        gap: 8,
         width: "100%",
-        height: CARD_HEIGHT_PX,
+        height: CHANTIER_CARD_HEIGHT_PX,
         margin: 0,
-        padding: 20,
-        borderRadius: 24,
+        padding: 16,
+        paddingRight: 64,
+        borderRadius: 22,
         background: "rgba(255, 255, 255, 0.82)",
         WebkitBackdropFilter: "blur(24px) saturate(180%)",
         backdropFilter: "blur(24px) saturate(180%)",
@@ -108,71 +110,65 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
         overflow: "hidden",
       }}
     >
-      <div
+      <button
+        type="button"
+        aria-label="Itinéraire"
+        onClick={onNavClick}
+        style={{
+          position: "absolute",
+          top: 16,
+          right: 16,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: 40,
+          height: 40,
+          margin: 0,
+          padding: 0,
+          border: "none",
+          borderRadius: "50%",
+          background: "#007AFF",
+          color: "#FFFFFF",
+          cursor: "pointer",
+          WebkitTapHighlightColor: "transparent",
+        }}
+      >
+        <Navigation size={18} strokeWidth={2.4} fill="#FFFFFF" aria-hidden />
+      </button>
+
+      <span
         style={{
           display: "flex",
           alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
+          gap: 6,
+          minWidth: 0,
           flex: "none",
+          fontSize: 12,
+          fontWeight: 600,
+          lineHeight: 1.2,
+          color: statusColor,
         }}
       >
         <span
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            minWidth: 0,
-            fontSize: 15,
-            fontWeight: 600,
-            lineHeight: 1.2,
-            color: statusColor,
-          }}
-        >
-          <span
-            aria-hidden
-            style={{
-              flex: "none",
-              width: 8,
-              height: 8,
-              borderRadius: "50%",
-              background: statusColor,
-            }}
-          />
-          {chantier.status}
-        </span>
-        <button
-          type="button"
-          aria-label="Itinéraire"
-          onClick={onNavClick}
+          aria-hidden
           style={{
             flex: "none",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: 52,
-            height: 52,
-            margin: 0,
-            padding: 0,
-            border: "none",
+            width: 6,
+            height: 6,
             borderRadius: "50%",
-            background: "#007AFF",
-            color: "#FFFFFF",
-            cursor: "pointer",
-            WebkitTapHighlightColor: "transparent",
+            background: statusColor,
           }}
-        >
-          <Navigation size={22} strokeWidth={2.4} fill="#FFFFFF" aria-hidden />
-        </button>
-      </div>
+        />
+        {chantier.status}
+      </span>
 
       <h3
         style={{
           margin: 0,
           flex: "none",
-          fontSize: 20,
-          fontWeight: 700,
-          lineHeight: 1.2,
+          fontSize: 17,
+          fontWeight: 600,
+          lineHeight: 1.15,
           color: "#000",
           overflow: "hidden",
           textOverflow: "ellipsis",
@@ -186,8 +182,8 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
         style={{
           margin: 0,
           flex: "none",
-          fontSize: 15,
-          lineHeight: 1.35,
+          fontSize: 13,
+          lineHeight: 1.2,
           color: "#6E6E73",
           overflow: "hidden",
           textOverflow: "ellipsis",
@@ -201,7 +197,7 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
         style={{
           display: "flex",
           alignItems: "center",
-          gap: 10,
+          gap: 8,
           flex: "none",
         }}
       >
@@ -228,8 +224,8 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
         <span
           style={{
             flex: "none",
-            fontSize: 17,
-            fontWeight: 700,
+            fontSize: 13,
+            fontWeight: 600,
             fontVariantNumeric: "tabular-nums",
             color: "#000",
           }}
@@ -243,10 +239,9 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
           style={{
             display: "flex",
             alignItems: "center",
-            gap: 10,
+            gap: 8,
             minWidth: 0,
             flex: "none",
-            marginTop: "auto",
           }}
         >
           <TeamAvatars members={teamMembers} />
@@ -254,8 +249,8 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
             style={{
               flex: 1,
               minWidth: 0,
-              fontSize: 15,
-              lineHeight: 1.3,
+              fontSize: 12,
+              lineHeight: 1.2,
               color: "#6E6E73",
               overflow: "hidden",
               textOverflow: "ellipsis",
@@ -265,9 +260,7 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
             {onSiteText}
           </span>
         </div>
-      ) : (
-        <div style={{ flex: 1, minHeight: 0 }} aria-hidden />
-      )}
+      ) : null}
     </div>
   );
 }
@@ -287,14 +280,14 @@ function TeamAvatars({
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            width: 28,
-            height: 28,
-            marginLeft: i === 0 ? 0 : -8,
+            width: 22,
+            height: 22,
+            marginLeft: i === 0 ? 0 : -6,
             borderRadius: "50%",
-            border: "2px solid rgba(255, 255, 255, 0.95)",
+            border: "1.5px solid rgba(255, 255, 255, 0.95)",
             background: m.color,
             color: "#FFFFFF",
-            fontSize: 11,
+            fontSize: 9,
             fontWeight: 600,
             position: "relative",
             zIndex: members.length - i,
