@@ -5,6 +5,7 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { AnimatedNumber } from "../components/Facturation/AnimatedNumber";
@@ -261,6 +262,8 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
             )}
           </div>
         </AppleSheet>
+      </div>
+      {createPortal(
         <PushPage
           open={devisFicheOpen}
           onClose={closeDevisFiche}
@@ -268,8 +271,9 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
           transparentHeader
         >
           {devisFicheId ? <DevisFiche devisId={devisFicheId} /> : null}
-        </PushPage>
-      </div>
+        </PushPage>,
+        document.body,
+      )}
     </>
   );
 }

@@ -9,12 +9,26 @@ import {
   type DevisLine,
 } from "../../store/devis";
 
+const SHELL: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  flex: 1,
+  width: "100%",
+  minHeight: "100%",
+  height: "100%",
+  background: "#f2f2f7",
+  position: "relative",
+  isolation: "isolate",
+  boxSizing: "border-box",
+};
+
 const PAGE: CSSProperties = {
   flex: 1,
   minHeight: 0,
   overflowY: "auto",
   WebkitOverflowScrolling: "touch",
   overscrollBehavior: "contain",
+  background: "#f2f2f7",
   padding: "calc(env(safe-area-inset-top, 0px) + 52px) 16px calc(env(safe-area-inset-bottom, 0px) + 24px)",
   boxSizing: "border-box",
 };
@@ -183,10 +197,12 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
   const devis = getDevisDetail(devisId);
   if (!devis) {
     return (
-      <div style={PAGE}>
-        <p style={{ padding: 24, color: "#8e8e93", textAlign: "center" }}>
-          Devis introuvable
-        </p>
+      <div style={SHELL}>
+        <div style={PAGE}>
+          <p style={{ padding: 24, color: "#8e8e93", textAlign: "center" }}>
+            Devis introuvable
+          </p>
+        </div>
       </div>
     );
   }
@@ -195,7 +211,7 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
   const statusLabel = DEVIS_STATUS_LABEL[devis.status];
 
   return (
-    <>
+    <div style={SHELL}>
       <MenuButton devis={devis} />
       <div style={PAGE}>
         <section style={{ ...CARD, marginBottom: 12 }}>
@@ -389,7 +405,7 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
           ))}
         </section>
       </div>
-    </>
+    </div>
   );
 }
 
