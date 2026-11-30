@@ -195,7 +195,7 @@ type FacturationPageProps = {
 export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [segment, setSegment] = useState(1);
   const { value, caption } = DEMO_METRICS[segment];
-  const sheetTitle = SHEET_TITLES[segment];
+  const sheetTitle = segment === 0 ? "" : SHEET_TITLES[segment];
 
   return (
     <>
