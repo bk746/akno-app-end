@@ -29,8 +29,7 @@ export type Chantier = {
   endDate: string;
   notes: string;
   phone: string;
-  /** Photos du chantier en dataURL. */
-  photos: string[];
+  photos: ChantierPhoto[];
   documents: ChantierDocument[];
 };
 
@@ -42,6 +41,13 @@ export type ChantierDocument = {
   amount: number;
   date: string;
   status: ChantierDocumentStatus;
+};
+
+export type ChantierPhoto = {
+  id: string;
+  /** ISO 8601 */
+  date: string;
+  dataUrl: string;
 };
 
 type ChantierInput = Omit<
@@ -104,6 +110,41 @@ const DEMO_DOCUMENTS: Record<string, ChantierDocument[]> = {
   ],
 };
 
+function newPhotoId() {
+  return typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `photo-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function normalizePhotos(raw: unknown): ChantierPhoto[] {
+  if (!Array.isArray(raw)) return [];
+  const fallbackDate = new Date().toISOString();
+  return raw.flatMap((item, index) => {
+    if (typeof item === "string" && item.length > 0) {
+      return [
+        {
+          id: `legacy-${index}-${item.length}`,
+          date: fallbackDate,
+          dataUrl: item,
+        },
+      ];
+    }
+    if (item && typeof item === "object") {
+      const p = item as Partial<ChantierPhoto>;
+      if (typeof p.dataUrl === "string" && p.dataUrl.length > 0) {
+        return [
+          {
+            id: p.id ?? newPhotoId(),
+            date: p.date ?? fallbackDate,
+            dataUrl: p.dataUrl,
+          },
+        ];
+      }
+    }
+    return [];
+  });
+}
+
 function withCompatFields(raw: ChantierInput): Chantier {
   const adresse = raw.adresse ?? raw.address ?? "";
   const equipe = raw.equipe ?? raw.employeeIds ?? [];
@@ -113,7 +154,7 @@ function withCompatFields(raw: ChantierInput): Chantier {
     equipe,
     address: adresse,
     employeeIds: [...equipe],
-    photos: Array.isArray(raw.photos) ? raw.photos : [],
+    photos: normalizePhotos(raw.photos),
     documents: Array.isArray(raw.documents)
       ? raw.documents
       : (DEMO_DOCUMENTS[raw.id] ?? []),
@@ -184,9 +225,11 @@ export const DEMO_CHANTIERS: Chantier[] = [
   }),
 ];
 
+export type AddPhotosResult = "ok" | "storage_full";
+
 type ChantiersContextValue = {
   chantiers: Chantier[];
-  addPhotos: (chantierId: string, dataUrls: string[]) => void;
+  addPhotos: (chantierId: string, dataUrls: string[]) => AddPhotosResult;
 };
 
 const ChantiersContext = createContext<ChantiersContextValue | null>(null);
@@ -209,14 +252,17 @@ function readStorage(): Chantier[] {
   }
 }
 
-function writeStorage(items: Chantier[]) {
+function writeStorage(items: Chantier[]): boolean {
   try {
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify(items.map((c) => withCompatFields(c))),
     );
-  } catch {
-    /* ignore */
+    return true;
+  } catch (e) {
+    const dom = e as DOMException;
+    if (dom?.name === "QuotaExceededError" || dom?.code === 22) return false;
+    return false;
   }
 }
 
@@ -227,14 +273,31 @@ function useChantiersState(): ChantiersContextValue {
     writeStorage(chantiers);
   }, [chantiers]);
 
-  const addPhotos = useCallback((chantierId: string, dataUrls: string[]) => {
-    if (dataUrls.length === 0) return;
-    setChantiers((prev) =>
-      prev.map((c) =>
-        c.id === chantierId ? { ...c, photos: [...c.photos, ...dataUrls] } : c,
-      ),
-    );
-  }, []);
+  const addPhotos = useCallback(
+    (chantierId: string, dataUrls: string[]): AddPhotosResult => {
+      if (dataUrls.length === 0) return "ok";
+      const stamped: ChantierPhoto[] = dataUrls.map((dataUrl) => ({
+        id: newPhotoId(),
+        date: new Date().toISOString(),
+        dataUrl,
+      }));
+      let result: AddPhotosResult = "ok";
+      setChantiers((prev) => {
+        const next = prev.map((c) =>
+          c.id === chantierId
+            ? { ...c, photos: [...c.photos, ...stamped] }
+            : c,
+        );
+        if (!writeStorage(next)) {
+          result = "storage_full";
+          return prev;
+        }
+        return next;
+      });
+      return result;
+    },
+    [],
+  );
 
   return { chantiers, addPhotos };
 }

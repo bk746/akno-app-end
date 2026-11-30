@@ -8,6 +8,7 @@ import {
   useState,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   Camera,
@@ -27,6 +28,7 @@ import {
   type Chantier,
   type ChantierDocument,
   type ChantierDocumentStatus,
+  type ChantierPhoto,
 } from "../../store/chantiers";
 import {
   memberFullName,
@@ -114,6 +116,55 @@ export function ChantierFiche({
   onClose,
 }: ChantierFicheProps) {
   const { members } = useTeam();
+  const { chantiers, addPhotos } = useChantiers();
+  const liveChantier = chantiers.find((x) => x.id === c.id) ?? c;
+  const photos = liveChantier.photos;
+
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const photosSectionRef = useRef<HTMLElement>(null);
+  const [storageFull, setStorageFull] = useState(false);
+  const storageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const openPhotoPicker = useCallback(() => {
+    photoInputRef.current?.click();
+  }, []);
+
+  const showStorageFull = useCallback(() => {
+    setStorageFull(true);
+    if (storageTimerRef.current) clearTimeout(storageTimerRef.current);
+    storageTimerRef.current = setTimeout(() => setStorageFull(false), 3200);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (storageTimerRef.current) clearTimeout(storageTimerRef.current);
+    },
+    [],
+  );
+
+  const handlePhotoFiles = useCallback(
+    async (files: FileList | null) => {
+      const list = Array.from(files ?? []).filter((f) =>
+        f.type.startsWith("image/"),
+      );
+      if (photoInputRef.current) photoInputRef.current.value = "";
+      if (list.length === 0) return;
+      const urls = await Promise.all(list.map(photoToDataUrl));
+      const result = addPhotos(c.id, urls);
+      if (result === "storage_full") {
+        showStorageFull();
+        return;
+      }
+      requestAnimationFrame(() => {
+        photosSectionRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      });
+    },
+    [addPhotos, c.id, showStorageFull],
+  );
+
   const color = CHANTIER_STATUS_COLOR[c.status];
   const addr = c.address.trim();
   const notes = c.notes.trim();
@@ -149,11 +200,19 @@ export function ChantierFiche({
       on: rawPhone ? () => callPhone(c.phone) : undefined,
     },
     { I: Receipt, l: "Devis", on: noop },
-    { I: Camera, l: "Photos", on: noop },
+    { I: Camera, l: "Photos", on: openPhotoPicker },
   ];
 
   return (
     <div style={{ background: "#F2F2F7", minHeight: "100%" }}>
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => void handlePhotoFiles(e.target.files)}
+      />
       <div style={{ padding: "0 16px 16px" }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
           <h2
@@ -351,7 +410,12 @@ export function ChantierFiche({
           padding: "24px 16px calc(140px + env(safe-area-inset-bottom, 0px))",
         }}
       >
-        <PhotosSection chantierId={c.id} photos={c.photos} />
+        <PhotosSection
+          sectionRef={photosSectionRef}
+          photos={photos}
+          onAddClick={openPhotoPicker}
+          storageFull={storageFull}
+        />
         <DocumentsSection documents={c.documents} />
         <p
           style={{
@@ -376,8 +440,8 @@ const sectionTitle: CSSProperties = {
   color: "#000",
 };
 
-const PHOTO_MAX_EDGE_PX = 1280;
-const PHOTO_JPEG_QUALITY = 0.75;
+const PHOTO_MAX_EDGE_PX = 1600;
+const PHOTO_JPEG_QUALITY = 0.8;
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -414,27 +478,18 @@ async function photoToDataUrl(file: File): Promise<string> {
 }
 
 function PhotosSection({
-  chantierId,
+  sectionRef,
   photos,
+  onAddClick,
+  storageFull,
 }: {
-  chantierId: string;
-  photos: string[];
+  sectionRef: RefObject<HTMLElement | null>;
+  photos: ChantierPhoto[];
+  onAddClick: () => void;
+  storageFull: boolean;
 }) {
-  const { addPhotos } = useChantiers();
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const onFiles = async (files: FileList | null) => {
-    const list = Array.from(files ?? []).filter((f) =>
-      f.type.startsWith("image/"),
-    );
-    if (inputRef.current) inputRef.current.value = "";
-    if (list.length === 0) return;
-    const urls = await Promise.all(list.map(photoToDataUrl));
-    addPhotos(chantierId, urls);
-  };
-
   return (
-    <section>
+    <section ref={sectionRef}>
       <div
         style={{
           display: "flex",
@@ -447,7 +502,7 @@ function PhotosSection({
         <h3 style={sectionTitle}>Photos</h3>
         <button
           type="button"
-          onClick={() => inputRef.current?.click()}
+          onClick={onAddClick}
           style={{
             display: "flex",
             alignItems: "center",
@@ -467,15 +522,22 @@ function PhotosSection({
           <Plus size={18} strokeWidth={2.4} aria-hidden />
           Ajouter
         </button>
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/*"
-          multiple
-          hidden
-          onChange={(e) => void onFiles(e.target.files)}
-        />
       </div>
+
+      {storageFull ? (
+        <p
+          role="alert"
+          style={{
+            margin: "0 0 10px",
+            fontSize: 15,
+            lineHeight: 1.3,
+            color: "#FF3B30",
+            textAlign: "center",
+          }}
+        >
+          Stockage plein
+        </p>
+      ) : null}
 
       {photos.length === 0 ? (
         <div
@@ -502,10 +564,10 @@ function PhotosSection({
             gap: 8,
           }}
         >
-          {photos.map((src, i) => (
+          {photos.map((photo, i) => (
             <img
-              key={`${i}-${src.length}`}
-              src={src}
+              key={photo.id}
+              src={photo.dataUrl}
               alt={`Photo ${i + 1}`}
               style={{
                 display: "block",
