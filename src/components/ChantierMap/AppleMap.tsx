@@ -810,11 +810,11 @@ function scheduleFlyToChantier(
   runFlyToChantier(m, latN, lngN, anchors);
 }
 
+/** Sélection visuelle : taille + opacité uniquement (pas `selected` MapKit → pas de 2ᵉ repère). */
 function applyAnnotationStyle(
   a: any,
   isSelected: boolean,
   mk: any,
-  m: any,
 ) {
   const Required = mk.Annotation?.DisplayPriority?.Required;
   const Default = mk.Annotation?.DisplayPriority?.Default;
@@ -822,12 +822,7 @@ function applyAnnotationStyle(
     a.displayPriority = isSelected ? Required : Default;
   }
   a.alpha = isSelected ? 1 : 0.7;
-  if (isSelected) {
-    a.selected = true;
-    m.selectedAnnotation = a;
-  } else if (a.selected) {
-    a.selected = false;
-  }
+  if (a.selected) a.selected = false;
   try {
     if ("size" in a) {
       a.size = isSelected
@@ -836,6 +831,23 @@ function applyAnnotationStyle(
     }
   } catch {
     /* ignore */
+  }
+}
+
+function listMapAnnotations(m: any): any[] {
+  if (typeof m?.annotations === "function") return m.annotations() ?? [];
+  if (Array.isArray(m?.annotations)) return m.annotations;
+  return [];
+}
+
+/** Au plus une annotation par id chantier sur la carte. */
+function pruneGhostChantierAnnotations(m: any, ownedById: Map<string, any>) {
+  const onMap = listMapAnnotations(m);
+  for (const a of onMap) {
+    const id = a?.data?.id as string | undefined;
+    if (!id) continue;
+    const owned = ownedById.get(id);
+    if (!owned || a !== owned) m.removeAnnotation(a);
   }
 }
 
@@ -1012,8 +1024,11 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       if (!mapListenersAttached.current) {
         mapListenersAttached.current = true;
         m.addEventListener("select", (e: any) => {
-          const id = e?.annotation?.data?.id;
+          const ann = e?.annotation;
+          const id = ann?.data?.id;
           if (id && id !== selectedRef.current) cb.current.onSelect(id);
+          if (ann?.selected) ann.selected = false;
+          m.selectedAnnotation = null;
         });
         m.addEventListener("region-change-start", () => cb.current.onMoveStart?.());
       }
@@ -1062,6 +1077,11 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
     if (preload) return;
     run((m) => {
       const mk = window.mapkit;
+      if (m.selectedAnnotation) {
+        const cur = m.selectedAnnotation;
+        if (cur.selected) cur.selected = false;
+        m.selectedAnnotation = null;
+      }
       const seen = new Set<string>();
       for (const it of items) {
         seen.add(it.id);
@@ -1087,7 +1107,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
           annotations.current.set(it.id, a);
         }
         chantierFlyAnnotations.set(it.id, a);
-        applyAnnotationStyle(a, isSelected, mk, m);
+        applyAnnotationStyle(a, isSelected, mk);
       }
       for (const [id, a] of annotations.current) {
         if (!seen.has(id)) {
@@ -1096,9 +1116,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
           chantierFlyAnnotations.delete(id);
         }
       }
-      if (!selected && m.selectedAnnotation) {
-        m.selectedAnnotation = null;
-      }
+      pruneGhostChantierAnnotations(m, annotations.current);
     });
   }, [items, selected, preload]); // eslint-disable-line react-hooks/exhaustive-deps
 
