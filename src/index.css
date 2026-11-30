@@ -16,6 +16,9 @@ body,
 }
 
 body {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    system-ui, sans-serif;
   min-height: 100vh;
   min-height: 100dvh;
   min-height: -webkit-fill-available;
