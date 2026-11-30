@@ -9,13 +9,8 @@ import {
   type RefObject,
 } from "react";
 import { Search } from "lucide-react";
-import {
-  AnimatePresence,
-  motion,
-  useAnimationControls,
-  useDragControls,
-  type PanInfo,
-} from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
+import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { ChantierCard } from "../components/ChantierCard";
 import ChMap, {
   TILES,
@@ -29,7 +24,6 @@ import {
   ChantierFiche,
   ChantierFicheProvider,
   useChantierFiche,
-  type ChantierFicheProps,
 } from "../components/ChantierFiche/ChantierFiche";
 import {
   CHANTIER_STATUS_COLOR,
@@ -50,10 +44,6 @@ const DETAIL_SPRING = {
   mass: 0.9,
 } as const;
 const DETAIL_HALF_RATIO = 0.55;
-const SHEET_SWIPE_OFFSET_PX = 120;
-const SHEET_SWIPE_VELOCITY = 600;
-const SHEET_EXPAND_OFFSET_PX = 80;
-const SHEET_EXPAND_VELOCITY = 500;
 const CAROUSEL_FADE = { duration: 0.22, ease: "easeOut" } as const;
 
 function mapBottomInsetPx() {
@@ -71,231 +61,53 @@ function detailOffsetY() {
   return Math.round(h / 2 - visible / 2);
 }
 
-type DetailSnap = "half" | "full";
+const SHEET_HOST_CLASS = "chantier-fiche-sheet-host";
+const SHEET_HOST_CSS = `.${SHEET_HOST_CLASS} .sheet{pointer-events:auto}.${SHEET_HOST_CLASS} .recall-title{display:none}`;
 
-function ChantierDetailSheet() {
-  const { chantier, close, openEmployee } = useChantierFiche();
-  return (
-    <AnimatePresence>
-      {chantier ? (
-        <ChantierDetailSheetPanel
-          key="chantier-detail-sheet"
-          chantier={chantier}
-          onClose={close}
-          onOpenEmployee={openEmployee}
-        />
-      ) : null}
-    </AnimatePresence>
-  );
+function resetTopBarAfterSheet(bar: HTMLElement | null) {
+  if (!bar) return;
+  bar.style.transition = "opacity 0.3s ease, transform 0.3s ease";
+  bar.style.opacity = "";
+  bar.style.transform = "";
+  bar.style.pointerEvents = "";
 }
 
-function ChantierDetailSheetPanel({
-  chantier,
-  onClose,
-  onOpenEmployee,
+function ChantierDetailSheet({
+  headerRef,
 }: {
-  chantier: Chantier;
-  onClose: () => void;
-  onOpenEmployee: ChantierFicheProps["onOpenEmployee"];
+  headerRef: RefObject<HTMLElement | null>;
 }) {
-  const snapRef = useRef<DetailSnap>("half");
-  const sheetRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const controls = useAnimationControls();
-  const dragControls = useDragControls();
-  const closingRef = useRef(false);
-  const pendingPointerRef = useRef<{ x: number; y: number } | null>(null);
-
-  const sheetHeight = () =>
-    sheetRef.current?.offsetHeight || window.innerHeight;
-
-  const snapOffset = useCallback((to: DetailSnap) => {
-    if (to === "full") return 0;
-    return Math.max(0, sheetHeight() - window.innerHeight * DETAIL_HALF_RATIO);
-  }, []);
-
-  const goTo = useCallback(
-    (to: DetailSnap) => {
-      snapRef.current = to;
-      if (to === "half") contentRef.current?.scrollTo({ top: 0 });
-      void controls.start({ y: snapOffset(to), transition: DETAIL_SPRING });
-    },
-    [controls, snapOffset],
-  );
-
-  const requestClose = useCallback(() => {
-    if (closingRef.current) return;
-    closingRef.current = true;
-    onClose();
-  }, [onClose]);
-
-  useEffect(() => {
-    goTo("half");
-  }, [chantier.id, goTo]);
-
-  const startSheetDrag = useCallback(
-    (e: React.PointerEvent | PointerEvent) => {
-      dragControls.start(e);
-    },
-    [dragControls],
-  );
-
-  const onDragEnd = useCallback(
-    (_e: PointerEvent | MouseEvent | TouchEvent, info: PanInfo) => {
-      pendingPointerRef.current = null;
-      const dy = info.offset.y;
-      const v = info.velocity.y;
-      const swipeDown = dy > SHEET_SWIPE_OFFSET_PX || v > SHEET_SWIPE_VELOCITY;
-      if (snapRef.current === "full") {
-        goTo(swipeDown ? "half" : "full");
-        return;
-      }
-      if (swipeDown) {
-        requestClose();
-        return;
-      }
-      const swipeUp =
-        dy < -SHEET_EXPAND_OFFSET_PX || v < -SHEET_EXPAND_VELOCITY;
-      goTo(swipeUp ? "full" : "half");
-    },
-    [goTo, requestClose],
-  );
-
-  // iOS : sans preventDefault au premier touchmove, le pan natif (pan-y)
-  // déclenche pointercancel et la feuille ne reçoit plus les pointermove.
-  useEffect(() => {
-    const el = contentRef.current;
-    if (!el) return undefined;
-    let start: { x: number; y: number } | null = null;
-
-    const onTouchStart = (e: TouchEvent) => {
-      const t = e.touches[0];
-      start = t ? { x: t.clientX, y: t.clientY } : null;
-    };
-    const onTouchMove = (e: TouchEvent) => {
-      const t = e.touches[0];
-      if (!t || !start || el.scrollTop > 0) return;
-      const dy = t.clientY - start.y;
-      const dx = t.clientX - start.x;
-      if (dy > 0 && dy >= Math.abs(dx)) e.preventDefault();
-    };
-    const onTouchEnd = () => {
-      start = null;
-    };
-
-    el.addEventListener("touchstart", onTouchStart, { passive: true });
-    el.addEventListener("touchmove", onTouchMove, { passive: false });
-    el.addEventListener("touchend", onTouchEnd);
-    el.addEventListener("touchcancel", onTouchEnd);
-    return () => {
-      el.removeEventListener("touchstart", onTouchStart);
-      el.removeEventListener("touchmove", onTouchMove);
-      el.removeEventListener("touchend", onTouchEnd);
-      el.removeEventListener("touchcancel", onTouchEnd);
-    };
-  }, []);
-
-  const onContentPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    pendingPointerRef.current = { x: e.clientX, y: e.clientY };
-  };
-
-  const onContentPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const pending = pendingPointerRef.current;
-    const el = contentRef.current;
-    if (!pending || !el || el.scrollTop > 0) return;
-    const dy = e.clientY - pending.y;
-    const dx = e.clientX - pending.x;
-    if (dy > 8 && dy > Math.abs(dx)) {
-      pendingPointerRef.current = null;
-      startSheetDrag(e);
-    }
-  };
-
-  const clearPendingPointer = () => {
-    pendingPointerRef.current = null;
-  };
-
+  const { chantier, close, openEmployee } = useChantierFiche();
   return (
-    <motion.div
-      ref={sheetRef}
-      role="dialog"
-      aria-label={chantier.title}
-      initial={{ y: "100%" }}
-      animate={controls}
-      exit={{ y: "100%", transition: DETAIL_SPRING }}
-      drag="y"
-      dragControls={dragControls}
-      dragListener={false}
-      dragConstraints={{ top: 0, bottom: sheetHeight() }}
-      dragElastic={{ top: 0.15, bottom: 0.15 }}
-      dragMomentum={false}
-      onDragEnd={onDragEnd}
-      style={{
-        position: "fixed",
-        left: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 10,
-        height: "calc(100dvh - env(safe-area-inset-top, 0px) - 12px)",
-        display: "flex",
-        flexDirection: "column",
-        background: "#FFFFFF",
-        borderRadius: "40px 40px 0 0",
-        boxShadow: "0 -4px 24px rgba(0, 0, 0, 0.12)",
-        overflow: "hidden",
-      }}
-    >
-      <div
-        onPointerDown={startSheetDrag}
-        style={{
-          flex: "none",
-          display: "flex",
-          justifyContent: "center",
-          paddingTop: 8,
-          height: 28,
-          boxSizing: "border-box",
-          cursor: "grab",
-          touchAction: "none",
-        }}
-      >
-        <div
+    <AnimatePresence onExitComplete={() => resetTopBarAfterSheet(headerRef.current)}>
+      {chantier ? (
+        <motion.div
+          key="chantier-detail-sheet"
+          className={SHEET_HOST_CLASS}
+          role="dialog"
+          aria-label={chantier.title}
+          initial={{ y: "100%" }}
+          animate={{ y: 0 }}
+          exit={{ y: "100%" }}
+          transition={DETAIL_SPRING}
           style={{
-            width: 36,
-            height: 5,
-            borderRadius: 3,
-            background: "rgba(60, 60, 67, 0.3)",
+            position: "fixed",
+            inset: 0,
+            zIndex: 10,
+            pointerEvents: "none",
           }}
-        />
-      </div>
-      <div
-        ref={contentRef}
-        onPointerDown={onContentPointerDown}
-        onPointerMove={onContentPointerMove}
-        onPointerUp={clearPendingPointer}
-        onPointerCancel={clearPendingPointer}
-        style={{
-          flex: 1,
-          minHeight: 0,
-          overflowY: "auto",
-          WebkitOverflowScrolling: "touch",
-          overscrollBehavior: "contain",
-          touchAction: "pan-y",
-          paddingBottom: "calc(110px + env(safe-area-inset-bottom, 0px))",
-          boxSizing: "border-box",
-        }}
-      >
-        <ChantierFiche
-          chantier={chantier}
-          onOpenEmployee={onOpenEmployee}
-          onClose={requestClose}
-          onHeaderPointerDown={(e) => {
-            e.stopPropagation();
-            pendingPointerRef.current = null;
-            startSheetDrag(e);
-          }}
-        />
-      </div>
-    </motion.div>
+        >
+          <style>{SHEET_HOST_CSS}</style>
+          <AppleSheet title="" headerRef={headerRef}>
+            <ChantierFiche
+              chantier={chantier}
+              onOpenEmployee={openEmployee}
+              onClose={close}
+            />
+          </AppleSheet>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
   );
 }
 
@@ -721,7 +533,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           interactive={!ficheChantier}
         />
       </motion.div>
-      <ChantierDetailSheet />
+      <ChantierDetailSheet headerRef={headerRef} />
     </>
   );
 }
