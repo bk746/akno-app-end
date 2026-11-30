@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from "react";
 import { Search } from "lucide-react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { ChantierCard } from "../components/ChantierCard";
 import ChMap, {
@@ -39,8 +39,27 @@ import "./ChantierPage.css";
 const CAROUSEL_CARD_WIDTH = "calc(100vw - 64px)";
 const DETAIL_HALF_RATIO = 0.55;
 const CAROUSEL_FADE = { duration: 0.22, ease: "easeOut" } as const;
-const CHANTIER_SHEET_TITLE_HIDE =
-  ".app-pages .recall-title{display:none}";
+const SHEET_SPRING = {
+  type: "spring",
+  stiffness: 320,
+  damping: 34,
+  mass: 0.9,
+} as const;
+const SHEET_HOST = "chantier-fiche-sheet";
+const SHEET_HOST_CSS = [
+  `.${SHEET_HOST} .sheet{pointer-events:auto}`,
+  `.${SHEET_HOST} .recall-title{display:none}`,
+  `.${SHEET_HOST} .sheet,.${SHEET_HOST} .sheet::after,.${SHEET_HOST} .sheet-header{background:#F2F2F7}`,
+  `.${SHEET_HOST} .sheet-header--elevated{background:rgba(242,242,247,.72)}`,
+].join("");
+
+function resetTopBar(bar: HTMLElement | null) {
+  if (!bar) return;
+  bar.style.transition = "opacity 0.3s ease, transform 0.3s ease";
+  bar.style.opacity = "";
+  bar.style.transform = "";
+  bar.style.pointerEvents = "";
+}
 
 function mapBottomInsetPx() {
   return Math.round(96 + 200 + 40 + 24);
@@ -484,18 +503,35 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           interactive={!ficheChantier}
         />
       </motion.div>
-      {ficheChantier ? (
-        <>
-          <style>{CHANTIER_SHEET_TITLE_HIDE}</style>
-          <AppleSheet title="" headerRef={headerRef}>
-            <ChantierFiche
-              chantier={ficheChantier}
-              onOpenEmployee={openEmployee}
-              onClose={closeFiche}
-            />
-          </AppleSheet>
-        </>
-      ) : null}
+      <AnimatePresence onExitComplete={() => resetTopBar(headerRef.current)}>
+        {ficheChantier ? (
+          <motion.div
+            key="chantier-fiche-sheet"
+            className={SHEET_HOST}
+            role="dialog"
+            aria-label={ficheChantier.title}
+            initial={{ y: "100%" }}
+            animate={{ y: 0 }}
+            exit={{ y: "100%" }}
+            transition={SHEET_SPRING}
+            style={{
+              position: "absolute",
+              inset: 0,
+              zIndex: 10,
+              pointerEvents: "none",
+            }}
+          >
+            <style>{SHEET_HOST_CSS}</style>
+            <AppleSheet title="" headerRef={headerRef}>
+              <ChantierFiche
+                chantier={ficheChantier}
+                onOpenEmployee={openEmployee}
+                onClose={closeFiche}
+              />
+            </AppleSheet>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </>
   );
 }

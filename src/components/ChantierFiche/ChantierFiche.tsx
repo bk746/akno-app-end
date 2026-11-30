@@ -83,8 +83,8 @@ const roundBtn: CSSProperties = {
   padding: 0,
   border: "none",
   borderRadius: "50%",
-  background: "rgba(120, 120, 128, 0.12)",
-  color: "#3C3C43",
+  background: "#FFFFFF",
+  color: "#007AFF",
   cursor: "pointer",
   WebkitTapHighlightColor: "transparent",
 };
@@ -155,7 +155,7 @@ export function ChantierFiche({
   ];
 
   return (
-    <div style={{ background: "#FFFFFF", minHeight: "100%" }}>
+    <div style={{ background: "#F2F2F7", minHeight: "100%" }}>
       <div style={{ padding: "0 16px 16px" }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
           <h2
@@ -282,46 +282,9 @@ export function ChantierFiche({
             />
           ))}
         </div>
-
-        {team.length > 0 ? (
-          <div
-            style={{ display: "flex", alignItems: "center", marginTop: 16 }}
-            aria-label="Équipe"
-          >
-            {team.map((m, i) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => onOpenEmployee(m)}
-                aria-label={memberFullName(m)}
-                style={{
-                  position: "relative",
-                  zIndex: team.length - i,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  width: 28,
-                  height: 28,
-                  marginLeft: i === 0 ? 0 : -8,
-                  padding: 0,
-                  border: "2px solid #FFFFFF",
-                  borderRadius: "50%",
-                  background: m.color,
-                  color: "#FFFFFF",
-                  fontSize: 11,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  boxSizing: "border-box",
-                }}
-              >
-                {memberInitials(m)}
-              </button>
-            ))}
-          </div>
-        ) : null}
       </div>
 
-      <div style={{ background: "#F2F2F7", padding: "20px 0 4px" }}>
+      <div style={{ padding: "20px 0 4px" }}>
         <p style={groupLabel}>Détails</p>
         <div style={groupStyle}>
           <Row label="Client" value={c.client} />
@@ -495,8 +458,8 @@ function PhotosSection({
             padding: "0 14px",
             border: "none",
             borderRadius: 17,
-            background: "#F2F2F7",
-            color: "#000",
+            background: "#FFFFFF",
+            color: "#007AFF",
             fontFamily: "inherit",
             fontSize: 17,
             cursor: "pointer",
@@ -524,8 +487,8 @@ function PhotosSection({
             justifyContent: "center",
             gap: 8,
             height: 100,
-            borderRadius: 20,
-            background: "#F2F2F7",
+            borderRadius: 12,
+            background: "#FFFFFF",
             color: "#8E8E93",
             fontSize: 17,
           }}
@@ -596,8 +559,7 @@ function DocumentsSection({ documents }: { documents: ChantierDocument[] }) {
       <div
         style={{
           background: "#FFFFFF",
-          border: "0.5px solid #E5E5EA",
-          borderRadius: 16,
+          borderRadius: 12,
           overflow: "hidden",
         }}
       >
@@ -746,7 +708,7 @@ function ActionButton({
         padding: "0 4px",
         border: "none",
         borderRadius: 12,
-        background: primary ? "#007AFF" : "#F2F2F7",
+        background: primary ? "#007AFF" : "#FFFFFF",
         color: primary ? "#FFFFFF" : "#007AFF",
         fontFamily: "inherit",
         fontSize: 12,
