@@ -25,6 +25,11 @@ import {
   ChantierFicheProvider,
   useChantierFiche,
 } from "../components/ChantierFiche/ChantierFiche";
+import {
+  CHANTIER_FILTER_IDS,
+  ChantierFilters,
+  type ChantierFilterId,
+} from "../components/ChantierFilters/ChantierFilters";
 import { ChantierHistory } from "../components/ChantierHistory/ChantierHistory";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
 import {
@@ -49,6 +54,22 @@ const CAROUSEL_CARD_WIDTH = "calc(100vw - 64px)";
 /** Bord haut de la feuille détail à l'ouverture (fraction de l'écran). */
 const DETAIL_HALF_RATIO = 0.5;
 const CAROUSEL_FADE = { duration: 0.22, ease: "easeOut" } as const;
+const FILTER_STORAGE_KEY = "akno-chantier-filter";
+const FILTER_BAR_TOP =
+  "calc(env(safe-area-inset-top, 0px) + 6px + 44px + 8px)";
+
+function readStoredFilter(): ChantierFilterId {
+  try {
+    const v = localStorage.getItem(FILTER_STORAGE_KEY);
+    if (v && (CHANTIER_FILTER_IDS as string[]).includes(v)) {
+      return v as ChantierFilterId;
+    }
+  } catch {
+    /* ignore */
+  }
+  return "all";
+}
+
 const SHEET_HOST = "chantier-fiche-sheet";
 const SHEET_HOST_CSS = [
   `.${SHEET_HOST} .sheet{pointer-events:auto}`,
@@ -187,8 +208,11 @@ function ChantierFloatingCarousel({
   onCentered,
   interactive = true,
   scrollToId = null,
+  resetKey = 0,
 }: {
   scrollToId?: string | null;
+  /** Change → retour à la première carte (sans déclencher de recentrage carte). */
+  resetKey?: number;
   chantiers: Chantier[];
   onSelect: (c: Chantier) => void;
   onCentered: (c: Chantier) => void;
@@ -200,6 +224,23 @@ function ChantierFloatingCarousel({
   const centeredIdRef = useRef<string | null>(null);
   const scrollRaf = useRef<number | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => {
+    if (resetKey === 0) return undefined;
+    const first = sorted[0];
+    centeredIdRef.current = first ? first.id : null;
+    setActiveIndex(0);
+    const id = requestAnimationFrame(() => {
+      if (!first) return;
+      cardRefs.current.get(first.id)?.scrollIntoView({
+        behavior: "auto",
+        inline: "center",
+        block: "nearest",
+      });
+    });
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetKey]);
 
   useEffect(() => {
     if (!scrollToId) return undefined;
@@ -402,6 +443,27 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const { addChantier } = useChantiers();
   const [newOpen, setNewOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [filter, setFilter] = useState<ChantierFilterId>(readStoredFilter);
+  const [carouselResetKey, setCarouselResetKey] = useState(0);
+  const filterInitRef = useRef(true);
+
+  const visibleChantiers = useMemo(
+    () =>
+      filter === "all"
+        ? chantiers
+        : chantiers.filter((c) => (c.status as string) === filter),
+    [chantiers, filter],
+  );
+
+  const filterCounts = useMemo(() => {
+    const counts = { all: chantiers.length } as Record<ChantierFilterId, number>;
+    for (const id of CHANTIER_FILTER_IDS) {
+      if (id !== "all") {
+        counts[id] = chantiers.filter((c) => (c.status as string) === id).length;
+      }
+    }
+    return counts;
+  }, [chantiers]);
   const [scrollToId, setScrollToId] = useState<string | null>(null);
   const employeeMember = useMemo(
     () =>
@@ -442,15 +504,52 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
 
   const mapItems = useMemo(
     () =>
-      chantiers.map((c) => ({
+      visibleChantiers.map((c) => ({
         id: c.id,
         lat: c.lat,
         lng: c.lng,
         color: CHANTIER_STATUS_COLOR[c.status],
         label: c.title,
       })),
-    [chantiers],
+    [visibleChantiers],
   );
+
+  const fitVisible = useCallback(
+    (list: Chantier[]) => {
+      if (list.length === 0) return;
+      const pts = list.map((c) => ({ lat: c.lat, lng: c.lng }));
+      const pad = { top: 72 + 44, bottom: mapBottomInsetPx() };
+      if (!mapkitFailed) appleMapRef.current?.fit(pts, pad);
+      else mapRef.current?.fit(pts, pad);
+    },
+    [mapkitFailed],
+  );
+
+  const handleFilterChange = useCallback(
+    (next: ChantierFilterId) => {
+      setFilter(next);
+      try {
+        localStorage.setItem(FILTER_STORAGE_KEY, next);
+      } catch {
+        /* ignore */
+      }
+      setSelectedId(null);
+      setCarouselResetKey((k) => k + 1);
+      fitVisible(
+        next === "all"
+          ? chantiers
+          : chantiers.filter((c) => (c.status as string) === next),
+      );
+    },
+    [chantiers, fitVisible],
+  );
+
+  useEffect(() => {
+    if (!filterInitRef.current) return;
+    filterInitRef.current = false;
+    if (filter !== "all") fitVisible(visibleChantiers);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (fittedRef.current || chantiers.length === 0 || ficheChantier) return;
@@ -506,6 +605,12 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     async (draft: NewChantierDraft) => {
       const { lat, lng } = await geocodeAddress(draft.adresse);
       const created = addChantier({ ...draft, lat, lng });
+      setFilter("all");
+      try {
+        localStorage.setItem(FILTER_STORAGE_KEY, "all");
+      } catch {
+        /* ignore */
+      }
       setNewOpen(false);
       setScrollToId(created.id);
       flyToChantier(created);
@@ -593,6 +698,27 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
         </div>
       ) : null}
       <motion.div
+        initial={false}
+        animate={
+          ficheChantier && !closing ? { opacity: 0, y: -8 } : { opacity: 1, y: 0 }
+        }
+        transition={CAROUSEL_FADE}
+        style={{
+          position: "fixed",
+          top: FILTER_BAR_TOP,
+          left: 0,
+          right: 0,
+          zIndex: 5,
+          pointerEvents: ficheChantier ? "none" : "auto",
+        }}
+      >
+        <ChantierFilters
+          value={filter}
+          onChange={handleFilterChange}
+          counts={filterCounts}
+        />
+      </motion.div>
+      <motion.div
         ref={carouselDockRef}
         initial={false}
         animate={ficheChantier && !closing ? { opacity: 0, y: 24 } : { opacity: 1, y: 0 }}
@@ -611,7 +737,8 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
         }}
       >
         <ChantierFloatingCarousel
-          chantiers={chantiers}
+          chantiers={visibleChantiers}
+          resetKey={carouselResetKey}
           onSelect={openChantier}
           onCentered={onCarouselCentered}
           interactive={!ficheChantier}
