@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { ChevronRight, Search, X } from "lucide-react";
 import { CHANTIER_STATUS_COLOR, type Chantier } from "../../store/chantiers";
 import {
@@ -93,6 +93,21 @@ const groupStyle: CSSProperties = {
   overflow: "hidden",
 };
 
+const roundBtn: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: 32,
+  height: 32,
+  padding: 0,
+  border: "none",
+  borderRadius: "50%",
+  background: "#FFFFFF",
+  color: "#007AFF",
+  cursor: "pointer",
+  WebkitTapHighlightColor: "transparent",
+};
+
 const clearBtnStyle: CSSProperties = {
   display: "flex",
   flex: "none",
@@ -116,7 +131,16 @@ export function ChantierHistory({
   onSelect,
 }: ChantierHistoryProps) {
   const { members } = useTeam();
+  const rootRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
+
+  const closeAnimated = () => {
+    const btn = rootRef.current
+      ?.closest(".modal-sheet")
+      ?.querySelector<HTMLButtonElement>(".modal-sheet-close");
+    if (btn) btn.click();
+    else onClose();
+  };
 
   const filtered = useMemo(
     () => chantiers.filter((c) => matchesChantier(c, query, members)),
@@ -143,7 +167,7 @@ export function ChantierHistory({
     !emptyList && trimmedQuery.length > 0 && groups.length === 0;
 
   return (
-    <div className="new-note chantier-history">
+    <div ref={rootRef} className="new-note chantier-history">
       <style>{`.modal-sheet:has(.chantier-history) .modal-sheet-close{display:none!important}`}</style>
       <div
         className="chantier-history__bar"
@@ -167,22 +191,11 @@ export function ChantierHistory({
         </h1>
         <button
           type="button"
-          onClick={onClose}
-          style={{
-            pointerEvents: "auto",
-            margin: 0,
-            padding: "0 4px",
-            border: "none",
-            background: "transparent",
-            color: "#007AFF",
-            fontFamily: "inherit",
-            fontSize: 17,
-            fontWeight: 600,
-            cursor: "pointer",
-            WebkitTapHighlightColor: "transparent",
-          }}
+          aria-label="Fermer"
+          onClick={closeAnimated}
+          style={{ ...roundBtn, pointerEvents: "auto", flex: "none" }}
         >
-          OK
+          <X size={17} strokeWidth={2.5} aria-hidden />
         </button>
       </div>
 
