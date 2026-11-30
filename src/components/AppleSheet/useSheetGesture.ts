@@ -1,6 +1,13 @@
 /* VERROUILLÉ — validé sur iPhone par Keryan le 29/11/2026 (en-tête « À rappeler » mis à jour ce jour). Ne pas modifier sans son accord explicite. */
 
-import { useCallback, useEffect, useRef, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type RefObject,
+} from "react";
+import { animate } from "motion/react";
 
 const SNAP_EASING = "0.45s cubic-bezier(0.32, 0.72, 0, 1)";
 const SNAP_DURATION_MS = 450;
@@ -13,6 +20,9 @@ const GESTURE_SLOP = 6;
 const HIGH_SNAP_TOLERANCE = 2;
 const TOP_OVERSCROLL_MAX = 8;
 const TOP_OVERSCROLL_RESISTANCE = 60;
+const CSS_LOW_TOP = 0.65;
+const SPRING = { type: "spring", stiffness: 320, damping: 34 } as const;
+const DISMISS_THRESHOLD_PX = 60;
 
 type GestureMode = "idle" | "pending" | "sheet" | "scroll";
 
@@ -27,6 +37,14 @@ type UseSheetGestureArgs = {
   veilRef: RefObject<HTMLDivElement | null>;
   contentRef: RefObject<HTMLDivElement | null>;
   topBarRef: RefObject<HTMLElement | null>;
+  /** Fraction de l'écran du bord haut en position basse (défaut : 0.65). */
+  openTop?: number;
+  /** Monte depuis le bas au montage avec un spring. */
+  animateIn?: boolean;
+  /** true : redescend à 100 % avec un spring puis appelle onDismiss. */
+  closing?: boolean;
+  /** Appelée une fois la feuille sortie (glisser vers le bas ou closing). */
+  onDismiss?: () => void;
 };
 
 function readSafeAreaInsetTop(): number {
@@ -99,7 +117,19 @@ export function useSheetGesture({
   veilRef,
   contentRef,
   topBarRef,
+  openTop,
+  animateIn,
+  closing,
+  onDismiss,
 }: UseSheetGestureArgs) {
+  const introRef = useRef(false);
+  const dismissingRef = useRef(false);
+  const springRef = useRef<{ stop: () => void } | null>(null);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+  const dismissEnabled = openTop !== undefined && onDismiss !== undefined;
+  const dismissEnabledRef = useRef(dismissEnabled);
+  dismissEnabledRef.current = dismissEnabled;
   const limitsRef = useRef<SnapLimits>({ minY: 0, midY: 0, maxY: 0 });
   const translateRef = useRef(0);
   const snapIndexRef = useRef(2);
@@ -338,20 +368,67 @@ export function useSheetGesture({
     const root = sheet?.parentElement;
     if (!root || !sheet) return;
     const height = root.getBoundingClientRect().height;
-    const lowTop = height * 0.65;
+    const cssTop = height * CSS_LOW_TOP;
+    const lowTop = height * (openTop ?? CSS_LOW_TOP);
     const midTop = height * 0.2;
     const highTop = readSafeAreaInsetTop() + 12;
     limitsRef.current = {
-      minY: highTop - lowTop,
-      midY: midTop - lowTop,
-      maxY: 0,
+      minY: highTop - cssTop,
+      midY: midTop - cssTop,
+      maxY: lowTop - cssTop,
     };
     if (modeRef.current === "sheet") return;
+    if (introRef.current || dismissingRef.current) return;
     const y = snapPositions()[snapIndexRef.current];
     translateRef.current = y;
     setSnapTarget(y);
     paintMotionFrame(y, { sheet: "none", veil: "none", bar: "none" });
-  }, [paintMotionFrame, setSnapTarget, sheetRef, snapPositions]);
+  }, [openTop, paintMotionFrame, setSnapTarget, sheetRef, snapPositions]);
+
+  const readClosedY = useCallback(() => {
+    const root = sheetRef.current?.parentElement;
+    const height = root ? root.getBoundingClientRect().height : 0;
+    return height * (1 - CSS_LOW_TOP);
+  }, [sheetRef]);
+
+  const runSpring = useCallback(
+    (from: number, to: number, onDone: () => void) => {
+      springRef.current?.stop();
+      if (reducedMotionRef.current) {
+        translateRef.current = to;
+        paintMotionFrame(to, { sheet: "none", veil: "none", bar: "none" });
+        onDone();
+        return;
+      }
+      springRef.current = animate(from, to, {
+        ...SPRING,
+        onUpdate: (y) => {
+          translateRef.current = y;
+          paintMotionFrame(y, { sheet: "none", veil: "none", bar: "none" });
+        },
+        onComplete: () => {
+          springRef.current = null;
+          onDone();
+        },
+      });
+    },
+    [paintMotionFrame],
+  );
+
+  const startDismiss = useCallback(() => {
+    if (dismissingRef.current) return;
+    dismissingRef.current = true;
+    introRef.current = false;
+    cancelScheduledFrame();
+    clearSnapAnimation();
+    runSpring(translateRef.current, readClosedY(), () => {
+      onDismissRef.current?.();
+    });
+  }, [cancelScheduledFrame, clearSnapAnimation, readClosedY, runSpring]);
+
+  useEffect(() => {
+    if (closing) startDismiss();
+  }, [closing, startDismiss]);
 
   const freezeAnimatedPosition = useCallback(() => {
     const sheet = sheetRef.current;
@@ -438,10 +515,24 @@ export function useSheetGesture({
     }
 
     const projectedY = translateRef.current + velocity * VELOCITY_PROJECTION_MS;
+    if (
+      dismissEnabledRef.current &&
+      projectedY > limitsRef.current.maxY + DISMISS_THRESHOLD_PX
+    ) {
+      startDismiss();
+      return;
+    }
     const target = positions[nearestSnapIndex(projectedY, positions)];
 
     snapTo(target);
-  }, [cancelScheduledFrame, paintMotionFrame, sheetRef, snapPositions, snapTo]);
+  }, [
+    cancelScheduledFrame,
+    paintMotionFrame,
+    sheetRef,
+    snapPositions,
+    snapTo,
+    startDismiss,
+  ]);
 
   useEffect(() => {
     reducedMotionRef.current = window.matchMedia(
@@ -453,6 +544,27 @@ export function useSheetGesture({
     };
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!animateIn) return undefined;
+    measureLimits();
+    const to = limitsRef.current.maxY;
+    const from = readClosedY();
+    introRef.current = true;
+    translateRef.current = from;
+    paintMotionFrame(from, { sheet: "none", veil: "none", bar: "none" });
+    runSpring(from, to, () => {
+      introRef.current = false;
+      setSnapTarget(to);
+    });
+    return () => {
+      springRef.current?.stop();
+      springRef.current = null;
+      introRef.current = false;
+    };
+    // montage uniquement
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -493,6 +605,13 @@ export function useSheetGesture({
     };
 
     const onPointerDown = (e: PointerEvent) => {
+      if (dismissingRef.current) return;
+      if (introRef.current) {
+        springRef.current?.stop();
+        springRef.current = null;
+        introRef.current = false;
+        setSnapTarget(translateRef.current);
+      }
       if (modeRef.current !== "idle") {
         resetOngoingGesture();
       }

@@ -8,9 +8,21 @@ export type AppleSheetProps = {
   title: string;
   children: ReactNode;
   headerRef?: RefObject<HTMLElement | null>;
+  openTop?: number;
+  animateIn?: boolean;
+  closing?: boolean;
+  onDismiss?: () => void;
 };
 
-export function AppleSheet({ title, children, headerRef }: AppleSheetProps) {
+export function AppleSheet({
+  title,
+  children,
+  headerRef,
+  openTop,
+  animateIn,
+  closing,
+  onDismiss,
+}: AppleSheetProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
   const veilRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -40,6 +52,10 @@ export function AppleSheet({ title, children, headerRef }: AppleSheetProps) {
     veilRef,
     contentRef,
     topBarRef: headerRef ?? fallbackHeaderRef,
+    openTop,
+    animateIn,
+    closing,
+    onDismiss,
   });
 
   return (

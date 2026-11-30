@@ -37,8 +37,8 @@ import "../components/ChantierMap/ChantierMap.css";
 import "./ChantierPage.css";
 
 const CAROUSEL_CARD_WIDTH = "calc(100vw - 64px)";
-/** Bord haut feuille AppleSheet (`.sheet { top: 65% }`, non configurable). */
-const DETAIL_HALF_RATIO = 0.65;
+/** Bord haut de la feuille détail à l'ouverture (fraction de l'écran). */
+const DETAIL_HALF_RATIO = 0.5;
 const CAROUSEL_FADE = { duration: 0.22, ease: "easeOut" } as const;
 const SHEET_HOST = "chantier-fiche-sheet";
 const SHEET_HOST_CSS = [
@@ -326,6 +326,12 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const [mapkitFailed, setMapkitFailed] = useState(false);
   const fittedRef = useRef(false);
   const carouselDockRef = useRef<HTMLDivElement>(null);
+  const [closing, setClosing] = useState(false);
+
+  const handleSheetDismissed = useCallback(() => {
+    closeFiche();
+    setClosing(false);
+  }, [closeFiche]);
 
   useEffect(() => {
     if (!ficheChantier) resetTopBar(headerRef.current);
@@ -480,7 +486,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       <motion.div
         ref={carouselDockRef}
         initial={false}
-        animate={ficheChantier ? { opacity: 0, y: 24 } : { opacity: 1, y: 0 }}
+        animate={ficheChantier && !closing ? { opacity: 0, y: 24 } : { opacity: 1, y: 0 }}
         transition={CAROUSEL_FADE}
         aria-hidden={ficheChantier ? true : undefined}
         style={{
@@ -515,11 +521,18 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           }}
         >
           <style>{SHEET_HOST_CSS}</style>
-          <AppleSheet title="" headerRef={headerRef}>
+          <AppleSheet
+            title=""
+            headerRef={headerRef}
+            openTop={DETAIL_HALF_RATIO}
+            animateIn
+            closing={closing}
+            onDismiss={handleSheetDismissed}
+          >
             <ChantierFiche
               chantier={ficheChantier}
               onOpenEmployee={openEmployee}
-              onClose={closeFiche}
+              onClose={() => setClosing(true)}
             />
           </AppleSheet>
         </div>
