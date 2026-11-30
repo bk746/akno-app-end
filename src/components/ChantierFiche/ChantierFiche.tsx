@@ -131,25 +131,26 @@ export function ChantierFiche({
 
   const noop = () => {};
 
-  const pills: {
+  const actions: {
     I: typeof Navigation;
     l: string;
+    tint: string;
     on?: () => void;
-    primary?: boolean;
   }[] = [
     {
       I: Navigation,
       l: "Itinéraire",
+      tint: "#007AFF",
       on: addr ? () => openMaps(addr) : undefined,
-      primary: true,
     },
     {
       I: Phone,
       l: "Appeler",
+      tint: "#34C759",
       on: rawPhone ? () => callPhone(c.phone) : undefined,
     },
-    { I: Receipt, l: "Devis", on: noop },
-    { I: Camera, l: "Photos", on: noop },
+    { I: Receipt, l: "Devis", tint: "#FF9500", on: noop },
+    { I: Camera, l: "Photos", tint: "#AF52DE", on: noop },
   ];
 
   return (
@@ -266,60 +267,6 @@ export function ChantierFiche({
           </span>
         </div>
 
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(4, 1fr)",
-            gap: 8,
-            width: "calc(100% + 32px)",
-            marginTop: 16,
-            marginInline: -16,
-            paddingInline: 16,
-            boxSizing: "border-box",
-          }}
-        >
-          {pills.map(({ I, l, on, primary }) => (
-            <button
-              key={l}
-              type="button"
-              onClick={on}
-              disabled={!on}
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 2,
-                minWidth: 0,
-                height: 44,
-                padding: "0 4px",
-                border: "none",
-                borderRadius: 12,
-                background: primary ? "#007AFF" : "rgba(120, 120, 128, 0.12)",
-                color: primary ? "#FFFFFF" : "#007AFF",
-                fontSize: 12,
-                fontWeight: 600,
-                lineHeight: 1.1,
-                opacity: on ? 1 : 0.4,
-                cursor: on ? "pointer" : "default",
-                WebkitTapHighlightColor: "transparent",
-              }}
-            >
-              <I size={16} strokeWidth={2.3} aria-hidden style={{ flex: "none" }} />
-              <span
-                style={{
-                  maxWidth: "100%",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {l}
-              </span>
-            </button>
-          ))}
-        </div>
-
         {team.length > 0 ? (
           <div
             style={{ display: "flex", alignItems: "center", marginTop: 16 }}
@@ -359,6 +306,19 @@ export function ChantierFiche({
       </div>
 
       <div style={{ background: "#F2F2F7", padding: "20px 0 140px" }}>
+        <div style={groupStyle}>
+          {actions.map(({ I, l, tint, on }, i) => (
+            <ActionRow
+              key={l}
+              icon={<I size={17} strokeWidth={2.3} color="#FFFFFF" aria-hidden />}
+              label={l}
+              tint={tint}
+              onClick={on}
+              last={i === actions.length - 1}
+            />
+          ))}
+        </div>
+
         <p style={groupLabel}>Détails</p>
         <div style={groupStyle}>
           <Row label="Client" value={c.client} />
@@ -422,6 +382,101 @@ export function ChantierFiche({
         </div>
       </div>
     </div>
+  );
+}
+
+const ACTION_ICON_PX = 29;
+const ACTION_ROW_INSET_PX = 16;
+const ACTION_ICON_GAP_PX = 12;
+
+function ActionRow({
+  icon,
+  label,
+  tint,
+  onClick,
+  last,
+}: {
+  icon: ReactNode;
+  label: string;
+  tint: string;
+  onClick?: () => void;
+  last: boolean;
+}) {
+  const [pressed, setPressed] = useState(false);
+  const release = () => setPressed(false);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={!onClick}
+      onPointerDown={() => onClick && setPressed(true)}
+      onPointerUp={release}
+      onPointerLeave={release}
+      onPointerCancel={release}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: ACTION_ICON_GAP_PX,
+        width: "100%",
+        minHeight: 44,
+        margin: 0,
+        padding: `0 0 0 ${ACTION_ROW_INSET_PX}px`,
+        border: "none",
+        background: pressed ? "#E5E5EA" : "transparent",
+        textAlign: "left",
+        boxSizing: "border-box",
+        fontFamily: "inherit",
+        opacity: onClick ? 1 : 0.4,
+        cursor: onClick ? "pointer" : "default",
+        WebkitTapHighlightColor: "transparent",
+      }}
+    >
+      <span
+        aria-hidden
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          flex: "none",
+          width: ACTION_ICON_PX,
+          height: ACTION_ICON_PX,
+          borderRadius: 7,
+          background: tint,
+        }}
+      >
+        {icon}
+      </span>
+      <span
+        style={{
+          flex: 1,
+          minWidth: 0,
+          alignSelf: "stretch",
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          minHeight: 44,
+          paddingRight: ACTION_ROW_INSET_PX,
+          borderBottom: last ? "none" : "0.5px solid #C6C6C8",
+          boxSizing: "border-box",
+        }}
+      >
+        <span
+          style={{
+            flex: 1,
+            minWidth: 0,
+            fontSize: 17,
+            lineHeight: 1.3,
+            color: "#000",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {label}
+        </span>
+        <ChevronRight size={18} strokeWidth={2} color="#C7C7CC" aria-hidden />
+      </span>
+    </button>
   );
 }
 
