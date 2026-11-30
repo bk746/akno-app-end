@@ -239,6 +239,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
     setDevisFicheOpen(true);
   };
 
+  /** Même fermeture que `PushPage` `onClose` après le swipe (état `open` → false). */
   const closeDevisFiche = () => {
     setDevisFicheOpen(false);
     setDevisFicheId(null);

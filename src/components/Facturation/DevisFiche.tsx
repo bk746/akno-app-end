@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import {
   ChevronLeft,
   Ellipsis,
@@ -104,8 +112,46 @@ const BACK_BTN: CSSProperties = {
   lineHeight: 1.2,
   cursor: "pointer",
   pointerEvents: "auto",
+  touchAction: "manipulation",
   WebkitTapHighlightColor: "transparent",
 };
+
+/** PushPage transparentHeader : `.push-page-nav` couvre tout l'écran en z-index 100 au-dessus du contenu. */
+function usePushPageFicheLayer(
+  shellRef: import("react").RefObject<HTMLDivElement | null>,
+) {
+  useLayoutEffect(() => {
+    const root = shellRef.current;
+    const page = root?.closest<HTMLElement>(".push-page");
+    const content = root?.closest<HTMLElement>(".push-page-content");
+    const nav = page?.querySelector<HTMLElement>(".push-page-nav");
+    if (!content || !nav) return;
+
+    const prevNavDisplay = nav.style.display;
+    const prevContentZ = content.style.zIndex;
+    const prevContentPos = content.style.position;
+
+    nav.style.display = "none";
+    content.style.position = "relative";
+    content.style.zIndex = "101";
+
+    return () => {
+      nav.style.display = prevNavDisplay;
+      content.style.zIndex = prevContentZ;
+      content.style.position = prevContentPos;
+    };
+  }, []);
+}
+
+function useFicheBack(onClose: () => void) {
+  return useCallback(
+    (e: ReactPointerEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      onClose();
+    },
+    [onClose],
+  );
+}
 
 function TopNav({
   clientName,
@@ -124,6 +170,8 @@ function TopNav({
   onMenuClose: () => void;
   onClose: () => void;
 }) {
+  const handleBack = useFicheBack(onClose);
+
   return (
     <header
       style={{
@@ -142,13 +190,13 @@ function TopNav({
           height: NAV_H,
           padding: "0 8px",
           boxSizing: "border-box",
-          pointerEvents: "none",
         }}
       >
         <button
           type="button"
           aria-label="Retour"
-          onClick={onClose}
+          onPointerUp={handleBack}
+          onClick={handleBack}
           style={BACK_BTN}
         >
           <ChevronLeft size={17} strokeWidth={2} aria-hidden />
@@ -564,10 +612,13 @@ type DevisFicheProps = {
 };
 
 export function DevisFiche({ devisId, onClose }: DevisFicheProps) {
+  const shellRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [apercuOpen, setApercuOpen] = useState(false);
+
+  usePushPageFicheLayer(shellRef);
 
   const devis = getDevisDetail(devisId);
 
@@ -583,20 +634,9 @@ export function DevisFiche({ devisId, onClose }: DevisFicheProps) {
     return () => el.removeEventListener("scroll", update);
   }, [devisId]);
 
-  useEffect(() => {
-    const page = scrollRef.current?.closest<HTMLElement>(".push-page");
-    const nav = page?.querySelector<HTMLElement>(".push-page-nav");
-    if (!nav) return;
-    const prev = nav.style.visibility;
-    nav.style.visibility = "hidden";
-    return () => {
-      nav.style.visibility = prev;
-    };
-  }, []);
-
   if (!devis) {
     return (
-      <div style={SHELL}>
+      <div ref={shellRef} style={SHELL}>
         <EmptyStateNav onClose={onClose} />
         <div style={SCROLL}>
           <p style={{ padding: 24, color: "#8e8e93", textAlign: "center" }}>
@@ -611,7 +651,7 @@ export function DevisFiche({ devisId, onClose }: DevisFicheProps) {
   const statusLabel = DEVIS_STATUS_LABEL[devis.status];
 
   return (
-    <div style={SHELL}>
+    <div ref={shellRef} style={SHELL}>
       <TopNav
         clientName={devis.clientName}
         scrollProgress={scrollProgress}
@@ -808,6 +848,8 @@ function DevisQuickActions({
 }
 
 function EmptyStateNav({ onClose }: { onClose: () => void }) {
+  const handleBack = useFicheBack(onClose);
+
   return (
     <header
       style={{
@@ -825,13 +867,13 @@ function EmptyStateNav({ onClose }: { onClose: () => void }) {
           alignItems: "center",
           height: NAV_H,
           padding: "0 8px",
-          pointerEvents: "none",
         }}
       >
         <button
           type="button"
           aria-label="Retour"
-          onClick={onClose}
+          onPointerUp={handleBack}
+          onClick={handleBack}
           style={BACK_BTN}
         >
           <ChevronLeft size={17} strokeWidth={2} aria-hidden />
