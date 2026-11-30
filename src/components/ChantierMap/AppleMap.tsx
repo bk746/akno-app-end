@@ -387,7 +387,7 @@ function setView(
 }
 
 const VIGNETTE =
-  "linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0) 180px), linear-gradient(0deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 260px)";
+  "linear-gradient(180deg, rgba(0,0,0,0.225) 0%, rgba(0,0,0,0) 180px), linear-gradient(0deg, rgba(0,0,0,0.175) 0%, rgba(0,0,0,0) 260px)";
 
 const FLY_SPAN_NEAR = 0.006;
 const TILE_WARM_DWELL_MS = 400;
