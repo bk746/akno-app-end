@@ -10,6 +10,12 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
+import { ModalSheet } from "../ModalSheet/ModalSheet";
+import {
+  NewChantier,
+  type NewChantierDraft,
+} from "../NewChantier/NewChantier";
 import {
   Camera,
   ChevronRight,
@@ -46,6 +52,135 @@ function formatRange(start: string, end: string) {
       year: "numeric",
     });
   return `${fmt(start)} → ${fmt(end)}`;
+}
+
+function geocodeAddress(
+  address: string,
+): Promise<{ lat: number; lng: number } | null> {
+  return new Promise((resolve) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const mk = (window as any).mapkit;
+    if (!mk?.Geocoder) {
+      resolve(null);
+      return;
+    }
+    const timer = window.setTimeout(() => resolve(null), 6000);
+    try {
+      new mk.Geocoder({ language: "fr-FR" }).lookup(
+        address,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (error: unknown, data: any) => {
+          window.clearTimeout(timer);
+          const coord = data?.results?.[0]?.coordinate;
+          resolve(
+            error || !coord
+              ? null
+              : { lat: coord.latitude, lng: coord.longitude },
+          );
+        },
+      );
+    } catch {
+      window.clearTimeout(timer);
+      resolve(null);
+    }
+  });
+}
+
+function DeleteActionSheet({
+  title,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setShown(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  const groupBase: CSSProperties = {
+    borderRadius: 14,
+    background: "rgba(255, 255, 255, 0.96)",
+    overflow: "hidden",
+  };
+  const actionBtn: CSSProperties = {
+    display: "block",
+    width: "100%",
+    height: 57,
+    margin: 0,
+    padding: 0,
+    border: "none",
+    background: "transparent",
+    fontFamily: "inherit",
+    fontSize: 20,
+    cursor: "pointer",
+    WebkitTapHighlightColor: "transparent",
+  };
+  return createPortal(
+    <div
+      role="presentation"
+      onClick={onCancel}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 10000,
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "flex-end",
+        padding: "0 8px calc(8px + env(safe-area-inset-bottom, 0px))",
+        background: shown ? "rgba(0, 0, 0, 0.3)" : "rgba(0, 0, 0, 0)",
+        transition: "background 0.25s ease",
+      }}
+    >
+      <div
+        role="alertdialog"
+        aria-label="Supprimer le chantier"
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+          transform: shown ? "translateY(0)" : "translateY(110%)",
+          transition: "transform 0.32s cubic-bezier(0.32, 0.72, 0, 1)",
+        }}
+      >
+        <div style={groupBase}>
+          <p
+            style={{
+              margin: 0,
+              padding: "14px 16px",
+              textAlign: "center",
+              fontSize: 13,
+              lineHeight: 1.3,
+              color: "#8E8E93",
+              borderBottom: "0.5px solid rgba(60, 60, 67, 0.2)",
+            }}
+          >
+            Supprimer « {title} » ? Cette action est irréversible.
+          </p>
+          <button
+            type="button"
+            onClick={onConfirm}
+            style={{ ...actionBtn, color: "#FF3B30" }}
+          >
+            Supprimer
+          </button>
+        </div>
+        <div style={groupBase}>
+          <button
+            type="button"
+            onClick={onCancel}
+            style={{ ...actionBtn, color: "#007AFF", fontWeight: 600 }}
+          >
+            Annuler
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
 }
 
 function openMaps(address: string) {
@@ -133,8 +268,16 @@ export function ChantierFiche({
   onClose,
 }: ChantierFicheProps) {
   const { members } = useTeam();
-  const { chantiers, addPhotos, extendChantier, markChantierDone } =
-    useChantiers();
+  const {
+    chantiers,
+    addPhotos,
+    extendChantier,
+    markChantierDone,
+    updateChantier,
+    deleteChantier,
+  } = useChantiers();
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const c = chantiers.find((x) => x.id === chantierProp.id) ?? chantierProp;
   const photos = c.photos;
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -184,6 +327,25 @@ export function ChantierFiche({
     },
     [addPhotos, c.id, showStorageFull],
   );
+
+  const handleEditSave = useCallback(
+    async (draft: NewChantierDraft) => {
+      let coords = { lat: c.lat, lng: c.lng };
+      if (draft.adresse !== (c.adresse || c.address)) {
+        const found = await geocodeAddress(draft.adresse);
+        if (found) coords = found;
+      }
+      updateChantier(c.id, { ...draft, ...coords });
+      setEditOpen(false);
+    },
+    [c.adresse, c.address, c.id, c.lat, c.lng, updateChantier],
+  );
+
+  const handleDelete = useCallback(() => {
+    setDeleteOpen(false);
+    onClose();
+    deleteChantier(c.id);
+  }, [c.id, deleteChantier, onClose]);
 
   const color = CHANTIER_STATUS_COLOR[c.status];
   const addr = c.address.trim();
@@ -248,6 +410,21 @@ export function ChantierFiche({
           >
             {c.title}
           </h2>
+          <button
+            type="button"
+            style={{
+              ...roundBtn,
+              width: "auto",
+              padding: "0 12px",
+              borderRadius: 16,
+              fontFamily: "inherit",
+              fontSize: 15,
+              fontWeight: 600,
+            }}
+            onClick={() => setEditOpen(true)}
+          >
+            Modifier
+          </button>
           <button
             type="button"
             style={roundBtn}
@@ -552,7 +729,49 @@ export function ChantierFiche({
         >
           Les photos du chantier se joignent au devis et aux factures.
         </p>
+        <button
+          type="button"
+          onClick={() => setDeleteOpen(true)}
+          style={{
+            display: "block",
+            margin: "32px auto 0",
+            padding: "8px 12px",
+            border: "none",
+            background: "transparent",
+            color: "#FF3B30",
+            fontFamily: "inherit",
+            fontSize: 17,
+            cursor: "pointer",
+            WebkitTapHighlightColor: "transparent",
+          }}
+        >
+          Supprimer le chantier
+        </button>
       </div>
+      <ModalSheet
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        title=""
+        headerBackground="#F2F2F7"
+      >
+        {editOpen ? (
+          <NewChantier
+            onClose={() => setEditOpen(false)}
+            onSave={handleEditSave}
+            initial={c}
+            heading="Modifier le chantier"
+            submitLabel="Enregistrer"
+            savingLabel="Enregistrement…"
+          />
+        ) : null}
+      </ModalSheet>
+      {deleteOpen ? (
+        <DeleteActionSheet
+          title={c.title}
+          onConfirm={handleDelete}
+          onCancel={() => setDeleteOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

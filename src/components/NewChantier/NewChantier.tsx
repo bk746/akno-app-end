@@ -9,6 +9,7 @@ import type {
   ChantierStatusInput,
   NewChantierInput,
 } from "../../store/chantiers";
+import type { Chantier } from "../../store/chantiers";
 import "../NewNote/NewNote.css";
 
 const STATUS_OPTIONS: ChantierStatusInput[] = [
@@ -24,6 +25,11 @@ export type NewChantierProps = {
   onClose: () => void;
   /** Enregistre le chantier (géocodage compris). Le parent ferme le formulaire. */
   onSave: (draft: NewChantierDraft) => Promise<void>;
+  /** Mode édition : champs préremplis. */
+  initial?: Chantier;
+  heading?: string;
+  submitLabel?: string;
+  savingLabel?: string;
 };
 
 function isoToday(offsetDays = 0) {
@@ -59,21 +65,33 @@ const inlineInput: CSSProperties = {
   textAlign: "right",
 };
 
-export function NewChantier({ onSave }: NewChantierProps) {
+export function NewChantier({
+  onSave,
+  initial,
+  heading = "Nouveau chantier",
+  submitLabel = "Ajouter",
+  savingLabel = "Ajout…",
+}: NewChantierProps) {
   const { members } = useTeam();
   const titleRef = useRef<HTMLInputElement>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const mountedRef = useRef(true);
 
-  const [title, setTitle] = useState("");
-  const [client, setClient] = useState("");
-  const [address, setAddress] = useState("");
-  const [phone, setPhone] = useState("");
-  const [startDate, setStartDate] = useState(() => isoToday());
-  const [endDate, setEndDate] = useState(() => isoToday(30));
-  const [status, setStatus] = useState<ChantierStatusInput>("À venir");
-  const [teamIds, setTeamIds] = useState<string[]>([]);
-  const [notes, setNotes] = useState("");
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [client, setClient] = useState(initial?.client ?? "");
+  const [address, setAddress] = useState(initial?.adresse ?? "");
+  const [phone, setPhone] = useState(initial?.phone ?? "");
+  const [startDate, setStartDate] = useState(
+    () => initial?.startDate ?? isoToday(),
+  );
+  const [endDate, setEndDate] = useState(
+    () => initial?.endDate ?? isoToday(30),
+  );
+  const [status, setStatus] = useState<ChantierStatusInput>(
+    initial?.status ?? "À venir",
+  );
+  const [teamIds, setTeamIds] = useState<string[]>(initial?.equipe ?? []);
+  const [notes, setNotes] = useState(initial?.notes ?? "");
   const [saving, setSaving] = useState(false);
 
   const canSave =
@@ -132,7 +150,7 @@ export function NewChantier({ onSave }: NewChantierProps) {
 
   return (
     <div className="new-note">
-      <h1 className="new-note__title">Nouveau chantier</h1>
+      <h1 className="new-note__title">{heading}</h1>
 
       <div className="new-note__scroll">
         <div className="new-note__card">
@@ -317,7 +335,7 @@ export function NewChantier({ onSave }: NewChantierProps) {
           disabled={!canSave}
           onClick={() => void handleSave()}
         >
-          {saving ? "Ajout…" : "Ajouter"}
+          {saving ? savingLabel : submitLabel}
         </button>
       </div>
     </div>

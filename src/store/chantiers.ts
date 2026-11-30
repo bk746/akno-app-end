@@ -329,9 +329,15 @@ type ChantiersContextValue = {
     chantierId: string,
     change: { days: number } | { endDate: string },
   ) => void;
+  /** Met à jour les champs éditables d'un chantier. */
+  updateChantier: (chantierId: string, patch: ChantierEditPatch) => void;
+  /** Supprime définitivement le chantier. */
+  deleteChantier: (chantierId: string) => void;
   /** Passe le chantier en Terminé (100 %). */
   markChantierDone: (chantierId: string) => void;
 };
+
+export type ChantierEditPatch = Omit<NewChantierInput, never>;
 
 const ChantiersContext = createContext<ChantiersContextValue | null>(null);
 
@@ -461,6 +467,27 @@ function useChantiersState(): ChantiersContextValue {
     [],
   );
 
+  const updateChantier = useCallback(
+    (chantierId: string, patch: ChantierEditPatch) => {
+      setChantiers((prev) =>
+        prev.map((c) =>
+          c.id === chantierId
+            ? withCompatFields({
+                ...c,
+                ...patch,
+                status: patch.status as ChantierStatus,
+              })
+            : c,
+        ),
+      );
+    },
+    [],
+  );
+
+  const deleteChantier = useCallback((chantierId: string) => {
+    setChantiers((prev) => prev.filter((c) => c.id !== chantierId));
+  }, []);
+
   const markChantierDone = useCallback((chantierId: string) => {
     setChantiers((prev) =>
       prev.map((c) =>
@@ -483,7 +510,15 @@ function useChantiersState(): ChantiersContextValue {
     );
   }, []);
 
-  return { chantiers, addPhotos, addChantier, extendChantier, markChantierDone };
+  return {
+    chantiers,
+    addPhotos,
+    addChantier,
+    extendChantier,
+    markChantierDone,
+    updateChantier,
+    deleteChantier,
+  };
 }
 
 export function ChantiersProvider({ children }: { children: ReactNode }) {
