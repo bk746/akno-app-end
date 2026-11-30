@@ -146,12 +146,5 @@ export function FacturesList({ onOpenFacture }: FacturesListProps) {
     return out;
   }, []);
 
-  return (
-    <DocList
-      rootClassName="facturation-factures-list"
-      alignEmptySheetTitle
-      sections={sections}
-      onOpenItem={onOpenFacture}
-    />
-  );
+  return <DocList sections={sections} onOpenItem={onOpenFacture} />;
 }

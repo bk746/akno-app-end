@@ -25,14 +25,16 @@ export type DocListSection = {
 };
 
 export type DocListProps = {
-  rootClassName: string;
-  /** Masque le libellé feuille pour aligner avec l’onglet Devis (titre AppleSheet vide). */
-  alignEmptySheetTitle?: boolean;
   sections: DocListSection[];
   onOpenItem: (id: string) => void;
 };
 
+/** Espacement au-dessus du 1er titre de section (ex-marginTop/paddingTop du premier h3). */
+const LIST_TOP_PAD = 24;
+
 const LIST_ROOT: CSSProperties = {
+  margin: 0,
+  paddingTop: LIST_TOP_PAD,
   paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 120px)",
   background: "#fff",
   overflow: "visible",
@@ -71,8 +73,7 @@ const SECTION_TITLE: CSSProperties = {
 
 const SECTION_TITLE_FIRST: CSSProperties = {
   ...SECTION_TITLE,
-  marginTop: 20,
-  paddingTop: 4,
+  marginTop: 0,
 };
 
 const SECTION_TITLE_NEXT: CSSProperties = {
@@ -188,21 +189,6 @@ const DATE: CSSProperties = {
   fontWeight: 400,
   lineHeight: 1.2,
 };
-
-/** Même hauteur qu’un `.recall-title` vide (onglet Devis) : padding seul, sans ligne « Factures ». */
-const SHEET_TITLE_ALIGN_CSS = `
-.facturation-page-root:has(.facturation-factures-list) .recall-title {
-  margin: 0;
-  padding: 16px 20px 8px;
-  font-size: 0;
-  line-height: 0;
-  font-weight: 700;
-  color: transparent;
-  overflow: hidden;
-  white-space: nowrap;
-  box-sizing: border-box;
-}
-`;
 
 function DocListRow({
   item,
@@ -320,8 +306,6 @@ function DocListSectionBlock({
 }
 
 export function DocList({
-  rootClassName,
-  alignEmptySheetTitle,
   sections,
   onOpenItem,
 }: DocListProps) {
@@ -350,13 +334,8 @@ export function DocList({
   }, []);
 
   return (
-    <div
-      ref={rootRef}
-      className={`doc-list-root ${rootClassName}`}
-      style={LIST_ROOT}
-    >
+    <div ref={rootRef} className="doc-list-root facturation-doc-list" style={LIST_ROOT}>
       <style>{DOC_LIST_SHEET_SCROLL_CSS}</style>
-      {alignEmptySheetTitle ? <style>{SHEET_TITLE_ALIGN_CSS}</style> : null}
       {visible.map((section, index) => (
         <DocListSectionBlock
           key={section.title}

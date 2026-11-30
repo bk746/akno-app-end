@@ -47,6 +47,11 @@ const FACTURATION_PAGE_CSS = `
   min-height: 0;
 }
 
+.facturation-sheet-list {
+  margin: 0;
+  padding: 0;
+}
+
 .facturation-page-root .sheet-content {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -226,7 +231,8 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [factureFicheOpen, setFactureFicheOpen] = useState(false);
   const [factureFicheId, setFactureFicheId] = useState<string | null>(null);
   const { value, caption } = DEMO_METRICS[segment];
-  const sheetTitle = segment === 0 ? "" : SHEET_TITLES[segment];
+  /** Devis et Factures : pas de titre feuille (alignement liste identique). Relances seulement. */
+  const sheetTitle = segment <= 1 ? "" : SHEET_TITLES[segment];
 
   const openDevisFiche = (id: string) => {
     setDevisFicheId(id);
@@ -255,10 +261,14 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         <FacturationBotHeader value={value} caption={caption} />
         <SegmentedSwipe active={segment} onChange={setSegment} />
         <AppleSheet title={sheetTitle} headerRef={headerRef}>
-          {segment === 0 ? (
-            <DevisList onOpenDevis={openDevisFiche} />
-          ) : segment === 1 ? (
-            <FacturesList onOpenFacture={openFactureFiche} />
+          {segment <= 1 ? (
+            <div className="facturation-sheet-list">
+              {segment === 0 ? (
+                <DevisList onOpenDevis={openDevisFiche} />
+              ) : (
+                <FacturesList onOpenFacture={openFactureFiche} />
+              )}
+            </div>
           ) : (
             <FacturationSheetEmpty segment={segment} />
           )}

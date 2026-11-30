@@ -63,11 +63,5 @@ export function DevisList({ onOpenDevis }: DevisListProps) {
     return out;
   }, []);
 
-  return (
-    <DocList
-      rootClassName="facturation-devis-list"
-      sections={sections}
-      onOpenItem={onOpenDevis}
-    />
-  );
+  return <DocList sections={sections} onOpenItem={onOpenDevis} />;
 }
