@@ -17,6 +17,7 @@ import {
 const BG = "#f2f2f7";
 const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
 const NAV_H = 44;
+const NAV_Z = 200;
 const COLLAPSE_PX = 100;
 const FOOTER_PAD_Y = 12;
 const FOOTER_BTN_H = 50;
@@ -55,6 +56,8 @@ const SCROLL: CSSProperties = {
   paddingTop: `calc(${NAV_TOP} + ${NAV_H}px + 8px)`,
   paddingBottom: SCROLL_PAD_BOTTOM,
   boxSizing: "border-box",
+  position: "relative",
+  zIndex: 0,
 };
 
 const VALUE_GRAY = "rgba(60, 60, 67, 0.6)";
@@ -81,9 +84,26 @@ function logAction(action: string, facture: FactureDetail) {
   console.log(`[FactureFiche] ${action}`, facture.number);
 }
 
-function goBackPushPage() {
-  document.querySelector<HTMLButtonElement>(".push-page-back")?.click();
-}
+const BACK_BTN: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "flex-start",
+  gap: 1,
+  boxSizing: "border-box",
+  minWidth: 44,
+  minHeight: 44,
+  margin: 0,
+  padding: "0 8px 0 4px",
+  border: "none",
+  background: "transparent",
+  color: "#007aff",
+  fontSize: 17,
+  fontWeight: 400,
+  lineHeight: 1.2,
+  cursor: "pointer",
+  pointerEvents: "auto",
+  WebkitTapHighlightColor: "transparent",
+};
 
 function statusDotColor(facture: FactureDetail): string {
   return FACTURE_STATUS_COLOR[facture.status];
@@ -96,6 +116,7 @@ function TopNav({
   menuOpen,
   onMenuToggle,
   onMenuClose,
+  onClose,
 }: {
   clientName: string;
   scrollProgress: number;
@@ -103,6 +124,7 @@ function TopNav({
   menuOpen: boolean;
   onMenuToggle: () => void;
   onMenuClose: () => void;
+  onClose: () => void;
 }) {
   return (
     <header
@@ -110,7 +132,7 @@ function TopNav({
         position: "absolute",
         insetInline: 0,
         top: 0,
-        zIndex: 120,
+        zIndex: NAV_Z,
         paddingTop: NAV_TOP,
         pointerEvents: "none",
       }}
@@ -122,27 +144,14 @@ function TopNav({
           height: NAV_H,
           padding: "0 8px",
           boxSizing: "border-box",
+          pointerEvents: "none",
         }}
       >
         <button
           type="button"
-          onClick={goBackPushPage}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 1,
-            margin: 0,
-            padding: "0 8px 0 4px",
-            border: "none",
-            background: "transparent",
-            color: "#007aff",
-            fontSize: 17,
-            fontWeight: 400,
-            lineHeight: 1.2,
-            cursor: "pointer",
-            pointerEvents: "auto",
-            WebkitTapHighlightColor: "transparent",
-          }}
+          aria-label="Retour"
+          onClick={onClose}
+          style={BACK_BTN}
         >
           <ChevronLeft size={17} strokeWidth={2} aria-hidden />
           Factures
@@ -544,9 +553,10 @@ function FixedPrimaryAction({ facture }: { facture: FactureDetail }) {
 
 type FactureFicheProps = {
   factureId: string;
+  onClose: () => void;
 };
 
-export function FactureFiche({ factureId }: FactureFicheProps) {
+export function FactureFiche({ factureId, onClose }: FactureFicheProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -566,7 +576,8 @@ export function FactureFiche({ factureId }: FactureFicheProps) {
   }, [factureId]);
 
   useEffect(() => {
-    const nav = document.querySelector<HTMLElement>(".push-page-nav");
+    const page = scrollRef.current?.closest<HTMLElement>(".push-page");
+    const nav = page?.querySelector<HTMLElement>(".push-page-nav");
     if (!nav) return;
     const prev = nav.style.visibility;
     nav.style.visibility = "hidden";
@@ -578,7 +589,7 @@ export function FactureFiche({ factureId }: FactureFicheProps) {
   if (!facture) {
     return (
       <div style={SHELL}>
-        <EmptyStateNav />
+        <EmptyStateNav onClose={onClose} />
         <div style={SCROLL}>
           <p style={{ padding: 24, color: "#8e8e93", textAlign: "center" }}>
             Facture introuvable
@@ -605,6 +616,7 @@ export function FactureFiche({ factureId }: FactureFicheProps) {
         menuOpen={menuOpen}
         onMenuToggle={() => setMenuOpen((v) => !v)}
         onMenuClose={() => setMenuOpen(false)}
+        onClose={onClose}
       />
 
       <div ref={scrollRef} style={SCROLL}>
@@ -781,14 +793,14 @@ export function FactureFiche({ factureId }: FactureFicheProps) {
   );
 }
 
-function EmptyStateNav() {
+function EmptyStateNav({ onClose }: { onClose: () => void }) {
   return (
     <header
       style={{
         position: "absolute",
         insetInline: 0,
         top: 0,
-        zIndex: 120,
+        zIndex: NAV_Z,
         paddingTop: NAV_TOP,
         pointerEvents: "none",
       }}
@@ -799,23 +811,14 @@ function EmptyStateNav() {
           alignItems: "center",
           height: NAV_H,
           padding: "0 8px",
+          pointerEvents: "none",
         }}
       >
         <button
           type="button"
-          onClick={goBackPushPage}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 1,
-            margin: 0,
-            padding: "0 8px 0 4px",
-            border: "none",
-            background: "transparent",
-            color: "#007aff",
-            fontSize: 17,
-            pointerEvents: "auto",
-          }}
+          aria-label="Retour"
+          onClick={onClose}
+          style={BACK_BTN}
         >
           <ChevronLeft size={17} strokeWidth={2} aria-hidden />
           Factures
