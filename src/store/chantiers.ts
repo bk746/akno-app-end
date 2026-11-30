@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -48,6 +49,14 @@ export type Chantier = {
   phone: string;
   photos: ChantierPhoto[];
   documents: ChantierDocument[];
+  history: ChantierEvent[];
+};
+
+export type ChantierEvent = {
+  id: string;
+  /** ISO 8601 */
+  date: string;
+  text: string;
 };
 
 export type ChantierDocumentStatus = "Signé" | "Payée" | "En attente";
@@ -69,9 +78,71 @@ export type ChantierPhoto = {
 
 type ChantierInput = Omit<
   Chantier,
-  "address" | "employeeIds" | "photos" | "documents"
+  "address" | "employeeIds" | "photos" | "documents" | "history"
 > &
-  Partial<Pick<Chantier, "address" | "employeeIds" | "photos" | "documents">>;
+  Partial<
+    Pick<
+      Chantier,
+      "address" | "employeeIds" | "photos" | "documents" | "history"
+    >
+  >;
+
+const DAY_MS = 86_400_000;
+
+function parseDay(iso: string): number {
+  return new Date(`${iso}T00:00:00`).getTime();
+}
+
+function todayStart(): number {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+type DatedChantier = Pick<Chantier, "startDate" | "endDate" | "status">;
+
+/**
+ * Statut calculé : Terminé reste Terminé ; sinon À venir (avant le début),
+ * En cours (du début à la fin incluse), En retard (fin dépassée).
+ */
+export function getStatus(c: DatedChantier): ChantierStatus {
+  if (c.status === "Terminé") return "Terminé";
+  const start = parseDay(c.startDate);
+  const end = parseDay(c.endDate);
+  const today = todayStart();
+  if (Number.isNaN(start) || Number.isNaN(end)) return c.status;
+  if (today < start) return "À venir";
+  if (today > end) return "En retard" as ChantierStatus;
+  return "En cours";
+}
+
+/** Progression 0–100 : jours écoulés / jours totaux (Terminé = 100). */
+export function getProgress(c: DatedChantier): number {
+  if (c.status === "Terminé") return 100;
+  const start = parseDay(c.startDate);
+  const end = parseDay(c.endDate);
+  if (Number.isNaN(start) || Number.isNaN(end)) return 0;
+  const today = todayStart();
+  if (today <= start) return 0;
+  const total = Math.max(1, Math.round((end - start) / DAY_MS));
+  const elapsed = Math.round((today - start) / DAY_MS);
+  return Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
+}
+
+function toIsoDay(ms: number): string {
+  const d = new Date(ms);
+  d.setHours(12, 0, 0, 0);
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+function formatShortDay(iso: string): string {
+  return new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "short",
+  });
+}
 
 /** Documents de démo par chantier — retirer avec DEMO_CHANTIERS. */
 const DEMO_DOCUMENTS: Record<string, ChantierDocument[]> = {
@@ -172,6 +243,7 @@ function withCompatFields(raw: ChantierInput): Chantier {
     address: adresse,
     employeeIds: [...equipe],
     photos: normalizePhotos(raw.photos),
+    history: Array.isArray(raw.history) ? raw.history : [],
     documents: Array.isArray(raw.documents)
       ? raw.documents
       : (DEMO_DOCUMENTS[raw.id] ?? []),
@@ -248,6 +320,13 @@ type ChantiersContextValue = {
   chantiers: Chantier[];
   addPhotos: (chantierId: string, dataUrls: string[]) => AddPhotosResult;
   addChantier: (input: NewChantierInput) => Chantier;
+  /** Décale la date de fin (+N jours ou nouvelle date) et journalise. */
+  extendChantier: (
+    chantierId: string,
+    change: { days: number } | { endDate: string },
+  ) => void;
+  /** Passe le chantier en Terminé (100 %). */
+  markChantierDone: (chantierId: string) => void;
 };
 
 const ChantiersContext = createContext<ChantiersContextValue | null>(null);
@@ -285,11 +364,24 @@ function writeStorage(items: Chantier[]): boolean {
 }
 
 function useChantiersState(): ChantiersContextValue {
-  const [chantiers, setChantiers] = useState<Chantier[]>(() => readStorage());
+  const [rawChantiers, setChantiers] = useState<Chantier[]>(() =>
+    readStorage(),
+  );
 
   useEffect(() => {
-    writeStorage(chantiers);
-  }, [chantiers]);
+    writeStorage(rawChantiers);
+  }, [rawChantiers]);
+
+  // Statut et progression toujours dérivés des dates (jamais saisis).
+  const chantiers = useMemo(
+    () =>
+      rawChantiers.map((c) => ({
+        ...c,
+        status: getStatus(c),
+        progress: getProgress(c),
+      })),
+    [rawChantiers],
+  );
 
   const addPhotos = useCallback(
     (chantierId: string, dataUrls: string[]): AddPhotosResult => {
@@ -332,7 +424,62 @@ function useChantiersState(): ChantiersContextValue {
     return created;
   }, []);
 
-  return { chantiers, addPhotos, addChantier };
+  const extendChantier = useCallback(
+    (chantierId: string, change: { days: number } | { endDate: string }) => {
+      setChantiers((prev) =>
+        prev.map((c) => {
+          if (c.id !== chantierId) return c;
+          const oldEnd = parseDay(c.endDate);
+          const newEnd =
+            "days" in change
+              ? toIsoDay(oldEnd + change.days * DAY_MS + DAY_MS / 2)
+              : change.endDate;
+          if (!newEnd || newEnd === c.endDate || Number.isNaN(parseDay(newEnd))) {
+            return c;
+          }
+          const diff = Math.round((parseDay(newEnd) - oldEnd) / DAY_MS);
+          const label = formatShortDay(newEnd);
+          const text =
+            diff > 0
+              ? `+${diff} jour${diff > 1 ? "s" : ""}, fin le ${label}`
+              : `${diff} jour${diff < -1 ? "s" : ""}, fin le ${label}`;
+          return {
+            ...c,
+            endDate: newEnd,
+            history: [
+              ...c.history,
+              { id: newPhotoId(), date: new Date().toISOString(), text },
+            ],
+          };
+        }),
+      );
+    },
+    [],
+  );
+
+  const markChantierDone = useCallback((chantierId: string) => {
+    setChantiers((prev) =>
+      prev.map((c) =>
+        c.id !== chantierId || c.status === "Terminé"
+          ? c
+          : {
+              ...c,
+              status: "Terminé",
+              progress: 100,
+              history: [
+                ...c.history,
+                {
+                  id: newPhotoId(),
+                  date: new Date().toISOString(),
+                  text: "Marqué terminé",
+                },
+              ],
+            },
+      ),
+    );
+  }, []);
+
+  return { chantiers, addPhotos, addChantier, extendChantier, markChantierDone };
 }
 
 export function ChantiersProvider({ children }: { children: ReactNode }) {

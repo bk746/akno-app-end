@@ -25,6 +25,7 @@ import {
 import {
   CHANTIER_STATUS_COLOR,
   useChantiers,
+  type ChantierEvent,
   type Chantier,
   type ChantierDocument,
   type ChantierDocumentStatus,
@@ -68,11 +69,12 @@ function shareChantier(c: Chantier) {
   navigator.clipboard?.writeText(text).catch(() => {});
 }
 
-const STATUS_BG: Record<Chantier["status"], string> = {
+const STATUS_BG = {
   "En cours": "rgba(255, 149, 0, 0.12)",
   "À venir": "rgba(0, 122, 255, 0.12)",
   Terminé: "rgba(52, 199, 89, 0.12)",
-};
+  "En retard": "rgba(255, 59, 48, 0.12)",
+} as Record<Chantier["status"], string>;
 
 const roundBtn: CSSProperties = {
   display: "flex",
@@ -85,6 +87,21 @@ const roundBtn: CSSProperties = {
   borderRadius: "50%",
   background: "#FFFFFF",
   color: "#007AFF",
+  cursor: "pointer",
+  WebkitTapHighlightColor: "transparent",
+};
+
+const pillBtn: CSSProperties = {
+  height: 34,
+  margin: 0,
+  padding: "0 14px",
+  border: "none",
+  borderRadius: 17,
+  background: "#FFFFFF",
+  color: "#007AFF",
+  fontFamily: "inherit",
+  fontSize: 15,
+  fontWeight: 600,
   cursor: "pointer",
   WebkitTapHighlightColor: "transparent",
 };
@@ -111,14 +128,17 @@ export type ChantierFicheProps = {
 };
 
 export function ChantierFiche({
-  chantier: c,
+  chantier: chantierProp,
   onOpenEmployee,
   onClose,
 }: ChantierFicheProps) {
   const { members } = useTeam();
-  const { chantiers, addPhotos } = useChantiers();
-  const liveChantier = chantiers.find((x) => x.id === c.id) ?? c;
-  const photos = liveChantier.photos;
+  const { chantiers, addPhotos, extendChantier, markChantierDone } =
+    useChantiers();
+  const c = chantiers.find((x) => x.id === chantierProp.id) ?? chantierProp;
+  const photos = c.photos;
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [customEnd, setCustomEnd] = useState("");
 
   const photoInputRef = useRef<HTMLInputElement>(null);
   const photosSectionRef = useRef<HTMLElement>(null);
@@ -317,6 +337,96 @@ export function ChantierFiche({
           </span>
         </div>
 
+        {c.status !== "Terminé" ? (
+          <div style={{ marginTop: 12 }}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                style={pillBtn}
+                aria-expanded={pickerOpen}
+                onClick={() => setPickerOpen((v) => !v)}
+              >
+                Ajouter des jours
+              </button>
+              <button
+                type="button"
+                style={pillBtn}
+                onClick={() => {
+                  markChantierDone(c.id);
+                  setPickerOpen(false);
+                }}
+              >
+                Marquer terminé
+              </button>
+            </div>
+            {pickerOpen ? (
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: 12,
+                  borderRadius: 12,
+                  background: "#FFFFFF",
+                }}
+              >
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {[1, 2, 5, 10].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      style={{ ...pillBtn, background: "#F2F2F7" }}
+                      onClick={() => {
+                        extendChantier(c.id, { days: n });
+                        setPickerOpen(false);
+                      }}
+                    >
+                      +{n} j
+                    </button>
+                  ))}
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    marginTop: 10,
+                  }}
+                >
+                  <input
+                    type="date"
+                    value={customEnd}
+                    min={c.startDate}
+                    onChange={(e) => setCustomEnd(e.target.value)}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      height: 34,
+                      border: "none",
+                      borderRadius: 8,
+                      background: "#F2F2F7",
+                      padding: "0 8px",
+                      fontFamily: "inherit",
+                      fontSize: 16,
+                      color: "#007AFF",
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={!customEnd}
+                    style={{ ...pillBtn, opacity: customEnd ? 1 : 0.4 }}
+                    onClick={() => {
+                      extendChantier(c.id, { endDate: customEnd });
+                      setCustomEnd("");
+                      setPickerOpen(false);
+                    }}
+                  >
+                    Valider
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
         <div
           style={{
             display: "grid",
@@ -401,7 +511,22 @@ export function ChantierFiche({
 
         <p style={groupLabel}>Historique</p>
         <div style={groupStyle}>
-          <Row value="Aucun historique pour l'instant." muted />
+          {c.history.length === 0 ? (
+            <Row value="Aucun historique pour l'instant." muted />
+          ) : (
+            [...c.history]
+              .reverse()
+              .map((e: ChantierEvent) => (
+                <Row
+                  key={e.id}
+                  value={e.text}
+                  label={new Date(e.date).toLocaleDateString("fr-FR", {
+                    day: "numeric",
+                    month: "short",
+                  })}
+                />
+              ))
+          )}
         </div>
       </div>
 
