@@ -19,6 +19,7 @@ import ChMap, {
 } from "../components/ChantierMap/ChMap";
 import AppleMap, {
   bootstrapMapkitEarly,
+  hasSavedMapRegion,
   type AppleMapApi,
   type ChantierMapAnchors,
   type UserLocateResult,
@@ -210,6 +211,8 @@ export const ChantierTopBar = forwardRef<HTMLElement>(
 
 type ChantierPageProps = {
   headerRef: RefObject<HTMLElement | null>;
+  /** Page montée mais cachée quand un autre onglet est actif. */
+  active?: boolean;
 };
 
 function sortChantiers(chantiers: Chantier[]) {
@@ -527,7 +530,7 @@ function ChantierFloatingCarousel({
   );
 }
 
-function ChantierPageContent({ headerRef }: ChantierPageProps) {
+function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const { chantiers } = useChantiers();
   const {
     open: openFiche,
@@ -547,6 +550,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const [locDenied, setLocDenied] = useState(false);
   const locTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const filterInitRef = useRef(true);
+  const restoredRegionRef = useRef(hasSavedMapRegion());
 
   const visibleChantiers = useMemo(
     () => chantiersForFilter(chantiers, filter),
@@ -585,8 +589,8 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   }, [closeFiche]);
 
   useEffect(() => {
-    if (!ficheChantier) resetTopBar(headerRef.current);
-  }, [ficheChantier, headerRef]);
+    if (active && !ficheChantier) resetTopBar(headerRef.current);
+  }, [active, ficheChantier, headerRef]);
 
   const getMapAnchors = useCallback((): ChantierMapAnchors => {
     if (ficheChantier) {
@@ -665,7 +669,9 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   useEffect(() => {
     if (!filterInitRef.current) return;
     filterInitRef.current = false;
-    if (filter !== "all") fitVisible(visibleChantiers);
+    if (filter !== "all" && !restoredRegionRef.current) {
+      fitVisible(visibleChantiers);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -692,6 +698,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   }, []);
 
   useLayoutEffect(() => {
+    if (!active) return;
     const title = headerRef.current?.querySelector(
       ".top-bar__title",
     ) as HTMLElement | null;
@@ -699,7 +706,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     title.style.transition = "color .25s ease, text-shadow .25s ease";
     title.style.color = "#ffffff";
     title.style.textShadow = "0 1px 4px rgba(0,0,0,.45)";
-  }, [headerRef]);
+  }, [active, headerRef]);
 
   const flyToChantier = useCallback((c: Chantier) => {
     setSelectedId(c.id);
@@ -757,6 +764,12 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
 
   const onCarouselCentered = useCallback(
     (c: Chantier) => {
+      if (restoredRegionRef.current) {
+        // Zone restaurée depuis la session : on garde la vue, sans animation.
+        restoredRegionRef.current = false;
+        setSelectedId(c.id);
+        return;
+      }
       if (!ficheChantier) flyToChantier(c);
     },
     [ficheChantier, flyToChantier],
@@ -806,6 +819,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
             initial={{ lat: 45.8992, lng: 6.1294, zoom: 12 }}
             onSelect={onMapSelect}
             onUnavailable={handleMapkitUnavailable}
+            active={active}
           />
         )}
       </div>
@@ -1011,11 +1025,11 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   );
 }
 
-export function ChantierPage({ headerRef }: ChantierPageProps) {
+export function ChantierPage({ headerRef, active = true }: ChantierPageProps) {
   return (
     <ChantiersProvider>
       <ChantierFicheProvider>
-        <ChantierPageContent headerRef={headerRef} />
+        <ChantierPageContent headerRef={headerRef} active={active} />
       </ChantierFicheProvider>
     </ChantiersProvider>
   );

@@ -389,6 +389,40 @@ function setView(
 const VIGNETTE =
   "linear-gradient(180deg, rgba(0,0,0,0.225) 0%, rgba(0,0,0,0) 180px), linear-gradient(0deg, rgba(0,0,0,0.175) 0%, rgba(0,0,0,0) 260px)";
 
+const REGION_STORAGE_KEY = "akno-chantier-map-region";
+const REGION_SAVE_DEBOUNCE_MS = 200;
+
+type SavedRegion = { lat: number; lng: number; latSpan: number; lngSpan: number };
+
+function readSavedRegion(): SavedRegion | null {
+  try {
+    const raw = sessionStorage.getItem(REGION_STORAGE_KEY);
+    if (!raw) return null;
+    const r = JSON.parse(raw) as Partial<SavedRegion>;
+    const vals = [r.lat, r.lng, r.latSpan, r.lngSpan];
+    if (!vals.every((n) => typeof n === "number" && Number.isFinite(n))) {
+      return null;
+    }
+    if ((r.latSpan as number) <= 0 || (r.lngSpan as number) <= 0) return null;
+    return r as SavedRegion;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedRegion(r: SavedRegion) {
+  try {
+    sessionStorage.setItem(REGION_STORAGE_KEY, JSON.stringify(r));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Une zone a déjà été affichée pendant cette session (restaurée à l'ouverture). */
+export function hasSavedMapRegion(): boolean {
+  return readSavedRegion() != null;
+}
+
 const FLY_SPAN_NEAR = 0.006;
 const FLY_SPAN_MID_BULGE = 1.4;
 /** Span intermédiaire du vol chantier (même ordre de grandeur que le « bulge » en vol). */
@@ -1070,6 +1104,8 @@ type Props = {
   className?: string;
   onUnavailable?: () => void;
   preload?: boolean;
+  /** Onglet visible : la carte reste montée mais cachée quand false. */
+  active?: boolean;
 };
 
 const noopApi: AppleMapApi = {
@@ -1091,6 +1127,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
     className = "",
     onUnavailable,
     preload = false,
+    active = true,
   },
   ref,
 ) {
@@ -1109,6 +1146,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
     map: any;
     select: (e: any) => void;
     moveStart: () => void;
+    regionEnd: () => void;
   } | null>(null);
   const appliedRef = useRef(
     new Map<
@@ -1117,6 +1155,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
     >(),
   );
   const revealCleanupRef = useRef<(() => void) | null>(null);
+  const regionSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [mapDisplayed, setMapDisplayed] = useState(preload);
 
   const run = (fn: (m: any) => void) => {
@@ -1248,6 +1287,9 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         setView(m, initial.lat, initial.lng, initial.zoom, 0, false, vp);
         unlockCameraZoomRange(m, mk);
         applyMapPadding(m);
+        // Dernière zone affichée : restaurée tout de suite, avant les chantiers.
+        const saved = !preload ? readSavedRegion() : null;
+        if (saved) applyMapRegionState(m, mk, saved, false);
       } else {
         if (host.parentElement !== mount) {
           mount.appendChild(host);
@@ -1274,9 +1316,19 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
           m.selectedAnnotation = null;
         };
         const moveStart = () => cb.current.onMoveStart?.();
+        const regionEnd = () => {
+          if (preload) return;
+          if (regionSaveTimerRef.current) clearTimeout(regionSaveTimerRef.current);
+          regionSaveTimerRef.current = setTimeout(() => {
+            regionSaveTimerRef.current = null;
+            const r = readMapRegion(m);
+            if (r) writeSavedRegion(r);
+          }, REGION_SAVE_DEBOUNCE_MS);
+        };
         m.addEventListener("select", select);
         m.addEventListener("region-change-start", moveStart);
-        listenersRef.current = { map: m, select, moveStart };
+        m.addEventListener("region-change-end", regionEnd);
+        listenersRef.current = { map: m, select, moveStart, regionEnd };
       }
 
       const queue = pending.current;
@@ -1318,6 +1370,11 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       if (attached) {
         attached.map.removeEventListener("select", attached.select);
         attached.map.removeEventListener("region-change-start", attached.moveStart);
+        attached.map.removeEventListener("region-change-end", attached.regionEnd);
+        if (regionSaveTimerRef.current) {
+          clearTimeout(regionSaveTimerRef.current);
+          regionSaveTimerRef.current = null;
+        }
         listenersRef.current = null;
       }
       mapListenersAttached.current = false;
@@ -1334,6 +1391,14 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       map.current = sharedMap;
     };
   }, [preload]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Retour sur l'onglet : simple resize, aucune animation ni showItems.
+  useEffect(() => {
+    if (preload || !active) return;
+    run((m) => {
+      if (typeof m.resize === "function") m.resize();
+    });
+  }, [active, preload]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (preload) return;

@@ -20,6 +20,9 @@ export function App() {
   const rootRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<TabId>("reception");
   const appleMapPreloadRef = useRef<HTMLDivElement>(null);
+  // ChantierPage reste montée (cachée) après sa première ouverture : carte déjà chargée au retour.
+  const chantierVisitedRef = useRef(false);
+  if (tab === "chantier") chantierVisitedRef.current = true;
 
   useLayoutEffect(() => {
     setAppleMapPreloadMount(appleMapPreloadRef.current);
@@ -63,11 +66,20 @@ export function App() {
             <AgendaPage headerRef={agendaTopBarRef} />
           </>
         )}
-        {tab === "chantier" && (
-          <>
-            <ChantierTopBar ref={chantierTopBarRef} />
-            <ChantierPage headerRef={chantierTopBarRef} />
-          </>
+        {tab === "chantier" && <ChantierTopBar ref={chantierTopBarRef} />}
+        {chantierVisitedRef.current && (
+          <div
+            style={{
+              visibility: tab === "chantier" ? "visible" : "hidden",
+              pointerEvents: tab === "chantier" ? undefined : "none",
+            }}
+            aria-hidden={tab === "chantier" ? undefined : true}
+          >
+            <ChantierPage
+              headerRef={chantierTopBarRef}
+              active={tab === "chantier"}
+            />
+          </div>
         )}
         {tab === "devis" && <TabPlaceholder title="Devis" />}
       </div>
