@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import {
   CHANTIER_STATUS_COLOR,
+  getStatus,
   useChantiers,
   type ChantierEvent,
   type JournalEntry,
@@ -44,6 +45,12 @@ import {
   useTeam,
   type TeamMember,
 } from "../../store/team";
+
+function progressBarColor(status: ReturnType<typeof getStatus>): string {
+  if (status === "En retard") return "#FF3B30";
+  if (status === "Terminé") return "#34C759";
+  return "#007AFF";
+}
 
 function formatRange(start: string, end: string) {
   const fmt = (iso: string) =>
@@ -351,6 +358,7 @@ export function ChantierFiche({
   }, [c.id, deleteChantier, onClose]);
 
   const color = CHANTIER_STATUS_COLOR[c.status];
+  const barColor = progressBarColor(getStatus(c));
   const addr = c.address.trim();
   const notes = c.notes.trim();
   const rawPhone = c.phone.replace(/\s/g, "");
@@ -499,7 +507,7 @@ export function ChantierFiche({
                 height: "100%",
                 width: `${barPct}%`,
                 borderRadius: 3,
-                background: "#007AFF",
+                background: barColor,
                 transition: "width 0.55s cubic-bezier(0.22, 1, 0.36, 1)",
               }}
             />

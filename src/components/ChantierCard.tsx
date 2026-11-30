@@ -2,11 +2,18 @@ import { Navigation } from "lucide-react";
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import {
   CHANTIER_STATUS_COLOR_EXTENDED,
+  getStatus,
   type Chantier,
 } from "../store/chantiers";
 import { memberInitials, useTeam } from "../store/team";
 
 export const CHANTIER_CARD_MIN_HEIGHT_PX = 140;
+
+function progressBarColor(status: ReturnType<typeof getStatus>): string {
+  if (status === "En retard") return "#FF3B30";
+  if (status === "Terminé") return "#34C759";
+  return "#007AFF";
+}
 
 function formatCardDates(start: string, end: string) {
   const fmt = (iso: string) =>
@@ -45,6 +52,7 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
   const statusColor =
     CHANTIER_STATUS_COLOR_EXTENDED[chantier.status] ??
     CHANTIER_STATUS_COLOR_EXTENDED["En cours"];
+  const barColor = progressBarColor(getStatus(chantier));
 
   const teamMembers = useMemo(
     () =>
@@ -216,7 +224,7 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
               height: "100%",
               width: `${barPct}%`,
               borderRadius: 2,
-              background: "#007AFF",
+              background: barColor,
               transition: "width 0.55s cubic-bezier(0.22, 1, 0.36, 1)",
             }}
           />
