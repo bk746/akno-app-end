@@ -242,7 +242,7 @@ export function ChantierFiche({
                 height: "100%",
                 width: `${barPct}%`,
                 borderRadius: 3,
-                background: color,
+                background: "#007AFF",
                 transition: "width 0.55s cubic-bezier(0.22, 1, 0.36, 1)",
               }}
             />
