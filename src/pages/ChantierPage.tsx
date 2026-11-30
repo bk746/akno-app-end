@@ -42,6 +42,7 @@ import { EmployeeFiche } from "../components/EmployeeFiche/EmployeeFiche";
 import {
   CHANTIER_STATUS_COLOR,
   ChantiersProvider,
+  getStatus,
   useChantiers,
   type Chantier,
 } from "../store/chantiers";
@@ -58,6 +59,17 @@ const CAROUSEL_FADE = { duration: 0.22, ease: "easeOut" } as const;
 const FILTER_STORAGE_KEY = "akno-chantier-filter";
 const FILTER_BAR_TOP =
   "calc(env(safe-area-inset-top, 0px) + 6px + 44px + 8px)";
+
+/** Liste carte / carrousel selon la pastille (Tous = actifs, hors Terminé). */
+function chantiersForFilter(
+  list: Chantier[],
+  filter: ChantierFilterId,
+): Chantier[] {
+  if (filter === "all") {
+    return list.filter((c) => getStatus(c) !== "Terminé");
+  }
+  return list.filter((c) => getStatus(c) === filter);
+}
 
 function readStoredFilter(): ChantierFilterId {
   try {
@@ -491,18 +503,17 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const filterInitRef = useRef(true);
 
   const visibleChantiers = useMemo(
-    () =>
-      filter === "all"
-        ? chantiers
-        : chantiers.filter((c) => (c.status as string) === filter),
+    () => chantiersForFilter(chantiers, filter),
     [chantiers, filter],
   );
 
   const filterCounts = useMemo(() => {
-    const counts = { all: chantiers.length } as Record<ChantierFilterId, number>;
+    const counts = {
+      all: chantiers.filter((c) => getStatus(c) !== "Terminé").length,
+    } as Record<ChantierFilterId, number>;
     for (const id of CHANTIER_FILTER_IDS) {
       if (id !== "all") {
-        counts[id] = chantiers.filter((c) => (c.status as string) === id).length;
+        counts[id] = chantiers.filter((c) => getStatus(c) === id).length;
       }
     }
     return counts;
@@ -600,11 +611,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       }
       setSelectedId(null);
       setCarouselResetKey((k) => k + 1);
-      fitVisible(
-        next === "all"
-          ? chantiers
-          : chantiers.filter((c) => (c.status as string) === next),
-      );
+      fitVisible(chantiersForFilter(chantiers, next));
     },
     [chantiers, fitVisible],
   );
@@ -617,20 +624,21 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   }, []);
 
   useEffect(() => {
-    if (fittedRef.current || chantiers.length === 0 || ficheChantier) return;
+    const toFit = chantiersForFilter(chantiers, filter);
+    if (fittedRef.current || toFit.length === 0 || ficheChantier) return;
     if (!mapkitFailed) {
       fittedRef.current = true;
       return undefined;
     }
     const id = requestAnimationFrame(() => {
       mapRef.current?.fit(
-        chantiers.map((c) => ({ lat: c.lat, lng: c.lng })),
+        toFit.map((c) => ({ lat: c.lat, lng: c.lng })),
         { top: 72, bottom: mapBottomInsetPx() },
       );
       fittedRef.current = true;
     });
     return () => cancelAnimationFrame(id);
-  }, [chantiers, mapkitFailed, ficheChantier]);
+  }, [chantiers, filter, mapkitFailed, ficheChantier]);
 
   const handleMapkitUnavailable = useCallback(() => {
     fittedRef.current = false;
