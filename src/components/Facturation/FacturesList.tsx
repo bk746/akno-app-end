@@ -147,6 +147,76 @@ const SECTION_COLOR: Record<FactureStatus, string> = {
   payee: "#34C759",
 };
 
+const OVERDUE_RED = "#FF3B30";
+
+const FACTURES_LIST_SHEET_CSS = `
+.facturation-page-root:has(.facturation-factures-list) .recall-title {
+  visibility: hidden;
+}
+`;
+
+const MONTH_INDEX: Record<string, number> = {
+  janv: 0,
+  jan: 0,
+  "févr": 1,
+  fev: 1,
+  fév: 1,
+  mars: 2,
+  mar: 2,
+  avr: 3,
+  mai: 4,
+  juin: 5,
+  juil: 6,
+  août: 7,
+  aout: 7,
+  sept: 8,
+  oct: 9,
+  nov: 10,
+  déc: 11,
+  dec: 11,
+};
+
+function parseFrenchShortDate(line: string): Date | null {
+  const m = line
+    .trim()
+    .replace(/\.$/, "")
+    .match(/^(\d{1,2})\s+([a-zàâéèêëîïôùûüç]+)$/i);
+  if (!m) return null;
+  const day = Number.parseInt(m[1]!, 10);
+  const monthKey = m[2]!.toLowerCase().replace(/\./g, "");
+  const month = MONTH_INDEX[monthKey];
+  if (month === undefined) return null;
+  const year = new Date().getFullYear();
+  return new Date(year, month, day);
+}
+
+function overdueDaysFromDueLine(dueLine: string): number {
+  const due = parseFrenchShortDate(dueLine);
+  if (!due) return 0;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  due.setHours(0, 0, 0, 0);
+  const diffMs = today.getTime() - due.getTime();
+  return Math.max(0, Math.round(diffMs / 86_400_000));
+}
+
+function rightColumnForFacture(
+  facture: Facture,
+): { text: string; style: CSSProperties } {
+  if (facture.status === "payee") {
+    const text = facture.dateLine.replace(/^payée le\s+/i, "").trim();
+    return { text, style: DATE };
+  }
+  if (facture.status === "en_retard") {
+    const days = overdueDaysFromDueLine(facture.dateLine);
+    return {
+      text: `+${days} j`,
+      style: { ...DATE, color: OVERDUE_RED },
+    };
+  }
+  return { text: facture.dateLine, style: DATE };
+}
+
 function FactureRow({
   facture,
   onOpen,
@@ -157,6 +227,7 @@ function FactureRow({
   const statusColor = FACTURE_STATUS_COLOR[facture.status];
   const amount = formatFactureAmountTtc(facture.amountTtc);
   const subtitle = `${facture.typeLabel} · ${facture.devisNumber}`;
+  const rightCol = rightColumnForFacture(facture);
   const tapRef = useRef<{
     x: number;
     y: number;
@@ -223,7 +294,7 @@ function FactureRow({
           </span>
           <span style={LINE}>
             <span style={SUBJECT}>{subtitle}</span>
-            <span style={DATE}>{facture.dateLine}</span>
+            <span style={rightCol.style}>{rightCol.text}</span>
           </span>
         </span>
         <span style={SEPARATOR} aria-hidden />
@@ -297,6 +368,7 @@ export function FacturesList({ onOpenFacture }: FacturesListProps) {
 
   return (
     <div className="facturation-factures-list" style={LIST_ROOT}>
+      <style>{FACTURES_LIST_SHEET_CSS}</style>
       {showRetard ? (
         <FacturesSection
           title={`En retard (${enRetard.length})`}
