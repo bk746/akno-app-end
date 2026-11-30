@@ -134,23 +134,22 @@ export function ChantierFiche({
   const actions: {
     I: typeof Navigation;
     l: string;
-    tint: string;
     on?: () => void;
+    primary?: boolean;
   }[] = [
     {
       I: Navigation,
       l: "Itinéraire",
-      tint: "#007AFF",
       on: addr ? () => openMaps(addr) : undefined,
+      primary: true,
     },
     {
       I: Phone,
       l: "Appeler",
-      tint: "#34C759",
       on: rawPhone ? () => callPhone(c.phone) : undefined,
     },
-    { I: Receipt, l: "Devis", tint: "#FF9500", on: noop },
-    { I: Camera, l: "Photos", tint: "#AF52DE", on: noop },
+    { I: Receipt, l: "Devis", on: noop },
+    { I: Camera, l: "Photos", on: noop },
   ];
 
   return (
@@ -267,6 +266,29 @@ export function ChantierFiche({
           </span>
         </div>
 
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(4, 1fr)",
+            gap: 8,
+            width: "calc(100% + 32px)",
+            marginTop: 16,
+            marginInline: -16,
+            paddingInline: 16,
+            boxSizing: "border-box",
+          }}
+        >
+          {actions.map(({ I, l, on, primary }) => (
+            <ActionButton
+              key={l}
+              icon={<I size={20} strokeWidth={2.2} aria-hidden />}
+              label={l}
+              primary={primary}
+              onClick={on}
+            />
+          ))}
+        </div>
+
         {team.length > 0 ? (
           <div
             style={{ display: "flex", alignItems: "center", marginTop: 16 }}
@@ -306,19 +328,6 @@ export function ChantierFiche({
       </div>
 
       <div style={{ background: "#F2F2F7", padding: "20px 0 140px" }}>
-        <div style={groupStyle}>
-          {actions.map(({ I, l, tint, on }, i) => (
-            <ActionRow
-              key={l}
-              icon={<I size={17} strokeWidth={2.3} color="#FFFFFF" aria-hidden />}
-              label={l}
-              tint={tint}
-              onClick={on}
-              last={i === actions.length - 1}
-            />
-          ))}
-        </div>
-
         <p style={groupLabel}>Détails</p>
         <div style={groupStyle}>
           <Row label="Client" value={c.client} />
@@ -385,22 +394,16 @@ export function ChantierFiche({
   );
 }
 
-const ACTION_ICON_PX = 29;
-const ACTION_ROW_INSET_PX = 16;
-const ACTION_ICON_GAP_PX = 12;
-
-function ActionRow({
+function ActionButton({
   icon,
   label,
-  tint,
+  primary,
   onClick,
-  last,
 }: {
   icon: ReactNode;
   label: string;
-  tint: string;
+  primary?: boolean;
   onClick?: () => void;
-  last: boolean;
 }) {
   const [pressed, setPressed] = useState(false);
   const release = () => setPressed(false);
@@ -415,66 +418,44 @@ function ActionRow({
       onPointerCancel={release}
       style={{
         display: "flex",
+        flexDirection: "column",
         alignItems: "center",
-        gap: ACTION_ICON_GAP_PX,
-        width: "100%",
-        minHeight: 44,
+        justifyContent: "center",
+        gap: 4,
+        minWidth: 0,
+        height: 56,
         margin: 0,
-        padding: `0 0 0 ${ACTION_ROW_INSET_PX}px`,
+        padding: "0 4px",
         border: "none",
-        background: pressed ? "#E5E5EA" : "transparent",
-        textAlign: "left",
-        boxSizing: "border-box",
+        borderRadius: 12,
+        background: primary ? "#007AFF" : "#F2F2F7",
+        color: primary ? "#FFFFFF" : "#007AFF",
         fontFamily: "inherit",
-        opacity: onClick ? 1 : 0.4,
+        fontSize: 12,
+        fontWeight: 600,
+        lineHeight: 1.1,
+        opacity: !onClick ? 0.4 : pressed ? 0.7 : 1,
+        transition: "opacity 0.12s ease",
         cursor: onClick ? "pointer" : "default",
         WebkitTapHighlightColor: "transparent",
+        boxSizing: "border-box",
       }}
     >
       <span
         aria-hidden
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          flex: "none",
-          width: ACTION_ICON_PX,
-          height: ACTION_ICON_PX,
-          borderRadius: 7,
-          background: tint,
-        }}
+        style={{ display: "flex", flex: "none", lineHeight: 0 }}
       >
         {icon}
       </span>
       <span
         style={{
-          flex: 1,
-          minWidth: 0,
-          alignSelf: "stretch",
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          minHeight: 44,
-          paddingRight: ACTION_ROW_INSET_PX,
-          borderBottom: last ? "none" : "0.5px solid #C6C6C8",
-          boxSizing: "border-box",
+          maxWidth: "100%",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
         }}
       >
-        <span
-          style={{
-            flex: 1,
-            minWidth: 0,
-            fontSize: 17,
-            lineHeight: 1.3,
-            color: "#000",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {label}
-        </span>
-        <ChevronRight size={18} strokeWidth={2} color="#C7C7CC" aria-hidden />
+        {label}
       </span>
     </button>
   );
