@@ -322,31 +322,69 @@ function haversineMeters(
   return 2 * 6371000 * Math.asin(Math.sqrt(a));
 }
 
+const FALLBACK_TOP_BAR_PX = 100;
+const FALLBACK_CAROUSEL_TOP_FROM_BOTTOM_PX = 230;
+
+function anchorBottomPx(el: HTMLElement | null, fallback: number): number {
+  if (!el) return fallback;
+  const r = el.getBoundingClientRect();
+  if (!Number.isFinite(r.bottom) || r.height <= 0) return fallback;
+  return r.bottom;
+}
+
+function anchorTopPx(el: HTMLElement | null, fallback: number): number {
+  if (!el) return fallback;
+  const r = el.getBoundingClientRect();
+  if (!Number.isFinite(r.top) || r.height <= 0) return fallback;
+  return r.top;
+}
+
 export function computeVisibleMapOffsetY(
   anchors: ChantierMapAnchors,
   spanDeg: number,
   viewportH: number,
 ): number {
   const vh = window.innerHeight;
-  let top = 0;
-  let bottom = vh;
+  const fallbackBottom = Math.max(
+    FALLBACK_TOP_BAR_PX + 80,
+    vh - FALLBACK_CAROUSEL_TOP_FROM_BOTTOM_PX,
+  );
 
-  if (anchors.topBar) {
-    const r = anchors.topBar.getBoundingClientRect();
-    top = Math.max(top, r.bottom);
-  }
+  let top = anchors.topBar
+    ? anchorBottomPx(anchors.topBar, FALLBACK_TOP_BAR_PX)
+    : FALLBACK_TOP_BAR_PX;
+  let bottom: number;
+
   if (anchors.carousel) {
-    const r = anchors.carousel.getBoundingClientRect();
-    bottom = Math.min(bottom, r.top);
-  } else if (anchors.mapAreaBottom != null) {
-    bottom = Math.min(bottom, anchors.mapAreaBottom);
+    bottom = anchorTopPx(anchors.carousel, fallbackBottom);
+  } else if (
+    anchors.mapAreaBottom != null &&
+    Number.isFinite(anchors.mapAreaBottom)
+  ) {
+    bottom = anchors.mapAreaBottom;
+  } else {
+    bottom = fallbackBottom;
+  }
+
+  if (!Number.isFinite(top)) top = FALLBACK_TOP_BAR_PX;
+  if (!Number.isFinite(bottom)) bottom = fallbackBottom;
+  if (bottom <= top) {
+    top = FALLBACK_TOP_BAR_PX;
+    bottom = fallbackBottom;
   }
 
   const visibleMid = (top + bottom) / 2;
   const screenMid = vh / 2;
-  const latPerPx = spanDeg / Math.max(1, viewportH);
-  const pixelShift = visibleMid - screenMid;
-  return pixelShift / latPerPx;
+  const safeVpH = Math.max(viewportH, 320);
+  const safeSpan = Number.isFinite(spanDeg) && spanDeg > 0 ? spanDeg : FLY_SPAN_NEAR;
+  const latPerPx = safeSpan / safeVpH;
+  if (!Number.isFinite(latPerPx) || latPerPx <= 0) return 0;
+
+  const offset = (visibleMid - screenMid) / latPerPx;
+  if (!Number.isFinite(offset)) return 0;
+
+  const maxOffset = safeSpan * 1.5;
+  return Math.max(-maxOffset, Math.min(maxOffset, offset));
 }
 
 function waitFlightMs(ms: number, token: number): Promise<boolean> {
@@ -361,11 +399,35 @@ function regionForChantier(
   lng: number,
   spanDeg: number,
   offsetLatDeg: number,
-) {
+): any | null {
+  const latN = Number(lat);
+  const lngN = Number(lng);
+  const off = Number.isFinite(offsetLatDeg) ? offsetLatDeg : 0;
+  const span = Number.isFinite(spanDeg)
+    ? Math.min(120, Math.max(0.0001, spanDeg))
+    : FLY_SPAN_NEAR;
+  const centerLat = latN + off;
+  if (
+    ![latN, lngN, centerLat, span].every(
+      (n) => typeof n === "number" && Number.isFinite(n),
+    )
+  ) {
+    return null;
+  }
   return new mk.CoordinateRegion(
-    new mk.Coordinate(lat + offsetLatDeg, lng),
-    new mk.CoordinateSpan(spanDeg, spanDeg),
+    new mk.Coordinate(centerLat, lngN),
+    new mk.CoordinateSpan(span, span),
   );
+}
+
+function setRegionIfValid(m: any, mk: any, region: any, animate: boolean) {
+  if (!region) return false;
+  try {
+    m.setRegionAnimated(region, animate);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function unlockCameraZoomRange(m: any, mk: any) {
@@ -397,26 +459,50 @@ function runFlyToChantier(
 
   (async () => {
     if (skipWide) {
-      m.setRegionAnimated(
-        regionForChantier(mk, lat, lng, FLY_SPAN_NEAR, offsetLatDeg),
-        true,
-      );
+      const region = regionForChantier(mk, lat, lng, FLY_SPAN_NEAR, offsetLatDeg);
+      if (!setRegionIfValid(m, mk, region, true)) return;
       if (!(await waitFlightMs(FLY_DUR_DIRECT_MS, token))) return;
     } else {
-      m.setRegionAnimated(
-        regionForChantier(mk, lat, lng, FLY_SPAN_WIDE, 0),
-        true,
-      );
+      const wide = regionForChantier(mk, lat, lng, FLY_SPAN_WIDE, 0);
+      if (!setRegionIfValid(m, mk, wide, true)) return;
       if (!(await waitFlightMs(FLY_DUR_WIDE_MS, token))) return;
 
-      m.setRegionAnimated(
-        regionForChantier(mk, lat, lng, FLY_SPAN_NEAR, offsetLatDeg),
-        true,
-      );
+      const near = regionForChantier(mk, lat, lng, FLY_SPAN_NEAR, offsetLatDeg);
+      if (!setRegionIfValid(m, mk, near, true)) return;
       if (!(await waitFlightMs(FLY_DUR_NEAR_MS, token))) return;
     }
     lastChantierFly = { lat, lng };
   })();
+}
+
+function mapViewportReady(
+  el: HTMLDivElement | null,
+  host: HTMLDivElement | null,
+): { h: number; w: number } | null {
+  const vp = measureMapViewport(el, host);
+  if (vp.w >= 2 && vp.h >= 2) return vp;
+  return null;
+}
+
+function scheduleFlyToChantier(
+  m: any,
+  lat: number,
+  lng: number,
+  offsetLatDeg: number,
+  getEl: () => HTMLDivElement | null,
+  attempt = 0,
+) {
+  const vp = mapViewportReady(getEl(), mapMountEl);
+  if (!vp) {
+    if (attempt < 10) {
+      requestAnimationFrame(() =>
+        scheduleFlyToChantier(m, lat, lng, offsetLatDeg, getEl, attempt + 1),
+      );
+    }
+    return;
+  }
+  if (typeof m.resize === "function") m.resize();
+  runFlyToChantier(m, lat, lng, offsetLatDeg, vp);
 }
 
 function applyAnnotationStyle(
@@ -557,14 +643,29 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
           const vp = measureMapViewport(el.current, mapMountEl);
           return currentZoom(m, vp.w);
         },
-        flyToChantier: (lat, lng, anchors) =>
+        flyToChantier: (lat, lng, anchors) => {
+          const latN = Number(lat);
+          const lngN = Number(lng);
+          if (!Number.isFinite(latN) || !Number.isFinite(lngN)) return;
           run((m) => {
-            const vp = measureMapViewport(el.current, mapMountEl);
+            const elNow = el.current;
+            const vp0 = mapViewportReady(elNow, mapMountEl);
             const offsetLatDeg = anchors
-              ? computeVisibleMapOffsetY(anchors, FLY_SPAN_NEAR, vp.h)
+              ? computeVisibleMapOffsetY(
+                  anchors,
+                  FLY_SPAN_NEAR,
+                  vp0?.h ?? 0,
+                )
               : 0;
-            runFlyToChantier(m, lat, lng, offsetLatDeg, vp);
-          }),
+            scheduleFlyToChantier(
+              m,
+              latN,
+              lngN,
+              offsetLatDeg,
+              () => el.current,
+            );
+          });
+        },
       };
     },
     [initial.zoom, preload],
