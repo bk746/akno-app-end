@@ -6,6 +6,7 @@ import {
   useMemo,
   useState,
   type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import {
@@ -103,12 +104,14 @@ export type ChantierFicheProps = {
   chantier: Chantier;
   onOpenEmployee: (member: TeamMember) => void;
   onClose: () => void;
+  onHeaderPointerDown?: (e: ReactPointerEvent<HTMLDivElement>) => void;
 };
 
 export function ChantierFiche({
   chantier: c,
   onOpenEmployee,
   onClose,
+  onHeaderPointerDown,
 }: ChantierFicheProps) {
   const { members } = useTeam();
   const color = CHANTIER_STATUS_COLOR[c.status];
@@ -152,7 +155,15 @@ export function ChantierFiche({
   return (
     <div style={{ background: "#FFFFFF", minHeight: "100%" }}>
       <div style={{ padding: "0 16px 16px" }}>
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+        <div
+          onPointerDown={onHeaderPointerDown}
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 10,
+            touchAction: onHeaderPointerDown ? "none" : undefined,
+          }}
+        >
           <h2
             style={{
               flex: 1,

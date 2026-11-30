@@ -10,10 +10,10 @@ import {
 } from "react";
 import { Search } from "lucide-react";
 import {
-  animate,
+  AnimatePresence,
   motion,
+  useAnimationControls,
   useDragControls,
-  useMotionValue,
   type PanInfo,
 } from "motion/react";
 import { ChantierCard } from "../components/ChantierCard";
@@ -29,6 +29,7 @@ import {
   ChantierFiche,
   ChantierFicheProvider,
   useChantierFiche,
+  type ChantierFicheProps,
 } from "../components/ChantierFiche/ChantierFiche";
 import {
   CHANTIER_STATUS_COLOR,
@@ -42,8 +43,18 @@ import "../components/ChantierMap/ChantierMap.css";
 import "./ChantierPage.css";
 
 const CAROUSEL_CARD_WIDTH = "calc(100vw - 64px)";
-const DETAIL_SPRING = { type: "spring", stiffness: 380, damping: 36 } as const;
+const DETAIL_SPRING = {
+  type: "spring",
+  stiffness: 320,
+  damping: 34,
+  mass: 0.9,
+} as const;
 const DETAIL_HALF_RATIO = 0.55;
+const SHEET_SWIPE_OFFSET_PX = 120;
+const SHEET_SWIPE_VELOCITY = 600;
+const SHEET_EXPAND_OFFSET_PX = 80;
+const SHEET_EXPAND_VELOCITY = 500;
+const CAROUSEL_FADE = { duration: 0.22, ease: "easeOut" } as const;
 
 function mapBottomInsetPx() {
   return Math.round(96 + 200 + 40 + 24);
@@ -64,92 +75,174 @@ type DetailSnap = "half" | "full";
 
 function ChantierDetailSheet() {
   const { chantier, close, openEmployee } = useChantierFiche();
-  const [shown, setShown] = useState<Chantier | null>(chantier);
+  return (
+    <AnimatePresence>
+      {chantier ? (
+        <ChantierDetailSheetPanel
+          key="chantier-detail-sheet"
+          chantier={chantier}
+          onClose={close}
+          onOpenEmployee={openEmployee}
+        />
+      ) : null}
+    </AnimatePresence>
+  );
+}
+
+function ChantierDetailSheetPanel({
+  chantier,
+  onClose,
+  onOpenEmployee,
+}: {
+  chantier: Chantier;
+  onClose: () => void;
+  onOpenEmployee: ChantierFicheProps["onOpenEmployee"];
+}) {
   const [snap, setSnap] = useState<DetailSnap>("half");
+  const snapRef = useRef<DetailSnap>("half");
   const sheetRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const y = useMotionValue(window.innerHeight);
+  const controls = useAnimationControls();
   const dragControls = useDragControls();
   const closingRef = useRef(false);
+  const pendingPointerRef = useRef<{ event: PointerEvent; y: number } | null>(
+    null,
+  );
 
-  const metrics = useCallback(() => {
-    const sheetH = sheetRef.current?.offsetHeight || window.innerHeight;
-    return {
-      full: 0,
-      half: Math.max(0, sheetH - window.innerHeight * DETAIL_HALF_RATIO),
-      closed: sheetH,
-    };
+  const sheetHeight = () =>
+    sheetRef.current?.offsetHeight || window.innerHeight;
+
+  const snapOffset = useCallback((to: DetailSnap) => {
+    if (to === "full") return 0;
+    return Math.max(0, sheetHeight() - window.innerHeight * DETAIL_HALF_RATIO);
   }, []);
 
   const goTo = useCallback(
     (to: DetailSnap) => {
+      snapRef.current = to;
       setSnap(to);
       if (to === "half") contentRef.current?.scrollTo({ top: 0 });
-      animate(y, metrics()[to], DETAIL_SPRING);
+      void controls.start({ y: snapOffset(to), transition: DETAIL_SPRING });
     },
-    [metrics, y],
+    [controls, snapOffset],
   );
 
   const requestClose = useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
-    animate(y, metrics().closed, DETAIL_SPRING).then(() => {
-      closingRef.current = false;
-      setShown(null);
-      close();
-    });
-  }, [close, metrics, y]);
+    onClose();
+  }, [onClose]);
 
   useEffect(() => {
-    if (chantier) {
-      const isNew = !shown;
-      setShown(chantier);
-      closingRef.current = false;
-      if (isNew) {
-        requestAnimationFrame(() => {
-          y.set(metrics().closed);
-          goTo("half");
-        });
-      } else if (shown?.id !== chantier.id) {
-        goTo("half");
-      }
-    } else if (shown && !closingRef.current) {
-      requestClose();
-    }
-  }, [chantier]); // eslint-disable-line react-hooks/exhaustive-deps
+    goTo("half");
+  }, [chantier.id, goTo]);
+
+  const startSheetDrag = useCallback(
+    (e: React.PointerEvent | PointerEvent) => {
+      dragControls.start(e);
+    },
+    [dragControls],
+  );
 
   const onDragEnd = useCallback(
     (_e: PointerEvent | MouseEvent | TouchEvent, info: PanInfo) => {
-      const m = metrics();
-      const cur = y.get();
+      pendingPointerRef.current = null;
+      const dy = info.offset.y;
       const v = info.velocity.y;
-      if (v > 900 || cur > m.half + (m.closed - m.half) * 0.4) {
-        requestClose();
-      } else if (v < -500 || cur < m.half / 2) {
-        goTo("full");
-      } else {
-        goTo("half");
+      const swipeDown = dy > SHEET_SWIPE_OFFSET_PX || v > SHEET_SWIPE_VELOCITY;
+      if (snapRef.current === "full") {
+        goTo(swipeDown ? "half" : "full");
+        return;
       }
+      if (swipeDown) {
+        requestClose();
+        return;
+      }
+      const swipeUp =
+        dy < -SHEET_EXPAND_OFFSET_PX || v < -SHEET_EXPAND_VELOCITY;
+      goTo(swipeUp ? "full" : "half");
     },
-    [goTo, metrics, requestClose, y],
+    [goTo, requestClose],
   );
 
-  if (!shown) return null;
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el) return undefined;
+    let startY: number | null = null;
+    let dragging = false;
+
+    const onTouchStart = (e: TouchEvent) => {
+      startY = e.touches[0]?.clientY ?? null;
+      dragging = false;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (snapRef.current !== "full" || startY == null) return;
+      if (dragging) {
+        e.preventDefault();
+        return;
+      }
+      const t = e.touches[0];
+      const pending = pendingPointerRef.current;
+      if (!t || !pending) return;
+      if (el.scrollTop <= 0 && t.clientY - startY > 4) {
+        e.preventDefault();
+        dragging = true;
+        startSheetDrag(pending.event);
+      }
+    };
+    const onTouchEnd = () => {
+      startY = null;
+      dragging = false;
+      pendingPointerRef.current = null;
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd);
+    el.addEventListener("touchcancel", onTouchEnd);
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [startSheetDrag]);
+
+  const onContentPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (snapRef.current === "half") {
+      startSheetDrag(e);
+      return;
+    }
+    pendingPointerRef.current = { event: e.nativeEvent, y: e.clientY };
+  };
+
+  const onContentPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "touch") return;
+    const pending = pendingPointerRef.current;
+    const el = contentRef.current;
+    if (!pending || !el || snapRef.current !== "full") return;
+    if (el.scrollTop <= 0 && e.clientY - pending.y > 4) {
+      pendingPointerRef.current = null;
+      startSheetDrag(pending.event);
+    }
+  };
 
   return (
     <motion.div
       ref={sheetRef}
       role="dialog"
-      aria-label={shown.title}
+      aria-label={chantier.title}
+      initial={{ y: "100%" }}
+      animate={controls}
+      exit={{ y: "100%", transition: DETAIL_SPRING }}
       drag="y"
       dragControls={dragControls}
-      dragListener={snap === "half"}
-      dragConstraints={{ top: 0, bottom: metrics().closed }}
-      dragElastic={{ top: 0.06, bottom: 0.2 }}
+      dragListener={false}
+      dragConstraints={{ top: 0, bottom: sheetHeight() }}
+      dragElastic={{ top: 0.15, bottom: 0.15 }}
       dragMomentum={false}
       onDragEnd={onDragEnd}
       style={{
-        y,
         position: "fixed",
         left: 0,
         right: 0,
@@ -166,7 +259,7 @@ function ChantierDetailSheet() {
       }}
     >
       <div
-        onPointerDown={(e) => dragControls.start(e)}
+        onPointerDown={startSheetDrag}
         style={{
           flex: "none",
           display: "flex",
@@ -189,6 +282,8 @@ function ChantierDetailSheet() {
       </div>
       <div
         ref={contentRef}
+        onPointerDown={onContentPointerDown}
+        onPointerMove={onContentPointerMove}
         style={{
           flex: 1,
           minHeight: 0,
@@ -199,9 +294,14 @@ function ChantierDetailSheet() {
         }}
       >
         <ChantierFiche
-          chantier={shown}
-          onOpenEmployee={openEmployee}
+          chantier={chantier}
+          onOpenEmployee={onOpenEmployee}
           onClose={requestClose}
+          onHeaderPointerDown={(e) => {
+            e.stopPropagation();
+            pendingPointerRef.current = null;
+            startSheetDrag(e);
+          }}
         />
       </div>
     </motion.div>
@@ -259,10 +359,12 @@ function ChantierFloatingCarousel({
   chantiers,
   onSelect,
   onCentered,
+  interactive = true,
 }: {
   chantiers: Chantier[];
   onSelect: (c: Chantier) => void;
   onCentered: (c: Chantier) => void;
+  interactive?: boolean;
 }) {
   const sorted = sortChantiers(chantiers);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -366,7 +468,7 @@ function ChantierFloatingCarousel({
   return (
     <div
       style={{
-        pointerEvents: "auto",
+        pointerEvents: interactive ? "auto" : "none",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -603,28 +705,31 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           <p>{attributionText}</p>
         </div>
       ) : null}
-      {!ficheChantier ? (
-        <div
-          ref={carouselDockRef}
-          style={{
-            position: "fixed",
-            left: 0,
-            right: 0,
-            bottom: "calc(96px + env(safe-area-inset-bottom, 0px))",
-            zIndex: 5,
-            pointerEvents: "none",
-            width: "100%",
-            maxWidth: "100%",
-            boxSizing: "border-box",
-          }}
-        >
-          <ChantierFloatingCarousel
-            chantiers={chantiers}
-            onSelect={openChantier}
-            onCentered={onCarouselCentered}
-          />
-        </div>
-      ) : null}
+      <motion.div
+        ref={carouselDockRef}
+        initial={false}
+        animate={ficheChantier ? { opacity: 0, y: 24 } : { opacity: 1, y: 0 }}
+        transition={CAROUSEL_FADE}
+        aria-hidden={ficheChantier ? true : undefined}
+        style={{
+          position: "fixed",
+          left: 0,
+          right: 0,
+          bottom: "calc(96px + env(safe-area-inset-bottom, 0px))",
+          zIndex: 5,
+          pointerEvents: "none",
+          width: "100%",
+          maxWidth: "100%",
+          boxSizing: "border-box",
+        }}
+      >
+        <ChantierFloatingCarousel
+          chantiers={chantiers}
+          onSelect={openChantier}
+          onCentered={onCarouselCentered}
+          interactive={!ficheChantier}
+        />
+      </motion.div>
       <ChantierDetailSheet />
     </>
   );
