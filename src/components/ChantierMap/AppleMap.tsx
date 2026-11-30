@@ -390,11 +390,14 @@ const VIGNETTE =
   "linear-gradient(180deg, rgba(0,0,0,0.225) 0%, rgba(0,0,0,0) 180px), linear-gradient(0deg, rgba(0,0,0,0.175) 0%, rgba(0,0,0,0) 260px)";
 
 const FLY_SPAN_NEAR = 0.006;
-const TILE_WARM_DWELL_MS = 400;
+const FLY_SPAN_MID_BULGE = 1.4;
+/** Span intermédiaire du vol chantier (même ordre de grandeur que le « bulge » en vol). */
+const FLY_SPAN_ROUTE = FLY_SPAN_NEAR * FLY_SPAN_MID_BULGE;
+const MAP_REVEAL_MS = 1500;
+const TILE_WARM_DWELL_MS = 450;
 const FLY_DURATION_BASE_MS = 1100;
 const FLY_DURATION_FAR_EXTRA_MS = 400;
 const FLY_FAR_DISTANCE_M = 3000;
-const FLY_SPAN_MID_BULGE = 1.4;
 const FLY_PADDING_SIDE_PX = 24;
 const FLY_PADDING_TOP_BASE_PX = 110;
 const CHANTIER_CARD_HEIGHT_PX = 140;
@@ -479,25 +482,103 @@ function delayMs(ms: number): Promise<void> {
 }
 
 async function warmChantierMapTiles(m: any, mk: any, sites: ChantierSite[]) {
+  const home = readMapRegion(m);
   for (const site of sites) {
-    const region = regionForChantier(mk, site.lat, site.lng, FLY_SPAN_NEAR);
-    if (!region) continue;
-    setRegionIfValid(m, mk, region, false);
-    await delayMs(TILE_WARM_DWELL_MS);
+    let region = regionForChantier(mk, site.lat, site.lng, FLY_SPAN_NEAR);
+    if (region) {
+      setRegionIfValid(m, mk, region, false);
+      await delayMs(TILE_WARM_DWELL_MS);
+    }
+    region = regionForChantier(mk, site.lat, site.lng, FLY_SPAN_ROUTE);
+    if (region) {
+      setRegionIfValid(m, mk, region, false);
+      await delayMs(TILE_WARM_DWELL_MS);
+    }
   }
-  const first = sites[0];
-  if (!first) return;
-  const home = regionForChantier(mk, first.lat, first.lng, FLY_SPAN_NEAR);
-  setRegionIfValid(m, mk, home, false);
+  for (let i = 0; i < sites.length - 1; i += 1) {
+    const a = sites[i];
+    const b = sites[i + 1];
+    const midLat = (a.lat + b.lat) / 2;
+    const midLng = (a.lng + b.lng) / 2;
+    const distM = haversineMeters(a.lat, a.lng, b.lat, b.lng);
+    const midSpan = Math.max(
+      FLY_SPAN_ROUTE,
+      Math.min(0.12, (distM / 1_110_000) * FLY_SPAN_MID_BULGE + FLY_SPAN_ROUTE),
+    );
+    const route = regionForChantier(mk, midLat, midLng, midSpan);
+    if (route) {
+      setRegionIfValid(m, mk, route, false);
+      await delayMs(TILE_WARM_DWELL_MS);
+    }
+  }
+  if (home) applyMapRegionState(m, mk, home, false);
 }
 
-function maybeWarmChantierTiles(m: any, mk: any, items: MapItem[]) {
-  if (chantierTilesWarmedThisSession) return;
+function scheduleChantierTileWarmup(
+  m: any,
+  mk: any,
+  items: MapItem[],
+  preloadFlag: boolean,
+) {
+  if (preloadFlag || chantierTilesWarmedThisSession) return;
   const sites = chantierSitesForTileWarmup(items);
   if (!sites.length) return;
-  chantierTilesWarmedThisSession = true;
-  void warmChantierMapTiles(m, mk, sites);
+
+  const startWarmup = () => {
+    if (chantierTilesWarmedThisSession) return;
+    chantierTilesWarmedThisSession = true;
+    void warmChantierMapTiles(m, mk, sites);
+  };
+
+  const onReady = () => {
+    m.removeEventListener("region-change-end", onReady);
+    startWarmup();
+  };
+  m.addEventListener("region-change-end", onReady);
+  window.setTimeout(() => {
+    m.removeEventListener("region-change-end", onReady);
+    startWarmup();
+  }, 80);
 }
+
+function revealMapSurface(
+  m: any,
+  cancelled: () => boolean,
+  setDisplayed: (v: boolean) => void,
+  preloadFlag: boolean,
+) {
+  if (preloadFlag) {
+    setDisplayed(true);
+    return () => undefined;
+  }
+  let revealed = false;
+  const finish = () => {
+    if (revealed || cancelled()) return;
+    revealed = true;
+    setDisplayed(true);
+  };
+  const onRenderEnd = () => finish();
+  const timer = window.setTimeout(finish, MAP_REVEAL_MS);
+  try {
+    m.addEventListener("region-change-end", onRenderEnd);
+  } catch {
+  }
+  return () => {
+    window.clearTimeout(timer);
+    try {
+      m.removeEventListener("region-change-end", onRenderEnd);
+    } catch {
+    }
+  };
+}
+
+/** Script + jeton MapKit dès le chargement du bundle (pas seulement l’onglet Chantier). */
+export function bootstrapMapkitEarly(): void {
+  if (typeof document === "undefined") return;
+  void loadMapkit().catch(() => {});
+}
+
+bootstrapMapkitEarly();
 
 function haversineMeters(
   lat1: number,
@@ -1035,7 +1116,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       { lat: number; lng: number; color: string; label: string; selected: boolean }
     >(),
   );
-  const tickRafRef = useRef<number | null>(null);
+  const revealCleanupRef = useRef<(() => void) | null>(null);
   const [mapDisplayed, setMapDisplayed] = useState(preload);
 
   const run = (fn: (m: any) => void) => {
@@ -1180,8 +1261,8 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       }
 
       attachMapkitInfoControlHider(host);
-      maybeWarmChantierTiles(m, mk, itemsRef.current);
       map.current = m;
+      scheduleChantierTileWarmup(m, mk, itemsRef.current, preload);
 
       if (!mapListenersAttached.current) {
         mapListenersAttached.current = true;
@@ -1207,14 +1288,16 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       .then((mk) => {
         if (cancelled) return;
         ensureMap(mk);
-        const tick = () => {
-          if (cancelled) return;
-          if (preload) setMapDisplayed(true);
-          else setMapDisplayed(true);
-        };
-        tickRafRef.current = requestAnimationFrame(() => {
-          tickRafRef.current = requestAnimationFrame(tick);
-        });
+        const m = sharedMap ?? map.current;
+        if (m) {
+          revealCleanupRef.current?.();
+          revealCleanupRef.current = revealMapSurface(
+            m,
+            () => cancelled,
+            setMapDisplayed,
+            preload,
+          );
+        }
       })
       .catch((err) => {
         console.error("mapkit", err);
@@ -1229,10 +1312,8 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
 
     return () => {
       cancelled = true;
-      if (tickRafRef.current != null) {
-        cancelAnimationFrame(tickRafRef.current);
-        tickRafRef.current = null;
-      }
+      revealCleanupRef.current?.();
+      revealCleanupRef.current = null;
       const attached = listenersRef.current;
       if (attached) {
         attached.map.removeEventListener("select", attached.select);
@@ -1331,6 +1412,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         position: "relative",
         width: "100%",
         height: "100%",
+        background: preload ? undefined : "#E5E5EA",
         visibility: preload ? "hidden" : undefined,
       }}
       role={preload ? undefined : "application"}
@@ -1344,7 +1426,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
             position: "absolute",
             inset: 0,
             zIndex: 3,
-            background: "#0B0B0C",
+            background: "#E5E5EA",
           }}
         />
       ) : null}

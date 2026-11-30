@@ -18,10 +18,13 @@ import ChMap, {
   type MapApi,
 } from "../components/ChantierMap/ChMap";
 import AppleMap, {
+  bootstrapMapkitEarly,
   type AppleMapApi,
   type ChantierMapAnchors,
   type UserLocateResult,
 } from "../components/ChantierMap/AppleMap";
+
+bootstrapMapkitEarly();
 import {
   ChantierFiche,
   ChantierFicheProvider,
@@ -782,7 +785,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
 
   return (
     <>
-      <div className="chantier-map-root">
+      <div className="chantier-map-root" style={{ background: "#E5E5EA" }}>
         {mapkitFailed ? (
           <ChMap
             ref={mapRef}
