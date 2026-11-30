@@ -1,10 +1,4 @@
-import {
-  useMemo,
-  useRef,
-  type CSSProperties,
-  type MouseEvent,
-  type PointerEvent,
-} from "react";
+import { useMemo, useRef, type CSSProperties, type PointerEvent } from "react";
 import {
   DEMO_DEVIS,
   DEVIS_STATUS_COLOR,
@@ -25,7 +19,7 @@ function sortNewestFirst(items: readonly Devis[]): Devis[] {
 }
 
 const LIST_ROOT: CSSProperties = {
-  paddingBottom: 120,
+  paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 120px)",
   background: "#fff",
 };
 
@@ -75,8 +69,6 @@ const ROW: CSSProperties = {
   font: "inherit",
   color: "inherit",
   cursor: "pointer",
-  pointerEvents: "auto",
-  touchAction: "manipulation",
   WebkitTapHighlightColor: "transparent",
   WebkitAppearance: "none",
   appearance: "none",
@@ -178,14 +170,8 @@ function DevisRow({
     pointerId: number;
     cancelled: boolean;
   } | null>(null);
-  const openedFromPointerRef = useRef(false);
 
-  const stopForSheet = (e: { stopPropagation: () => void }) => {
-    e.stopPropagation();
-  };
-
-  const onPointerDownCapture = (e: PointerEvent<HTMLButtonElement>) => {
-    stopForSheet(e);
+  const onPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
     tapRef.current = {
       x: e.clientX,
       y: e.clientY,
@@ -195,12 +181,7 @@ function DevisRow({
     };
   };
 
-  const onPointerMoveCapture = (e: PointerEvent<HTMLButtonElement>) => {
-    stopForSheet(e);
-  };
-
   const onPointerMove = (e: PointerEvent<HTMLButtonElement>) => {
-    stopForSheet(e);
     const start = tapRef.current;
     if (!start || start.cancelled || e.pointerId !== start.pointerId) return;
     const dx = e.clientX - start.x;
@@ -210,7 +191,7 @@ function DevisRow({
     }
   };
 
-  const tryOpenFromPointer = (e: PointerEvent<HTMLButtonElement>) => {
+  const onPointerUp = (e: PointerEvent<HTMLButtonElement>) => {
     const start = tapRef.current;
     tapRef.current = null;
     if (!start || e.pointerId !== start.pointerId) return;
@@ -219,33 +200,9 @@ function DevisRow({
     const dy = e.clientY - start.y;
     const dt = performance.now() - start.t;
     if (Math.hypot(dx, dy) < TAP_SLOP_PX && dt < TAP_MAX_MS) {
-      e.preventDefault();
-      openedFromPointerRef.current = true;
+      e.stopPropagation();
       onOpen(devis.id);
     }
-  };
-
-  const onPointerUpCapture = (e: PointerEvent<HTMLButtonElement>) => {
-    stopForSheet(e);
-    tryOpenFromPointer(e);
-  };
-
-  const onPointerUp = (e: PointerEvent<HTMLButtonElement>) => {
-    stopForSheet(e);
-  };
-
-  const onPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
-    stopForSheet(e);
-  };
-
-  const onClick = (e: MouseEvent<HTMLButtonElement>) => {
-    stopForSheet(e);
-    e.preventDefault();
-    if (openedFromPointerRef.current) {
-      openedFromPointerRef.current = false;
-      return;
-    }
-    onOpen(devis.id);
   };
 
   return (
@@ -255,17 +212,11 @@ function DevisRow({
         className="facturation-devis-row"
         style={ROW}
         aria-label={`${devis.clientName}, ${amount}, ${statusLabel}`}
-        onPointerDownCapture={onPointerDownCapture}
         onPointerDown={onPointerDown}
-        onPointerMoveCapture={onPointerMoveCapture}
         onPointerMove={onPointerMove}
-        onPointerUpCapture={onPointerUpCapture}
         onPointerUp={onPointerUp}
-        onClickCapture={stopForSheet}
-        onClick={onClick}
         onPointerCancel={() => {
           tapRef.current = null;
-          openedFromPointerRef.current = false;
         }}
       >
         <span style={{ ...AVATAR, background: statusColor }} aria-hidden>

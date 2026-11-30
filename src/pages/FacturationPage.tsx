@@ -47,19 +47,8 @@ const FACTURATION_PAGE_CSS = `
 
 .facturation-page-root .sheet-content {
   overscroll-behavior: contain;
-}
-
-.facturation-page-root .facturation-sheet-scroll {
-  background: #fff;
-}
-
-.facturation-page-root
-  .facturation-sheet-scroll:has(.facturation-devis-list)::after {
-  content: "";
-  display: block;
-  height: 50vh;
-  background: #fff;
-  pointer-events: none;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 
 .facturation-devis-row:active {
@@ -251,16 +240,11 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         <FacturationBotHeader value={value} caption={caption} />
         <SegmentedSwipe active={segment} onChange={setSegment} />
         <AppleSheet title={sheetTitle} headerRef={headerRef}>
-          <div
-            className="facturation-sheet-scroll"
-            data-facturation-scroll
-          >
-            {segment === 0 ? (
-              <DevisList onOpenDevis={openDevisFiche} />
-            ) : (
-              <FacturationSheetEmpty segment={segment} />
-            )}
-          </div>
+          {segment === 0 ? (
+            <DevisList onOpenDevis={openDevisFiche} />
+          ) : (
+            <FacturationSheetEmpty segment={segment} />
+          )}
         </AppleSheet>
       </div>
       {createPortal(
