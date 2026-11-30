@@ -141,7 +141,7 @@ function TopNav({
             WebkitTapHighlightColor: "transparent",
           }}
         >
-          <ChevronLeft size={20} strokeWidth={2.2} aria-hidden />
+          <ChevronLeft size={17} strokeWidth={2} aria-hidden />
           Devis
         </button>
         <div
@@ -846,7 +846,7 @@ function EmptyStateNav() {
             pointerEvents: "auto",
           }}
         >
-          <ChevronLeft size={20} strokeWidth={2.2} aria-hidden />
+          <ChevronLeft size={17} strokeWidth={2} aria-hidden />
           Devis
         </button>
       </div>
