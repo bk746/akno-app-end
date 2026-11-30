@@ -195,9 +195,11 @@ function ChantierDetailSheet({
 }) {
   const { chantier, close, openEmployee } = useChantierFiche();
   const hostRef = useRef<HTMLDivElement>(null);
+  const openRef = useRef(!!chantier);
   const [entranceReady, setEntranceReady] = useState(false);
 
   useEffect(() => {
+    openRef.current = !!chantier;
     if (!chantier) setEntranceReady(false);
   }, [chantier]);
 
@@ -214,7 +216,9 @@ function ChantierDetailSheet({
           animate={{ y: 0 }}
           exit={{ y: "100%" }}
           transition={DETAIL_SPRING}
-          onAnimationComplete={() => setEntranceReady(true)}
+          onAnimationComplete={() => {
+            if (openRef.current) setEntranceReady(true);
+          }}
           style={{
             position: "fixed",
             inset: 0,
