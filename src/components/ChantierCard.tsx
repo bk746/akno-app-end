@@ -6,7 +6,7 @@ import {
 } from "../store/chantiers";
 import { memberInitials, useTeam } from "../store/team";
 
-export const CHANTIER_CARD_HEIGHT_PX = 132;
+export const CHANTIER_CARD_MIN_HEIGHT_PX = 140;
 
 function formatCardDates(start: string, end: string) {
   const fmt = (iso: string) =>
@@ -93,7 +93,9 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
         justifyContent: "flex-start",
         gap: 8,
         width: "100%",
-        height: CHANTIER_CARD_HEIGHT_PX,
+        height: "100%",
+        minHeight: CHANTIER_CARD_MIN_HEIGHT_PX,
+        alignSelf: "stretch",
         margin: 0,
         padding: 16,
         paddingRight: 64,
@@ -107,7 +109,7 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
         cursor: "pointer",
         boxSizing: "border-box",
         WebkitTapHighlightColor: "transparent",
-        overflow: "hidden",
+        overflow: "visible",
       }}
     >
       <button

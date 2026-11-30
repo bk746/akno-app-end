@@ -241,6 +241,71 @@ function getMapHost(): HTMLDivElement {
   return mapMountEl;
 }
 
+const MAPKIT_HIDE_INFO_STYLE_ID = "akno-mapkit-hide-info-btn";
+
+function isMapkitLegalOrLogo(el: HTMLElement): boolean {
+  if (el.tagName === "A") {
+    const text = (el.textContent ?? "").trim();
+    const href = (el.getAttribute("href") ?? "").toLowerCase();
+    if (/legal/i.test(text) || /legal/i.test(href)) return true;
+    if (el.querySelector("img, svg, picture")) return true;
+  }
+  const label = (el.getAttribute("aria-label") ?? "").toLowerCase();
+  if (label.includes("legal") || label.includes("apple maps")) return true;
+  return Boolean(el.closest('[class*="logo" i], [class*="attribution" i] a'));
+}
+
+function isMapkitInfoDisclosureButton(el: HTMLElement): boolean {
+  if (isMapkitLegalOrLogo(el)) return false;
+  const label = (el.getAttribute("aria-label") ?? "").toLowerCase();
+  const text = (el.textContent ?? "").trim();
+  if (
+    label.includes("map data") ||
+    label.includes("information") ||
+    label === "info"
+  ) {
+    return true;
+  }
+  if (/^[iℹⓘ]$/i.test(text)) return true;
+  return false;
+}
+
+function hideMapkitInfoControls(root: ParentNode) {
+  const nodes = root.querySelectorAll<HTMLElement>("button, [role='button']");
+  for (const el of nodes) {
+    if (!isMapkitInfoDisclosureButton(el)) continue;
+    el.style.setProperty("display", "none", "important");
+    el.style.setProperty("visibility", "hidden", "important");
+    el.style.setProperty("pointer-events", "none", "important");
+  }
+}
+
+function ensureMapkitInfoHideStyle() {
+  if (document.getElementById(MAPKIT_HIDE_INFO_STYLE_ID)) return;
+  const style = document.createElement("style");
+  style.id = MAPKIT_HIDE_INFO_STYLE_ID;
+  style.textContent = `
+    .ch-map .mapkit-map button[aria-label="Map Data"],
+    .ch-map .mapkit-map button[aria-label*="Map Data" i],
+    .ch-map .mapkit-map button[aria-label*="information" i]:not([aria-label*="Legal" i]) {
+      display: none !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+let mapkitInfoHideObserver: MutationObserver | null = null;
+
+function attachMapkitInfoControlHider(host: HTMLDivElement) {
+  ensureMapkitInfoHideStyle();
+  hideMapkitInfoControls(host);
+  mapkitInfoHideObserver?.disconnect();
+  mapkitInfoHideObserver = new MutationObserver(() => hideMapkitInfoControls(host));
+  mapkitInfoHideObserver.observe(host, { childList: true, subtree: true });
+}
+
 function degPerPixel(zoom: number) {
   return 360 / (256 * 2 ** zoom);
 }
@@ -311,7 +376,7 @@ const FLY_DUR_WIDE_MS = 400;
 const FLY_NEAR_SKIP_M = 1500;
 const FLY_PADDING_SIDE_PX = 24;
 const FLY_PADDING_TOP_BASE_PX = 110;
-const CHANTIER_CARD_HEIGHT_PX = 132;
+const CHANTIER_CARD_HEIGHT_PX = 140;
 const CHANTIER_CARD_TO_CHROME_GAP_PX = 12;
 const TAB_BAR_AND_MARGIN_PX = 100;
 const FLY_PADDING_BOTTOM_EXTRA_PX = 24;
@@ -749,6 +814,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         if (typeof m.resize === "function") m.resize();
       }
 
+      attachMapkitInfoControlHider(host);
       map.current = m;
 
       if (!mapListenersAttached.current) {
@@ -788,6 +854,8 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
 
     return () => {
       cancelled = true;
+      mapkitInfoHideObserver?.disconnect();
+      mapkitInfoHideObserver = null;
       window.removeEventListener("resize", onPadResize);
       const host = mapMountEl;
       if (!preload && host?.parentElement) {
