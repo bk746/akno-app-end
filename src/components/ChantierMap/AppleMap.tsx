@@ -260,20 +260,27 @@ function isMapkitLegalOrLogo(el: HTMLElement): boolean {
 function isMapkitInfoDisclosureButton(el: HTMLElement): boolean {
   if (isMapkitLegalOrLogo(el)) return false;
   const label = (el.getAttribute("aria-label") ?? "").toLowerCase();
+  const title = (el.getAttribute("title") ?? "").toLowerCase();
   const text = (el.textContent ?? "").trim();
+  const cls = typeof el.className === "string" ? el.className.toLowerCase() : "";
   if (
     label.includes("map data") ||
     label.includes("information") ||
-    label === "info"
+    label === "info" ||
+    title.includes("map data") ||
+    title.includes("information")
   ) {
     return true;
   }
   if (/^[iℹⓘ]$/i.test(text)) return true;
+  if (/info|disclosure|mapdata/.test(cls)) return true;
   return false;
 }
 
 function hideMapkitInfoControls(root: ParentNode) {
-  const nodes = root.querySelectorAll<HTMLElement>("button, [role='button']");
+  const nodes = root.querySelectorAll<HTMLElement>(
+    "button, [role='button'], a",
+  );
   for (const el of nodes) {
     if (!isMapkitInfoDisclosureButton(el)) continue;
     el.style.setProperty("display", "none", "important");
@@ -289,7 +296,14 @@ function ensureMapkitInfoHideStyle() {
   style.textContent = `
     .ch-map .mapkit-map button[aria-label="Map Data"],
     .ch-map .mapkit-map button[aria-label*="Map Data" i],
-    .ch-map .mapkit-map button[aria-label*="information" i]:not([aria-label*="Legal" i]) {
+    .ch-map .mapkit-map button[aria-label*="information" i]:not([aria-label*="Legal" i]),
+    .ch-map .mapkit-map button[title*="Map Data" i],
+    .ch-map .mapkit-map button[title*="information" i]:not([title*="Legal" i]),
+    .ch-map .mapkit-map a[aria-label*="Map Data" i],
+    .ch-map .mapkit-map a[title*="Map Data" i],
+    .ch-map .mapkit-map .mapkit-info,
+    .ch-map .mapkit-map [class*="info-control" i],
+    .ch-map .mapkit-map [class*="disclosure" i]:not([class*="legal" i]) {
       display: none !important;
       visibility: hidden !important;
       pointer-events: none !important;
@@ -302,10 +316,13 @@ let mapkitInfoHideObserver: MutationObserver | null = null;
 
 function attachMapkitInfoControlHider(host: HTMLDivElement) {
   ensureMapkitInfoHideStyle();
-  hideMapkitInfoControls(host);
+  const root = host.closest(".ch-map") ?? host;
+  hideMapkitInfoControls(root);
   mapkitInfoHideObserver?.disconnect();
-  mapkitInfoHideObserver = new MutationObserver(() => hideMapkitInfoControls(host));
-  mapkitInfoHideObserver.observe(host, { childList: true, subtree: true });
+  mapkitInfoHideObserver = new MutationObserver(() =>
+    hideMapkitInfoControls(root),
+  );
+  mapkitInfoHideObserver.observe(root, { childList: true, subtree: true });
 }
 
 function degPerPixel(zoom: number) {
@@ -968,6 +985,8 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
           showsZoomControl: false,
           showsMapTypeControl: false,
           showsScale: mk.FeatureVisibility.Hidden,
+          showsUserLocationControl: false,
+          showsUserLocation: false,
           isRotationEnabled: false,
         });
         sharedMap = m;
@@ -979,6 +998,8 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         if (host.parentElement !== mount) {
           mount.appendChild(host);
         }
+        m.showsUserLocationControl = false;
+        m.showsUserLocation = false;
         unlockCameraZoomRange(m, mk);
         applyMapPadding(m);
         if (typeof m.resize === "function") m.resize();
