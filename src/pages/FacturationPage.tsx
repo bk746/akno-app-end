@@ -1,8 +1,6 @@
 import {
   forwardRef,
-  memo,
   useEffect,
-  useMemo,
   useState,
   type CSSProperties,
   type RefObject,
@@ -104,7 +102,7 @@ function FacturationBotEyes({ g = EYES }: { g?: EyeG }) {
   );
 }
 
-const FacturationBot = memo(function FacturationBot({ size = 120 }: { size?: number }) {
+function FacturationBot({ size = 120 }: { size?: number }) {
   const v = {
     width: size,
     height: size,
@@ -133,45 +131,7 @@ const FacturationBot = memo(function FacturationBot({ size = 120 }: { size?: num
       </svg>
     </span>
   );
-});
-
-const FacturationBotBlock = memo(function FacturationBotBlock() {
-  return (
-    <>
-      <div className="bot-header__avatar" aria-hidden>
-        <div className="bot-header__image-wrap">
-          <FacturationBot size={120} />
-        </div>
-      </div>
-      <p className="bot-header__status-row">
-        <span
-          className="bot-header__dot facturation-page__dot--active"
-          aria-hidden
-        />
-        <span>Relance activée</span>
-      </p>
-    </>
-  );
-});
-
-const FacturationAppleSheet = memo(function FacturationAppleSheet({
-  segment,
-  headerRef,
-}: {
-  segment: number;
-  headerRef: RefObject<HTMLElement | null>;
-}) {
-  const title = SHEET_TITLES[segment];
-  const empty = useMemo(
-    () => <FacturationSheetEmpty segment={segment} />,
-    [segment],
-  );
-  return (
-    <AppleSheet title={title} headerRef={headerRef}>
-      {empty}
-    </AppleSheet>
-  );
-});
+}
 
 export const FacturationTopBar = forwardRef<HTMLElement>(
   function FacturationTopBar(_props, ref) {
@@ -197,6 +157,36 @@ export const FacturationTopBar = forwardRef<HTMLElement>(
   },
 );
 
+function FacturationBotHeader({
+  value,
+  caption,
+}: {
+  value: string;
+  caption: string;
+}) {
+  return (
+    <section className="bot-header" aria-label="Relance · activée">
+      <div className="bot-header__avatar" aria-hidden>
+        <div className="bot-header__image-wrap">
+          <FacturationBot size={120} />
+        </div>
+      </div>
+      <p className="bot-header__status-row">
+        <span
+          className="bot-header__dot facturation-page__dot--active"
+          aria-hidden
+        />
+        <span>Relance activée</span>
+      </p>
+      <AnimatedNumber
+        value={value}
+        caption={caption}
+        valueStrings={METRIC_VALUE_STRINGS}
+      />
+    </section>
+  );
+}
+
 type FacturationPageProps = {
   headerRef: RefObject<HTMLElement | null>;
 };
@@ -204,19 +194,15 @@ type FacturationPageProps = {
 export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [segment, setSegment] = useState(1);
   const { value, caption } = DEMO_METRICS[segment];
+  const sheetTitle = SHEET_TITLES[segment];
 
   return (
     <>
-      <section className="bot-header" aria-label="Relance · activée">
-        <FacturationBotBlock />
-        <AnimatedNumber
-          value={value}
-          caption={caption}
-          valueStrings={METRIC_VALUE_STRINGS}
-        />
-      </section>
+      <FacturationBotHeader value={value} caption={caption} />
       <SegmentedSwipe active={segment} onChange={setSegment} />
-      <FacturationAppleSheet segment={segment} headerRef={headerRef} />
+      <AppleSheet title={sheetTitle} headerRef={headerRef}>
+        <FacturationSheetEmpty segment={segment} />
+      </AppleSheet>
     </>
   );
 }
