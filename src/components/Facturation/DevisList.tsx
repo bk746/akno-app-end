@@ -1,4 +1,6 @@
-import { useMemo, type CSSProperties } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
+import { PushPage } from "../PushPage/PushPage";
+import { DevisFiche } from "./DevisFiche";
 import {
   DEMO_DEVIS,
   DEVIS_STATUS_COLOR,
@@ -142,7 +144,13 @@ const DATE: CSSProperties = {
   lineHeight: 1.2,
 };
 
-function DevisRow({ devis }: { devis: Devis }) {
+function DevisRow({
+  devis,
+  onOpen,
+}: {
+  devis: Devis;
+  onOpen: (id: string) => void;
+}) {
   const statusColor = DEVIS_STATUS_COLOR[devis.status];
   const statusLabel = DEVIS_STATUS_LABEL[devis.status];
   const amount = formatDevisAmountTtc(devis.amountTtc);
@@ -154,6 +162,13 @@ function DevisRow({ devis }: { devis: Devis }) {
       role="button"
       tabIndex={0}
       aria-label={`${devis.clientName}, ${amount}, ${statusLabel}`}
+      onClick={() => onOpen(devis.id)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen(devis.id);
+        }
+      }}
     >
       <div style={{ ...AVATAR, background: statusColor }} aria-hidden>
         {devis.initials}
@@ -177,10 +192,12 @@ function DevisSection({
   title,
   items,
   first,
+  onOpen,
 }: {
   title: string;
   items: Devis[];
   first?: boolean;
+  onOpen: (id: string) => void;
 }) {
   if (items.length === 0) return null;
   return (
@@ -188,7 +205,7 @@ function DevisSection({
       <h3 style={first ? SECTION_TITLE_FIRST : SECTION_TITLE_NEXT}>{title}</h3>
       <ul style={LIST}>
         {items.map((devis) => (
-          <DevisRow key={devis.id} devis={devis} />
+          <DevisRow key={devis.id} devis={devis} onOpen={onOpen} />
         ))}
       </ul>
     </>
@@ -196,6 +213,19 @@ function DevisSection({
 }
 
 export function DevisList() {
+  const [ficheOpen, setFicheOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const openFiche = (id: string) => {
+    setSelectedId(id);
+    setFicheOpen(true);
+  };
+
+  const closeFiche = () => {
+    setFicheOpen(false);
+    setSelectedId(null);
+  };
+
   const aValider = useMemo(
     () =>
       sortNewestFirst(
@@ -215,17 +245,33 @@ export function DevisList() {
   const showRecents = autres.length > 0;
 
   return (
-    <div className="facturation-devis-list" style={LIST_ROOT}>
-      {showAValider ? (
-        <DevisSection
-          title={`À valider (${aValider.length})`}
-          items={aValider}
-          first
-        />
-      ) : null}
-      {showRecents ? (
-        <DevisSection title="Récents" items={autres} first={!showAValider} />
-      ) : null}
-    </div>
+    <>
+      <div className="facturation-devis-list" style={LIST_ROOT}>
+        {showAValider ? (
+          <DevisSection
+            title={`À valider (${aValider.length})`}
+            items={aValider}
+            first
+            onOpen={openFiche}
+          />
+        ) : null}
+        {showRecents ? (
+          <DevisSection
+            title="Récents"
+            items={autres}
+            first={!showAValider}
+            onOpen={openFiche}
+          />
+        ) : null}
+      </div>
+      <PushPage
+        open={ficheOpen}
+        onClose={closeFiche}
+        title=""
+        transparentHeader
+      >
+        {selectedId ? <DevisFiche devisId={selectedId} /> : null}
+      </PushPage>
+    </>
   );
 }

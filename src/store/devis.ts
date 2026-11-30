@@ -14,6 +14,30 @@ export type Devis = {
   section: DevisSection;
 };
 
+export type DevisLine = {
+  designation: string;
+  quantity: number;
+  unitPriceHt: number;
+};
+
+export type DevisHistoryKind = "envoye" | "ouvert" | "relance" | "signe";
+
+export type DevisHistoryEntry = {
+  kind: DevisHistoryKind;
+  label: string;
+  date: string;
+};
+
+export type DevisDetail = Devis & {
+  issuedAt: string;
+  validUntil: string;
+  chantierName: string | null;
+  lines: readonly DevisLine[];
+  totalHt: number;
+  tva: number;
+  history: readonly DevisHistoryEntry[];
+};
+
 export const DEVIS_STATUS_LABEL: Record<DevisStatus, string> = {
   en_attente: "En attente",
   signe: "Signé",
@@ -119,6 +143,239 @@ export const DEMO_DEVIS: readonly Devis[] = [
     section: "older",
   },
 ] as const;
+
+const DEVIS_EXTRA: Record<
+  string,
+  Omit<
+    DevisDetail,
+    keyof Devis | "totalHt" | "tva" | "lines" | "amountTtc"
+  > & {
+    lines: readonly DevisLine[];
+  }
+> = {
+  "d-047": {
+    issuedAt: "28 nov. 2026",
+    validUntil: "28 déc. 2026",
+    chantierName: "Rénovation SDB · Morel",
+    lines: [
+      {
+        designation: "Dépose ancien carrelage et évacuation",
+        quantity: 1,
+        unitPriceHt: 680,
+      },
+      {
+        designation: "Pose faïence murale",
+        quantity: 18,
+        unitPriceHt: 95,
+      },
+      {
+        designation: "Raccordements plomberie",
+        quantity: 1,
+        unitPriceHt: 1_420,
+      },
+      {
+        designation: "Main-d'œuvre coordination",
+        quantity: 12,
+        unitPriceHt: 65,
+      },
+    ],
+    history: [
+      { kind: "envoye", label: "Envoyé", date: "28 nov. 2026 · 09:14" },
+      { kind: "ouvert", label: "Ouvert", date: "28 nov. 2026 · 11:02" },
+      { kind: "relance", label: "Relancé", date: "29 nov. 2026 · 16:40" },
+    ],
+  },
+  "d-046": {
+    issuedAt: "27 nov. 2026",
+    validUntil: "27 févr. 2026",
+    chantierName: "PAC air/eau · Cavalli",
+    lines: [
+      {
+        designation: "Pompe à chaleur Atlantic 8 kW",
+        quantity: 1,
+        unitPriceHt: 9_800,
+      },
+      {
+        designation: "Hydraulique et régulation",
+        quantity: 1,
+        unitPriceHt: 2_950,
+      },
+      {
+        designation: "Pose et mise en service",
+        quantity: 24,
+        unitPriceHt: 95,
+      },
+    ],
+    history: [
+      { kind: "envoye", label: "Envoyé", date: "27 nov. 2026 · 14:20" },
+      { kind: "ouvert", label: "Ouvert", date: "27 nov. 2026 · 17:55" },
+    ],
+  },
+  "d-045": {
+    issuedAt: "25 nov. 2026",
+    validUntil: "25 déc. 2026",
+    chantierName: null,
+    lines: [
+      {
+        designation: "Remplacement disjoncteur différentiel",
+        quantity: 2,
+        unitPriceHt: 185,
+      },
+      {
+        designation: "Étiquetage et PV de conformité",
+        quantity: 1,
+        unitPriceHt: 420,
+      },
+      {
+        designation: "Déplacement",
+        quantity: 1,
+        unitPriceHt: 75,
+      },
+    ],
+    history: [
+      { kind: "envoye", label: "Envoyé", date: "25 nov. 2026 · 08:30" },
+      { kind: "ouvert", label: "Ouvert", date: "25 nov. 2026 · 10:12" },
+      { kind: "signe", label: "Signé", date: "26 nov. 2026 · 09:05" },
+    ],
+  },
+  "d-044": {
+    issuedAt: "22 nov. 2026",
+    validUntil: "22 janv. 2027",
+    chantierName: "Éclairage Fier · Annecy-le-Vieux",
+    lines: [
+      {
+        designation: "Projecteurs LED 150 W",
+        quantity: 24,
+        unitPriceHt: 210,
+      },
+      {
+        designation: "Installation sur mâts existants",
+        quantity: 1,
+        unitPriceHt: 4_200,
+      },
+      {
+        designation: "Câblage et armoire",
+        quantity: 1,
+        unitPriceHt: 2_850,
+      },
+    ],
+    history: [
+      { kind: "envoye", label: "Envoyé", date: "22 nov. 2026 · 11:00" },
+      { kind: "relance", label: "Relancé", date: "27 nov. 2026 · 09:30" },
+    ],
+  },
+  "d-043": {
+    issuedAt: "18 nov. 2026",
+    validUntil: "18 déc. 2026",
+    chantierName: "Terrasse bois · Perrier",
+    lines: [
+      {
+        designation: "Structure lambourdes traitées",
+        quantity: 28,
+        unitPriceHt: 42,
+      },
+      {
+        designation: "Lames pin classe 4",
+        quantity: 32,
+        unitPriceHt: 38,
+      },
+      {
+        designation: "Pose et finitions",
+        quantity: 16,
+        unitPriceHt: 72,
+      },
+    ],
+    history: [
+      { kind: "envoye", label: "Envoyé", date: "18 nov. 2026 · 15:45" },
+      { kind: "ouvert", label: "Ouvert", date: "19 nov. 2026 · 08:20" },
+    ],
+  },
+  "d-042": {
+    issuedAt: "14 nov. 2026",
+    validUntil: "14 févr. 2027",
+    chantierName: null,
+    lines: [
+      {
+        designation: "Contrat entretien VMC (annuel)",
+        quantity: 1,
+        unitPriceHt: 890,
+      },
+      {
+        designation: "Remplacement filtres",
+        quantity: 12,
+        unitPriceHt: 18,
+      },
+    ],
+    history: [
+      { kind: "envoye", label: "Envoyé", date: "14 nov. 2026 · 10:00" },
+    ],
+  },
+  "d-041": {
+    issuedAt: "8 nov. 2026",
+    validUntil: "8 déc. 2026",
+    chantierName: null,
+    lines: [
+      {
+        designation: "Recherche de fuite et colmatage",
+        quantity: 1,
+        unitPriceHt: 220,
+      },
+      {
+        designation: "Déplacement urgence",
+        quantity: 1,
+        unitPriceHt: 95,
+      },
+    ],
+    history: [
+      { kind: "envoye", label: "Envoyé", date: "8 nov. 2026 · 07:50" },
+    ],
+  },
+  "d-040": {
+    issuedAt: "5 nov. 2026",
+    validUntil: "5 janv. 2027",
+    chantierName: "Sanitaires RDC · Hôtel du Lac",
+    lines: [
+      {
+        designation: "WC suspendus Geberit",
+        quantity: 6,
+        unitPriceHt: 420,
+      },
+      {
+        designation: "Robinetterie et accessoires",
+        quantity: 1,
+        unitPriceHt: 1_280,
+      },
+      {
+        designation: "Plomberie et carrelage",
+        quantity: 1,
+        unitPriceHt: 3_150,
+      },
+    ],
+    history: [
+      { kind: "envoye", label: "Envoyé", date: "5 nov. 2026 · 16:10" },
+      { kind: "ouvert", label: "Ouvert", date: "6 nov. 2026 · 09:25" },
+      { kind: "relance", label: "Relancé", date: "20 nov. 2026 · 14:00" },
+    ],
+  },
+};
+
+function sumLinesHt(lines: readonly DevisLine[]): number {
+  return lines.reduce((acc, l) => acc + l.quantity * l.unitPriceHt, 0);
+}
+
+export function getDevisDetail(id: string): DevisDetail | undefined {
+  const base = DEMO_DEVIS.find((d) => d.id === id);
+  const extra = DEVIS_EXTRA[id];
+  if (!base || !extra) return undefined;
+  const totalHt = sumLinesHt(extra.lines);
+  const tva = Math.max(0, base.amountTtc - totalHt);
+  return {
+    ...base,
+    ...extra,
+    totalHt,
+    tva,
+  };
+}
 
 export function formatDevisAmountTtc(amount: number): string {
   const rounded = Math.round(amount);
