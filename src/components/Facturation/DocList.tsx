@@ -1,4 +1,9 @@
-import { useRef, type CSSProperties, type PointerEvent } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type PointerEvent,
+} from "react";
 
 export type DocListItem = {
   id: string;
@@ -30,7 +35,29 @@ export type DocListProps = {
 const LIST_ROOT: CSSProperties = {
   paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 120px)",
   background: "#fff",
+  overflow: "visible",
+  touchAction: "pan-y",
+  overscrollBehavior: "contain",
 };
+
+/**
+ * Comme Réception : seul `.sheet-content` défile ; la liste ne crée pas de scroll imbriqué.
+ * `overscroll-behavior: contain` évite le chaînage / rebond qui entraîne la feuille.
+ */
+const DOC_LIST_SHEET_SCROLL_CSS = `
+.facturation-page-root .sheet-content.doc-list-scroll-host {
+  overscroll-behavior: contain;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.facturation-page-root .sheet-content.doc-list-scroll-host .doc-list-root {
+  overflow: visible;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+`;
 
 const SECTION_TITLE: CSSProperties = {
   margin: 0,
@@ -162,20 +189,17 @@ const DATE: CSSProperties = {
   lineHeight: 1.2,
 };
 
+/** Même hauteur qu’un `.recall-title` vide (onglet Devis) : padding seul, sans ligne « Factures ». */
 const SHEET_TITLE_ALIGN_CSS = `
 .facturation-page-root:has(.facturation-factures-list) .recall-title {
-  align-self: stretch;
-  flex: none;
   margin: 0;
   padding: 16px 20px 8px;
-  font-size: 22px;
+  font-size: 0;
+  line-height: 0;
   font-weight: 700;
-  line-height: 1.2;
   color: transparent;
-  -webkit-text-fill-color: transparent;
   overflow: hidden;
   white-space: nowrap;
-  text-indent: 100%;
   box-sizing: border-box;
 }
 `;
@@ -301,9 +325,37 @@ export function DocList({
   sections,
   onOpenItem,
 }: DocListProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const visible = sections.filter((s) => s.items.length > 0);
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const scrollHost = root.closest<HTMLElement>(".sheet-content");
+    if (!scrollHost) return;
+
+    scrollHost.classList.add("doc-list-scroll-host");
+    scrollHost.style.overscrollBehavior = "contain";
+    scrollHost.style.touchAction = "pan-y";
+    (scrollHost.style as CSSProperties & { webkitOverflowScrolling?: string })
+      .webkitOverflowScrolling = "touch";
+
+    return () => {
+      scrollHost.classList.remove("doc-list-scroll-host");
+      scrollHost.style.overscrollBehavior = "";
+      scrollHost.style.touchAction = "";
+      (scrollHost.style as CSSProperties & { webkitOverflowScrolling?: string })
+        .webkitOverflowScrolling = "";
+    };
+  }, []);
+
   return (
-    <div className={rootClassName} style={LIST_ROOT}>
+    <div
+      ref={rootRef}
+      className={`doc-list-root ${rootClassName}`}
+      style={LIST_ROOT}
+    >
+      <style>{DOC_LIST_SHEET_SCROLL_CSS}</style>
       {alignEmptySheetTitle ? <style>{SHEET_TITLE_ALIGN_CSS}</style> : null}
       {visible.map((section, index) => (
         <DocListSectionBlock
