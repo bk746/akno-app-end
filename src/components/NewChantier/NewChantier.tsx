@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type FocusEvent,
+  type FocusEventHandler,
 } from "react";
 import { Check } from "lucide-react";
 import {
@@ -82,10 +82,14 @@ export function NewChantier({
   savingLabel = "Ajout…",
 }: NewChantierProps) {
   const { members } = useTeam();
-  const formRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const mountedRef = useRef(true);
+  const keyboardOpenRef = useRef(false);
+  const viewportBaselineRef = useRef(0);
+  const focusScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
 
   const [title, setTitle] = useState(initial?.title ?? "");
   const [client, setClient] = useState(initial?.client ?? "");
@@ -117,31 +121,53 @@ export function NewChantier({
     [members],
   );
 
-  /** Comme NewNote : structure scroll + correction du décalage iOS au blur. */
-  const resetPageScroll = useCallback(() => {
-    window.scrollTo(0, 0);
-    window.setTimeout(() => window.scrollTo(0, 0), 150);
+  const handleFieldFocus = useCallback<FocusEventHandler<HTMLElement>>((e) => {
+    const el = e.currentTarget;
+    if (focusScrollTimerRef.current) {
+      clearTimeout(focusScrollTimerRef.current);
+    }
+    focusScrollTimerRef.current = window.setTimeout(() => {
+      focusScrollTimerRef.current = null;
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 300);
   }, []);
-
-  const handleFieldBlur = useCallback(() => {
-    resetPageScroll();
-  }, [resetPageScroll]);
-
-  const handleFormFocusOut = useCallback(
-    (e: FocusEvent<HTMLDivElement>) => {
-      const next = e.relatedTarget as Node | null;
-      if (next && formRef.current?.contains(next)) return;
-      resetPageScroll();
-    },
-    [resetPageScroll],
-  );
 
   useEffect(() => {
     mountedRef.current = true;
     const id = requestAnimationFrame(() => titleRef.current?.focus());
+    const vv = window.visualViewport;
+    if (vv) {
+      viewportBaselineRef.current = vv.height;
+      const onViewportResize = () => {
+        if (vv.height >= viewportBaselineRef.current * 0.92) {
+          viewportBaselineRef.current = Math.max(
+            viewportBaselineRef.current,
+            vv.height,
+          );
+        }
+        const open = vv.height < viewportBaselineRef.current * 0.85;
+        if (keyboardOpenRef.current && !open) {
+          window.scrollTo(0, 0);
+          window.setTimeout(() => window.scrollTo(0, 0), 150);
+        }
+        keyboardOpenRef.current = open;
+      };
+      vv.addEventListener("resize", onViewportResize);
+      return () => {
+        mountedRef.current = false;
+        cancelAnimationFrame(id);
+        vv.removeEventListener("resize", onViewportResize);
+        if (focusScrollTimerRef.current) {
+          clearTimeout(focusScrollTimerRef.current);
+        }
+      };
+    }
     return () => {
       mountedRef.current = false;
       cancelAnimationFrame(id);
+      if (focusScrollTimerRef.current) {
+        clearTimeout(focusScrollTimerRef.current);
+      }
     };
   }, []);
 
@@ -178,11 +204,7 @@ export function NewChantier({
   };
 
   return (
-    <div
-      ref={formRef}
-      className="new-note chantier-form"
-      onFocusOut={handleFormFocusOut}
-    >
+    <div className="new-note chantier-form">
       <h1 className="new-note__title">{heading}</h1>
 
       <div className="new-note__scroll">
@@ -195,7 +217,7 @@ export function NewChantier({
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Objet du chantier"
             autoComplete="off"
-            onBlur={handleFieldBlur}
+            onFocus={handleFieldFocus}
           />
           <div className="new-note__sep" />
           <input
@@ -205,7 +227,7 @@ export function NewChantier({
             onChange={(e) => setClient(e.target.value)}
             placeholder="Client"
             autoComplete="off"
-            onBlur={handleFieldBlur}
+            onFocus={handleFieldFocus}
           />
           <div className="new-note__sep" />
           <input
@@ -215,7 +237,7 @@ export function NewChantier({
             onChange={(e) => setAddress(e.target.value)}
             placeholder="Adresse"
             autoComplete="street-address"
-            onBlur={handleFieldBlur}
+            onFocus={handleFieldFocus}
           />
           <div className="new-note__sep" />
           <input
@@ -225,7 +247,7 @@ export function NewChantier({
             onChange={(e) => setPhone(e.target.value)}
             placeholder="Téléphone"
             autoComplete="tel"
-            onBlur={handleFieldBlur}
+            onFocus={handleFieldFocus}
           />
         </div>
 
@@ -237,7 +259,7 @@ export function NewChantier({
               style={inlineInput}
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              onBlur={handleFieldBlur}
+              onFocus={handleFieldFocus}
             />
           </label>
           <div className="new-note__sep" />
@@ -249,7 +271,7 @@ export function NewChantier({
               value={endDate}
               min={startDate}
               onChange={(e) => setEndDate(e.target.value)}
-              onBlur={handleFieldBlur}
+              onFocus={handleFieldFocus}
             />
           </label>
           <div className="new-note__sep" />
@@ -261,7 +283,7 @@ export function NewChantier({
               onChange={(e) =>
                 setStatus(e.target.value as ChantierStatusInput)
               }
-              onBlur={handleFieldBlur}
+              onFocus={handleFieldFocus}
             >
               {STATUS_OPTIONS.map((s) => (
                 <option key={s} value={s}>
@@ -364,7 +386,7 @@ export function NewChantier({
             }}
             placeholder="Notes"
             rows={3}
-            onBlur={handleFieldBlur}
+            onFocus={handleFieldFocus}
           />
         </div>
       </div>
