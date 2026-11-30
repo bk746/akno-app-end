@@ -1,4 +1,4 @@
-import { useMemo, useRef, type CSSProperties, type PointerEvent } from "react";
+import { useMemo } from "react";
 import {
   DEMO_FACTURES,
   FACTURE_STATUS_COLOR,
@@ -6,6 +6,7 @@ import {
   type Facture,
   type FactureStatus,
 } from "../../store/factures";
+import { DocList, type DocListItem, type DocListSection } from "./DocList";
 
 function factureRecencyRank(facture: Facture): number {
   const match = facture.number.match(/(\d+)\s*$/);
@@ -18,141 +19,6 @@ function sortNewestFirst(items: readonly Facture[]): Facture[] {
   );
 }
 
-const LIST_ROOT: CSSProperties = {
-  paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 120px)",
-  background: "#fff",
-};
-
-const SECTION_TITLE: CSSProperties = {
-  margin: 0,
-  padding: "0 20px 10px",
-  color: "#000",
-  fontSize: 20,
-  fontWeight: 700,
-  lineHeight: 1.2,
-  letterSpacing: -0.02,
-};
-
-const SECTION_TITLE_FIRST: CSSProperties = {
-  ...SECTION_TITLE,
-  marginTop: 20,
-  paddingTop: 4,
-};
-
-const SECTION_TITLE_NEXT: CSSProperties = {
-  ...SECTION_TITLE,
-  marginTop: 36,
-};
-
-const LIST: CSSProperties = {
-  margin: 0,
-  padding: 0,
-  listStyle: "none",
-};
-
-const TAP_SLOP_PX = 8;
-const TAP_MAX_MS = 300;
-
-const ROW: CSSProperties = {
-  position: "relative",
-  display: "flex",
-  alignItems: "center",
-  gap: 12,
-  boxSizing: "border-box",
-  width: "100%",
-  height: 68,
-  margin: 0,
-  padding: "12px 20px",
-  border: "none",
-  background: "#fff",
-  textAlign: "left",
-  font: "inherit",
-  color: "inherit",
-  cursor: "pointer",
-  WebkitTapHighlightColor: "transparent",
-  WebkitAppearance: "none",
-  appearance: "none",
-};
-
-const SEPARATOR: CSSProperties = {
-  position: "absolute",
-  right: 20,
-  bottom: 0,
-  left: 72,
-  height: 0.5,
-  background: "#e5e5ea",
-};
-
-const AVATAR: CSSProperties = {
-  display: "flex",
-  flexShrink: 0,
-  alignItems: "center",
-  justifyContent: "center",
-  width: 40,
-  height: 40,
-  borderRadius: "50%",
-  color: "#fff",
-  fontSize: 15,
-  fontWeight: 600,
-};
-
-const COL: CSSProperties = {
-  flex: 1,
-  minWidth: 0,
-  display: "flex",
-  flexDirection: "column",
-  gap: 2,
-};
-
-const LINE: CSSProperties = {
-  display: "flex",
-  alignItems: "baseline",
-  justifyContent: "space-between",
-  gap: 12,
-  minWidth: 0,
-};
-
-const NAME: CSSProperties = {
-  margin: 0,
-  overflow: "hidden",
-  color: "#000",
-  fontSize: 17,
-  fontWeight: 600,
-  lineHeight: 1.2,
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-};
-
-const AMOUNT: CSSProperties = {
-  flexShrink: 0,
-  color: "#000",
-  fontSize: 17,
-  fontWeight: 600,
-  fontVariantNumeric: "tabular-nums",
-  lineHeight: 1.2,
-};
-
-const SUBJECT: CSSProperties = {
-  margin: 0,
-  flex: 1,
-  minWidth: 0,
-  overflow: "hidden",
-  color: "#8e8e93",
-  fontSize: 15,
-  fontWeight: 400,
-  lineHeight: 1.2,
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-};
-
-const DATE: CSSProperties = {
-  flexShrink: 0,
-  color: "#8e8e93",
-  fontSize: 15,
-  fontWeight: 400,
-  lineHeight: 1.2,
-};
-
 const SECTION_COLOR: Record<FactureStatus, string> = {
   en_retard: "#FF3B30",
   a_encaisser: "#FF9500",
@@ -160,25 +26,6 @@ const SECTION_COLOR: Record<FactureStatus, string> = {
 };
 
 const OVERDUE_RED = "#FF3B30";
-
-/** Même encombrement vertical que `.recall-title` vide (onglet Devis, titre feuille ""). */
-const FACTURES_LIST_SHEET_CSS = `
-.facturation-page-root:has(.facturation-factures-list) .recall-title {
-  align-self: stretch;
-  flex: none;
-  margin: 0;
-  padding: 16px 20px 8px;
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1.2;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  overflow: hidden;
-  white-space: nowrap;
-  text-indent: 100%;
-  box-sizing: border-box;
-}
-`;
 
 const MONTH_INDEX: Record<string, number> = {
   janv: 0,
@@ -225,137 +72,38 @@ function overdueDaysFromDueLine(dueLine: string): number {
   return Math.max(0, Math.round(diffMs / 86_400_000));
 }
 
-function rightColumnForFacture(
-  facture: Facture,
-): { text: string; style: CSSProperties } {
+function rightTextForFacture(facture: Facture): {
+  text: string;
+  accentColor?: string;
+} {
   if (facture.status === "payee") {
-    const text = facture.dateLine.replace(/^payée le\s+/i, "").trim();
-    return { text, style: DATE };
+    return {
+      text: facture.dateLine.replace(/^payée le\s+/i, "").trim(),
+    };
   }
   if (facture.status === "en_retard") {
     const days = overdueDaysFromDueLine(facture.dateLine);
-    return {
-      text: `+${days} j`,
-      style: { ...DATE, color: OVERDUE_RED },
-    };
+    return { text: `+${days} j`, accentColor: OVERDUE_RED };
   }
-  return { text: facture.dateLine, style: DATE };
+  return { text: facture.dateLine };
 }
 
-function FactureRow({
-  facture,
-  onOpen,
-}: {
-  facture: Facture;
-  onOpen: (id: string) => void;
-}) {
-  const statusColor = FACTURE_STATUS_COLOR[facture.status];
+function factureToListItem(facture: Facture): DocListItem {
   const amount = formatFactureAmountTtc(facture.amountTtc);
   const subtitle = `${facture.typeLabel} · ${facture.devisNumber}`;
-  const rightCol = rightColumnForFacture(facture);
-  const tapRef = useRef<{
-    x: number;
-    y: number;
-    t: number;
-    pointerId: number;
-    cancelled: boolean;
-  } | null>(null);
-
-  const onPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
-    tapRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      t: performance.now(),
-      pointerId: e.pointerId,
-      cancelled: false,
-    };
+  const right = rightTextForFacture(facture);
+  return {
+    id: facture.id,
+    rowClassName: "facturation-facture-row",
+    avatarBackground: FACTURE_STATUS_COLOR[facture.status],
+    initials: facture.initials,
+    name: facture.clientName,
+    amount,
+    subtitle,
+    rightText: right.text,
+    rightAccentColor: right.accentColor,
+    ariaLabel: `${facture.clientName}, ${amount}, ${subtitle}`,
   };
-
-  const onPointerMove = (e: PointerEvent<HTMLButtonElement>) => {
-    const start = tapRef.current;
-    if (!start || start.cancelled || e.pointerId !== start.pointerId) return;
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    if (Math.hypot(dx, dy) >= TAP_SLOP_PX) {
-      start.cancelled = true;
-    }
-  };
-
-  const onPointerUp = (e: PointerEvent<HTMLButtonElement>) => {
-    const start = tapRef.current;
-    tapRef.current = null;
-    if (!start || e.pointerId !== start.pointerId) return;
-    if (start.cancelled) return;
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    const dt = performance.now() - start.t;
-    if (Math.hypot(dx, dy) < TAP_SLOP_PX && dt < TAP_MAX_MS) {
-      e.stopPropagation();
-      onOpen(facture.id);
-    }
-  };
-
-  return (
-    <li style={{ margin: 0, padding: 0, listStyle: "none" }}>
-      <button
-        type="button"
-        className="facturation-facture-row"
-        style={ROW}
-        aria-label={`${facture.clientName}, ${amount}, ${subtitle}`}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={() => {
-          tapRef.current = null;
-        }}
-      >
-        <span style={{ ...AVATAR, background: statusColor }} aria-hidden>
-          {facture.initials}
-        </span>
-        <span style={COL}>
-          <span style={LINE}>
-            <span style={NAME}>{facture.clientName}</span>
-            <span style={AMOUNT}>{amount}</span>
-          </span>
-          <span style={LINE}>
-            <span style={SUBJECT}>{subtitle}</span>
-            <span style={rightCol.style}>{rightCol.text}</span>
-          </span>
-        </span>
-        <span style={SEPARATOR} aria-hidden />
-      </button>
-    </li>
-  );
-}
-
-function FacturesSection({
-  title,
-  titleColor,
-  items,
-  first,
-  onOpen,
-}: {
-  title: string;
-  titleColor: string;
-  items: Facture[];
-  first?: boolean;
-  onOpen: (id: string) => void;
-}) {
-  if (items.length === 0) return null;
-  const titleStyle: CSSProperties = {
-    ...(first ? SECTION_TITLE_FIRST : SECTION_TITLE_NEXT),
-    color: titleColor,
-  };
-  return (
-    <>
-      <h3 style={titleStyle}>{title}</h3>
-      <ul style={LIST}>
-        {items.map((facture) => (
-          <FactureRow key={facture.id} facture={facture} onOpen={onOpen} />
-        ))}
-      </ul>
-    </>
-  );
 }
 
 export type FacturesListProps = {
@@ -363,61 +111,47 @@ export type FacturesListProps = {
 };
 
 export function FacturesList({ onOpenFacture }: FacturesListProps) {
-  const enRetard = useMemo(
-    () =>
-      sortNewestFirst(
-        DEMO_FACTURES.filter((f) => f.status === "en_retard"),
-      ),
-    [],
-  );
-  const aEncaisser = useMemo(
-    () =>
-      sortNewestFirst(
-        DEMO_FACTURES.filter((f) => f.status === "a_encaisser"),
-      ),
-    [],
-  );
-  const payees = useMemo(
-    () =>
-      sortNewestFirst(DEMO_FACTURES.filter((f) => f.status === "payee")),
-    [],
-  );
-
-  const showRetard = enRetard.length > 0;
-  const showEncaisser = aEncaisser.length > 0;
-  const showPayees = payees.length > 0;
-  let sectionIndex = 0;
+  const sections = useMemo((): DocListSection[] => {
+    const enRetard = sortNewestFirst(
+      DEMO_FACTURES.filter((f) => f.status === "en_retard"),
+    );
+    const aEncaisser = sortNewestFirst(
+      DEMO_FACTURES.filter((f) => f.status === "a_encaisser"),
+    );
+    const payees = sortNewestFirst(
+      DEMO_FACTURES.filter((f) => f.status === "payee"),
+    );
+    const out: DocListSection[] = [];
+    if (enRetard.length > 0) {
+      out.push({
+        title: `En retard (${enRetard.length})`,
+        titleColor: SECTION_COLOR.en_retard,
+        items: enRetard.map(factureToListItem),
+      });
+    }
+    if (aEncaisser.length > 0) {
+      out.push({
+        title: "À encaisser",
+        titleColor: SECTION_COLOR.a_encaisser,
+        items: aEncaisser.map(factureToListItem),
+      });
+    }
+    if (payees.length > 0) {
+      out.push({
+        title: "Payées",
+        titleColor: SECTION_COLOR.payee,
+        items: payees.map(factureToListItem),
+      });
+    }
+    return out;
+  }, []);
 
   return (
-    <div className="facturation-factures-list" style={LIST_ROOT}>
-      <style>{FACTURES_LIST_SHEET_CSS}</style>
-      {showRetard ? (
-        <FacturesSection
-          title={`En retard (${enRetard.length})`}
-          titleColor={SECTION_COLOR.en_retard}
-          items={enRetard}
-          first={sectionIndex++ === 0}
-          onOpen={onOpenFacture}
-        />
-      ) : null}
-      {showEncaisser ? (
-        <FacturesSection
-          title="À encaisser"
-          titleColor={SECTION_COLOR.a_encaisser}
-          items={aEncaisser}
-          first={sectionIndex++ === 0}
-          onOpen={onOpenFacture}
-        />
-      ) : null}
-      {showPayees ? (
-        <FacturesSection
-          title="Payées"
-          titleColor={SECTION_COLOR.payee}
-          items={payees}
-          first={sectionIndex++ === 0}
-          onOpen={onOpenFacture}
-        />
-      ) : null}
-    </div>
+    <DocList
+      rootClassName="facturation-factures-list"
+      alignEmptySheetTitle
+      sections={sections}
+      onOpenItem={onOpenFacture}
+    />
   );
 }
