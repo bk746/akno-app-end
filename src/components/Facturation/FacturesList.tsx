@@ -23,13 +23,25 @@ const LIST_ROOT: CSSProperties = {
   background: "#fff",
 };
 
-const SECTION_TITLE_BASE: CSSProperties = {
+const SECTION_TITLE: CSSProperties = {
   margin: 0,
   padding: "0 20px 10px",
+  color: "#000",
   fontSize: 20,
   fontWeight: 700,
   lineHeight: 1.2,
   letterSpacing: -0.02,
+};
+
+const SECTION_TITLE_FIRST: CSSProperties = {
+  ...SECTION_TITLE,
+  marginTop: 20,
+  paddingTop: 4,
+};
+
+const SECTION_TITLE_NEXT: CSSProperties = {
+  ...SECTION_TITLE,
+  marginTop: 36,
 };
 
 const LIST: CSSProperties = {
@@ -149,9 +161,22 @@ const SECTION_COLOR: Record<FactureStatus, string> = {
 
 const OVERDUE_RED = "#FF3B30";
 
+/** Même encombrement vertical que `.recall-title` vide (onglet Devis, titre feuille ""). */
 const FACTURES_LIST_SHEET_CSS = `
 .facturation-page-root:has(.facturation-factures-list) .recall-title {
-  visibility: hidden;
+  align-self: stretch;
+  flex: none;
+  margin: 0;
+  padding: 16px 20px 8px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  overflow: hidden;
+  white-space: nowrap;
+  text-indent: 100%;
+  box-sizing: border-box;
 }
 `;
 
@@ -318,11 +343,8 @@ function FacturesSection({
 }) {
   if (items.length === 0) return null;
   const titleStyle: CSSProperties = {
-    ...SECTION_TITLE_BASE,
+    ...(first ? SECTION_TITLE_FIRST : SECTION_TITLE_NEXT),
     color: titleColor,
-    ...(first
-      ? { marginTop: 20, paddingTop: 4 }
-      : { marginTop: 36 }),
   };
   return (
     <>
