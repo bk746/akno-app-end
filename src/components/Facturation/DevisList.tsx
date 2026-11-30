@@ -1,11 +1,22 @@
-import { type CSSProperties } from "react";
+import { useMemo, type CSSProperties } from "react";
 import {
+  DEMO_DEVIS,
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
-  devisBySection,
   formatDevisAmountTtc,
   type Devis,
 } from "../../store/devis";
+
+function devisRecencyRank(devis: Devis): number {
+  const match = devis.number.match(/(\d+)\s*$/);
+  return match ? Number.parseInt(match[1]!, 10) : 0;
+}
+
+function sortNewestFirst(items: readonly Devis[]): Devis[] {
+  return [...items].sort(
+    (a, b) => devisRecencyRank(b) - devisRecencyRank(a),
+  );
+}
 
 const LIST_ROOT: CSSProperties = {
   paddingBottom: 120,
@@ -185,13 +196,36 @@ function DevisSection({
 }
 
 export function DevisList() {
-  const recents = devisBySection("recent");
-  const older = devisBySection("older");
+  const aValider = useMemo(
+    () =>
+      sortNewestFirst(
+        DEMO_DEVIS.filter((d) => d.status === "en_attente"),
+      ),
+    [],
+  );
+  const autres = useMemo(
+    () =>
+      sortNewestFirst(
+        DEMO_DEVIS.filter((d) => d.status !== "en_attente"),
+      ),
+    [],
+  );
+
+  const showAValider = aValider.length > 0;
+  const showRecents = autres.length > 0;
 
   return (
     <div className="facturation-devis-list" style={LIST_ROOT}>
-      <DevisSection title="Récents" items={recents} first />
-      <DevisSection title="Plus anciens" items={older} />
+      {showAValider ? (
+        <DevisSection
+          title={`À valider (${aValider.length})`}
+          items={aValider}
+          first
+        />
+      ) : null}
+      {showRecents ? (
+        <DevisSection title="Récents" items={autres} first={!showAValider} />
+      ) : null}
     </div>
   );
 }
