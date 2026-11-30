@@ -4,7 +4,6 @@ import {
   Ellipsis,
   FileText,
   Pencil,
-  PenLine,
   Send,
 } from "lucide-react";
 import { DevisApercu } from "./DevisApercu";
@@ -24,8 +23,9 @@ const COLLAPSE_PX = 100;
 const FOOTER_PAD_Y = 12;
 const FOOTER_BTN_H = 50;
 
+const FOOTER_SAFE_PAD = 8;
 const SCROLL_PAD_BOTTOM = `calc(env(safe-area-inset-bottom, 0px) + ${
-  FOOTER_PAD_Y + FOOTER_BTN_H + FOOTER_PAD_Y
+  FOOTER_PAD_Y + FOOTER_BTN_H + FOOTER_SAFE_PAD
 }px)`;
 
 const SHELL: CSSProperties = {
@@ -264,7 +264,7 @@ function ActionChip({
   label,
   onPress,
 }: {
-  icon: typeof PenLine;
+  icon: typeof Send;
   label: string;
   onPress: () => void;
 }) {
@@ -501,8 +501,9 @@ function FixedPrimaryAction({
   return (
     <div
       style={{
-        position: "absolute",
-        insetInline: 0,
+        position: "fixed",
+        left: 0,
+        right: 0,
         bottom: 0,
         zIndex: 100,
         pointerEvents: "none",
@@ -510,11 +511,11 @@ function FixedPrimaryAction({
     >
       <div
         style={{
-          padding: `${FOOTER_PAD_Y}px 16px calc(env(safe-area-inset-bottom, 0px) + ${FOOTER_PAD_Y}px)`,
+          padding: `${FOOTER_PAD_Y}px 16px calc(env(safe-area-inset-bottom, 0px) + ${FOOTER_SAFE_PAD}px)`,
           background: "rgba(255, 255, 255, 0.72)",
           WebkitBackdropFilter: "blur(20px) saturate(180%)",
           backdropFilter: "blur(20px) saturate(180%)",
-          borderTop: "0.333px solid rgba(60, 60, 67, 0.16)",
+          borderTop: "0.5px solid rgba(60, 60, 67, 0.16)",
           boxSizing: "border-box",
           pointerEvents: "none",
         }}
@@ -615,59 +616,18 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            padding: "4px 24px 16px",
+            padding: "24px 24px",
             textAlign: "center",
           }}
         >
-          <span
-            aria-hidden
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 56,
-              height: 56,
-              marginBottom: 6,
-              borderRadius: "50%",
-              background: "linear-gradient(145deg, #a5a9b4 0%, #858a96 100%)",
-              color: "#fff",
-              fontSize: 20,
-              fontWeight: 600,
-              letterSpacing: "0.02em",
-            }}
-          >
-            {devis.initials}
-          </span>
-          <h1
-            style={{
-              margin: "0 0 4px",
-              fontSize: 26,
-              fontWeight: 600,
-              letterSpacing: -0.02,
-              lineHeight: 1.12,
-              color: "#000",
-            }}
-          >
-            {devis.clientName}
-          </h1>
           <p
             style={{
               margin: "0 0 6px",
-              color: "#8e8e93",
-              fontSize: 15,
-              lineHeight: 1.2,
-            }}
-          >
-            {devis.number}
-          </p>
-          <p
-            style={{
-              margin: "0 0 6px",
-              fontSize: 34,
+              fontSize: 40,
               fontWeight: 700,
               fontVariantNumeric: "tabular-nums",
               letterSpacing: -0.02,
-              lineHeight: 1.08,
+              lineHeight: 1.05,
               color: "#000",
             }}
           >
@@ -675,14 +635,27 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
           </p>
           <p
             style={{
+              margin: "0 0 6px",
+              fontSize: 17,
+              fontWeight: 600,
+              letterSpacing: -0.01,
+              lineHeight: 1.2,
+              color: "#000",
+            }}
+          >
+            {devis.clientName}
+          </p>
+          <p
+            style={{
               margin: 0,
-              color: statusColor,
               fontSize: 15,
               fontWeight: 400,
               lineHeight: 1.2,
             }}
           >
-            ● {statusLabel}
+            <span style={{ color: "#8e8e93" }}>{devis.number}</span>
+            <span style={{ color: "#8e8e93" }}> · </span>
+            <span style={{ color: statusColor }}>● {statusLabel}</span>
           </p>
         </header>
 
@@ -803,11 +776,6 @@ function DevisQuickActions({
         boxSizing: "border-box",
       }}
     >
-      <ActionChip
-        icon={PenLine}
-        label="Signer"
-        onPress={() => logAction("Signer", devis)}
-      />
       <ActionChip
         icon={Send}
         label="Envoyer"
