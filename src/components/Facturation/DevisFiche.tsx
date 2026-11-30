@@ -1,5 +1,11 @@
-import { useState, type CSSProperties } from "react";
-import { Ellipsis } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  Ellipsis,
+  FileText,
+  Pencil,
+  PenLine,
+  Send,
+} from "lucide-react";
 import {
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
@@ -9,6 +15,11 @@ import {
   type DevisLine,
 } from "../../store/devis";
 
+const BG = "#f2f2f7";
+const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
+const NAV_H = 44;
+const COLLAPSE_PX = 100;
+
 const SHELL: CSSProperties = {
   display: "flex",
   flexDirection: "column",
@@ -16,175 +27,487 @@ const SHELL: CSSProperties = {
   width: "100%",
   minHeight: "100%",
   height: "100%",
-  background: "#f2f2f7",
+  background: BG,
   position: "relative",
   isolation: "isolate",
   boxSizing: "border-box",
+  WebkitFontSmoothing: "antialiased",
 };
 
-const PAGE: CSSProperties = {
+const SCROLL: CSSProperties = {
   flex: 1,
   minHeight: 0,
   overflowY: "auto",
   WebkitOverflowScrolling: "touch",
   overscrollBehavior: "contain",
-  background: "#f2f2f7",
-  padding: "calc(env(safe-area-inset-top, 0px) + 52px) 16px calc(env(safe-area-inset-bottom, 0px) + 24px)",
+  background: BG,
+  paddingTop: `calc(${NAV_TOP} + ${NAV_H}px + 8px)`,
+  paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 96px)",
   boxSizing: "border-box",
 };
 
-const CARD: CSSProperties = {
-  marginBottom: 12,
-  padding: 16,
-  borderRadius: 12,
-  background: "#fff",
+const SECTION_TITLE: CSSProperties = {
+  margin: "0 0 6px 20px",
+  padding: 0,
+  color: "#8e8e93",
+  fontSize: 13,
+  fontWeight: 400,
+  lineHeight: 1.2,
+  letterSpacing: 0.02,
+  textTransform: "uppercase",
 };
 
-const ROW_BTN: CSSProperties = {
-  display: "block",
-  width: "100%",
-  margin: 0,
-  padding: "14px 16px",
-  border: "none",
-  borderRadius: 12,
+const CARD: CSSProperties = {
+  margin: "0 16px 20px",
+  borderRadius: 10,
   background: "#fff",
-  color: "#007aff",
-  fontSize: 17,
-  fontWeight: 400,
-  textAlign: "center",
-  cursor: "pointer",
-  WebkitTapHighlightColor: "transparent",
+  overflow: "hidden",
 };
 
 function logAction(action: string, devis: DevisDetail) {
   console.log(`[DevisFiche] ${action}`, devis.number);
 }
 
-function MenuButton({
-  devis,
-}: {
-  devis: DevisDetail;
-}) {
-  const [open, setOpen] = useState(false);
+function goBackPushPage() {
+  document.querySelector<HTMLButtonElement>(".push-page-back")?.click();
+}
 
+function TopNav({
+  clientName,
+  scrollProgress,
+  devis,
+  menuOpen,
+  onMenuToggle,
+  onMenuClose,
+}: {
+  clientName: string;
+  scrollProgress: number;
+  devis: DevisDetail;
+  menuOpen: boolean;
+  onMenuToggle: () => void;
+  onMenuClose: () => void;
+}) {
   return (
-  <div
-    style={{
-      position: "fixed",
-      top: "calc(env(safe-area-inset-top, 0px) + 6px)",
-      right: 16,
-      zIndex: 110,
-    }}
-  >
+    <header
+      style={{
+        position: "absolute",
+        insetInline: 0,
+        top: 0,
+        zIndex: 120,
+        paddingTop: NAV_TOP,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          height: NAV_H,
+          padding: "0 8px",
+          boxSizing: "border-box",
+        }}
+      >
+        <button
+          type="button"
+          onClick={goBackPushPage}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 2,
+            margin: 0,
+            padding: "0 12px",
+            border: "none",
+            background: "transparent",
+            color: "#007aff",
+            fontSize: 17,
+            fontWeight: 400,
+            lineHeight: 1.2,
+            cursor: "pointer",
+            pointerEvents: "auto",
+            WebkitTapHighlightColor: "transparent",
+          }}
+        >
+          ‹ Devis
+        </button>
+        <div
+          style={{
+            flex: 1,
+            minWidth: 0,
+            padding: "0 8px",
+            textAlign: "center",
+            opacity: scrollProgress,
+            pointerEvents: "none",
+          }}
+        >
+          <span
+            style={{
+              display: "block",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+              fontSize: 17,
+              fontWeight: 600,
+              color: "#000",
+              lineHeight: `${NAV_H}px`,
+            }}
+          >
+            {clientName}
+          </span>
+        </div>
+        <div style={{ position: "relative", pointerEvents: "auto" }}>
+          <button
+            type="button"
+            aria-label="Plus d'options"
+            aria-expanded={menuOpen}
+            onClick={onMenuToggle}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 44,
+              height: 44,
+              margin: 0,
+              padding: 0,
+              border: "none",
+              borderRadius: "50%",
+              background: "transparent",
+              color: "#007aff",
+              cursor: "pointer",
+              WebkitTapHighlightColor: "transparent",
+            }}
+          >
+            <Ellipsis size={22} strokeWidth={2.2} aria-hidden />
+          </button>
+          {menuOpen ? (
+            <div
+              role="menu"
+              style={{
+                position: "absolute",
+                top: 48,
+                right: 0,
+                minWidth: 220,
+                padding: "6px 0",
+                borderRadius: 12,
+                background: "rgba(255, 255, 255, 0.98)",
+                boxShadow: "0 8px 32px rgba(0, 0, 0, 0.12)",
+                pointerEvents: "auto",
+              }}
+            >
+              {(
+                [
+                  { label: "Dupliquer", danger: false },
+                  { label: "Télécharger le PDF", danger: false },
+                  { label: "Supprimer", danger: true },
+                ] as const
+              ).map(({ label, danger }) => (
+                <button
+                  key={label}
+                  type="button"
+                  role="menuitem"
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    margin: 0,
+                    padding: "12px 16px",
+                    border: "none",
+                    background: "transparent",
+                    color: danger ? "#ff3b30" : "#000",
+                    fontSize: 17,
+                    textAlign: "left",
+                    cursor: "pointer",
+                  }}
+                  onClick={() => {
+                    logAction(label, devis);
+                    onMenuClose();
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function ActionChip({
+  icon: Icon,
+  label,
+  onPress,
+}: {
+  icon: typeof PenLine;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
     <button
       type="button"
-      aria-label="Plus d'options"
-      aria-expanded={open}
-      onClick={() => setOpen((v) => !v)}
+      aria-label={label}
+      onClick={onPress}
       style={{
+        flex: 1,
         display: "flex",
+        flexDirection: "column",
         alignItems: "center",
-        justifyContent: "center",
-        width: 44,
-        height: 44,
+        gap: 6,
         margin: 0,
         padding: 0,
-        border: "0.5px solid rgba(60, 60, 67, 0.12)",
-        borderRadius: "50%",
-        background: "rgba(255, 255, 255, 0.92)",
-        color: "#000",
+        border: "none",
+        background: "transparent",
         cursor: "pointer",
         WebkitTapHighlightColor: "transparent",
       }}
     >
-      <Ellipsis size={20} strokeWidth={2.2} aria-hidden />
-    </button>
-    {open ? (
-      <div
-        role="menu"
+      <span
         style={{
-          position: "absolute",
-          top: 48,
-          right: 0,
-          minWidth: 220,
-          padding: "6px 0",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: 56,
+          height: 56,
           borderRadius: 12,
-          background: "rgba(255, 255, 255, 0.98)",
-          boxShadow: "0 8px 32px rgba(0, 0, 0, 0.12)",
+          background: "#fff",
+          color: "#007aff",
+          boxShadow: "0 1px 3px rgba(0, 0, 0, 0.06)",
         }}
       >
-        {(
-          [
-            { label: "Dupliquer", danger: false },
-            { label: "Télécharger le PDF", danger: false },
-            { label: "Supprimer", danger: true },
-          ] as const
-        ).map(({ label, danger }) => (
-          <button
-            key={label}
-            type="button"
-            role="menuitem"
-            style={{
-              display: "block",
-              width: "100%",
-              margin: 0,
-              padding: "12px 16px",
-              border: "none",
-              background: "transparent",
-              color: danger ? "#ff3b30" : "#000",
-              fontSize: 17,
-              textAlign: "left",
-              cursor: "pointer",
-            }}
-            onClick={() => {
-              logAction(label, devis);
-              setOpen(false);
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-    ) : null}
-  </div>
+        <Icon size={22} strokeWidth={1.75} aria-hidden />
+      </span>
+      <span
+        style={{
+          fontSize: 11,
+          fontWeight: 500,
+          lineHeight: 1.2,
+          color: "#000",
+        }}
+      >
+        {label}
+      </span>
+    </button>
   );
 }
 
-function LineRow({ line }: { line: DevisLine }) {
+function GroupedRow({
+  label,
+  value,
+  last,
+}: {
+  label: string;
+  value: string;
+  last?: boolean;
+}) {
+  return (
+    <div
+      style={{
+        position: "relative",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 12,
+        minHeight: 44,
+        padding: "11px 16px",
+        boxSizing: "border-box",
+      }}
+    >
+      <span style={{ color: "#000", fontSize: 17, lineHeight: 1.25 }}>{label}</span>
+      <span
+        style={{
+          flex: 1,
+          minWidth: 0,
+          color: "#8e8e93",
+          fontSize: 17,
+          lineHeight: 1.25,
+          textAlign: "right",
+        }}
+      >
+        {value}
+      </span>
+      {!last ? (
+        <span
+          aria-hidden
+          style={{
+            position: "absolute",
+            right: 0,
+            bottom: 0,
+            left: 16,
+            height: 0.5,
+            background: "rgba(60, 60, 67, 0.12)",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function LineRow({ line, last }: { line: DevisLine; last?: boolean }) {
   const total = line.quantity * line.unitPriceHt;
   return (
     <div
       style={{
-        display: "grid",
-        gridTemplateColumns: "1fr auto",
-        gap: "4px 12px",
-        padding: "10px 0",
-        borderBottom: "0.5px solid rgba(60, 60, 67, 0.12)",
-        fontSize: 15,
-        lineHeight: 1.3,
+        position: "relative",
+        padding: "12px 16px",
+        boxSizing: "border-box",
       }}
     >
-      <div style={{ color: "#000" }}>{line.designation}</div>
       <div
         style={{
+          display: "flex",
+          alignItems: "flex-start",
+          justifyContent: "space-between",
+          gap: 12,
+        }}
+      >
+        <span
+          style={{
+            flex: 1,
+            minWidth: 0,
+            color: "#000",
+            fontSize: 17,
+            lineHeight: 1.25,
+          }}
+        >
+          {line.designation}
+        </span>
+        <span
+          style={{
+            flexShrink: 0,
+            color: "#000",
+            fontSize: 17,
+            fontWeight: 400,
+            fontVariantNumeric: "tabular-nums",
+            lineHeight: 1.25,
+          }}
+        >
+          {formatDevisAmountTtc(total)}
+        </span>
+      </div>
+      <p
+        style={{
+          margin: "4px 0 0",
           color: "#8e8e93",
           fontSize: 13,
-          textAlign: "right",
+          lineHeight: 1.25,
         }}
       >
         {line.quantity} × {formatDevisAmountTtc(line.unitPriceHt)}
-      </div>
-      <div />
-      <div
+      </p>
+      {!last ? (
+        <span
+          aria-hidden
+          style={{
+            position: "absolute",
+            right: 0,
+            bottom: 0,
+            left: 16,
+            height: 0.5,
+            background: "rgba(60, 60, 67, 0.12)",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function TotalRow({
+  label,
+  value,
+  strong,
+  last,
+}: {
+  label: string;
+  value: string;
+  strong?: boolean;
+  last?: boolean;
+}) {
+  return (
+    <div
+      style={{
+        position: "relative",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 12,
+        minHeight: 44,
+        padding: "11px 16px",
+        boxSizing: "border-box",
+        fontSize: 17,
+        fontWeight: strong ? 600 : 400,
+        fontVariantNumeric: "tabular-nums",
+      }}
+    >
+      <span style={{ color: strong ? "#000" : "#8e8e93" }}>{label}</span>
+      <span style={{ color: "#000" }}>{value}</span>
+      {!last ? (
+        <span
+          aria-hidden
+          style={{
+            position: "absolute",
+            right: 0,
+            bottom: 0,
+            left: 16,
+            height: 0.5,
+            background: "rgba(60, 60, 67, 0.12)",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function FixedPrimaryAction({
+  devis,
+}: {
+  devis: DevisDetail;
+}) {
+  const primary =
+    devis.status === "en_attente"
+      ? { label: "Faire signer sur place", action: "Faire signer sur place" }
+      : devis.status === "signe"
+        ? { label: "Créer la facture", action: "Créer la facture" }
+        : null;
+
+  if (!primary) return null;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        insetInline: 0,
+        bottom: 0,
+        zIndex: 100,
+        padding: "12px 16px calc(env(safe-area-inset-bottom, 0px) + 12px)",
+        background: "rgba(242, 242, 247, 0.82)",
+        WebkitBackdropFilter: "blur(20px) saturate(180%)",
+        backdropFilter: "blur(20px) saturate(180%)",
+        borderTop: "0.5px solid rgba(60, 60, 67, 0.12)",
+        boxSizing: "border-box",
+      }}
+    >
+      <button
+        type="button"
+        onClick={() => logAction(primary.action, devis)}
         style={{
-          color: "#000",
-          fontVariantNumeric: "tabular-nums",
-          fontWeight: 500,
-          textAlign: "right",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: "100%",
+          height: 50,
+          margin: 0,
+          padding: "0 16px",
+          border: "none",
+          borderRadius: 14,
+          background: "#007aff",
+          color: "#fff",
+          fontSize: 17,
+          fontWeight: 600,
+          cursor: "pointer",
+          WebkitTapHighlightColor: "transparent",
         }}
       >
-        {formatDevisAmountTtc(total)}
-      </div>
+        {primary.label}
+      </button>
     </div>
   );
 }
@@ -194,11 +517,39 @@ type DevisFicheProps = {
 };
 
 export function DevisFiche({ devisId }: DevisFicheProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+
   const devis = getDevisDetail(devisId);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const update = () => {
+      const p = Math.min(1, Math.max(0, el.scrollTop / COLLAPSE_PX));
+      setScrollProgress(p);
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    return () => el.removeEventListener("scroll", update);
+  }, [devisId]);
+
+  useEffect(() => {
+    const nav = document.querySelector<HTMLElement>(".push-page-nav");
+    if (!nav) return;
+    const prev = nav.style.visibility;
+    nav.style.visibility = "hidden";
+    return () => {
+      nav.style.visibility = prev;
+    };
+  }, []);
+
   if (!devis) {
     return (
       <div style={SHELL}>
-        <div style={PAGE}>
+        <EmptyStateNav />
+        <div style={SCROLL}>
           <p style={{ padding: 24, color: "#8e8e93", textAlign: "center" }}>
             Devis introuvable
           </p>
@@ -209,247 +560,261 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
 
   const statusColor = DEVIS_STATUS_COLOR[devis.status];
   const statusLabel = DEVIS_STATUS_LABEL[devis.status];
+  const avatarColor = statusColor;
 
   return (
     <div style={SHELL}>
-      <MenuButton devis={devis} />
-      <div style={PAGE}>
-        <section style={{ ...CARD, marginBottom: 12 }}>
-          <p
+      <TopNav
+        clientName={devis.clientName}
+        scrollProgress={scrollProgress}
+        devis={devis}
+        menuOpen={menuOpen}
+        onMenuToggle={() => setMenuOpen((v) => !v)}
+        onMenuClose={() => setMenuOpen(false)}
+      />
+
+      <div ref={scrollRef} style={SCROLL}>
+        <header
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            padding: "8px 24px 20px",
+            textAlign: "center",
+          }}
+        >
+          <span
+            aria-hidden
             style={{
-              margin: "0 0 4px",
-              color: "#8e8e93",
-              fontSize: 13,
-              fontWeight: 500,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 64,
+              height: 64,
+              marginBottom: 12,
+              borderRadius: "50%",
+              background: avatarColor,
+              color: "#fff",
+              fontSize: 22,
+              fontWeight: 600,
+              letterSpacing: "0.02em",
             }}
           >
-            {devis.number}
-          </p>
+            {devis.initials}
+          </span>
           <h1
             style={{
-              margin: "0 0 8px",
+              margin: "0 0 4px",
               fontSize: 28,
-              fontWeight: 700,
+              fontWeight: 600,
               letterSpacing: -0.02,
               lineHeight: 1.15,
+              color: "#000",
             }}
           >
             {devis.clientName}
           </h1>
           <p
             style={{
-              margin: "0 0 12px",
+              margin: "0 0 8px",
+              color: "#8e8e93",
+              fontSize: 15,
+              lineHeight: 1.2,
+            }}
+          >
+            {devis.number}
+          </p>
+          <p
+            style={{
+              margin: "0 0 10px",
               fontSize: 34,
               fontWeight: 700,
               fontVariantNumeric: "tabular-nums",
               letterSpacing: -0.02,
+              lineHeight: 1.1,
+              color: "#000",
             }}
           >
             {formatDevisAmountTtc(devis.amountTtc)}
           </p>
-          <span
+          <p
             style={{
-              display: "inline-block",
-              padding: "4px 10px",
-              borderRadius: 999,
-              background: `${statusColor}22`,
+              margin: 0,
               color: statusColor,
-              fontSize: 13,
-              fontWeight: 600,
+              fontSize: 15,
+              fontWeight: 500,
+              lineHeight: 1.2,
             }}
           >
-            {statusLabel}
-          </span>
-        </section>
+            ● {statusLabel}
+          </p>
+        </header>
 
-        <section style={CARD}>
-          <h2
-            style={{
-              margin: "0 0 12px",
-              fontSize: 13,
-              fontWeight: 600,
-              color: "#8e8e93",
-              textTransform: "uppercase",
-              letterSpacing: 0.04,
-            }}
-          >
-            Informations
-          </h2>
-          <InfoRow label="Objet" value={devis.subject} />
-          <InfoRow
+        <DevisQuickActions devis={devis} />
+
+        <p style={SECTION_TITLE}>Informations</p>
+        <section style={CARD} aria-label="Informations">
+          <GroupedRow label="Objet" value={devis.subject} />
+          <GroupedRow
             label="Chantier lié"
             value={devis.chantierName ?? "Aucun"}
           />
-          <InfoRow label="Date d'émission" value={devis.issuedAt} />
-          <InfoRow label="Validité" value={devis.validUntil} />
+          <GroupedRow label="Émission" value={devis.issuedAt} />
+          <GroupedRow label="Validité" value={devis.validUntil} last />
         </section>
 
-        <section style={CARD}>
-          <h2
-            style={{
-              margin: "0 0 8px",
-              fontSize: 13,
-              fontWeight: 600,
-              color: "#8e8e93",
-              textTransform: "uppercase",
-              letterSpacing: 0.04,
-            }}
-          >
-            Lignes
-          </h2>
+        <p style={SECTION_TITLE}>Lignes</p>
+        <section style={CARD} aria-label="Lignes du devis">
           {devis.lines.map((line, i) => (
-            <LineRow key={`${line.designation}-${i}`} line={line} />
+            <LineRow
+              key={`${line.designation}-${i}`}
+              line={line}
+              last={i === devis.lines.length - 1}
+            />
           ))}
-          <TotalsRow
+        </section>
+
+        <p style={SECTION_TITLE}>Totaux</p>
+        <section style={CARD} aria-label="Totaux">
+          <TotalRow
             label="Total HT"
             value={formatDevisAmountTtc(devis.totalHt)}
           />
-          <TotalsRow
-            label="TVA"
-            value={formatDevisAmountTtc(devis.tva)}
-          />
-          <TotalsRow
+          <TotalRow label="TVA" value={formatDevisAmountTtc(devis.tva)} />
+          <TotalRow
             label="Total TTC"
             value={formatDevisAmountTtc(devis.amountTtc)}
             strong
+            last
           />
         </section>
 
-        {devis.status === "en_attente" ? (
-          <section style={{ marginBottom: 12 }}>
-            <button
-              type="button"
-              style={{
-                ...ROW_BTN,
-                marginBottom: 8,
-                background: "#007aff",
-                color: "#fff",
-                fontWeight: 600,
-              }}
-              onClick={() => logAction("Faire signer sur place", devis)}
-            >
-              Faire signer sur place
-            </button>
-            <button
-              type="button"
-              style={{ ...ROW_BTN, marginBottom: 8 }}
-              onClick={() => logAction("Renvoyer", devis)}
-            >
-              Renvoyer
-            </button>
-            <button
-              type="button"
-              style={ROW_BTN}
-              onClick={() => logAction("Modifier", devis)}
-            >
-              Modifier
-            </button>
-          </section>
-        ) : null}
-
-        {devis.status === "signe" ? (
-          <section style={{ marginBottom: 12 }}>
-            <button
-              type="button"
-              style={{
-                ...ROW_BTN,
-                marginBottom: 8,
-                background: "#007aff",
-                color: "#fff",
-                fontWeight: 600,
-              }}
-              onClick={() => logAction("Créer la facture", devis)}
-            >
-              Créer la facture
-            </button>
-            <button
-              type="button"
-              style={ROW_BTN}
-              onClick={() => logAction("Facture d'acompte", devis)}
-            >
-              Facture d&apos;acompte
-            </button>
-          </section>
-        ) : null}
-
-        <section style={CARD}>
-          <h2
-            style={{
-              margin: "0 0 12px",
-              fontSize: 13,
-              fontWeight: 600,
-              color: "#8e8e93",
-              textTransform: "uppercase",
-              letterSpacing: 0.04,
-            }}
-          >
-            Historique
-          </h2>
-          {devis.history.map((h) => (
+        <p style={SECTION_TITLE}>Historique</p>
+        <section style={CARD} aria-label="Historique">
+          {devis.history.map((h, i) => (
             <div
               key={`${h.kind}-${h.date}`}
               style={{
+                position: "relative",
                 display: "flex",
+                alignItems: "center",
                 justifyContent: "space-between",
                 gap: 12,
-                padding: "8px 0",
-                borderBottom: "0.5px solid rgba(60, 60, 67, 0.08)",
-                fontSize: 15,
+                minHeight: 44,
+                padding: "11px 16px",
+                boxSizing: "border-box",
               }}
             >
-              <span style={{ color: "#000" }}>{h.label}</span>
-              <span style={{ color: "#8e8e93", textAlign: "right" }}>
+              <span style={{ color: "#000", fontSize: 15, lineHeight: 1.25 }}>
+                {h.label}
+              </span>
+              <span
+                style={{
+                  flexShrink: 0,
+                  color: "#8e8e93",
+                  fontSize: 15,
+                  lineHeight: 1.25,
+                  textAlign: "right",
+                }}
+              >
                 {h.date}
               </span>
+              {i < devis.history.length - 1 ? (
+                <span
+                  aria-hidden
+                  style={{
+                    position: "absolute",
+                    right: 0,
+                    bottom: 0,
+                    left: 16,
+                    height: 0.5,
+                    background: "rgba(60, 60, 67, 0.12)",
+                  }}
+                />
+              ) : null}
             </div>
           ))}
         </section>
       </div>
+
+      <FixedPrimaryAction devis={devis} />
     </div>
   );
 }
 
-function InfoRow({ label, value }: { label: string; value: string }) {
+function DevisQuickActions({ devis }: { devis: DevisDetail }) {
   return (
     <div
       style={{
         display: "flex",
-        justifyContent: "space-between",
-        gap: 12,
-        padding: "10px 0",
-        borderBottom: "0.5px solid rgba(60, 60, 67, 0.08)",
-        fontSize: 15,
+        justifyContent: "center",
+        gap: 8,
+        padding: "0 16px 24px",
+        maxWidth: 400,
+        margin: "0 auto",
       }}
     >
-      <span style={{ color: "#8e8e93", flexShrink: 0 }}>{label}</span>
-      <span style={{ color: "#000", textAlign: "right" }}>{value}</span>
+      <ActionChip
+        icon={PenLine}
+        label="Signer"
+        onPress={() => logAction("Signer", devis)}
+      />
+      <ActionChip
+        icon={Send}
+        label="Envoyer"
+        onPress={() => logAction("Envoyer", devis)}
+      />
+      <ActionChip
+        icon={Pencil}
+        label="Modifier"
+        onPress={() => logAction("Modifier", devis)}
+      />
+      <ActionChip
+        icon={FileText}
+        label="PDF"
+        onPress={() => logAction("PDF", devis)}
+      />
     </div>
   );
 }
 
-function TotalsRow({
-  label,
-  value,
-  strong,
-}: {
-  label: string;
-  value: string;
-  strong?: boolean;
-}) {
+function EmptyStateNav() {
   return (
-    <div
+    <header
       style={{
-        display: "flex",
-        justifyContent: "space-between",
-        padding: strong ? "12px 0 4px" : "8px 0",
-        fontSize: strong ? 17 : 15,
-        fontWeight: strong ? 700 : 500,
-        fontVariantNumeric: "tabular-nums",
+        position: "absolute",
+        insetInline: 0,
+        top: 0,
+        zIndex: 120,
+        paddingTop: NAV_TOP,
+        pointerEvents: "none",
       }}
     >
-      <span style={{ color: strong ? "#000" : "#8e8e93" }}>{label}</span>
-      <span style={{ color: "#000" }}>{value}</span>
-    </div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          height: NAV_H,
+          padding: "0 8px",
+        }}
+      >
+        <button
+          type="button"
+          onClick={goBackPushPage}
+          style={{
+            margin: 0,
+            padding: "0 12px",
+            border: "none",
+            background: "transparent",
+            color: "#007aff",
+            fontSize: 17,
+            pointerEvents: "auto",
+          }}
+        >
+          ‹ Devis
+        </button>
+      </div>
+    </header>
   );
 }
 
