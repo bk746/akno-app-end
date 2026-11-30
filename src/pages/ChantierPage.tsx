@@ -38,7 +38,7 @@ import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/ChantierMap/ChantierMap.css";
 import "./ChantierPage.css";
 
-const CARD_WIDTH_VW = 88;
+const CAROUSEL_CARD_WIDTH = "calc(100vw - 48px)";
 const DETAIL_SPRING = { type: "spring", stiffness: 380, damping: 36 } as const;
 const DETAIL_HALF_RATIO = 0.55;
 
@@ -305,6 +305,17 @@ function ChantierFloatingCarousel({
   }, [measureCentered, onCentered, sorted]);
 
   useEffect(() => {
+    const styleId = "chantier-carousel-scrollbar";
+    if (!document.getElementById(styleId)) {
+      const style = document.createElement("style");
+      style.id = styleId;
+      style.textContent =
+        ".chantier-carousel-scroll::-webkit-scrollbar{display:none;width:0;height:0}";
+      document.head.appendChild(style);
+    }
+  }, []);
+
+  useEffect(() => {
     const root = scrollRef.current;
     if (!root) return undefined;
 
@@ -331,7 +342,7 @@ function ChantierFloatingCarousel({
       onScrollForDots();
       if (supportsScrollEnd) return;
       if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(onScrollEnd, 180);
+      debounceTimer = setTimeout(onScrollEnd, 120);
     };
 
     root.addEventListener("scroll", onScrollFallback, { passive: true });
@@ -348,8 +359,6 @@ function ChantierFloatingCarousel({
       if (supportsScrollEnd) root.removeEventListener("scrollend", onScrollEnd);
     };
   }, [commitCentered, updatePagination]);
-
-  const sidePad = `${(100 - CARD_WIDTH_VW) / 2}vw`;
 
   return (
     <div
@@ -372,9 +381,11 @@ function ChantierFloatingCarousel({
           overflowY: "hidden",
           scrollSnapType: "x mandatory",
           WebkitOverflowScrolling: "touch",
-          padding: `0 ${sidePad}`,
+          paddingInline: 24,
           scrollbarWidth: "none",
+          msOverflowStyle: "none",
         }}
+        className="chantier-carousel-scroll"
       >
         {sorted.map((c) => (
           <div
@@ -384,8 +395,8 @@ function ChantierFloatingCarousel({
               else cardRefs.current.delete(c.id);
             }}
             style={{
-              flex: `0 0 ${CARD_WIDTH_VW}vw`,
-              width: `${CARD_WIDTH_VW}vw`,
+              flex: `0 0 ${CAROUSEL_CARD_WIDTH}`,
+              width: CAROUSEL_CARD_WIDTH,
               scrollSnapAlign: "center",
               scrollSnapStop: "always",
             }}
@@ -451,9 +462,12 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
 
   useEffect(() => {
     if (fittedRef.current || chantiers.length === 0 || ficheChantier) return;
+    if (!mapkitFailed) {
+      fittedRef.current = true;
+      return undefined;
+    }
     const id = requestAnimationFrame(() => {
-      const api = mapkitFailed ? mapRef.current : appleMapRef.current;
-      api?.fit(
+      mapRef.current?.fit(
         chantiers.map((c) => ({ lat: c.lat, lng: c.lng })),
         { top: 72, bottom: mapBottomInsetPx() },
       );

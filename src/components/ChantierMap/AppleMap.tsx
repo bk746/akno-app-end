@@ -19,6 +19,8 @@ const LOAD_TIMEOUT_MS = 8000;
 const TOKEN_STORAGE_KEY = "akno_mapkit_token";
 const TOKEN_REFRESH_MARGIN_S = 60;
 const TAB_BAR_CLEARANCE_PX = 96;
+/** Hauteur de la zone carrousel (carte + pagination) au-dessus de la TabBar. */
+const CAROUSEL_OVERLAY_PX = 252;
 
 const HELMET_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"/><path d="M14 6a6 6 0 0 1 6 6v3"/><path d="M4 15v-3a6 6 0 0 1 6-6"/><rect x="2" y="15" width="20" height="4" rx="1" fill="#fff"/></svg>`;
 const HELMET_URL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(HELMET_SVG)}`;
@@ -55,7 +57,9 @@ function readSafeAreaBottom(): number {
 }
 
 function mapPaddingBottomPx() {
-  return TAB_BAR_CLEARANCE_PX + readSafeAreaBottom();
+  return (
+    TAB_BAR_CLEARANCE_PX + readSafeAreaBottom() + CAROUSEL_OVERLAY_PX
+  );
 }
 
 function applyMapPadding(m: any) {
@@ -278,34 +282,16 @@ function setView(
 const VIGNETTE =
   "linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0) 180px), linear-gradient(0deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 260px)";
 
-const FLY_DIST_HIGH_M = 6000;
-const FLY_DIST_NEAR_M = 350;
-const FLY_NEAR_SKIP_M = 300;
-const FLY_DUR_ZOOM_OUT_MS = 450;
-const FLY_DUR_PAN_MS = 500;
-const FLY_DUR_ZOOM_IN_MS = 650;
+const FLY_SPAN_WIDE = 0.08;
+const FLY_SPAN_NEAR = 0.004;
+const FLY_DUR_WIDE_MS = 450;
+const FLY_DUR_NEAR_MS = 700;
 
 let flyToken = 0;
-let lastChantierFly: { lat: number; lng: number } | null = null;
 
 export type AppleMapApi = MapApi & {
   flyToChantier: (lat: number, lng: number, offsetY?: number) => void;
 };
-
-function haversineMeters(
-  lat1: number,
-  lng1: number,
-  lat2: number,
-  lng2: number,
-): number {
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 2 * 6371000 * Math.asin(Math.sqrt(a));
-}
 
 function waitFlightMs(ms: number, token: number): Promise<boolean> {
   return new Promise((resolve) => {
@@ -313,12 +299,31 @@ function waitFlightMs(ms: number, token: number): Promise<boolean> {
   });
 }
 
-function setCameraDistance(m: any, meters: number, animate: boolean) {
-  if (typeof m.setCameraDistanceAnimated === "function") {
-    m.setCameraDistanceAnimated(meters, animate);
-    return;
+function regionForChantier(
+  mk: any,
+  lat: number,
+  lng: number,
+  spanDeg: number,
+  offsetY: number,
+  viewport: { h: number; w: number },
+) {
+  const latPerPx = spanDeg / Math.max(1, viewport.h);
+  const centerLat = lat - offsetY * latPerPx;
+  return new mk.CoordinateRegion(
+    new mk.Coordinate(centerLat, lng),
+    new mk.CoordinateSpan(spanDeg, spanDeg),
+  );
+}
+
+function unlockCameraZoomRange(m: any, mk: any) {
+  try {
+    const ZRange = mk.MapCameraZoomRange;
+    if (ZRange) {
+      m.cameraZoomRange = new ZRange(50, 500_000);
+    }
+  } catch {
+    /* ignore */
   }
-  m.cameraDistance = meters;
 }
 
 function runFlyToChantier(
@@ -329,23 +334,21 @@ function runFlyToChantier(
   viewport: { h: number; w: number },
 ) {
   const token = ++flyToken;
-  const near =
-    lastChantierFly != null &&
-    haversineMeters(lastChantierFly.lat, lastChantierFly.lng, lat, lng) <
-      FLY_NEAR_SKIP_M;
+  const mk = window.mapkit;
+  if (!mk) return;
 
   (async () => {
-    if (!near) {
-      setCameraDistance(m, FLY_DIST_HIGH_M, true);
-      if (!(await waitFlightMs(FLY_DUR_ZOOM_OUT_MS, token))) return;
-      centerAnimated(m, lat, lng, 0, true, viewport);
-      if (!(await waitFlightMs(FLY_DUR_PAN_MS, token))) return;
-    }
+    m.setRegionAnimated(
+      regionForChantier(mk, lat, lng, FLY_SPAN_WIDE, 0, viewport),
+      true,
+    );
+    if (!(await waitFlightMs(FLY_DUR_WIDE_MS, token))) return;
 
-    centerAnimated(m, lat, lng, offsetY, true, viewport);
-    setCameraDistance(m, FLY_DIST_NEAR_M, true);
-    if (!(await waitFlightMs(FLY_DUR_ZOOM_IN_MS, token))) return;
-    lastChantierFly = { lat, lng };
+    m.setRegionAnimated(
+      regionForChantier(mk, lat, lng, FLY_SPAN_NEAR, offsetY, viewport),
+      true,
+    );
+    if (!(await waitFlightMs(FLY_DUR_NEAR_MS, token))) return;
   })();
 }
 
@@ -524,11 +527,13 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         sharedMap = m;
         const vp = measureMapViewport(mount, host);
         setView(m, initial.lat, initial.lng, initial.zoom, 0, false, vp);
+        unlockCameraZoomRange(m, mk);
         applyMapPadding(m);
       } else {
         if (host.parentElement !== mount) {
           mount.appendChild(host);
         }
+        unlockCameraZoomRange(m, mk);
         applyMapPadding(m);
         if (typeof m.resize === "function") m.resize();
       }
