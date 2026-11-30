@@ -428,7 +428,11 @@ export type ChantierMapAnchors = {
   mapAreaBottom?: number;
 };
 
+export type UserLocateResult = { lat: number; lng: number } | "denied";
+
 export type AppleMapApi = MapApi & {
+  /** Demande la position, affiche le point bleu et centre la carte (vol doux). */
+  locateUser: (cb: (result: UserLocateResult) => void) => void;
   flyToChantier: (
     lat: number,
     lng: number,
@@ -768,6 +772,52 @@ function runFlyToChantier(
   chantierFlyRafId = requestAnimationFrame(frame);
 }
 
+/** Même animation douce que flyToChantier, vers un point libre. */
+function runFlyToPoint(m: any, lat: number, lng: number) {
+  const mk = window.mapkit;
+  if (!mk) return;
+  const from = readMapRegion(m);
+  if (!from) return;
+  cancelChantierFlyAnimation();
+
+  const latSpan = 0.02;
+  const to: MapRegionState = {
+    lat,
+    lng,
+    latSpan,
+    lngSpan: latSpan * (from.lngSpan / from.latSpan || 1),
+  };
+  const durationMs =
+    FLY_DURATION_BASE_MS +
+    (haversineMeters(from.lat, from.lng, lat, lng) >= FLY_FAR_DISTANCE_M
+      ? FLY_DURATION_FAR_EXTRA_MS
+      : 0);
+  chantierFlyTarget = { lat, lng };
+  const t0 = performance.now();
+  const bulgeAmp = FLY_SPAN_MID_BULGE - 1;
+
+  const frame = (now: number) => {
+    const p = Math.min(1, Math.max(0, (now - t0) / durationMs));
+    const eased = easeInOutCubic(p);
+    const bulge = 1 + bulgeAmp * Math.sin(Math.PI * p);
+    const ok = applyMapRegionState(
+      m,
+      mk,
+      p < 1
+        ? {
+            lat: lerp(from.lat, to.lat, eased),
+            lng: lerp(from.lng, to.lng, eased),
+            latSpan: lerp(from.latSpan, to.latSpan, eased) * bulge,
+            lngSpan: lerp(from.lngSpan, to.lngSpan, eased) * bulge,
+          }
+        : to,
+      false,
+    );
+    chantierFlyRafId = ok && p < 1 ? requestAnimationFrame(frame) : null;
+  };
+  chantierFlyRafId = requestAnimationFrame(frame);
+}
+
 function mapViewportReady(
   el: HTMLDivElement | null,
   host: HTMLDivElement | null,
@@ -942,6 +992,7 @@ type Props = {
 };
 
 const noopApi: AppleMapApi = {
+  locateUser: (cb) => cb("denied"),
   flyTo: () => {},
   fit: () => {},
   view: () => {},
@@ -1036,6 +1087,28 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
           if (!m) return initial.zoom;
           const vp = measureMapViewport(el.current, mapMountEl);
           return currentZoom(m, vp.w);
+        },
+        locateUser: (cb) => {
+          if (!navigator.geolocation) {
+            cb("denied");
+            return;
+          }
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              const { latitude, longitude } = pos.coords;
+              run((m) => {
+                try {
+                  m.showsUserLocation = true;
+                } catch {
+                  /* ignore */
+                }
+                runFlyToPoint(m, latitude, longitude);
+              });
+              cb({ lat: latitude, lng: longitude });
+            },
+            () => cb("denied"),
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+          );
         },
         flyToChantier: (lat, lng, anchors) => {
           const latN = Number(lat);

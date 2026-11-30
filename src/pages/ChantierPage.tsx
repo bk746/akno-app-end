@@ -8,7 +8,7 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { History } from "lucide-react";
+import { History, Navigation } from "lucide-react";
 import { motion } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { ChantierCard } from "../components/ChantierCard";
@@ -19,6 +19,7 @@ import ChMap, {
 import AppleMap, {
   type AppleMapApi,
   type ChantierMapAnchors,
+  type UserLocateResult,
 } from "../components/ChantierMap/AppleMap";
 import {
   ChantierFiche,
@@ -202,6 +203,24 @@ function sortChantiers(chantiers: Chantier[]) {
   });
 }
 
+type UserLoc = { lat: number; lng: number };
+
+function distanceKm(a: UserLoc, b: UserLoc) {
+  const R = 6371;
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function formatDistance(km: number) {
+  if (km < 1) return `${Math.max(10, Math.round((km * 1000) / 10) * 10)} m`;
+  return `${km.toFixed(1).replace(".", ",")} km`;
+}
+
 function ChantierFloatingCarousel({
   chantiers,
   onSelect,
@@ -209,7 +228,10 @@ function ChantierFloatingCarousel({
   interactive = true,
   scrollToId = null,
   resetKey = 0,
+  userLoc = null,
 }: {
+  /** Position utilisateur : tri par distance + distance affichée sur les cartes. */
+  userLoc?: UserLoc | null;
   scrollToId?: string | null;
   /** Change → retour à la première carte (sans déclencher de recentrage carte). */
   resetKey?: number;
@@ -218,7 +240,15 @@ function ChantierFloatingCarousel({
   onCentered: (c: Chantier) => void;
   interactive?: boolean;
 }) {
-  const sorted = sortChantiers(chantiers);
+  const distances = new Map<string, number>();
+  if (userLoc) {
+    for (const c of chantiers) distances.set(c.id, distanceKm(userLoc, c));
+  }
+  const sorted = userLoc
+    ? [...chantiers].sort(
+        (a, b) => (distances.get(a.id) ?? 0) - (distances.get(b.id) ?? 0),
+      )
+    : sortChantiers(chantiers);
   const scrollRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef(new Map<string, HTMLDivElement>());
   const centeredIdRef = useRef<string | null>(null);
@@ -391,7 +421,17 @@ function ChantierFloatingCarousel({
               scrollSnapStop: "always",
             }}
           >
-            <ChantierCard chantier={c} onClick={() => onSelect(c)} />
+            <ChantierCard
+              chantier={
+                distances.has(c.id)
+                  ? {
+                      ...c,
+                      client: `${c.client} · ${formatDistance(distances.get(c.id)!)}`,
+                    }
+                  : c
+              }
+              onClick={() => onSelect(c)}
+            />
           </div>
         ))}
         <div aria-hidden style={{ flex: "0 0 24px", width: 24, flexShrink: 0 }} />
@@ -445,6 +485,9 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [filter, setFilter] = useState<ChantierFilterId>(readStoredFilter);
   const [carouselResetKey, setCarouselResetKey] = useState(0);
+  const [userLoc, setUserLoc] = useState<UserLoc | null>(null);
+  const [locDenied, setLocDenied] = useState(false);
+  const locTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const filterInitRef = useRef(true);
 
   const visibleChantiers = useMemo(
@@ -523,6 +566,28 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       else mapRef.current?.fit(pts, pad);
     },
     [mapkitFailed],
+  );
+
+  const handleLocate = useCallback(() => {
+    appleMapRef.current?.locateUser((r: UserLocateResult) => {
+      if (r === "denied") {
+        setLocDenied(true);
+        if (locTimerRef.current) clearTimeout(locTimerRef.current);
+        locTimerRef.current = setTimeout(() => setLocDenied(false), 3500);
+        return;
+      }
+      setLocDenied(false);
+      setUserLoc(r);
+      setSelectedId(null);
+      setCarouselResetKey((k) => k + 1);
+    });
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (locTimerRef.current) clearTimeout(locTimerRef.current);
+    },
+    [],
   );
 
   const handleFilterChange = useCallback(
@@ -718,6 +783,68 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           counts={filterCounts}
         />
       </motion.div>
+      {!mapkitFailed ? (
+        <motion.div
+          initial={false}
+          animate={
+            ficheChantier && !closing
+              ? { opacity: 0, y: 24 }
+              : { opacity: 1, y: 0 }
+          }
+          transition={CAROUSEL_FADE}
+          style={{
+            position: "fixed",
+            right: 16,
+            bottom: "calc(96px + 160px + 12px + env(safe-area-inset-bottom, 0px))",
+            zIndex: 5,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "flex-end",
+            gap: 8,
+            pointerEvents: ficheChantier ? "none" : "auto",
+          }}
+        >
+          {locDenied ? (
+            <div
+              role="status"
+              style={{
+                padding: "8px 12px",
+                borderRadius: 12,
+                background: "#FFFFFF",
+                boxShadow: "0 2px 8px rgba(0, 0, 0, 0.15)",
+                fontSize: 14,
+                fontWeight: 500,
+                color: "#000",
+              }}
+            >
+              Active la localisation dans Réglages
+            </div>
+          ) : null}
+          <button
+            type="button"
+            aria-label="Ma position"
+            onClick={handleLocate}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 44,
+              height: 44,
+              margin: 0,
+              padding: 0,
+              border: "none",
+              borderRadius: "50%",
+              background: "#FFFFFF",
+              boxShadow: "0 2px 8px rgba(0, 0, 0, 0.15)",
+              color: "#007AFF",
+              cursor: "pointer",
+              WebkitTapHighlightColor: "transparent",
+            }}
+          >
+            <Navigation size={20} strokeWidth={2.2} fill="#007AFF" aria-hidden />
+          </button>
+        </motion.div>
+      ) : null}
       <motion.div
         ref={carouselDockRef}
         initial={false}
@@ -739,6 +866,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
         <ChantierFloatingCarousel
           chantiers={visibleChantiers}
           resetKey={carouselResetKey}
+          userLoc={userLoc}
           onSelect={openChantier}
           onCentered={onCarouselCentered}
           interactive={!ficheChantier}
