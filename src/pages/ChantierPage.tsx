@@ -21,7 +21,10 @@ import ChMap, {
   TILES,
   type MapApi,
 } from "../components/ChantierMap/ChMap";
-import AppleMap, { type AppleMapApi } from "../components/ChantierMap/AppleMap";
+import AppleMap, {
+  type AppleMapApi,
+  type ChantierMapAnchors,
+} from "../components/ChantierMap/AppleMap";
 import {
   ChantierFiche,
   ChantierFicheProvider,
@@ -377,9 +380,12 @@ function ChantierFloatingCarousel({
           display: "flex",
           gap: 12,
           width: "100%",
+          maxWidth: "100%",
+          boxSizing: "border-box",
           overflowX: "auto",
           overflowY: "hidden",
           scrollSnapType: "x mandatory",
+          scrollPaddingInline: 24,
           WebkitOverflowScrolling: "touch",
           paddingInline: 24,
           scrollbarWidth: "none",
@@ -387,6 +393,7 @@ function ChantierFloatingCarousel({
         }}
         className="chantier-carousel-scroll"
       >
+        <div aria-hidden style={{ flex: "0 0 24px", width: 24, flexShrink: 0 }} />
         {sorted.map((c) => (
           <div
             key={c.id}
@@ -404,6 +411,7 @@ function ChantierFloatingCarousel({
             <ChantierCard chantier={c} onClick={() => onSelect(c)} />
           </div>
         ))}
+        <div aria-hidden style={{ flex: "0 0 24px", width: 24, flexShrink: 0 }} />
       </div>
       <div
         role="tablist"
@@ -447,6 +455,21 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const [attribOpen, setAttribOpen] = useState(false);
   const [mapkitFailed, setMapkitFailed] = useState(false);
   const fittedRef = useRef(false);
+  const carouselDockRef = useRef<HTMLDivElement>(null);
+
+  const getMapAnchors = useCallback((): ChantierMapAnchors => {
+    if (ficheChantier) {
+      return {
+        topBar: headerRef.current,
+        carousel: null,
+        mapAreaBottom: window.innerHeight * (1 - DETAIL_HALF_RATIO),
+      };
+    }
+    return {
+      topBar: headerRef.current,
+      carousel: carouselDockRef.current,
+    };
+  }, [ficheChantier, headerRef]);
 
   const mapItems = useMemo(
     () =>
@@ -495,24 +518,28 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     setSelectedId(c.id);
     const offsetY = carouselFlyOffsetY();
     if (!mapkitFailed) {
-      appleMapRef.current?.flyToChantier(c.lat, c.lng, offsetY);
+      appleMapRef.current?.flyToChantier(c.lat, c.lng, getMapAnchors());
       return;
     }
     mapRef.current?.flyTo(c.lat, c.lng, { offsetY });
-  }, [mapkitFailed]);
+  }, [getMapAnchors, mapkitFailed]);
 
   const openChantier = useCallback(
     (c: Chantier) => {
       setSelectedId(c.id);
       const offsetY = detailOffsetY();
       if (!mapkitFailed) {
-        appleMapRef.current?.flyToChantier(c.lat, c.lng, offsetY);
+        appleMapRef.current?.flyToChantier(c.lat, c.lng, {
+          topBar: headerRef.current,
+          carousel: null,
+          mapAreaBottom: window.innerHeight * (1 - DETAIL_HALF_RATIO),
+        });
       } else {
         mapRef.current?.flyTo(c.lat, c.lng, { offsetY });
       }
       openFiche(c.id);
     },
-    [mapkitFailed, openFiche],
+    [headerRef, mapkitFailed, openFiche],
   );
 
   const onCarouselCentered = useCallback(
@@ -578,6 +605,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       ) : null}
       {!ficheChantier ? (
         <div
+          ref={carouselDockRef}
           style={{
             position: "fixed",
             left: 0,
@@ -585,6 +613,9 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
             bottom: "calc(96px + env(safe-area-inset-bottom, 0px))",
             zIndex: 5,
             pointerEvents: "none",
+            width: "100%",
+            maxWidth: "100%",
+            boxSizing: "border-box",
           }}
         >
           <ChantierFloatingCarousel

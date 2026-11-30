@@ -282,16 +282,72 @@ function setView(
 const VIGNETTE =
   "linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0) 180px), linear-gradient(0deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 260px)";
 
-const FLY_SPAN_WIDE = 0.08;
+const FLY_SPAN_WIDE = 0.025;
 const FLY_SPAN_NEAR = 0.004;
-const FLY_DUR_WIDE_MS = 450;
-const FLY_DUR_NEAR_MS = 700;
+const FLY_DUR_WIDE_MS = 400;
+const FLY_DUR_NEAR_MS = 800;
+const FLY_DUR_DIRECT_MS = 900;
+const FLY_NEAR_SKIP_M = 1500;
 
 let flyToken = 0;
+let lastChantierFly: { lat: number; lng: number } | null = null;
+
+export type ChantierMapAnchors = {
+  topBar: HTMLElement | null;
+  carousel: HTMLElement | null;
+  /** Limite basse (px depuis le haut) si le carrousel est absent. */
+  mapAreaBottom?: number;
+};
 
 export type AppleMapApi = MapApi & {
-  flyToChantier: (lat: number, lng: number, offsetY?: number) => void;
+  flyToChantier: (
+    lat: number,
+    lng: number,
+    anchors?: ChantierMapAnchors,
+  ) => void;
 };
+
+function haversineMeters(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(a));
+}
+
+export function computeVisibleMapOffsetY(
+  anchors: ChantierMapAnchors,
+  spanDeg: number,
+  viewportH: number,
+): number {
+  const vh = window.innerHeight;
+  let top = 0;
+  let bottom = vh;
+
+  if (anchors.topBar) {
+    const r = anchors.topBar.getBoundingClientRect();
+    top = Math.max(top, r.bottom);
+  }
+  if (anchors.carousel) {
+    const r = anchors.carousel.getBoundingClientRect();
+    bottom = Math.min(bottom, r.top);
+  } else if (anchors.mapAreaBottom != null) {
+    bottom = Math.min(bottom, anchors.mapAreaBottom);
+  }
+
+  const visibleMid = (top + bottom) / 2;
+  const screenMid = vh / 2;
+  const latPerPx = spanDeg / Math.max(1, viewportH);
+  const pixelShift = visibleMid - screenMid;
+  return pixelShift / latPerPx;
+}
 
 function waitFlightMs(ms: number, token: number): Promise<boolean> {
   return new Promise((resolve) => {
@@ -304,13 +360,10 @@ function regionForChantier(
   lat: number,
   lng: number,
   spanDeg: number,
-  offsetY: number,
-  viewport: { h: number; w: number },
+  offsetLatDeg: number,
 ) {
-  const latPerPx = spanDeg / Math.max(1, viewport.h);
-  const centerLat = lat - offsetY * latPerPx;
   return new mk.CoordinateRegion(
-    new mk.Coordinate(centerLat, lng),
+    new mk.Coordinate(lat + offsetLatDeg, lng),
     new mk.CoordinateSpan(spanDeg, spanDeg),
   );
 }
@@ -330,25 +383,39 @@ function runFlyToChantier(
   m: any,
   lat: number,
   lng: number,
-  offsetY: number,
+  offsetLatDeg: number,
   viewport: { h: number; w: number },
 ) {
   const token = ++flyToken;
   const mk = window.mapkit;
   if (!mk) return;
 
-  (async () => {
-    m.setRegionAnimated(
-      regionForChantier(mk, lat, lng, FLY_SPAN_WIDE, 0, viewport),
-      true,
-    );
-    if (!(await waitFlightMs(FLY_DUR_WIDE_MS, token))) return;
+  const skipWide =
+    lastChantierFly != null &&
+    haversineMeters(lastChantierFly.lat, lastChantierFly.lng, lat, lng) <
+      FLY_NEAR_SKIP_M;
 
-    m.setRegionAnimated(
-      regionForChantier(mk, lat, lng, FLY_SPAN_NEAR, offsetY, viewport),
-      true,
-    );
-    if (!(await waitFlightMs(FLY_DUR_NEAR_MS, token))) return;
+  (async () => {
+    if (skipWide) {
+      m.setRegionAnimated(
+        regionForChantier(mk, lat, lng, FLY_SPAN_NEAR, offsetLatDeg),
+        true,
+      );
+      if (!(await waitFlightMs(FLY_DUR_DIRECT_MS, token))) return;
+    } else {
+      m.setRegionAnimated(
+        regionForChantier(mk, lat, lng, FLY_SPAN_WIDE, 0),
+        true,
+      );
+      if (!(await waitFlightMs(FLY_DUR_WIDE_MS, token))) return;
+
+      m.setRegionAnimated(
+        regionForChantier(mk, lat, lng, FLY_SPAN_NEAR, offsetLatDeg),
+        true,
+      );
+      if (!(await waitFlightMs(FLY_DUR_NEAR_MS, token))) return;
+    }
+    lastChantierFly = { lat, lng };
   })();
 }
 
@@ -490,10 +557,13 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
           const vp = measureMapViewport(el.current, mapMountEl);
           return currentZoom(m, vp.w);
         },
-        flyToChantier: (lat, lng, offsetY = 0) =>
+        flyToChantier: (lat, lng, anchors) =>
           run((m) => {
             const vp = measureMapViewport(el.current, mapMountEl);
-            runFlyToChantier(m, lat, lng, offsetY, vp);
+            const offsetLatDeg = anchors
+              ? computeVisibleMapOffsetY(anchors, FLY_SPAN_NEAR, vp.h)
+              : 0;
+            runFlyToChantier(m, lat, lng, offsetLatDeg, vp);
           }),
       };
     },

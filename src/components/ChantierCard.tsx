@@ -220,7 +220,7 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
               height: "100%",
               width: `${barPct}%`,
               borderRadius: 2,
-              background: statusColor,
+              background: "#007AFF",
               transition: "width 0.55s cubic-bezier(0.22, 1, 0.36, 1)",
             }}
           />
