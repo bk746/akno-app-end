@@ -11,10 +11,14 @@ import {
 
 const STORAGE_KEY = "akno-chantiers";
 
-export type ChantierStatus = "En cours" | "À venir" | "Terminé";
+export type ChantierStatus =
+  | "En cours"
+  | "À venir"
+  | "Terminé"
+  | "En retard";
 
-/** Statuts proposés à la création ; « En retard » est stocké tel quel. */
-export type ChantierStatusInput = ChantierStatus | "En retard";
+/** Valeurs possibles à la création (alignées sur le statut calculé). */
+export type ChantierStatusInput = ChantierStatus;
 
 export type NewChantierInput = {
   title: string;
@@ -112,7 +116,7 @@ export function getStatus(c: DatedChantier): ChantierStatus {
   const today = todayStart();
   if (Number.isNaN(start) || Number.isNaN(end)) return c.status;
   if (today < start) return "À venir";
-  if (today > end) return "En retard" as ChantierStatus;
+  if (today > end) return "En retard";
   return "En cours";
 }
 
