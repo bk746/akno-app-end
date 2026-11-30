@@ -32,6 +32,12 @@ export type NewChantierProps = {
   savingLabel?: string;
 };
 
+/** Fond de la feuille prolongé sous l'écran : jamais de noir visible (clavier iOS). */
+const FORM_BACKDROP_CSS = `
+.modal-sheet:has(.chantier-form){background:#f2f2f7}
+.modal-sheet:has(.chantier-form)::after{background:#f2f2f7}
+`;
+
 function isoToday(offsetDays = 0) {
   const d = new Date();
   d.setDate(d.getDate() + offsetDays);
@@ -107,6 +113,26 @@ export function NewChantier({
     [members],
   );
 
+  // Le <html> est noir pendant l'ouverture d'une feuille : on le passe en
+  // #F2F2F7 le temps du formulaire pour masquer tout décalage iOS.
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtml = html.style.background;
+    const prevBody = body.style.background;
+    html.style.background = "#F2F2F7";
+    body.style.background = "#F2F2F7";
+    return () => {
+      html.style.background = prevHtml;
+      body.style.background = prevBody;
+    };
+  }, []);
+
+  const resetPageScroll = () => {
+    window.scrollTo(0, 0);
+    window.setTimeout(() => window.scrollTo(0, 0), 150);
+  };
+
   useEffect(() => {
     mountedRef.current = true;
     const id = requestAnimationFrame(() => titleRef.current?.focus());
@@ -149,7 +175,8 @@ export function NewChantier({
   };
 
   return (
-    <div className="new-note">
+    <div className="new-note chantier-form" onBlur={resetPageScroll}>
+      <style>{FORM_BACKDROP_CSS}</style>
       <h1 className="new-note__title">{heading}</h1>
 
       <div className="new-note__scroll">
