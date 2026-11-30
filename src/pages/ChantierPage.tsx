@@ -8,7 +8,7 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { Search } from "lucide-react";
+import { History } from "lucide-react";
 import { motion } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { ChantierCard } from "../components/ChantierCard";
@@ -25,6 +25,7 @@ import {
   ChantierFicheProvider,
   useChantierFiche,
 } from "../components/ChantierFiche/ChantierFiche";
+import { ChantierHistory } from "../components/ChantierHistory/ChantierHistory";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
 import {
   NewChantier,
@@ -81,6 +82,7 @@ function detailOffsetY() {
 
 /** Pont entre la top bar (hors provider) et le formulaire « Nouveau chantier ». */
 let openNewChantierHandler: (() => void) | null = null;
+let openHistoryHandler: (() => void) | null = null;
 
 const ANNECY = { lat: 45.8992, lng: 6.1294 };
 const GEOCODE_TIMEOUT_MS = 6000;
@@ -140,8 +142,16 @@ export const ChantierTopBar = forwardRef<HTMLElement>(
               aria-hidden
             />
           </button>
-          <button type="button" className="top-bar__btn" aria-label="Rechercher">
-            <Search
+          <button
+            type="button"
+            className="top-bar__btn"
+            aria-label="Historique"
+            onClick={(e) => {
+              e.stopPropagation();
+              openHistoryHandler?.();
+            }}
+          >
+            <History
               className="top-bar__icon top-bar__icon--plus"
               size={17}
               strokeWidth={2.5}
@@ -391,6 +401,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const { members } = useTeam();
   const { addChantier } = useChantiers();
   const [newOpen, setNewOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [scrollToId, setScrollToId] = useState<string | null>(null);
   const employeeMember = useMemo(
     () =>
@@ -484,8 +495,10 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
 
   useEffect(() => {
     openNewChantierHandler = () => setNewOpen(true);
+    openHistoryHandler = () => setHistoryOpen(true);
     return () => {
       openNewChantierHandler = null;
+      openHistoryHandler = null;
     };
   }, []);
 
@@ -647,6 +660,21 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           />
         ) : null}
       </ModalSheet>
+      <PushPage
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        title="Historique"
+      >
+        {historyOpen ? (
+          <ChantierHistory
+            chantiers={chantiers}
+            onSelect={(c) => {
+              setHistoryOpen(false);
+              openChantier(c);
+            }}
+          />
+        ) : null}
+      </PushPage>
       <PushPage
         open={!!employeeMember}
         onClose={closeEmployee}
