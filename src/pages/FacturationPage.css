@@ -5,3 +5,10 @@
 .facturation-page__amount {
   font-variant-numeric: tabular-nums;
 }
+
+.facturation-page__stats {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}

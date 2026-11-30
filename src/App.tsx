@@ -88,7 +88,7 @@ export function App() {
         {tab === "devis" && (
           <>
             <FacturationTopBar ref={facturationTopBarRef} />
-            <FacturationPage />
+            <FacturationPage headerRef={facturationTopBarRef} />
           </>
         )}
       </div>

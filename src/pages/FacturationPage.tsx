@@ -1,5 +1,14 @@
-import { forwardRef, useEffect, useState, type CSSProperties } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import {
+  forwardRef,
+  useEffect,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AppleSheet } from "../components/AppleSheet/AppleSheet";
+import { FacturationSegmented } from "../components/Facturation/FacturationSegmented";
+import { FacturationSheetEmpty } from "../components/Facturation/FacturationSheetEmpty";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/BotHeader/BotHeader.css";
@@ -10,6 +19,19 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 type EyeG = { l: number; r: number; y: number; rx: number; ry: number };
 const EYES: EyeG = { l: 109, r: 165, y: 117, rx: 14.5, ry: 31 };
 const P = ["#E8F8EE", "#FFFFFF", "#B8F0C8", "#34C759", "#D4F5DC"];
+
+const DEMO_METRICS = [
+  { value: "5", caption: "devis en attente de signature" },
+  { value: "3 240 €", caption: "à encaisser" },
+  { value: "4", caption: "relances actives" },
+] as const;
+
+const SHEET_TITLES = ["Devis", "Factures", "Relances"] as const;
+
+const METRIC_FADE = {
+  duration: 0.22,
+  ease: [0.32, 0.72, 0, 1] as const,
+};
 
 function FacturationBotEyes({ g = EYES }: { g?: EyeG }) {
   const reduce = useReducedMotion();
@@ -137,7 +159,15 @@ export const FacturationTopBar = forwardRef<HTMLElement>(
   },
 );
 
-export function FacturationPage() {
+function FacturationBotHeader({
+  segment,
+  value,
+  caption,
+}: {
+  segment: number;
+  value: string;
+  caption: string;
+}) {
   return (
     <section className="bot-header" aria-label="Relance · activée">
       <div className="bot-header__avatar" aria-hidden>
@@ -152,9 +182,44 @@ export function FacturationPage() {
         />
         <span>Relance activée</span>
       </p>
-      <p className="bot-header__value facturation-page__amount">3 240 €</p>
-      <p className="bot-header__caption">à encaisser</p>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={segment}
+          className="facturation-page__stats"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={METRIC_FADE}
+        >
+          <p className="bot-header__value facturation-page__amount">{value}</p>
+          <p className="bot-header__caption">{caption}</p>
+        </motion.div>
+      </AnimatePresence>
     </section>
+  );
+}
+
+type FacturationPageProps = {
+  headerRef: RefObject<HTMLElement | null>;
+};
+
+export function FacturationPage({ headerRef }: FacturationPageProps) {
+  const [segment, setSegment] = useState(1);
+  const { value, caption } = DEMO_METRICS[segment];
+  const sheetTitle = SHEET_TITLES[segment];
+
+  return (
+    <>
+      <FacturationBotHeader
+        segment={segment}
+        value={value}
+        caption={caption}
+      />
+      <FacturationSegmented active={segment} onChange={setSegment} />
+      <AppleSheet title={sheetTitle} headerRef={headerRef}>
+        <FacturationSheetEmpty segment={segment} />
+      </AppleSheet>
+    </>
   );
 }
 
