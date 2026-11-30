@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from "react";
 import { Search } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { ChantierCard } from "../components/ChantierCard";
 import ChMap, {
@@ -37,22 +37,9 @@ import "../components/ChantierMap/ChantierMap.css";
 import "./ChantierPage.css";
 
 const CAROUSEL_CARD_WIDTH = "calc(100vw - 64px)";
-/** Bord haut de la feuille détail (aligné sur la position d'ouverture). */
-const DETAIL_HALF_RATIO = 0.5;
+/** Bord haut feuille AppleSheet (`.sheet { top: 65% }`, non configurable). */
+const DETAIL_HALF_RATIO = 0.65;
 const CAROUSEL_FADE = { duration: 0.22, ease: "easeOut" } as const;
-/** Position CSS de AppleSheet (`.sheet { top: 65% }`, verrouillé). */
-const APPLE_SHEET_LOW_TOP = 0.65;
-/** Bord haut cible au tap sur une carte. */
-const CHANTIER_SHEET_OPEN_TOP = 0.5;
-const SHEET_SNAP_MS = 450;
-const SYNTHETIC_POINTER_ID = 9_731;
-const SHEET_CLOSE_THRESHOLD_PX = 24;
-const SHEET_SPRING = {
-  type: "spring",
-  stiffness: 320,
-  damping: 34,
-  mass: 0.9,
-} as const;
 const SHEET_HOST = "chantier-fiche-sheet";
 const SHEET_HOST_CSS = [
   `.${SHEET_HOST} .sheet{pointer-events:auto}`,
@@ -67,169 +54,6 @@ function resetTopBar(bar: HTMLElement | null) {
   bar.style.opacity = "";
   bar.style.transform = "";
   bar.style.pointerEvents = "";
-}
-
-function readSheetTranslateY(sheet: HTMLElement): number | null {
-  const m = sheet.style.transform.match(
-    /translate3d\(\s*0(?:px)?\s*,\s*(-?[\d.]+)px/,
-  );
-  if (!m) return null;
-  const y = parseFloat(m[1]);
-  return Number.isFinite(y) ? y : null;
-}
-
-function dragAppleSheetBy(grabber: HTMLElement, dy: number) {
-  const r = grabber.getBoundingClientRect();
-  const base: PointerEventInit = {
-    pointerId: SYNTHETIC_POINTER_ID,
-    pointerType: "touch",
-    isPrimary: true,
-    bubbles: true,
-    cancelable: true,
-    clientX: r.left + r.width / 2,
-  };
-  const y0 = r.top + r.height / 2;
-  grabber.dispatchEvent(
-    new PointerEvent("pointerdown", { ...base, clientY: y0 }),
-  );
-  grabber.dispatchEvent(
-    new PointerEvent("pointermove", { ...base, clientY: y0 + dy }),
-  );
-  grabber.dispatchEvent(
-    new PointerEvent("pointerup", { ...base, clientY: y0 + dy }),
-  );
-}
-
-function snapChantierSheetToHalf(host: HTMLDivElement) {
-  const sheet = host.querySelector<HTMLElement>(".sheet");
-  const grabber = sheet?.querySelector<HTMLElement>(".sheet-grabber");
-  if (!sheet || !grabber) return;
-
-  const hostH = host.getBoundingClientRect().height;
-  const targetY = (CHANTIER_SHEET_OPEN_TOP - APPLE_SHEET_LOW_TOP) * hostH;
-  const currentY = readSheetTranslateY(sheet) ?? 0;
-  const dy = targetY - currentY;
-  if (Number.isFinite(dy) && Math.abs(dy) > 2) dragAppleSheetBy(grabber, dy);
-}
-
-function ChantierSheetHalfOpenController({
-  hostRef,
-  entranceReady,
-  onClose,
-}: {
-  hostRef: RefObject<HTMLDivElement | null>;
-  entranceReady: boolean;
-  onClose: () => void;
-}) {
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    if (!entranceReady) return undefined;
-    const host = hostRef.current;
-    const sheet = host?.querySelector<HTMLElement>(".sheet");
-    if (!host || !sheet) return undefined;
-
-    let lastY = readSheetTranslateY(sheet) ?? 0;
-    let closeWatchEnabled = false;
-    let closed = false;
-
-    const enableCloseWatch = () => {
-      lastY = readSheetTranslateY(sheet) ?? 0;
-      closeWatchEnabled = lastY < -SHEET_CLOSE_THRESHOLD_PX;
-    };
-
-    const snapTimer = window.setTimeout(() => {
-      snapChantierSheetToHalf(host);
-      window.setTimeout(enableCloseWatch, SHEET_SNAP_MS + 16);
-    }, 0);
-
-    const observer = new MutationObserver(() => {
-      if (!closeWatchEnabled || closed) return;
-      if (sheet.classList.contains("sheet--dragging")) return;
-      const y = readSheetTranslateY(sheet);
-      if (y == null) return;
-      if (
-        y >= -1 &&
-        lastY < -SHEET_CLOSE_THRESHOLD_PX &&
-        !sheet.classList.contains("sheet--animating")
-      ) {
-        closed = true;
-        onCloseRef.current();
-        return;
-      }
-      lastY = y;
-    });
-    observer.observe(sheet, {
-      attributes: true,
-      attributeFilter: ["style", "class"],
-    });
-
-    return () => {
-      window.clearTimeout(snapTimer);
-      observer.disconnect();
-    };
-  }, [entranceReady, hostRef]);
-
-  return null;
-}
-
-function ChantierFicheSheetLayer({
-  chantier,
-  headerRef,
-  onClose,
-  onOpenEmployee,
-}: {
-  chantier: Chantier;
-  headerRef: RefObject<HTMLElement | null>;
-  onClose: () => void;
-  onOpenEmployee: (member: import("../store/team").TeamMember) => void;
-}) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const [entranceReady, setEntranceReady] = useState(false);
-  const keepOpenRef = useRef(true);
-
-  useEffect(() => {
-    keepOpenRef.current = true;
-    setEntranceReady(false);
-  }, [chantier.id]);
-
-  return (
-    <motion.div
-      ref={hostRef}
-      key="chantier-fiche-sheet"
-      className={SHEET_HOST}
-      role="dialog"
-      aria-label={chantier.title}
-      initial={{ y: "100%" }}
-      animate={{ y: 0 }}
-      exit={{ y: "100%" }}
-      transition={SHEET_SPRING}
-      onAnimationComplete={() => {
-        if (keepOpenRef.current) setEntranceReady(true);
-      }}
-      style={{
-        position: "absolute",
-        inset: 0,
-        zIndex: 10,
-        pointerEvents: "none",
-      }}
-    >
-      <style>{SHEET_HOST_CSS}</style>
-      <AppleSheet title="" headerRef={headerRef}>
-        <ChantierFiche
-          chantier={chantier}
-          onOpenEmployee={onOpenEmployee}
-          onClose={onClose}
-        />
-      </AppleSheet>
-      <ChantierSheetHalfOpenController
-        hostRef={hostRef}
-        entranceReady={entranceReady}
-        onClose={onClose}
-      />
-    </motion.div>
-  );
 }
 
 function mapBottomInsetPx() {
@@ -503,6 +327,10 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const fittedRef = useRef(false);
   const carouselDockRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    if (!ficheChantier) resetTopBar(headerRef.current);
+  }, [ficheChantier, headerRef]);
+
   const getMapAnchors = useCallback((): ChantierMapAnchors => {
     if (ficheChantier) {
       return {
@@ -674,16 +502,28 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           interactive={!ficheChantier}
         />
       </motion.div>
-      <AnimatePresence onExitComplete={() => resetTopBar(headerRef.current)}>
-        {ficheChantier ? (
-          <ChantierFicheSheetLayer
-            chantier={ficheChantier}
-            headerRef={headerRef}
-            onClose={closeFiche}
-            onOpenEmployee={openEmployee}
-          />
-        ) : null}
-      </AnimatePresence>
+      {ficheChantier ? (
+        <div
+          className={SHEET_HOST}
+          role="dialog"
+          aria-label={ficheChantier.title}
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 10,
+            pointerEvents: "none",
+          }}
+        >
+          <style>{SHEET_HOST_CSS}</style>
+          <AppleSheet title="" headerRef={headerRef}>
+            <ChantierFiche
+              chantier={ficheChantier}
+              onOpenEmployee={openEmployee}
+              onClose={closeFiche}
+            />
+          </AppleSheet>
+        </div>
+      ) : null}
     </>
   );
 }
