@@ -810,28 +810,103 @@ function scheduleFlyToChantier(
   runFlyToChantier(m, latN, lngN, anchors);
 }
 
-/** Sélection visuelle : taille + opacité uniquement (pas `selected` MapKit → pas de 2ᵉ repère). */
+const PIN_BIG_PX = 56;
+const PIN_SMALL_PX = 32;
+const PIN_SMALL_SCALE = PIN_SMALL_PX / PIN_BIG_PX;
+const PIN_SMALL_ALPHA = 0.8;
+/** Approximation d'un spring (~250 ms, léger dépassement). */
+const PIN_SCALE_TRANSITION =
+  "transform 250ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 250ms ease";
+
+type PinParts = { pin: HTMLDivElement; circle: HTMLDivElement; tip: HTMLDivElement };
+const pinParts = new WeakMap<HTMLElement, PinParts>();
+
+/** Élément DOM du repère : une seule annotation, seule l'échelle change. */
+function createChantierPinElement(color: string): HTMLElement {
+  const root = document.createElement("div");
+  root.style.cssText = `position:relative;width:${PIN_BIG_PX}px;height:${PIN_BIG_PX}px;pointer-events:none;`;
+  const pin = document.createElement("div");
+  pin.style.cssText =
+    "position:absolute;inset:0;transform-origin:50% 100%;will-change:transform;pointer-events:auto;cursor:pointer;";
+  const circle = document.createElement("div");
+  circle.style.cssText =
+    "position:absolute;top:0;left:4px;width:48px;height:48px;border-radius:50%;box-sizing:border-box;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;";
+  const img = document.createElement("img");
+  img.src = HELMET_URL;
+  img.alt = "";
+  img.style.cssText = "width:28px;height:28px;display:block;pointer-events:none;";
+  circle.appendChild(img);
+  const tip = document.createElement("div");
+  tip.style.cssText =
+    "position:absolute;bottom:0;left:50%;margin-left:-7px;width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-top:10px solid transparent;";
+  pin.appendChild(circle);
+  pin.appendChild(tip);
+  root.appendChild(pin);
+  pinParts.set(root, { pin, circle, tip });
+  setPinColor(root, color);
+  return root;
+}
+
+function setPinColor(root: HTMLElement, color: string) {
+  const parts = pinParts.get(root);
+  if (!parts) return;
+  parts.circle.style.background = color;
+  parts.tip.style.borderTopColor = color;
+}
+
+function setPinSelected(root: HTMLElement, selected: boolean, animate: boolean) {
+  const parts = pinParts.get(root);
+  if (!parts) return;
+  parts.pin.style.transition = animate ? PIN_SCALE_TRANSITION : "none";
+  parts.pin.style.transform = `scale(${selected ? 1 : PIN_SMALL_SCALE})`;
+  parts.pin.style.opacity = selected ? "1" : String(PIN_SMALL_ALPHA);
+}
+
+/** Sélection visuelle : échelle + priorité sur l'unique annotation (jamais `selected` MapKit). */
 function applyAnnotationStyle(
   a: any,
   isSelected: boolean,
   mk: any,
+  animate: boolean,
 ) {
   const Required = mk.Annotation?.DisplayPriority?.Required;
   const Default = mk.Annotation?.DisplayPriority?.Default;
   if (Required != null && Default != null) {
     a.displayPriority = isSelected ? Required : Default;
   }
-  a.alpha = isSelected ? 1 : 0.7;
   if (a.selected) a.selected = false;
+  const root = (a.__pinRoot ?? a.element) as HTMLElement | undefined;
+  if (root) {
+    setPinSelected(root, isSelected, animate);
+    root.style.zIndex = isSelected ? "10" : "1";
+  }
+}
+
+/** Masque tous les lieux Apple ; les noms de rues / quartiers du Hybrid restent. */
+function applyNoPointsOfInterest(m: any, mk: any) {
   try {
-    if ("size" in a) {
-      a.size = isSelected
-        ? { width: 40, height: 40 }
-        : { width: 30, height: 30 };
-    }
+    const f = mk.PointOfInterestFilter?.excludingAllCategories;
+    if (f) m.pointOfInterestFilter = f;
   } catch {
     /* ignore */
   }
+}
+
+const HIDE_PAGE_ATTRIB_STYLE_ID = "akno-hide-chantier-attrib-btn";
+
+/** Bouton « i » de la page (fallback MapLibre) : inutile avec Apple Plans. */
+function setPageAttribButtonHidden(hidden: boolean) {
+  const existing = document.getElementById(HIDE_PAGE_ATTRIB_STYLE_ID);
+  if (!hidden) {
+    existing?.remove();
+    return;
+  }
+  if (existing) return;
+  const style = document.createElement("style");
+  style.id = HIDE_PAGE_ATTRIB_STYLE_ID;
+  style.textContent =
+    ".chantier-map__attrib-btn,.chantier-map__attrib-panel{display:none!important}";
+  document.head.appendChild(style);
 }
 
 function listMapAnnotations(m: any): any[] {
@@ -1001,6 +1076,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
           showsUserLocation: false,
           isRotationEnabled: false,
         });
+        applyNoPointsOfInterest(m, mk);
         sharedMap = m;
         const vp = measureMapViewport(mount, host);
         setView(m, initial.lat, initial.lng, initial.zoom, 0, false, vp);
@@ -1012,6 +1088,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         }
         m.showsUserLocationControl = false;
         m.showsUserLocation = false;
+        applyNoPointsOfInterest(m, mk);
         unlockCameraZoomRange(m, mk);
         applyMapPadding(m);
         if (typeof m.resize === "function") m.resize();
@@ -1058,9 +1135,11 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       if (sharedMap) applyMapPadding(sharedMap);
     };
     window.addEventListener("resize", onPadResize);
+    if (!preload) setPageAttribButtonHidden(true);
 
     return () => {
       cancelled = true;
+      if (!preload) setPageAttribButtonHidden(false);
       mapkitInfoHideObserver?.disconnect();
       mapkitInfoHideObserver = null;
       window.removeEventListener("resize", onPadResize);
@@ -1088,26 +1167,33 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         const coord = new mk.Coordinate(it.lat, it.lng);
         const isSelected = it.id === selected;
         let a = annotations.current.get(it.id);
+        let animate = true;
         if (a) {
           a.coordinate = coord;
-          a.color = it.color;
           a.title = it.label;
+          if (a.__pinRoot) setPinColor(a.__pinRoot, it.color);
         } else {
-          a = new mk.MarkerAnnotation(coord, {
-            color: it.color,
-            title: it.label,
-            glyphText: "",
-            glyphImage: { 1: HELMET_URL, 2: HELMET_URL, 3: HELMET_URL },
-            data: { id: it.id },
-            displayPriority: isSelected
-              ? mk.Annotation?.DisplayPriority?.Required
-              : mk.Annotation?.DisplayPriority?.Default,
-          });
+          animate = false;
+          const pinRoot = createChantierPinElement(it.color);
+          a = new mk.Annotation(
+            coord,
+            () => pinRoot,
+            {
+              title: it.label,
+              data: { id: it.id },
+              calloutEnabled: false,
+              anchorOffset: new DOMPoint(0, -PIN_BIG_PX / 2),
+              displayPriority: isSelected
+                ? mk.Annotation?.DisplayPriority?.Required
+                : mk.Annotation?.DisplayPriority?.Default,
+            },
+          );
+          a.__pinRoot = pinRoot;
           m.addAnnotation(a);
           annotations.current.set(it.id, a);
         }
         chantierFlyAnnotations.set(it.id, a);
-        applyAnnotationStyle(a, isSelected, mk);
+        applyAnnotationStyle(a, isSelected, mk, animate);
       }
       for (const [id, a] of annotations.current) {
         if (!seen.has(id)) {
