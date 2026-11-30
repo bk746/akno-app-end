@@ -12,6 +12,8 @@ import { AnimatedNumber } from "../components/Facturation/AnimatedNumber";
 import { SegmentedSwipe } from "../components/Facturation/SegmentedSwipe";
 import { DevisList } from "../components/Facturation/DevisList";
 import { DevisFiche } from "../components/Facturation/DevisFiche";
+import { FacturesList } from "../components/Facturation/FacturesList";
+import { FactureFiche } from "../components/Facturation/FactureFiche";
 import { FacturationSheetEmpty } from "../components/Facturation/FacturationSheetEmpty";
 import { PushPage } from "../components/PushPage/PushPage";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
@@ -51,7 +53,8 @@ const FACTURATION_PAGE_CSS = `
   touch-action: pan-y;
 }
 
-.facturation-devis-row:active {
+.facturation-devis-row:active,
+.facturation-facture-row:active {
   transform: scale(0.98);
 }
 `;
@@ -220,6 +223,8 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [segment, setSegment] = useState(1);
   const [devisFicheOpen, setDevisFicheOpen] = useState(false);
   const [devisFicheId, setDevisFicheId] = useState<string | null>(null);
+  const [factureFicheOpen, setFactureFicheOpen] = useState(false);
+  const [factureFicheId, setFactureFicheId] = useState<string | null>(null);
   const { value, caption } = DEMO_METRICS[segment];
   const sheetTitle = segment === 0 ? "" : SHEET_TITLES[segment];
 
@@ -233,6 +238,16 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
     setDevisFicheId(null);
   };
 
+  const openFactureFiche = (id: string) => {
+    setFactureFicheId(id);
+    setFactureFicheOpen(true);
+  };
+
+  const closeFactureFiche = () => {
+    setFactureFicheOpen(false);
+    setFactureFicheId(null);
+  };
+
   return (
     <>
       <style>{FACTURATION_PAGE_CSS}</style>
@@ -242,6 +257,8 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         <AppleSheet title={sheetTitle} headerRef={headerRef}>
           {segment === 0 ? (
             <DevisList onOpenDevis={openDevisFiche} />
+          ) : segment === 1 ? (
+            <FacturesList onOpenFacture={openFactureFiche} />
           ) : (
             <FacturationSheetEmpty segment={segment} />
           )}
@@ -255,6 +272,19 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
           transparentHeader
         >
           {devisFicheId ? <DevisFiche devisId={devisFicheId} /> : null}
+        </PushPage>,
+        document.body,
+      )}
+      {createPortal(
+        <PushPage
+          open={factureFicheOpen}
+          onClose={closeFactureFiche}
+          title=""
+          transparentHeader
+        >
+          {factureFicheId ? (
+            <FactureFiche factureId={factureFicheId} />
+          ) : null}
         </PushPage>,
         document.body,
       )}

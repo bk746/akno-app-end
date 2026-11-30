@@ -1,0 +1,379 @@
+export type FactureStatus = "en_retard" | "a_encaisser" | "payee";
+
+export type FactureType = "acompte" | "situation" | "solde";
+
+export type Facture = {
+  id: string;
+  number: string;
+  clientName: string;
+  initials: string;
+  amountTtc: number;
+  status: FactureStatus;
+  factureType: FactureType;
+  typeLabel: string;
+  devisNumber: string;
+  /** Texte à droite sur la 2ᵉ ligne de la liste */
+  dateLine: string;
+};
+
+export type FactureLine = {
+  designation: string;
+  quantity: number;
+  unitPriceHt: number;
+};
+
+export type FactureHistoryKind =
+  | "emise"
+  | "envoyee"
+  | "ouverte"
+  | "relancee"
+  | "payee";
+
+export type FactureHistoryEntry = {
+  kind: FactureHistoryKind;
+  label: string;
+  date: string;
+};
+
+export type FactureDetail = Facture & {
+  statusHeader: string;
+  issuedAt: string;
+  dueAt: string;
+  paidAt: string | null;
+  chantierName: string | null;
+  paymentMode: string;
+  lines: readonly FactureLine[];
+  totalHt: number;
+  tva: number;
+  alreadyPaid: number;
+  remainingToPay: number;
+  history: readonly FactureHistoryEntry[];
+};
+
+export const FACTURE_STATUS_LABEL: Record<FactureStatus, string> = {
+  en_retard: "En retard",
+  a_encaisser: "À encaisser",
+  payee: "Payée",
+};
+
+export const FACTURE_STATUS_COLOR: Record<FactureStatus, string> = {
+  en_retard: "#FF3B30",
+  a_encaisser: "#FF9500",
+  payee: "#34C759",
+};
+
+/** Données de démo — 8 factures F-2026-030 à 037. */
+export const DEMO_FACTURES: readonly Facture[] = [
+  {
+    id: "f-037",
+    number: "F-2026-037",
+    clientName: "Émilie Morel",
+    initials: "EM",
+    amountTtc: 1_446,
+    status: "a_encaisser",
+    factureType: "acompte",
+    typeLabel: "Acompte 30 %",
+    devisNumber: "D-2026-047",
+    dateLine: "5 déc.",
+  },
+  {
+    id: "f-036",
+    number: "F-2026-036",
+    clientName: "SARL Alpes Chauffage",
+    initials: "AC",
+    amountTtc: 5_580,
+    status: "payee",
+    factureType: "acompte",
+    typeLabel: "Acompte 30 %",
+    devisNumber: "D-2026-046",
+    dateLine: "payée le 26 nov.",
+  },
+  {
+    id: "f-035",
+    number: "F-2026-035",
+    clientName: "Lucien Girard",
+    initials: "LG",
+    amountTtc: 702,
+    status: "a_encaisser",
+    factureType: "acompte",
+    typeLabel: "Acompte 30 %",
+    devisNumber: "D-2026-045",
+    dateLine: "10 déc.",
+  },
+  {
+    id: "f-034",
+    number: "F-2026-034",
+    clientName: "Mairie d'Annecy-le-Vieux",
+    initials: "MA",
+    amountTtc: 4_320,
+    status: "a_encaisser",
+    factureType: "situation",
+    typeLabel: "Situation n°1",
+    devisNumber: "D-2026-044",
+    dateLine: "8 déc.",
+  },
+  {
+    id: "f-033",
+    number: "F-2026-033",
+    clientName: "Hôtel du Lac",
+    initials: "HL",
+    amountTtc: 2_826,
+    status: "payee",
+    factureType: "situation",
+    typeLabel: "Situation n°1",
+    devisNumber: "D-2026-040",
+    dateLine: "payée le 18 nov.",
+  },
+  {
+    id: "f-032",
+    number: "F-2026-032",
+    clientName: "Caroline Perrier",
+    initials: "CP",
+    amountTtc: 2_154,
+    status: "en_retard",
+    factureType: "acompte",
+    typeLabel: "Acompte 30 %",
+    devisNumber: "D-2026-043",
+    dateLine: "15 nov.",
+  },
+  {
+    id: "f-031",
+    number: "F-2026-031",
+    clientName: "Résidence Les Érables",
+    initials: "RE",
+    amountTtc: 645,
+    status: "en_retard",
+    factureType: "solde",
+    typeLabel: "Solde",
+    devisNumber: "D-2026-042",
+    dateLine: "12 nov.",
+  },
+  {
+    id: "f-030",
+    number: "F-2026-030",
+    clientName: "Thomas Barnier",
+    initials: "TB",
+    amountTtc: 380,
+    status: "payee",
+    factureType: "solde",
+    typeLabel: "Solde",
+    devisNumber: "D-2026-041",
+    dateLine: "payée le 10 nov.",
+  },
+] as const;
+
+const FACTURE_EXTRA: Record<
+  string,
+  Omit<
+    FactureDetail,
+    keyof Facture | "totalHt" | "tva" | "lines" | "amountTtc"
+  > & { lines: readonly FactureLine[] }
+> = {
+  "f-037": {
+    statusHeader: "À encaisser",
+    issuedAt: "28 nov. 2026",
+    dueAt: "5 déc. 2026",
+    paidAt: null,
+    chantierName: "Rénovation SDB · Morel",
+    paymentMode: "Virement",
+    alreadyPaid: 0,
+    remainingToPay: 1_446,
+    lines: [
+      {
+        designation: "Acompte sur rénovation salle de bain",
+        quantity: 1,
+        unitPriceHt: 1_205,
+      },
+    ],
+    history: [
+      { kind: "emise", label: "Émise", date: "28 nov. 2026 · 10:02" },
+      { kind: "envoyee", label: "Envoyée", date: "28 nov. 2026 · 10:15" },
+    ],
+  },
+  "f-036": {
+    statusHeader: "Payée",
+    issuedAt: "25 nov. 2026",
+    dueAt: "5 déc. 2026",
+    paidAt: "26 nov. 2026",
+    chantierName: "PAC air/eau · Cavalli",
+    paymentMode: "Virement",
+    alreadyPaid: 5_580,
+    remainingToPay: 0,
+    lines: [
+      {
+        designation: "Acompte pose pompe à chaleur",
+        quantity: 1,
+        unitPriceHt: 4_650,
+      },
+    ],
+    history: [
+      { kind: "emise", label: "Émise", date: "25 nov. 2026 · 09:40" },
+      { kind: "envoyee", label: "Envoyée", date: "25 nov. 2026 · 11:00" },
+      { kind: "ouverte", label: "Ouverte", date: "25 nov. 2026 · 15:22" },
+      { kind: "payee", label: "Payée", date: "26 nov. 2026 · 08:55" },
+    ],
+  },
+  "f-035": {
+    statusHeader: "À encaisser",
+    issuedAt: "26 nov. 2026",
+    dueAt: "10 déc. 2026",
+    paidAt: null,
+    chantierName: null,
+    paymentMode: "Chèque",
+    alreadyPaid: 0,
+    remainingToPay: 702,
+    lines: [
+      {
+        designation: "Acompte mise aux normes tableau",
+        quantity: 1,
+        unitPriceHt: 585,
+      },
+    ],
+    history: [
+      { kind: "emise", label: "Émise", date: "26 nov. 2026 · 14:10" },
+      { kind: "envoyee", label: "Envoyée", date: "26 nov. 2026 · 14:25" },
+      { kind: "ouverte", label: "Ouverte", date: "27 nov. 2026 · 07:18" },
+    ],
+  },
+  "f-034": {
+    statusHeader: "À encaisser",
+    issuedAt: "24 nov. 2026",
+    dueAt: "8 déc. 2026",
+    paidAt: null,
+    chantierName: "Éclairage Fier · Annecy-le-Vieux",
+    paymentMode: "Virement",
+    alreadyPaid: 2_160,
+    remainingToPay: 4_320,
+    lines: [
+      {
+        designation: "Situation n°1 — fourniture projecteurs",
+        quantity: 12,
+        unitPriceHt: 210,
+      },
+      {
+        designation: "Pose préparatoire mâts",
+        quantity: 1,
+        unitPriceHt: 1_680,
+      },
+    ],
+    history: [
+      { kind: "emise", label: "Émise", date: "24 nov. 2026 · 16:00" },
+      { kind: "envoyee", label: "Envoyée", date: "24 nov. 2026 · 16:12" },
+    ],
+  },
+  "f-033": {
+    statusHeader: "Payée",
+    issuedAt: "12 nov. 2026",
+    dueAt: "26 nov. 2026",
+    paidAt: "18 nov. 2026",
+    chantierName: "Sanitaires RDC · Hôtel du Lac",
+    paymentMode: "Virement",
+    alreadyPaid: 2_826,
+    remainingToPay: 0,
+    lines: [
+      {
+        designation: "Situation n°1 — plomberie sanitaires",
+        quantity: 1,
+        unitPriceHt: 2_355,
+      },
+    ],
+    history: [
+      { kind: "emise", label: "Émise", date: "12 nov. 2026 · 11:30" },
+      { kind: "envoyee", label: "Envoyée", date: "12 nov. 2026 · 11:45" },
+      { kind: "ouverte", label: "Ouverte", date: "13 nov. 2026 · 09:05" },
+      { kind: "payee", label: "Payée", date: "18 nov. 2026 · 16:40" },
+    ],
+  },
+  "f-032": {
+    statusHeader: "En retard de 15 j",
+    issuedAt: "28 oct. 2026",
+    dueAt: "15 nov. 2026",
+    paidAt: null,
+    chantierName: "Terrasse bois · Perrier",
+    paymentMode: "Virement",
+    alreadyPaid: 0,
+    remainingToPay: 2_154,
+    lines: [
+      {
+        designation: "Acompte extension terrasse",
+        quantity: 1,
+        unitPriceHt: 1_795,
+      },
+    ],
+    history: [
+      { kind: "emise", label: "Émise", date: "28 oct. 2026 · 09:00" },
+      { kind: "envoyee", label: "Envoyée", date: "28 oct. 2026 · 09:20" },
+      { kind: "relancee", label: "Relancée", date: "20 nov. 2026 · 10:00" },
+    ],
+  },
+  "f-031": {
+    statusHeader: "En retard de 12 j",
+    issuedAt: "20 oct. 2026",
+    dueAt: "12 nov. 2026",
+    paidAt: null,
+    chantierName: null,
+    paymentMode: "Prélèvement",
+    alreadyPaid: 322,
+    remainingToPay: 323,
+    lines: [
+      {
+        designation: "Solde contrat entretien VMC",
+        quantity: 1,
+        unitPriceHt: 537,
+      },
+    ],
+    history: [
+      { kind: "emise", label: "Émise", date: "20 oct. 2026 · 14:30" },
+      { kind: "envoyee", label: "Envoyée", date: "20 oct. 2026 · 14:45" },
+      { kind: "ouverte", label: "Ouverte", date: "22 oct. 2026 · 11:10" },
+      { kind: "relancee", label: "Relancée", date: "25 nov. 2026 · 09:15" },
+    ],
+  },
+  "f-030": {
+    statusHeader: "Payée",
+    issuedAt: "8 nov. 2026",
+    dueAt: "22 nov. 2026",
+    paidAt: "10 nov. 2026",
+    chantierName: null,
+    paymentMode: "Carte bancaire",
+    alreadyPaid: 380,
+    remainingToPay: 0,
+    lines: [
+      {
+        designation: "Solde dépannage fuite corniche",
+        quantity: 1,
+        unitPriceHt: 317,
+      },
+    ],
+    history: [
+      { kind: "emise", label: "Émise", date: "8 nov. 2026 · 08:05" },
+      { kind: "envoyee", label: "Envoyée", date: "8 nov. 2026 · 08:20" },
+      { kind: "payee", label: "Payée", date: "10 nov. 2026 · 17:30" },
+    ],
+  },
+};
+
+function sumLinesHt(lines: readonly FactureLine[]): number {
+  return lines.reduce((acc, l) => acc + l.quantity * l.unitPriceHt, 0);
+}
+
+export function getFactureDetail(id: string): FactureDetail | undefined {
+  const base = DEMO_FACTURES.find((f) => f.id === id);
+  const extra = FACTURE_EXTRA[id];
+  if (!base || !extra) return undefined;
+  const totalHt = sumLinesHt(extra.lines);
+  const tva = Math.max(0, base.amountTtc - totalHt);
+  return {
+    ...base,
+    ...extra,
+    totalHt,
+    tva,
+  };
+}
+
+export function formatFactureAmountTtc(amount: number): string {
+  const rounded = Math.round(amount);
+  const digits = rounded.toString();
+  const spaced = digits.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  return `${spaced} €`;
+}
