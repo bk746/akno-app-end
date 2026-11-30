@@ -12,6 +12,23 @@ const STORAGE_KEY = "akno-chantiers";
 
 export type ChantierStatus = "En cours" | "À venir" | "Terminé";
 
+/** Statuts proposés à la création ; « En retard » est stocké tel quel. */
+export type ChantierStatusInput = ChantierStatus | "En retard";
+
+export type NewChantierInput = {
+  title: string;
+  client: string;
+  adresse: string;
+  phone: string;
+  startDate: string;
+  endDate: string;
+  status: ChantierStatusInput;
+  equipe: string[];
+  notes: string;
+  lat: number;
+  lng: number;
+};
+
 export type Chantier = {
   id: string;
   client: string;
@@ -230,6 +247,7 @@ export type AddPhotosResult = "ok" | "storage_full";
 type ChantiersContextValue = {
   chantiers: Chantier[];
   addPhotos: (chantierId: string, dataUrls: string[]) => AddPhotosResult;
+  addChantier: (input: NewChantierInput) => Chantier;
 };
 
 const ChantiersContext = createContext<ChantiersContextValue | null>(null);
@@ -299,7 +317,22 @@ function useChantiersState(): ChantiersContextValue {
     [],
   );
 
-  return { chantiers, addPhotos };
+  const addChantier = useCallback((input: NewChantierInput): Chantier => {
+    const created = withCompatFields({
+      ...input,
+      id:
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `chantier-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+      // « En retard » n'est pas dans ChantierStatus (types des fiches figés).
+      status: input.status as ChantierStatus,
+      progress: 0,
+    });
+    setChantiers((prev) => [...prev, created]);
+    return created;
+  }, []);
+
+  return { chantiers, addPhotos, addChantier };
 }
 
 export function ChantiersProvider({ children }: { children: ReactNode }) {
@@ -315,11 +348,12 @@ export function useChantiers() {
   return ctx;
 }
 
-export const CHANTIER_STATUS_COLOR: Record<ChantierStatus, string> = {
+export const CHANTIER_STATUS_COLOR = {
   "En cours": "#FF9500",
   "À venir": "#007AFF",
   Terminé: "#34C759",
-};
+  "En retard": "#FF3B30",
+} as Record<ChantierStatus, string>;
 
 /** Libellés étendus pour l’UI carte (ex. En retard). */
 export const CHANTIER_STATUS_COLOR_EXTENDED: Record<string, string> = {

@@ -25,6 +25,11 @@ import {
   ChantierFicheProvider,
   useChantierFiche,
 } from "../components/ChantierFiche/ChantierFiche";
+import { ModalSheet } from "../components/ModalSheet/ModalSheet";
+import {
+  NewChantier,
+  type NewChantierDraft,
+} from "../components/NewChantier/NewChantier";
 import { PushPage } from "../components/PushPage/PushPage";
 import { EmployeeFiche } from "../components/EmployeeFiche/EmployeeFiche";
 import {
@@ -74,6 +79,47 @@ function detailOffsetY() {
   return Math.round(h / 2 - visible / 2);
 }
 
+/** Pont entre la top bar (hors provider) et le formulaire « Nouveau chantier ». */
+let openNewChantierHandler: (() => void) | null = null;
+
+const ANNECY = { lat: 45.8992, lng: 6.1294 };
+const GEOCODE_TIMEOUT_MS = 6000;
+
+function geocodeAddress(address: string): Promise<{ lat: number; lng: number }> {
+  return new Promise((resolve) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const mk = (window as any).mapkit;
+    if (!mk?.Geocoder) {
+      resolve(ANNECY);
+      return;
+    }
+    let done = false;
+    const finish = (v: { lat: number; lng: number }) => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      resolve(v);
+    };
+    const timer = window.setTimeout(() => finish(ANNECY), GEOCODE_TIMEOUT_MS);
+    try {
+      new mk.Geocoder({ language: "fr-FR" }).lookup(
+        address,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (error: unknown, data: any) => {
+          const coord = data?.results?.[0]?.coordinate;
+          if (error || !coord) {
+            finish(ANNECY);
+            return;
+          }
+          finish({ lat: coord.latitude, lng: coord.longitude });
+        },
+      );
+    } catch {
+      finish(ANNECY);
+    }
+  });
+}
+
 export const ChantierTopBar = forwardRef<HTMLElement>(
   function ChantierTopBar(_props, ref) {
     return (
@@ -84,6 +130,10 @@ export const ChantierTopBar = forwardRef<HTMLElement>(
             type="button"
             className="top-bar__btn"
             aria-label="Ajouter"
+            onClick={(e) => {
+              e.stopPropagation();
+              openNewChantierHandler?.();
+            }}
           >
             <PlusIcon
               className="top-bar__icon top-bar__icon--plus"
@@ -116,7 +166,7 @@ type ChantierPageProps = {
 
 function sortChantiers(chantiers: Chantier[]) {
   return [...chantiers].sort((a, b) => {
-    const order = { "En cours": 0, "À venir": 1, Terminé: 2 };
+    const order = { "En retard": -1, "En cours": 0, "À venir": 1, Terminé: 2 };
     return order[a.status] - order[b.status] || a.title.localeCompare(b.title, "fr");
   });
 }
@@ -126,7 +176,9 @@ function ChantierFloatingCarousel({
   onSelect,
   onCentered,
   interactive = true,
+  scrollToId = null,
 }: {
+  scrollToId?: string | null;
   chantiers: Chantier[];
   onSelect: (c: Chantier) => void;
   onCentered: (c: Chantier) => void;
@@ -138,6 +190,18 @@ function ChantierFloatingCarousel({
   const centeredIdRef = useRef<string | null>(null);
   const scrollRaf = useRef<number | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => {
+    if (!scrollToId) return undefined;
+    const id = requestAnimationFrame(() => {
+      cardRefs.current.get(scrollToId)?.scrollIntoView({
+        behavior: "smooth",
+        inline: "center",
+        block: "nearest",
+      });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [scrollToId]);
 
   const measureCentered = useCallback(() => {
     const root = scrollRef.current;
@@ -325,6 +389,9 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     employeeId,
   } = useChantierFiche();
   const { members } = useTeam();
+  const { addChantier } = useChantiers();
+  const [newOpen, setNewOpen] = useState(false);
+  const [scrollToId, setScrollToId] = useState<string | null>(null);
   const employeeMember = useMemo(
     () =>
       employeeId ? members.find((m) => m.id === employeeId) ?? null : null,
@@ -414,6 +481,24 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     }
     mapRef.current?.flyTo(c.lat, c.lng, { offsetY });
   }, [getMapAnchors, mapkitFailed]);
+
+  useEffect(() => {
+    openNewChantierHandler = () => setNewOpen(true);
+    return () => {
+      openNewChantierHandler = null;
+    };
+  }, []);
+
+  const handleCreateChantier = useCallback(
+    async (draft: NewChantierDraft) => {
+      const { lat, lng } = await geocodeAddress(draft.adresse);
+      const created = addChantier({ ...draft, lat, lng });
+      setNewOpen(false);
+      setScrollToId(created.id);
+      flyToChantier(created);
+    },
+    [addChantier, flyToChantier],
+  );
 
   const openChantier = useCallback(
     (c: Chantier) => {
@@ -517,6 +602,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           onSelect={openChantier}
           onCentered={onCarouselCentered}
           interactive={!ficheChantier}
+          scrollToId={scrollToId}
         />
       </motion.div>
       {ficheChantier ? (
@@ -548,6 +634,19 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           </AppleSheet>
         </div>
       ) : null}
+      <ModalSheet
+        open={newOpen}
+        onClose={() => setNewOpen(false)}
+        title=""
+        headerBackground="#F2F2F7"
+      >
+        {newOpen ? (
+          <NewChantier
+            onClose={() => setNewOpen(false)}
+            onSave={handleCreateChantier}
+          />
+        ) : null}
+      </ModalSheet>
       <PushPage
         open={!!employeeMember}
         onClose={closeEmployee}
