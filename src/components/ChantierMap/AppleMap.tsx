@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { DEMO_CHANTIERS } from "../../store/chantiers";
 import type { MapApi, MapItem, MapLayer } from "./ChMap";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -17,6 +18,7 @@ declare global {
 const MAPKIT_SRC = "https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.js";
 const LOAD_TIMEOUT_MS = 8000;
 const TOKEN_STORAGE_KEY = "akno_mapkit_token";
+const CHANTIERS_STORAGE_KEY = "akno-chantiers";
 const TOKEN_REFRESH_MARGIN_S = 120;
 
 const HELMET_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"/><path d="M14 6a6 6 0 0 1 6 6v3"/><path d="M4 15v-3a6 6 0 0 1 6-6"/><rect x="2" y="15" width="20" height="4" rx="1" fill="#fff"/></svg>`;
@@ -370,10 +372,8 @@ function setView(
 const VIGNETTE =
   "linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0) 180px), linear-gradient(0deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 260px)";
 
-const FLY_SPAN_WIDE = 0.025;
-const FLY_SPAN_NEAR = 0.004;
-const FLY_DUR_WIDE_MS = 400;
-const FLY_NEAR_SKIP_M = 1500;
+const FLY_SPAN_NEAR = 0.006;
+const TILE_WARM_DWELL_MS = 400;
 const FLY_PADDING_SIDE_PX = 24;
 const FLY_PADDING_TOP_BASE_PX = 110;
 const CHANTIER_CARD_HEIGHT_PX = 140;
@@ -381,10 +381,9 @@ const CHANTIER_CARD_TO_CHROME_GAP_PX = 12;
 const TAB_BAR_AND_MARGIN_PX = 100;
 const FLY_PADDING_BOTTOM_EXTRA_PX = 24;
 
-let flyToken = 0;
-let lastChantierFly: { lat: number; lng: number } | null = null;
 /** Annotations chantier (partagées avec flyToChantier hors composant). */
 const chantierFlyAnnotations = new Map<string, any>();
+let chantierTilesWarmedThisSession = false;
 let cachedChantierFlyPadding: {
   top: number;
   right: number;
@@ -407,19 +406,63 @@ export type AppleMapApi = MapApi & {
   ) => void;
 };
 
-function haversineMeters(
-  lat1: number,
-  lng1: number,
-  lat2: number,
-  lng2: number,
-): number {
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 2 * 6371000 * Math.asin(Math.sqrt(a));
+type ChantierSite = { lat: number; lng: number };
+
+function readChantierSitesFromStorage(): ChantierSite[] {
+  try {
+    const raw = localStorage.getItem(CHANTIERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((row) => {
+        const o = row as { lat?: unknown; lng?: unknown };
+        const lat = Number(o.lat);
+        const lng = Number(o.lng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+        return { lat, lng };
+      })
+      .filter((p): p is ChantierSite => p != null);
+  } catch {
+    return [];
+  }
+}
+
+function chantierSitesForTileWarmup(items: MapItem[]): ChantierSite[] {
+  const fromItems = items
+    .map((it) => ({ lat: Number(it.lat), lng: Number(it.lng) }))
+    .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+  if (fromItems.length > 0) return fromItems;
+
+  const stored = readChantierSitesFromStorage();
+  if (stored.length > 0) return stored;
+
+  return DEMO_CHANTIERS.map((c) => ({ lat: c.lat, lng: c.lng }));
+}
+
+function delayMs(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+async function warmChantierMapTiles(m: any, mk: any, sites: ChantierSite[]) {
+  for (const site of sites) {
+    const region = regionForChantier(mk, site.lat, site.lng, FLY_SPAN_NEAR);
+    if (!region) continue;
+    setRegionIfValid(m, mk, region, false);
+    await delayMs(TILE_WARM_DWELL_MS);
+  }
+  const first = sites[0];
+  if (!first) return;
+  const home = regionForChantier(mk, first.lat, first.lng, FLY_SPAN_NEAR);
+  setRegionIfValid(m, mk, home, false);
+}
+
+function maybeWarmChantierTiles(m: any, mk: any, items: MapItem[]) {
+  if (chantierTilesWarmedThisSession) return;
+  const sites = chantierSitesForTileWarmup(items);
+  if (!sites.length) return;
+  chantierTilesWarmedThisSession = true;
+  void warmChantierMapTiles(m, mk, sites);
 }
 
 function findChantierAnnotation(lat: number, lng: number): any | null {
@@ -493,12 +536,6 @@ function showChantierInVisibleArea(
   }
 }
 
-function waitFlightMs(ms: number, token: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    window.setTimeout(() => resolve(flyToken === token), ms);
-  });
-}
-
 function regionForChantier(
   mk: any,
   lat: number,
@@ -546,9 +583,8 @@ function runFlyToChantier(
   m: any,
   lat: number,
   lng: number,
-  anchors?: ChantierMapAnchors,
+  _anchors?: ChantierMapAnchors,
 ) {
-  const token = ++flyToken;
   const mk = window.mapkit;
   if (!mk) return;
 
@@ -562,25 +598,7 @@ function runFlyToChantier(
   const pad = chantierFlyPaddingPx();
   if (!pad) return;
 
-  (async () => {
-    const prev = lastChantierFly;
-    const farApart =
-      prev != null &&
-      haversineMeters(prev.lat, prev.lng, latN, lngN) >= FLY_NEAR_SKIP_M;
-
-    if (farApart && prev) {
-      const midLat = (prev.lat + latN) / 2;
-      const midLng = (prev.lng + lngN) / 2;
-      if (!Number.isFinite(midLat) || !Number.isFinite(midLng)) return;
-      const wide = regionForChantier(mk, midLat, midLng, FLY_SPAN_WIDE);
-      if (!setRegionIfValid(m, mk, wide, true)) return;
-      if (!(await waitFlightMs(FLY_DUR_WIDE_MS, token))) return;
-    }
-
-    if (flyToken !== token) return;
-    if (!showChantierInVisibleArea(m, mk, annotation, pad)) return;
-    lastChantierFly = { lat: latN, lng: lngN };
-  })();
+  showChantierInVisibleArea(m, mk, annotation, pad);
 }
 
 function mapViewportReady(
@@ -698,6 +716,8 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
   cb.current = { onSelect, onMoveStart, onUnavailable };
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   const mapListenersAttached = useRef(false);
   const [mapDisplayed, setMapDisplayed] = useState(preload);
 
@@ -815,6 +835,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       }
 
       attachMapkitInfoControlHider(host);
+      maybeWarmChantierTiles(m, mk, itemsRef.current);
       map.current = m;
 
       if (!mapListenersAttached.current) {
