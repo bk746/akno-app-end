@@ -8,8 +8,11 @@ import { TopBar } from "./TopBar";
 import { AgendaPage, AgendaTopBar } from "./pages/AgendaPage";
 import { ChantierPage, ChantierTopBar } from "./pages/ChantierPage";
 import {
+  FacturationPage,
+  FacturationTopBar,
+} from "./pages/FacturationPage";
+import {
   TabBar,
-  TabPlaceholder,
   type TabId,
 } from "./components/TabBar/TabBar";
 
@@ -17,6 +20,7 @@ export function App() {
   const topBarRef = useRef<HTMLElement>(null);
   const agendaTopBarRef = useRef<HTMLElement>(null);
   const chantierTopBarRef = useRef<HTMLElement>(null);
+  const facturationTopBarRef = useRef<HTMLElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<TabId>("reception");
   const appleMapPreloadRef = useRef<HTMLDivElement>(null);
@@ -81,7 +85,12 @@ export function App() {
             />
           </div>
         )}
-        {tab === "devis" && <TabPlaceholder title="Devis" />}
+        {tab === "devis" && (
+          <>
+            <FacturationTopBar ref={facturationTopBarRef} />
+            <FacturationPage />
+          </>
+        )}
       </div>
       <TabBar active={tab} onChange={setTab} />
     </div>

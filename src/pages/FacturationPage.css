@@ -1,0 +1,7 @@
+.facturation-page__dot--active {
+  background: #34c759;
+}
+
+.facturation-page__amount {
+  font-variant-numeric: tabular-nums;
+}

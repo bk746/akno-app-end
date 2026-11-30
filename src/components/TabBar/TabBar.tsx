@@ -20,7 +20,7 @@ const TABS: {
   { id: "reception", label: "Réception", Icon: Phone },
   { id: "agenda", label: "Agenda", Icon: Calendar },
   { id: "chantier", label: "Chantier", Icon: HardHat },
-  { id: "devis", label: "Devis", Icon: FileText },
+  { id: "devis", label: "Facturation", Icon: FileText },
 ];
 
 export type TabBarProps = {
