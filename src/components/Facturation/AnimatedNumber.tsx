@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
 const CHAR_SPRING = {
@@ -14,10 +14,39 @@ const CAPTION_TRANSITION = { duration: 0.25, ease: [0.32, 0.72, 0, 1] as const }
 const VALUE_CLIP_HEIGHT_PX = 64;
 const CAPTION_CLIP_HEIGHT_PX = 50;
 
-const EDGE_MASK =
-  "linear-gradient(to bottom, transparent 0%, #000 20%, #000 80%, transparent 100%)";
-
 const VALUE_ROW_CLASS = "bot-header__value facturation-page__amount";
+
+const EDGE_GRADIENT: CSSProperties = {
+  position: "absolute",
+  left: 0,
+  right: 0,
+  height: 13,
+  pointerEvents: "none",
+  zIndex: 2,
+};
+
+function ClipEdgeFade() {
+  return (
+    <>
+      <div
+        aria-hidden
+        style={{
+          ...EDGE_GRADIENT,
+          top: 0,
+          background: "linear-gradient(to bottom, #000 0%, transparent 100%)",
+        }}
+      />
+      <div
+        aria-hidden
+        style={{
+          ...EDGE_GRADIENT,
+          bottom: 0,
+          background: "linear-gradient(to top, #000 0%, transparent 100%)",
+        }}
+      />
+    </>
+  );
+}
 
 type AnimatedNumberProps = {
   value: string;
@@ -74,8 +103,6 @@ function AnimatedValue({
         marginLeft: "auto",
         marginRight: "auto",
         overflow: "hidden",
-        WebkitMaskImage: EDGE_MASK,
-        maskImage: EDGE_MASK,
       }}
     >
       <AnimatePresence initial={false}>
@@ -101,20 +128,24 @@ function AnimatedValue({
           {chars.map((char, index) => (
             <motion.span
               key={`${value}-${index}`}
-              initial={{ y: "40%", opacity: 0, filter: "blur(6px)" }}
-              animate={{ y: 0, opacity: 1, filter: "blur(0px)" }}
-              exit={{ y: "-40%", opacity: 0, filter: "blur(6px)" }}
+              initial={{ y: "40%", opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: "-40%", opacity: 0 }}
               transition={{
                 ...CHAR_SPRING,
                 delay: index * CHAR_STAGGER_S,
               }}
-              style={{ display: "inline-block" }}
+              style={{
+                display: "inline-block",
+                willChange: "transform, opacity",
+              }}
             >
               {char === " " ? "\u00a0" : char}
             </motion.span>
           ))}
         </motion.div>
       </AnimatePresence>
+      <ClipEdgeFade />
     </div>
   );
 }
@@ -129,8 +160,6 @@ function AnimatedCaption({ caption }: { caption: string }) {
         height: CAPTION_CLIP_HEIGHT_PX,
         marginTop: 8,
         overflow: "hidden",
-        WebkitMaskImage: EDGE_MASK,
-        maskImage: EDGE_MASK,
       }}
     >
       <AnimatePresence initial={false}>
@@ -156,6 +185,7 @@ function AnimatedCaption({ caption }: { caption: string }) {
           {caption}
         </motion.p>
       </AnimatePresence>
+      <ClipEdgeFade />
     </div>
   );
 }

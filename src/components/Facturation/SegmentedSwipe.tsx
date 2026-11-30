@@ -2,7 +2,6 @@ import {
   useCallback,
   useLayoutEffect,
   useRef,
-  useState,
   type CSSProperties,
 } from "react";
 import {
@@ -10,6 +9,7 @@ import {
   useMotionValue,
   useSpring,
   useTransform,
+  useMotionValueEvent,
 } from "motion/react";
 import { hapticTap } from "../ClientFiche/haptics";
 import "./FacturationSegmented.css";
@@ -42,8 +42,7 @@ export type SegmentedSwipeProps = {
 export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const segmentRef = useRef(0);
-  const [trackWidth, setTrackWidth] = useState(0);
-  const [loupe, setLoupe] = useState(false);
+  const trackWidthRef = useRef(0);
 
   const dragRef = useRef({
     dragging: false,
@@ -53,23 +52,37 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
     pendingIndex: null as number | null,
   });
 
-  const x = useMotionValue(0);
-  const springX = useSpring(x, SPRING);
+  const snapTargetX = useMotionValue(0);
+  const springSnapX = useSpring(snapTargetX, SPRING);
+  const pillX = useMotionValue(0);
   const scale = useMotionValue(1);
   const springScale = useSpring(scale, SPRING);
-
-  const pillX = useTransform([x, springX], ([dragX, snapX]) =>
-    loupe ? (dragX as number) : (snapX as number),
-  );
   const labelNudge = useTransform(pillX, (v) => -v);
+
+  useMotionValueEvent(springSnapX, "change", (v) => {
+    if (!dragRef.current.dragging) {
+      pillX.set(v);
+    }
+  });
+
+  const syncSnap = useCallback(
+    (index: number) => {
+      const ox = index * segmentRef.current;
+      snapTargetX.set(ox);
+      if (!dragRef.current.dragging) {
+        pillX.set(ox);
+      }
+    },
+    [pillX, snapTargetX],
+  );
 
   const measure = useCallback(() => {
     const track = trackRef.current;
     if (!track) return;
-    setTrackWidth(track.clientWidth);
+    trackWidthRef.current = track.clientWidth;
     segmentRef.current = track.clientWidth / SEGMENTS.length;
-    x.set(active * segmentRef.current);
-  }, [active, x]);
+    syncSnap(active);
+  }, [active, syncSnap]);
 
   useLayoutEffect(() => {
     measure();
@@ -79,16 +92,15 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
 
   useLayoutEffect(() => {
     if (dragRef.current.dragging) return;
-    x.set(active * segmentRef.current);
+    syncSnap(active);
     scale.set(1);
-    setLoupe(false);
-  }, [active, x, scale]);
+  }, [active, scale, syncSnap]);
 
   const snapToIndex = (index: number, haptic = true) => {
     const clamped = Math.max(0, Math.min(SEGMENTS.length - 1, index));
-    x.set(clamped * segmentRef.current);
+    dragRef.current.dragging = false;
+    snapTargetX.set(clamped * segmentRef.current);
     scale.set(1);
-    setLoupe(false);
     if (clamped !== active) {
       onChange(clamped);
       if (haptic) void hapticTap("select");
@@ -100,7 +112,9 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
   const onTrackPointerDown = (e: React.PointerEvent) => {
     const track = trackRef.current;
     if (!track) return;
-    measure();
+    trackWidthRef.current = track.clientWidth;
+    segmentRef.current = track.clientWidth / SEGMENTS.length;
+
     const btn = (e.target as HTMLElement).closest<HTMLElement>(
       "[data-segment-index]",
     );
@@ -130,13 +144,12 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
       if (Math.abs(dx) < TAP_SLOP_PX) return;
       drag.dragging = true;
       drag.pendingIndex = null;
-      setLoupe(true);
       scale.set(DRAG_SCALE);
     }
 
     const max = segmentRef.current * (SEGMENTS.length - 1);
     const nextX = Math.max(0, Math.min(drag.startOffset + dx, max));
-    x.set(nextX);
+    pillX.set(nextX);
   };
 
   const onTrackPointerUp = (e: React.PointerEvent) => {
@@ -152,7 +165,9 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
     if (!drag.dragging && drag.pendingIndex !== null) {
       snapToIndex(drag.pendingIndex);
     } else if (drag.dragging) {
-      const nearest = Math.round(x.get() / Math.max(segmentRef.current, 1));
+      const nearest = Math.round(
+        pillX.get() / Math.max(segmentRef.current, 1),
+      );
       snapToIndex(nearest);
     }
 
@@ -166,6 +181,7 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
   };
 
   const seg = segmentRef.current;
+  const trackWidth = trackWidthRef.current;
 
   return (
     <div
