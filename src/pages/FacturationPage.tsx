@@ -9,6 +9,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { AnimatedNumber } from "../components/Facturation/AnimatedNumber";
 import { SegmentedSwipe } from "../components/Facturation/SegmentedSwipe";
+import { DevisList } from "../components/Facturation/DevisList";
 import { FacturationSheetEmpty } from "../components/Facturation/FacturationSheetEmpty";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
@@ -201,7 +202,11 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       <FacturationBotHeader value={value} caption={caption} />
       <SegmentedSwipe active={segment} onChange={setSegment} />
       <AppleSheet title={sheetTitle} headerRef={headerRef}>
-        <FacturationSheetEmpty segment={segment} />
+        {segment === 0 ? (
+          <DevisList />
+        ) : (
+          <FacturationSheetEmpty segment={segment} />
+        )}
       </AppleSheet>
     </>
   );
