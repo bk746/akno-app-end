@@ -1,5 +1,4 @@
 import { type CSSProperties } from "react";
-import { motion } from "motion/react";
 import {
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
@@ -8,9 +7,50 @@ import {
   type Devis,
 } from "../../store/devis";
 
-const LIST_ROOT: CSSProperties = {
-  paddingBottom: 120,
-};
+const SHEET_DEVIS_SCROLL_CSS = `
+.sheet-content:has(.facturation-devis-list) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  padding-top: 0;
+}
+
+.facturation-devis-list.contacts-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  background: #fff;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.facturation-devis-list .contacts-list__main {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.facturation-devis-list .contacts-list__scroll {
+  flex: 1;
+  min-height: 0;
+  box-sizing: border-box;
+  height: calc(100% + var(--sheet-header-height, 94px));
+  margin-top: calc(-1 * var(--sheet-header-height, 94px));
+  padding: var(--sheet-header-height, 94px) 0 120px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.facturation-devis-row:active {
+  transform: scale(0.98);
+}
+`;
 
 const SECTION_TITLE: CSSProperties = {
   margin: 0,
@@ -137,10 +177,9 @@ function DevisRow({ devis }: { devis: Devis }) {
   const amount = formatDevisAmountTtc(devis.amountTtc);
 
   return (
-    <motion.li
+    <li
+      className="facturation-devis-row"
       style={ROW}
-      whileTap={{ scale: 0.98 }}
-      transition={{ type: "spring", stiffness: 500, damping: 35 }}
       role="button"
       tabIndex={0}
       aria-label={`${devis.clientName}, ${amount}, ${statusLabel}`}
@@ -159,7 +198,7 @@ function DevisRow({ devis }: { devis: Devis }) {
         </div>
       </div>
       <div style={SEPARATOR} aria-hidden />
-    </motion.li>
+    </li>
   );
 }
 
@@ -190,9 +229,16 @@ export function DevisList() {
   const older = devisBySection("older");
 
   return (
-    <div style={LIST_ROOT}>
-      <DevisSection title="Récents" items={recents} first />
-      <DevisSection title="Plus anciens" items={older} />
-    </div>
+    <>
+      <style>{SHEET_DEVIS_SCROLL_CSS}</style>
+      <div className="contacts-list facturation-devis-list">
+        <div className="contacts-list__main">
+          <div className="contacts-list__scroll">
+            <DevisSection title="Récents" items={recents} first />
+            <DevisSection title="Plus anciens" items={older} />
+          </div>
+        </div>
+      </div>
+    </>
   );
 }
