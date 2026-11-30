@@ -75,7 +75,10 @@ function resetTopBarAfterSheet(bar: HTMLElement | null) {
 /** Positions de AppleSheet (useSheetGesture), en fraction de la hauteur du parent. */
 const APPLE_SHEET_LOW_TOP = 0.65;
 const APPLE_SHEET_MID_TOP = 0.2;
+const APPLE_SHEET_SNAP_MS = 460;
 const SYNTHETIC_POINTER_ID = 9_731;
+/** translateY sous ce seuil = feuille au-dessus de la position basse. */
+const SHEET_ABOVE_LOW_Y_PX = 48;
 
 function readSheetTranslateY(sheet: HTMLElement): number | null {
   const m = sheet.style.transform.match(
@@ -110,42 +113,66 @@ function dragAppleSheetBy(grabber: HTMLElement, dy: number) {
   );
 }
 
+function snapChantierSheetToMid(host: HTMLDivElement) {
+  const sheet = host.querySelector<HTMLElement>(".sheet");
+  const grabber = sheet?.querySelector<HTMLElement>(".sheet-grabber");
+  if (!sheet || !grabber) return;
+
+  const hostH = host.getBoundingClientRect().height;
+  const midY = hostH * (APPLE_SHEET_MID_TOP - APPLE_SHEET_LOW_TOP);
+  const currentY = readSheetTranslateY(sheet) ?? 0;
+  const dy = midY - currentY;
+  if (Number.isFinite(dy) && Math.abs(dy) > 2) dragAppleSheetBy(grabber, dy);
+}
+
 function ChantierSheetSnapController({
   hostRef,
+  entranceReady,
   onClose,
 }: {
   hostRef: RefObject<HTMLDivElement | null>;
+  entranceReady: boolean;
   onClose: () => void;
 }) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useEffect(() => {
+    if (!entranceReady) return undefined;
     const host = hostRef.current;
     const sheet = host?.querySelector<HTMLElement>(".sheet");
-    const grabber = sheet?.querySelector<HTMLElement>(".sheet-grabber");
-    if (!host || !sheet || !grabber) return undefined;
+    if (!host || !sheet) return undefined;
 
-    const hostH = host.getBoundingClientRect().height;
-    const midY = hostH * (APPLE_SHEET_MID_TOP - APPLE_SHEET_LOW_TOP);
-    const currentY = readSheetTranslateY(sheet) ?? 0;
-    const dy = midY - currentY;
-    if (Number.isFinite(dy) && Math.abs(dy) > 2) dragAppleSheetBy(grabber, dy);
-
-    let armed = false;
+    let lastY = readSheetTranslateY(sheet) ?? 0;
+    let closeWatchEnabled = false;
     let closed = false;
-    const armRaf = requestAnimationFrame(() => {
-      armed = true;
-    });
+
+    const enableCloseWatch = () => {
+      const y = readSheetTranslateY(sheet) ?? 0;
+      closeWatchEnabled = y < -SHEET_ABOVE_LOW_Y_PX;
+      lastY = y;
+    };
+
+    const snapTimer = window.setTimeout(() => {
+      snapChantierSheetToMid(host);
+      window.setTimeout(enableCloseWatch, APPLE_SHEET_SNAP_MS);
+    }, 0);
 
     const observer = new MutationObserver(() => {
-      if (!armed || closed) return;
+      if (!closeWatchEnabled || closed) return;
       if (sheet.classList.contains("sheet--dragging")) return;
       const y = readSheetTranslateY(sheet);
-      if (y != null && y >= -1) {
+      if (y == null) return;
+      if (
+        y >= -1 &&
+        lastY < -SHEET_ABOVE_LOW_Y_PX &&
+        !sheet.classList.contains("sheet--animating")
+      ) {
         closed = true;
         onCloseRef.current();
+        return;
       }
+      lastY = y;
     });
     observer.observe(sheet, {
       attributes: true,
@@ -153,10 +180,10 @@ function ChantierSheetSnapController({
     });
 
     return () => {
-      cancelAnimationFrame(armRaf);
+      window.clearTimeout(snapTimer);
       observer.disconnect();
     };
-  }, [hostRef]);
+  }, [entranceReady, hostRef]);
 
   return null;
 }
@@ -168,6 +195,12 @@ function ChantierDetailSheet({
 }) {
   const { chantier, close, openEmployee } = useChantierFiche();
   const hostRef = useRef<HTMLDivElement>(null);
+  const [entranceReady, setEntranceReady] = useState(false);
+
+  useEffect(() => {
+    if (!chantier) setEntranceReady(false);
+  }, [chantier]);
+
   return (
     <AnimatePresence onExitComplete={() => resetTopBarAfterSheet(headerRef.current)}>
       {chantier ? (
@@ -181,6 +214,7 @@ function ChantierDetailSheet({
           animate={{ y: 0 }}
           exit={{ y: "100%" }}
           transition={DETAIL_SPRING}
+          onAnimationComplete={() => setEntranceReady(true)}
           style={{
             position: "fixed",
             inset: 0,
@@ -196,7 +230,11 @@ function ChantierDetailSheet({
               onClose={close}
             />
           </AppleSheet>
-          <ChantierSheetSnapController hostRef={hostRef} onClose={close} />
+          <ChantierSheetSnapController
+            hostRef={hostRef}
+            entranceReady={entranceReady}
+            onClose={close}
+          />
         </motion.div>
       ) : null}
     </AnimatePresence>
