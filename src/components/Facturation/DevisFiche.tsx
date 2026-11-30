@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
+  ChevronLeft,
   Ellipsis,
   FileText,
   Pencil,
@@ -57,14 +58,16 @@ const SCROLL: CSSProperties = {
   boxSizing: "border-box",
 };
 
+const VALUE_GRAY = "rgba(60, 60, 67, 0.6)";
+
 const SECTION_TITLE: CSSProperties = {
-  margin: "0 0 6px 20px",
+  margin: "0 0 6px 16px",
   padding: 0,
-  color: "#8e8e93",
+  color: "#6d6d72",
   fontSize: 13,
   fontWeight: 400,
   lineHeight: 1.2,
-  letterSpacing: 0.02,
+  letterSpacing: 0.01,
   textTransform: "uppercase",
 };
 
@@ -124,9 +127,9 @@ function TopNav({
           style={{
             display: "flex",
             alignItems: "center",
-            gap: 2,
+            gap: 1,
             margin: 0,
-            padding: "0 12px",
+            padding: "0 8px 0 4px",
             border: "none",
             background: "transparent",
             color: "#007aff",
@@ -138,7 +141,8 @@ function TopNav({
             WebkitTapHighlightColor: "transparent",
           }}
         >
-          ‹ Devis
+          <ChevronLeft size={20} strokeWidth={2.2} aria-hidden />
+          Devis
         </button>
         <div
           style={{
@@ -180,14 +184,25 @@ function TopNav({
               margin: 0,
               padding: 0,
               border: "none",
-              borderRadius: "50%",
               background: "transparent",
-              color: "#007aff",
               cursor: "pointer",
               WebkitTapHighlightColor: "transparent",
             }}
           >
-            <Ellipsis size={22} strokeWidth={2.2} aria-hidden />
+            <span
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 30,
+                height: 30,
+                borderRadius: "50%",
+                background: "rgba(120, 120, 128, 0.16)",
+                color: "#3c3c43",
+              }}
+            >
+              <Ellipsis size={16} strokeWidth={2.25} aria-hidden />
+            </span>
           </button>
           {menuOpen ? (
             <div
@@ -252,46 +267,44 @@ function ActionChip({
   label: string;
   onPress: () => void;
 }) {
+  const [pressed, setPressed] = useState(false);
+
   return (
     <button
       type="button"
       aria-label={label}
       onClick={onPress}
+      onPointerDown={() => setPressed(true)}
+      onPointerUp={() => setPressed(false)}
+      onPointerCancel={() => setPressed(false)}
+      onPointerLeave={() => setPressed(false)}
       style={{
         flex: 1,
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        gap: 6,
+        justifyContent: "center",
+        gap: 4,
+        height: 58,
         margin: 0,
-        padding: 0,
+        padding: "0 6px",
         border: "none",
-        background: "transparent",
+        borderRadius: 12,
+        background: "#fff",
+        color: "#007aff",
         cursor: "pointer",
+        opacity: pressed ? 0.5 : 1,
+        transition: "opacity 0.12s ease",
         WebkitTapHighlightColor: "transparent",
       }}
     >
+      <Icon size={20} strokeWidth={1.85} aria-hidden />
       <span
         style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: 56,
-          height: 56,
-          borderRadius: 12,
-          background: "#fff",
-          color: "#007aff",
-          boxShadow: "0 1px 3px rgba(0, 0, 0, 0.06)",
-        }}
-      >
-        <Icon size={22} strokeWidth={1.75} aria-hidden />
-      </span>
-      <span
-        style={{
-          fontSize: 11,
+          fontSize: 12,
           fontWeight: 500,
-          lineHeight: 1.2,
-          color: "#000",
+          lineHeight: 1.15,
+          color: "#007aff",
         }}
       >
         {label}
@@ -327,7 +340,7 @@ function GroupedRow({
         style={{
           flex: 1,
           minWidth: 0,
-          color: "#8e8e93",
+          color: VALUE_GRAY,
           fontSize: 17,
           lineHeight: 1.25,
           textAlign: "right",
@@ -365,7 +378,7 @@ function LineRow({ line, last }: { line: DevisLine; last?: boolean }) {
       <div
         style={{
           display: "flex",
-          alignItems: "flex-start",
+          alignItems: "center",
           justifyContent: "space-between",
           gap: 12,
         }}
@@ -374,9 +387,12 @@ function LineRow({ line, last }: { line: DevisLine; last?: boolean }) {
           style={{
             flex: 1,
             minWidth: 0,
+            overflow: "hidden",
             color: "#000",
             fontSize: 17,
             lineHeight: 1.25,
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
           }}
         >
           {line.designation}
@@ -448,7 +464,7 @@ function TotalRow({
         fontVariantNumeric: "tabular-nums",
       }}
     >
-      <span style={{ color: strong ? "#000" : "#8e8e93" }}>{label}</span>
+      <span style={{ color: strong ? "#000" : VALUE_GRAY }}>{label}</span>
       <span style={{ color: "#000" }}>{value}</span>
       {!last ? (
         <span
@@ -494,10 +510,10 @@ function FixedPrimaryAction({
       <div
         style={{
           padding: `${FOOTER_PAD_Y}px 16px calc(env(safe-area-inset-bottom, 0px) + ${FOOTER_PAD_Y}px)`,
-          background: "rgba(242, 242, 247, 0.82)",
+          background: "rgba(255, 255, 255, 0.72)",
           WebkitBackdropFilter: "blur(20px) saturate(180%)",
           backdropFilter: "blur(20px) saturate(180%)",
-          borderTop: "0.5px solid rgba(60, 60, 67, 0.12)",
+          borderTop: "0.333px solid rgba(60, 60, 67, 0.16)",
           boxSizing: "border-box",
           pointerEvents: "none",
         }}
@@ -514,7 +530,7 @@ function FixedPrimaryAction({
             margin: 0,
             padding: "0 16px",
             border: "none",
-            borderRadius: 14,
+            borderRadius: 12,
             background: "#007aff",
             color: "#fff",
             fontSize: 17,
@@ -579,7 +595,6 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
 
   const statusColor = DEVIS_STATUS_COLOR[devis.status];
   const statusLabel = DEVIS_STATUS_LABEL[devis.status];
-  const avatarColor = statusColor;
 
   return (
     <div style={SHELL}>
@@ -598,7 +613,7 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            padding: "8px 24px 20px",
+            padding: "4px 24px 16px",
             textAlign: "center",
           }}
         >
@@ -608,13 +623,13 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              width: 64,
-              height: 64,
-              marginBottom: 12,
+              width: 56,
+              height: 56,
+              marginBottom: 6,
               borderRadius: "50%",
-              background: avatarColor,
+              background: "linear-gradient(145deg, #a5a9b4 0%, #858a96 100%)",
               color: "#fff",
-              fontSize: 22,
+              fontSize: 20,
               fontWeight: 600,
               letterSpacing: "0.02em",
             }}
@@ -624,10 +639,10 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
           <h1
             style={{
               margin: "0 0 4px",
-              fontSize: 28,
+              fontSize: 26,
               fontWeight: 600,
               letterSpacing: -0.02,
-              lineHeight: 1.15,
+              lineHeight: 1.12,
               color: "#000",
             }}
           >
@@ -635,7 +650,7 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
           </h1>
           <p
             style={{
-              margin: "0 0 8px",
+              margin: "0 0 6px",
               color: "#8e8e93",
               fontSize: 15,
               lineHeight: 1.2,
@@ -645,12 +660,12 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
           </p>
           <p
             style={{
-              margin: "0 0 10px",
+              margin: "0 0 6px",
               fontSize: 34,
               fontWeight: 700,
               fontVariantNumeric: "tabular-nums",
               letterSpacing: -0.02,
-              lineHeight: 1.1,
+              lineHeight: 1.08,
               color: "#000",
             }}
           >
@@ -661,7 +676,7 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
               margin: 0,
               color: statusColor,
               fontSize: 15,
-              fontWeight: 500,
+              fontWeight: 400,
               lineHeight: 1.2,
             }}
           >
@@ -730,7 +745,7 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
               <span
                 style={{
                   flexShrink: 0,
-                  color: "#8e8e93",
+                  color: VALUE_GRAY,
                   fontSize: 15,
                   lineHeight: 1.25,
                   textAlign: "right",
@@ -766,11 +781,9 @@ function DevisQuickActions({ devis }: { devis: DevisDetail }) {
     <div
       style={{
         display: "flex",
-        justifyContent: "center",
         gap: 8,
-        padding: "0 16px 24px",
-        maxWidth: 400,
-        margin: "0 auto",
+        padding: "0 16px 20px",
+        boxSizing: "border-box",
       }}
     >
       <ActionChip
@@ -821,8 +834,11 @@ function EmptyStateNav() {
           type="button"
           onClick={goBackPushPage}
           style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 1,
             margin: 0,
-            padding: "0 12px",
+            padding: "0 8px 0 4px",
             border: "none",
             background: "transparent",
             color: "#007aff",
@@ -830,7 +846,8 @@ function EmptyStateNav() {
             pointerEvents: "auto",
           }}
         >
-          ‹ Devis
+          <ChevronLeft size={20} strokeWidth={2.2} aria-hidden />
+          Devis
         </button>
       </div>
     </header>
