@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -233,6 +234,32 @@ function formatDistance(km: number) {
   return `${km.toFixed(1).replace(".", ",")} km`;
 }
 
+type CarouselItemProps = {
+  chantier: Chantier;
+  distanceLabel: string | null;
+  onSelect: (c: Chantier) => void;
+};
+
+/** Carte du carrousel : ne se re-rend que si ses données changent. */
+const CarouselItem = memo(function CarouselItem({
+  chantier,
+  distanceLabel,
+  onSelect,
+}: CarouselItemProps) {
+  const shown = useMemo(
+    () =>
+      distanceLabel
+        ? { ...chantier, client: `${chantier.client} · ${distanceLabel}` }
+        : chantier,
+    [chantier, distanceLabel],
+  );
+  const handleClick = useCallback(
+    () => onSelect(chantier),
+    [onSelect, chantier],
+  );
+  return <ChantierCard chantier={shown} onClick={handleClick} />;
+});
+
 function ChantierFloatingCarousel({
   chantiers,
   onSelect,
@@ -252,20 +279,36 @@ function ChantierFloatingCarousel({
   onCentered: (c: Chantier) => void;
   interactive?: boolean;
 }) {
-  const distances = new Map<string, number>();
-  if (userLoc) {
-    for (const c of chantiers) distances.set(c.id, distanceKm(userLoc, c));
-  }
-  const sorted = userLoc
-    ? [...chantiers].sort(
-        (a, b) => (distances.get(a.id) ?? 0) - (distances.get(b.id) ?? 0),
-      )
-    : sortChantiers(chantiers);
+  const { sorted, distanceLabels } = useMemo(() => {
+    const labels = new Map<string, string>();
+    if (!userLoc) {
+      return { sorted: sortChantiers(chantiers), distanceLabels: labels };
+    }
+    const km = new Map<string, number>();
+    for (const c of chantiers) {
+      const d = distanceKm(userLoc, c);
+      km.set(c.id, d);
+      labels.set(c.id, formatDistance(d));
+    }
+    return {
+      sorted: [...chantiers].sort(
+        (a, b) => (km.get(a.id) ?? 0) - (km.get(b.id) ?? 0),
+      ),
+      distanceLabels: labels,
+    };
+  }, [chantiers, userLoc]);
+  const activeIndexRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef(new Map<string, HTMLDivElement>());
   const centeredIdRef = useRef<string | null>(null);
   const scrollRaf = useRef<number | null>(null);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeIndex, setActiveIndexState] = useState(0);
+  /** N'appelle setState que si l'index change réellement. */
+  const setActiveIndex = useCallback((index: number) => {
+    if (activeIndexRef.current === index) return;
+    activeIndexRef.current = index;
+    setActiveIndexState(index);
+  }, []);
 
   useEffect(() => {
     if (resetKey === 0) return undefined;
@@ -320,7 +363,7 @@ function ChantierFloatingCarousel({
   const updatePagination = useCallback(() => {
     const hit = measureCentered();
     if (hit) setActiveIndex(hit.bestIndex);
-  }, [measureCentered]);
+  }, [measureCentered, setActiveIndex]);
 
   const commitCentered = useCallback(() => {
     const hit = measureCentered();
@@ -330,7 +373,7 @@ function ChantierFloatingCarousel({
     centeredIdRef.current = hit.bestId;
     const ch = sorted.find((x) => x.id === hit.bestId);
     if (ch) onCentered(ch);
-  }, [measureCentered, onCentered, sorted]);
+  }, [measureCentered, onCentered, setActiveIndex, sorted]);
 
   useEffect(() => {
     const styleId = "chantier-carousel-scrollbar";
@@ -385,6 +428,10 @@ function ChantierFloatingCarousel({
       if (debounceTimer) clearTimeout(debounceTimer);
       root.removeEventListener("scroll", onScrollFallback);
       if (supportsScrollEnd) root.removeEventListener("scrollend", onScrollEnd);
+      if (scrollRaf.current != null) {
+        cancelAnimationFrame(scrollRaf.current);
+        scrollRaf.current = null;
+      }
     };
   }, [commitCentered, updatePagination]);
 
@@ -397,6 +444,7 @@ function ChantierFloatingCarousel({
         alignItems: "center",
         gap: 10,
         width: "100%",
+        willChange: "transform",
       }}
     >
       <div
@@ -415,6 +463,7 @@ function ChantierFloatingCarousel({
           paddingInline: 24,
           scrollbarWidth: "none",
           msOverflowStyle: "none",
+          contain: "layout paint",
         }}
         className="chantier-carousel-scroll"
       >
@@ -433,16 +482,10 @@ function ChantierFloatingCarousel({
               scrollSnapStop: "always",
             }}
           >
-            <ChantierCard
-              chantier={
-                distances.has(c.id)
-                  ? {
-                      ...c,
-                      client: `${c.client} · ${formatDistance(distances.get(c.id)!)}`,
-                    }
-                  : c
-              }
-              onClick={() => onSelect(c)}
+            <CarouselItem
+              chantier={c}
+              distanceLabel={distanceLabels.get(c.id) ?? null}
+              onSelect={onSelect}
             />
           </div>
         ))}
@@ -716,6 +759,17 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     [ficheChantier, flyToChantier],
   );
 
+  const closeNew = useCallback(() => setNewOpen(false), []);
+  const closeHistory = useCallback(() => setHistoryOpen(false), []);
+  const startClosingFiche = useCallback(() => setClosing(true), []);
+  const selectFromHistory = useCallback(
+    (c: Chantier) => {
+      setHistoryOpen(false);
+      openChantier(c);
+    },
+    [openChantier],
+  );
+
   const onMapSelect = useCallback(
     (id: string) => {
       const c = chantiers.find((x) => x.id === id);
@@ -905,38 +959,35 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
             <ChantierFiche
               chantier={ficheChantier}
               onOpenEmployee={openEmployee}
-              onClose={() => setClosing(true)}
+              onClose={startClosingFiche}
             />
           </AppleSheet>
         </div>
       ) : null}
       <ModalSheet
         open={newOpen}
-        onClose={() => setNewOpen(false)}
+        onClose={closeNew}
         title=""
         headerBackground="#F2F2F7"
       >
         {newOpen ? (
           <NewChantier
-            onClose={() => setNewOpen(false)}
+            onClose={closeNew}
             onSave={handleCreateChantier}
           />
         ) : null}
       </ModalSheet>
       <ModalSheet
         open={historyOpen}
-        onClose={() => setHistoryOpen(false)}
+        onClose={closeHistory}
         title=""
         headerBackground="#F2F2F7"
       >
         {historyOpen ? (
           <ChantierHistory
             chantiers={chantiers}
-            onClose={() => setHistoryOpen(false)}
-            onSelect={(c) => {
-              setHistoryOpen(false);
-              openChantier(c);
-            }}
+            onClose={closeHistory}
+            onSelect={selectFromHistory}
           />
         ) : null}
       </ModalSheet>

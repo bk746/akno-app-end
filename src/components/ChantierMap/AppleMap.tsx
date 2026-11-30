@@ -1024,6 +1024,18 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const mapListenersAttached = useRef(false);
+  const listenersRef = useRef<{
+    map: any;
+    select: (e: any) => void;
+    moveStart: () => void;
+  } | null>(null);
+  const appliedRef = useRef(
+    new Map<
+      string,
+      { lat: number; lng: number; color: string; label: string; selected: boolean }
+    >(),
+  );
+  const tickRafRef = useRef<number | null>(null);
   const [mapDisplayed, setMapDisplayed] = useState(preload);
 
   const run = (fn: (m: any) => void) => {
@@ -1173,14 +1185,17 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
 
       if (!mapListenersAttached.current) {
         mapListenersAttached.current = true;
-        m.addEventListener("select", (e: any) => {
+        const select = (e: any) => {
           const ann = e?.annotation;
           const id = ann?.data?.id;
           if (id && id !== selectedRef.current) cb.current.onSelect(id);
           if (ann?.selected) ann.selected = false;
           m.selectedAnnotation = null;
-        });
-        m.addEventListener("region-change-start", () => cb.current.onMoveStart?.());
+        };
+        const moveStart = () => cb.current.onMoveStart?.();
+        m.addEventListener("select", select);
+        m.addEventListener("region-change-start", moveStart);
+        listenersRef.current = { map: m, select, moveStart };
       }
 
       const queue = pending.current;
@@ -1197,7 +1212,9 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
           if (preload) setMapDisplayed(true);
           else setMapDisplayed(true);
         };
-        requestAnimationFrame(() => requestAnimationFrame(tick));
+        tickRafRef.current = requestAnimationFrame(() => {
+          tickRafRef.current = requestAnimationFrame(tick);
+        });
       })
       .catch((err) => {
         console.error("mapkit", err);
@@ -1212,6 +1229,18 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
 
     return () => {
       cancelled = true;
+      if (tickRafRef.current != null) {
+        cancelAnimationFrame(tickRafRef.current);
+        tickRafRef.current = null;
+      }
+      const attached = listenersRef.current;
+      if (attached) {
+        attached.map.removeEventListener("select", attached.select);
+        attached.map.removeEventListener("region-change-start", attached.moveStart);
+        listenersRef.current = null;
+      }
+      mapListenersAttached.current = false;
+      if (!preload) cancelChantierFlyAnimation();
       if (!preload) setPageAttribButtonHidden(false);
       mapkitInfoHideObserver?.disconnect();
       mapkitInfoHideObserver = null;
@@ -1235,21 +1264,28 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         m.selectedAnnotation = null;
       }
       const seen = new Set<string>();
+      let structural = false;
       for (const it of items) {
         seen.add(it.id);
-        const coord = new mk.Coordinate(it.lat, it.lng);
         const isSelected = it.id === selected;
         let a = annotations.current.get(it.id);
-        let animate = true;
-        if (a) {
-          a.coordinate = coord;
-          a.title = it.label;
-          if (a.__pinRoot) setPinColor(a.__pinRoot, it.color);
+        const prev = appliedRef.current.get(it.id);
+        if (a && prev) {
+          if (prev.lat !== it.lat || prev.lng !== it.lng) {
+            a.coordinate = new mk.Coordinate(it.lat, it.lng);
+          }
+          if (prev.label !== it.label) a.title = it.label;
+          if (prev.color !== it.color && a.__pinRoot) {
+            setPinColor(a.__pinRoot, it.color);
+          }
+          if (prev.selected !== isSelected) {
+            applyAnnotationStyle(a, isSelected, mk, true);
+          }
         } else {
-          animate = false;
+          structural = true;
           const pinRoot = createChantierPinElement(it.color);
           a = new mk.Annotation(
-            coord,
+            new mk.Coordinate(it.lat, it.lng),
             () => pinRoot,
             {
               title: it.label,
@@ -1264,18 +1300,27 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
           a.__pinRoot = pinRoot;
           m.addAnnotation(a);
           annotations.current.set(it.id, a);
+          applyAnnotationStyle(a, isSelected, mk, false);
         }
         chantierFlyAnnotations.set(it.id, a);
-        applyAnnotationStyle(a, isSelected, mk, animate);
+        appliedRef.current.set(it.id, {
+          lat: it.lat,
+          lng: it.lng,
+          color: it.color,
+          label: it.label,
+          selected: isSelected,
+        });
       }
       for (const [id, a] of annotations.current) {
         if (!seen.has(id)) {
+          structural = true;
           m.removeAnnotation(a);
           annotations.current.delete(id);
+          appliedRef.current.delete(id);
           chantierFlyAnnotations.delete(id);
         }
       }
-      pruneGhostChantierAnnotations(m, annotations.current);
+      if (structural) pruneGhostChantierAnnotations(m, annotations.current);
     });
   }, [items, selected, preload]); // eslint-disable-line react-hooks/exhaustive-deps
 
