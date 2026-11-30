@@ -285,12 +285,15 @@ const VIGNETTE =
 const FLY_SPAN_WIDE = 0.025;
 const FLY_SPAN_NEAR = 0.004;
 const FLY_DUR_WIDE_MS = 400;
-const FLY_DUR_NEAR_MS = 800;
-const FLY_DUR_DIRECT_MS = 900;
 const FLY_NEAR_SKIP_M = 1500;
+const FLY_PADDING_SIDE_PX = 24;
+const FALLBACK_FLY_PADDING_BOTTOM_PX = 330;
 
 let flyToken = 0;
 let lastChantierFly: { lat: number; lng: number } | null = null;
+/** Annotations chantier (partagées avec flyToChantier hors composant). */
+const chantierFlyAnnotations = new Map<string, any>();
+let cachedChantierFlyPadding: { top: number; bottom: number } | null = null;
 
 export type ChantierMapAnchors = {
   topBar: HTMLElement | null;
@@ -323,68 +326,104 @@ function haversineMeters(
 }
 
 const FALLBACK_TOP_BAR_PX = 100;
-const FALLBACK_CAROUSEL_TOP_FROM_BOTTOM_PX = 230;
 
-function anchorBottomPx(el: HTMLElement | null, fallback: number): number {
-  if (!el) return fallback;
-  const r = el.getBoundingClientRect();
-  if (!Number.isFinite(r.bottom) || r.height <= 0) return fallback;
-  return r.bottom;
+function findChantierAnnotation(lat: number, lng: number): any | null {
+  for (const a of chantierFlyAnnotations.values()) {
+    const c = a?.coordinate;
+    if (!c) continue;
+    const la = Number(c.latitude);
+    const lo = Number(c.longitude);
+    if (
+      Number.isFinite(la) &&
+      Number.isFinite(lo) &&
+      Math.abs(la - lat) < 1e-4 &&
+      Math.abs(lo - lng) < 1e-4
+    ) {
+      return a;
+    }
+  }
+  return null;
 }
 
-function anchorTopPx(el: HTMLElement | null, fallback: number): number {
-  if (!el) return fallback;
-  const r = el.getBoundingClientRect();
-  if (!Number.isFinite(r.top) || r.height <= 0) return fallback;
-  return r.top;
+function measureChantierFlyPadding(anchors?: ChantierMapAnchors): {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+} | null {
+  if (cachedChantierFlyPadding) {
+    const { top, bottom } = cachedChantierFlyPadding;
+    if ([top, bottom].every((n) => Number.isFinite(n) && n >= 0)) {
+      return {
+        top,
+        right: FLY_PADDING_SIDE_PX,
+        bottom,
+        left: FLY_PADDING_SIDE_PX,
+      };
+    }
+  }
+
+  let top = FALLBACK_TOP_BAR_PX + 20;
+  let bottom = FALLBACK_FLY_PADDING_BOTTOM_PX;
+
+  if (anchors?.topBar) {
+    const r = anchors.topBar.getBoundingClientRect();
+    if (Number.isFinite(r.height) && r.height > 0) {
+      const t = r.height + 20;
+      if (Number.isFinite(t)) top = t;
+    }
+  }
+
+  if (anchors?.carousel) {
+    const r = anchors.carousel.getBoundingClientRect();
+    const vh = window.innerHeight;
+    if (
+      Number.isFinite(r.top) &&
+      Number.isFinite(vh) &&
+      vh > 0 &&
+      r.top > 0 &&
+      r.top <= vh
+    ) {
+      const b = vh - r.top + 20;
+      if (Number.isFinite(b) && b > 0) bottom = b;
+    }
+  }
+
+  if (![top, bottom].every((n) => Number.isFinite(n) && n >= 0)) {
+    top = FALLBACK_TOP_BAR_PX + 20;
+    bottom = FALLBACK_FLY_PADDING_BOTTOM_PX;
+  }
+
+  cachedChantierFlyPadding = { top, bottom };
+  return {
+    top,
+    right: FLY_PADDING_SIDE_PX,
+    bottom,
+    left: FLY_PADDING_SIDE_PX,
+  };
 }
 
-export function computeVisibleMapOffsetY(
-  anchors: ChantierMapAnchors,
-  spanDeg: number,
-  viewportH: number,
-): number {
-  const vh = window.innerHeight;
-  const fallbackBottom = Math.max(
-    FALLBACK_TOP_BAR_PX + 80,
-    vh - FALLBACK_CAROUSEL_TOP_FROM_BOTTOM_PX,
-  );
-
-  let top = anchors.topBar
-    ? anchorBottomPx(anchors.topBar, FALLBACK_TOP_BAR_PX)
-    : FALLBACK_TOP_BAR_PX;
-  let bottom: number;
-
-  if (anchors.carousel) {
-    bottom = anchorTopPx(anchors.carousel, fallbackBottom);
-  } else if (
-    anchors.mapAreaBottom != null &&
-    Number.isFinite(anchors.mapAreaBottom)
-  ) {
-    bottom = anchors.mapAreaBottom;
-  } else {
-    bottom = fallbackBottom;
+function showChantierInVisibleArea(
+  m: any,
+  mk: any,
+  annotation: any,
+  pad: { top: number; right: number; bottom: number; left: number },
+): boolean {
+  if (!m?.showItems || !mk?.Padding || !mk?.CoordinateSpan) return false;
+  const { top, right, bottom, left } = pad;
+  if (![top, right, bottom, left].every((n) => Number.isFinite(n) && n >= 0)) {
+    return false;
   }
-
-  if (!Number.isFinite(top)) top = FALLBACK_TOP_BAR_PX;
-  if (!Number.isFinite(bottom)) bottom = fallbackBottom;
-  if (bottom <= top) {
-    top = FALLBACK_TOP_BAR_PX;
-    bottom = fallbackBottom;
+  try {
+    m.showItems([annotation], {
+      animate: true,
+      padding: new mk.Padding(top, right, bottom, left),
+      minimumSpan: new mk.CoordinateSpan(FLY_SPAN_NEAR, FLY_SPAN_NEAR),
+    });
+    return true;
+  } catch {
+    return false;
   }
-
-  const visibleMid = (top + bottom) / 2;
-  const screenMid = vh / 2;
-  const safeVpH = Math.max(viewportH, 320);
-  const safeSpan = Number.isFinite(spanDeg) && spanDeg > 0 ? spanDeg : FLY_SPAN_NEAR;
-  const latPerPx = safeSpan / safeVpH;
-  if (!Number.isFinite(latPerPx) || latPerPx <= 0) return 0;
-
-  const offset = (visibleMid - screenMid) / latPerPx;
-  if (!Number.isFinite(offset)) return 0;
-
-  const maxOffset = safeSpan * 1.5;
-  return Math.max(-maxOffset, Math.min(maxOffset, offset));
 }
 
 function waitFlightMs(ms: number, token: number): Promise<boolean> {
@@ -398,24 +437,19 @@ function regionForChantier(
   lat: number,
   lng: number,
   spanDeg: number,
-  offsetLatDeg: number,
 ): any | null {
   const latN = Number(lat);
   const lngN = Number(lng);
-  const off = Number.isFinite(offsetLatDeg) ? offsetLatDeg : 0;
   const span = Number.isFinite(spanDeg)
     ? Math.min(120, Math.max(0.0001, spanDeg))
     : FLY_SPAN_NEAR;
-  const centerLat = latN + off;
   if (
-    ![latN, lngN, centerLat, span].every(
-      (n) => typeof n === "number" && Number.isFinite(n),
-    )
+    ![latN, lngN, span].every((n) => typeof n === "number" && Number.isFinite(n))
   ) {
     return null;
   }
   return new mk.CoordinateRegion(
-    new mk.Coordinate(centerLat, lngN),
+    new mk.Coordinate(latN, lngN),
     new mk.CoordinateSpan(span, span),
   );
 }
@@ -445,33 +479,40 @@ function runFlyToChantier(
   m: any,
   lat: number,
   lng: number,
-  offsetLatDeg: number,
-  viewport: { h: number; w: number },
+  anchors?: ChantierMapAnchors,
 ) {
   const token = ++flyToken;
   const mk = window.mapkit;
   if (!mk) return;
 
-  const skipWide =
-    lastChantierFly != null &&
-    haversineMeters(lastChantierFly.lat, lastChantierFly.lng, lat, lng) <
-      FLY_NEAR_SKIP_M;
+  const latN = Number(lat);
+  const lngN = Number(lng);
+  if (!Number.isFinite(latN) || !Number.isFinite(lngN)) return;
+
+  const annotation = findChantierAnnotation(latN, lngN);
+  if (!annotation) return;
+
+  const pad = measureChantierFlyPadding(anchors);
+  if (!pad) return;
 
   (async () => {
-    if (skipWide) {
-      const region = regionForChantier(mk, lat, lng, FLY_SPAN_NEAR, offsetLatDeg);
-      if (!setRegionIfValid(m, mk, region, true)) return;
-      if (!(await waitFlightMs(FLY_DUR_DIRECT_MS, token))) return;
-    } else {
-      const wide = regionForChantier(mk, lat, lng, FLY_SPAN_WIDE, 0);
+    const prev = lastChantierFly;
+    const farApart =
+      prev != null &&
+      haversineMeters(prev.lat, prev.lng, latN, lngN) >= FLY_NEAR_SKIP_M;
+
+    if (farApart && prev) {
+      const midLat = (prev.lat + latN) / 2;
+      const midLng = (prev.lng + lngN) / 2;
+      if (!Number.isFinite(midLat) || !Number.isFinite(midLng)) return;
+      const wide = regionForChantier(mk, midLat, midLng, FLY_SPAN_WIDE);
       if (!setRegionIfValid(m, mk, wide, true)) return;
       if (!(await waitFlightMs(FLY_DUR_WIDE_MS, token))) return;
-
-      const near = regionForChantier(mk, lat, lng, FLY_SPAN_NEAR, offsetLatDeg);
-      if (!setRegionIfValid(m, mk, near, true)) return;
-      if (!(await waitFlightMs(FLY_DUR_NEAR_MS, token))) return;
     }
-    lastChantierFly = { lat, lng };
+
+    if (flyToken !== token) return;
+    if (!showChantierInVisibleArea(m, mk, annotation, pad)) return;
+    lastChantierFly = { lat: latN, lng: lngN };
   })();
 }
 
@@ -488,21 +529,33 @@ function scheduleFlyToChantier(
   m: any,
   lat: number,
   lng: number,
-  offsetLatDeg: number,
+  anchors: ChantierMapAnchors | undefined,
   getEl: () => HTMLDivElement | null,
   attempt = 0,
 ) {
+  const latN = Number(lat);
+  const lngN = Number(lng);
+  if (!Number.isFinite(latN) || !Number.isFinite(lngN)) return;
+
   const vp = mapViewportReady(getEl(), mapMountEl);
   if (!vp) {
     if (attempt < 10) {
       requestAnimationFrame(() =>
-        scheduleFlyToChantier(m, lat, lng, offsetLatDeg, getEl, attempt + 1),
+        scheduleFlyToChantier(m, latN, lngN, anchors, getEl, attempt + 1),
+      );
+    }
+    return;
+  }
+  if (!findChantierAnnotation(latN, lngN)) {
+    if (attempt < 10) {
+      requestAnimationFrame(() =>
+        scheduleFlyToChantier(m, latN, lngN, anchors, getEl, attempt + 1),
       );
     }
     return;
   }
   if (typeof m.resize === "function") m.resize();
-  runFlyToChantier(m, lat, lng, offsetLatDeg, vp);
+  runFlyToChantier(m, latN, lngN, anchors);
 }
 
 function applyAnnotationStyle(
@@ -648,22 +701,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
           const lngN = Number(lng);
           if (!Number.isFinite(latN) || !Number.isFinite(lngN)) return;
           run((m) => {
-            const elNow = el.current;
-            const vp0 = mapViewportReady(elNow, mapMountEl);
-            const offsetLatDeg = anchors
-              ? computeVisibleMapOffsetY(
-                  anchors,
-                  FLY_SPAN_NEAR,
-                  vp0?.h ?? 0,
-                )
-              : 0;
-            scheduleFlyToChantier(
-              m,
-              latN,
-              lngN,
-              offsetLatDeg,
-              () => el.current,
-            );
+            scheduleFlyToChantier(m, latN, lngN, anchors, () => el.current);
           });
         },
       };
@@ -786,12 +824,14 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
           m.addAnnotation(a);
           annotations.current.set(it.id, a);
         }
+        chantierFlyAnnotations.set(it.id, a);
         applyAnnotationStyle(a, isSelected, mk, m);
       }
       for (const [id, a] of annotations.current) {
         if (!seen.has(id)) {
           m.removeAnnotation(a);
           annotations.current.delete(id);
+          chantierFlyAnnotations.delete(id);
         }
       }
       if (!selected && m.selectedAnnotation) {
