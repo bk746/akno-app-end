@@ -1,0 +1,427 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  CO,
+  MENTIONS,
+  contactLine,
+  devisGratuitLabel,
+  e2,
+  legalLine,
+  legalName,
+  pct,
+  qty,
+  totals,
+  type DDoc,
+} from "../../lib/devisDoc";
+
+const PAPER_CSS = `
+.devis-paper-outer {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 6px;
+  box-shadow: 0 10px 40px rgba(0,0,0,.12);
+}
+.devis-paper-inner {
+  transform-origin: top left;
+  background: #fff;
+  color: #16161a;
+  width: 794px;
+  min-height: 1123px;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.devis-paper-band { height: 6px; }
+.devis-paper-body { padding: 38px 60px 36px; }
+.devis-paper-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
+.devis-paper-head-left { display: flex; min-width: 0; gap: 16px; }
+.devis-paper-logo { height: 74px; width: 74px; flex-shrink: 0; border-radius: 8px; object-fit: contain; }
+.devis-paper-co-name { font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
+.devis-paper-mut { color: #6c6c74; }
+.devis-paper-legal-hint { margin-top: 4px; max-width: 430px; font-size: 10.5px; }
+.devis-paper-head-right { flex-shrink: 0; text-align: right; }
+.devis-paper-cap { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; }
+.devis-paper-num { margin-top: 4px; font-size: 28px; font-weight: 600; letter-spacing: -0.02em; }
+.devis-paper-meta { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 8px 32px; border-radius: 8px; background: #f7f7f9; padding: 10px 16px; font-size: 12px; }
+.devis-paper-grid2 { margin-top: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.devis-paper-box { border-radius: 8px; border: 1px solid #e4e4e9; padding: 16px; }
+.devis-paper-client-name { margin-top: 6px; font-size: 15px; font-weight: 600; }
+.devis-paper-site { margin-top: 6px; font-weight: 600; }
+.devis-paper-objet-wrap { margin-top: 24px; }
+.devis-paper-objet { margin-top: 4px; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.devis-paper-table { margin-top: 16px; width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12.5px; }
+.devis-paper-table thead tr { background: #f7f7f9; font-size: 11px; font-weight: 600; color: #6c6c74; }
+.devis-paper-table th, .devis-paper-table td { padding: 8px 10px; border-bottom: 1px solid #ececf0; vertical-align: top; }
+.devis-paper-table th:first-child, .devis-paper-table td:first-child { text-align: left; }
+.devis-paper-table th:nth-child(3), .devis-paper-table td:nth-child(3) { text-align: center; }
+.devis-paper-table th:nth-child(n+2):not(:nth-child(3)), .devis-paper-table td:nth-child(n+2):not(:nth-child(3)) { text-align: right; }
+.devis-paper-table .col-qty { width: 52px; }
+.devis-paper-table .col-u { width: 62px; }
+.devis-paper-table .col-pu { width: 96px; }
+.devis-paper-table .col-tva { width: 56px; }
+.devis-paper-table .col-tot { width: 104px; }
+.devis-paper-sec td { padding-top: 16px; padding-bottom: 8px; font-size: 13px; font-weight: 600; border-bottom: 1px solid #ececf0; }
+.devis-paper-line-desc { margin-top: 2px; white-space: pre-line; font-size: 11px; line-height: 1.4; color: #6c6c74; }
+.devis-paper-totals-wrap { margin-top: 24px; display: grid; grid-template-columns: minmax(0,1fr) 320px; align-items: start; gap: 32px; font-size: 12px; }
+.devis-paper-totals { font-variant-numeric: tabular-nums; }
+.devis-paper-tot-row { display: flex; justify-content: space-between; border-bottom: 1px solid #ececf0; padding-bottom: 6px; margin-bottom: 6px; }
+.devis-paper-ttc { display: flex; justify-content: space-between; border-radius: 6px; padding: 10px 14px; font-size: 16px; font-weight: 600; color: #fff; }
+.devis-paper-acompte { display: flex; justify-content: space-between; padding-top: 4px; font-weight: 600; }
+.devis-paper-sign-wrap { margin-top: 32px; display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; font-size: 12px; }
+.devis-paper-sign-box { min-height: 112px; width: 326px; border-radius: 8px; border: 1px solid #d0d0d6; padding: 14px; font-size: 11px; }
+.devis-paper-sign-title { font-size: 13px; font-weight: 600; }
+.devis-paper-sig-img { margin-top: 4px; height: 48px; object-fit: contain; object-position: left; }
+.devis-paper-mentions { margin-top: 32px; border-top: 1px solid #e4e4e9; padding-top: 12px; }
+.devis-paper-mentions-title { font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #6c6c74; }
+.devis-paper-mentions-cols { margin-top: 6px; columns: 2; gap: 24px; font-size: 9.5px; line-height: 1.4; color: #6c6c74; }
+.devis-paper-mentions-cols p { margin: 0 0 6px; break-inside: avoid-column; }
+.devis-paper-footer { margin-top: 24px; display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid #e4e4e9; padding-top: 10px; font-size: 10px; color: #6c6c74; }
+.devis-paper-tabular { font-variant-numeric: tabular-nums; }
+`;
+
+export type DevisPaperProps = {
+  d: DDoc;
+  sig?: { nom: string; at: string; png?: string | null };
+};
+
+export function DevisPaper({ d, sig }: DevisPaperProps) {
+  const TEAL = /^#[0-9a-f]{6}$/i.test(CO.accent) ? CO.accent : "#0E8F8F";
+  const wrap = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const [k, setK] = useState(0.45);
+  const [h, setH] = useState(1123);
+  const [, setLogo] = useState(0);
+
+  useEffect(() => {
+    const f = () => setLogo((x) => x + 1);
+    addEventListener("akno-logo", f);
+    return () => removeEventListener("akno-logo", f);
+  }, []);
+
+  const [cl1, cl2] = contactLine();
+
+  useEffect(() => {
+    const ro = new ResizeObserver(() => {
+      if (wrap.current) setK(wrap.current.clientWidth / 794);
+      if (inner.current) setH(inner.current.offsetHeight);
+    });
+    if (wrap.current) ro.observe(wrap.current);
+    if (inner.current) ro.observe(inner.current);
+    return () => ro.disconnect();
+  }, []);
+
+  const t = totals(d);
+  const cond =
+    MENTIONS(d).find(([head]) => head === "Conditions de paiement")?.[1] || "";
+  const ms = MENTIONS(d).filter(([head]) => head !== "Conditions de paiement");
+  const legal = legalLine();
+
+  return (
+    <>
+      <style>{PAPER_CSS}</style>
+      <div
+        ref={wrap}
+        className="devis-paper-outer"
+        style={{ height: h * k }}
+      >
+        <div
+          ref={inner}
+          className="devis-paper-inner"
+          data-devis-paper
+          style={{ transform: `scale(${k})` }}
+        >
+          <div className="devis-paper-band" style={{ background: TEAL }} />
+          <div className="devis-paper-body">
+            <div className="devis-paper-head">
+              <div className="devis-paper-head-left">
+                {CO.logo ? (
+                  <img src={CO.logo} alt="" className="devis-paper-logo" />
+                ) : null}
+                <div style={{ minWidth: 0 }}>
+                  <div className="devis-paper-co-name">
+                    {legalName() || "Votre entreprise"}
+                  </div>
+                  {(CO.form || CO.owner) && (
+                    <div className="devis-paper-mut">
+                      {[CO.form, CO.owner].filter(Boolean).join(" · ")}
+                    </div>
+                  )}
+                  {cl1 && <div className="devis-paper-mut">{cl1}</div>}
+                  {cl2 && <div className="devis-paper-mut">{cl2}</div>}
+                  <div className={`devis-paper-legal-hint devis-paper-mut`}>
+                    {legal ||
+                      "Complétez SIRET, TVA et assurance dans Réglages → Entreprise"}
+                  </div>
+                </div>
+              </div>
+              <div className="devis-paper-head-right">
+                <div className="devis-paper-cap" style={{ color: TEAL }}>
+                  Devis
+                </div>
+                <div className="devis-paper-num">N° {d.num}</div>
+              </div>
+            </div>
+
+            <div className="devis-paper-meta">
+              <span>
+                <span className="devis-paper-mut">Devis n°</span> <b>{d.num}</b>
+              </span>
+              <span>
+                <span className="devis-paper-mut">Émis le</span> <b>{d.date}</b>
+              </span>
+              <span>
+                <span className="devis-paper-mut">Valable jusqu&apos;au</span>{" "}
+                <b>
+                  {d.valid} ({d.validite} jours)
+                </b>
+              </span>
+            </div>
+
+            <div className="devis-paper-grid2">
+              <div className="devis-paper-box">
+                <div className="devis-paper-cap" style={{ color: TEAL }}>
+                  Client
+                </div>
+                <div className="devis-paper-client-name">{d.client.name}</div>
+                {d.client.addr && (
+                  <div className="devis-paper-mut">{d.client.addr}</div>
+                )}
+                {d.client.phone && (
+                  <div className="devis-paper-mut">Tél. {d.client.phone}</div>
+                )}
+                {d.client.email && (
+                  <div className="devis-paper-mut">{d.client.email}</div>
+                )}
+              </div>
+              <div className="devis-paper-box">
+                <div className="devis-paper-cap" style={{ color: TEAL }}>
+                  Adresse du chantier
+                </div>
+                <div className="devis-paper-site">
+                  {d.site || d.client.addr || "Adresse à préciser"}
+                </div>
+              </div>
+            </div>
+
+            <div className="devis-paper-objet-wrap">
+              <div className="devis-paper-cap" style={{ color: TEAL }}>
+                Objet des travaux
+              </div>
+              <div className="devis-paper-objet">{d.objet}</div>
+            </div>
+
+            <table className="devis-paper-table">
+              <colgroup>
+                <col />
+                <col className="col-qty" />
+                <col className="col-u" />
+                <col className="col-pu" />
+                <col className="col-tva" />
+                <col className="col-tot" />
+              </colgroup>
+              <thead>
+                <tr>
+                  {[
+                    "Désignation",
+                    "Qté",
+                    "Unité",
+                    "PU HT",
+                    "TVA",
+                    "Total HT",
+                  ].map((x) => (
+                    <th key={x}>{x}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {d.lines.map((x, i) =>
+                  x.k === "sec" ? (
+                    <tr key={i} className="devis-paper-sec">
+                      <td colSpan={6} style={{ color: TEAL }}>
+                        {x.l}
+                      </td>
+                    </tr>
+                  ) : x.k === "rem" ? (
+                    <tr key={i}>
+                      <td className="devis-paper-mut" style={{ fontStyle: "italic" }}>
+                        {x.l}
+                      </td>
+                      <td />
+                      <td />
+                      <td />
+                      <td className="devis-paper-tabular">{pct(x.tv)}</td>
+                      <td className="devis-paper-tabular" style={{ fontWeight: 500 }}>
+                        {e2(x.q * x.pu)}
+                      </td>
+                    </tr>
+                  ) : (
+                    <tr key={i}>
+                      <td>
+                        {x.l}
+                        {x.d ? (
+                          <div className="devis-paper-line-desc">{x.d}</div>
+                        ) : null}
+                      </td>
+                      <td className="devis-paper-tabular">{qty(x.q)}</td>
+                      <td>{x.u}</td>
+                      <td className="devis-paper-tabular">{e2(x.pu)}</td>
+                      <td className="devis-paper-tabular">{pct(x.tv)}</td>
+                      <td
+                        className="devis-paper-tabular"
+                        style={{ fontWeight: 600 }}
+                      >
+                        {e2(x.q * x.pu)}
+                      </td>
+                    </tr>
+                  ),
+                )}
+              </tbody>
+            </table>
+
+            <div className="devis-paper-totals-wrap">
+              <div>
+                <div className="devis-paper-cap" style={{ color: TEAL }}>
+                  Conditions de paiement
+                </div>
+                <div style={{ marginTop: 4 }}>{cond}</div>
+                {d.notes ? (
+                  <>
+                    <div
+                      className="devis-paper-cap"
+                      style={{ color: TEAL, marginTop: 16 }}
+                    >
+                      Remarques
+                    </div>
+                    <div style={{ marginTop: 4, whiteSpace: "pre-line" }}>
+                      {d.notes}
+                    </div>
+                  </>
+                ) : null}
+              </div>
+              <div className="devis-paper-totals">
+                {t.remise > 0.004 && (
+                  <>
+                    <div className="devis-paper-tot-row devis-paper-mut">
+                      <span>Total HT avant remise</span>
+                      <span>{e2(t.brut)}</span>
+                    </div>
+                    <div className="devis-paper-tot-row devis-paper-mut">
+                      <span>Remise</span>
+                      <span>- {e2(t.remise)}</span>
+                    </div>
+                  </>
+                )}
+                <div className="devis-paper-tot-row devis-paper-mut">
+                  <span>Total HT</span>
+                  <span>{e2(t.ht)}</span>
+                </div>
+                {!CO.tvaNA &&
+                  t.rates.map((r) => (
+                    <div key={r.r} className="devis-paper-tot-row devis-paper-mut">
+                      <span>
+                        TVA {pct(r.r)} sur {e2(r.base)}
+                      </span>
+                      <span>{e2(r.tva)}</span>
+                    </div>
+                  ))}
+                <div
+                  className="devis-paper-ttc"
+                  style={{ background: TEAL }}
+                >
+                  <span>Total TTC</span>
+                  <span>{e2(t.ttc)}</span>
+                </div>
+                {d.acompte > 0 && (
+                  <div className="devis-paper-acompte">
+                    <span>
+                      Acompte à la signature (
+                      {String(d.acompte).replace(".", ",")} %)
+                    </span>
+                    <span>{e2(t.acompte)}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="devis-paper-sign-wrap">
+              <div>
+                <div
+                  className="devis-paper-sign-title"
+                  style={{ color: TEAL }}
+                >
+                  {devisGratuitLabel()}
+                </div>
+                <div className={`devis-paper-mut`} style={{ maxWidth: 300 }}>
+                  Le client reconnaît avoir pris connaissance du présent devis et
+                  en accepte les conditions.
+                </div>
+              </div>
+              <div className="devis-paper-sign-box">
+                <div className="devis-paper-sign-title">Bon pour accord</div>
+                {sig ? (
+                  <>
+                    <div style={{ marginTop: 4, fontWeight: 600 }}>
+                      Signé électroniquement par {sig.nom}
+                    </div>
+                    <div className="devis-paper-mut">
+                      le{" "}
+                      {new Date(sig.at).toLocaleString("fr-FR", {
+                        timeZone: "Europe/Paris",
+                      })}
+                    </div>
+                    {sig.png ? (
+                      <img
+                        src={sig.png}
+                        alt="Signature du client"
+                        className="devis-paper-sig-img"
+                      />
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <div className="devis-paper-mut" style={{ marginTop: 6 }}>
+                      Date : ____ / ____ / ________
+                    </div>
+                    <div className="devis-paper-mut" style={{ marginTop: 32 }}>
+                      Signature précédée de la mention « Devis reçu avant
+                      l&apos;exécution des travaux, bon pour accord »
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {ms.length > 0 && (
+              <div className="devis-paper-mentions">
+                <div className="devis-paper-mentions-title">
+                  Mentions légales
+                </div>
+                <div className="devis-paper-mentions-cols">
+                  {ms.map(([a, b]) => (
+                    <p key={a}>
+                      <b style={{ fontWeight: 600 }}>{a}</b>
+                      <br />
+                      {b}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="devis-paper-footer">
+              <span>
+                {CO.pied ||
+                  [legalName(), CO.siret && `SIRET ${CO.siret}`, CO.rm]
+                    .filter(Boolean)
+                    .join(" · ")}
+              </span>
+              <span style={{ flexShrink: 0 }}>Devis n° {d.num}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export default DevisPaper;

@@ -7,6 +7,7 @@ import {
   PenLine,
   Send,
 } from "lucide-react";
+import { DevisApercu } from "./DevisApercu";
 import {
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
@@ -555,6 +556,7 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [apercuOpen, setApercuOpen] = useState(false);
 
   const devis = getDevisDetail(devisId);
 
@@ -684,7 +686,10 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
           </p>
         </header>
 
-        <DevisQuickActions devis={devis} />
+        <DevisQuickActions
+          devis={devis}
+          onPdf={() => setApercuOpen(true)}
+        />
 
         <p style={SECTION_TITLE}>Informations</p>
         <section style={CARD} aria-label="Informations">
@@ -772,11 +777,23 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
       </div>
 
       <FixedPrimaryAction devis={devis} />
+
+      <DevisApercu
+        devisId={devisId}
+        open={apercuOpen}
+        onClose={() => setApercuOpen(false)}
+      />
     </div>
   );
 }
 
-function DevisQuickActions({ devis }: { devis: DevisDetail }) {
+function DevisQuickActions({
+  devis,
+  onPdf,
+}: {
+  devis: DevisDetail;
+  onPdf: () => void;
+}) {
   return (
     <div
       style={{
@@ -804,7 +821,7 @@ function DevisQuickActions({ devis }: { devis: DevisDetail }) {
       <ActionChip
         icon={FileText}
         label="PDF"
-        onPress={() => logAction("PDF", devis)}
+        onPress={onPdf}
       />
     </div>
   );
