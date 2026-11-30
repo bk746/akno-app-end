@@ -21,8 +21,6 @@ import {
   Share,
   X,
 } from "lucide-react";
-import { PushPage } from "../PushPage/PushPage";
-import { EmployeeFiche } from "../EmployeeFiche/EmployeeFiche";
 import {
   CHANTIER_STATUS_COLOR,
   useChantiers,
@@ -106,7 +104,7 @@ const groupLabel: CSSProperties = {
 
 export type ChantierFicheProps = {
   chantier: Chantier;
-  onOpenEmployee: (member: TeamMember) => void;
+  onOpenEmployee: (memberId: string) => void;
   onClose: () => void;
 };
 
@@ -311,7 +309,7 @@ export function ChantierFiche({
                 key={m.id}
                 value={memberFullName(m)}
                 label={m.role}
-                onClick={() => onOpenEmployee(m)}
+                onClick={() => onOpenEmployee(m.id)}
                 leading={
                   <span
                     aria-hidden
@@ -797,7 +795,10 @@ function Row({
   return onClick ? (
     <button
       type="button"
-      onClick={onClick}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
       style={{ ...style, cursor: "pointer", WebkitTapHighlightColor: "transparent" }}
     >
       {content}
@@ -811,7 +812,9 @@ type ChantierFicheState = {
   open: (id: string) => void;
   close: () => void;
   chantier: Chantier | null;
-  openEmployee: (member: TeamMember) => void;
+  openEmployee: (memberId: string) => void;
+  closeEmployee: () => void;
+  employeeId: string | null;
 };
 
 const ChantierFicheContext = createContext<ChantierFicheState>({
@@ -819,6 +822,8 @@ const ChantierFicheContext = createContext<ChantierFicheState>({
   close: () => {},
   chantier: null,
   openEmployee: () => {},
+  closeEmployee: () => {},
+  employeeId: null,
 });
 
 export function useOpenChantierFiche() {
@@ -833,7 +838,7 @@ export function ChantierFicheProvider({ children }: { children: ReactNode }) {
   const { chantiers } = useChantiers();
   const { members } = useTeam();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [employee, setEmployee] = useState<TeamMember | null>(null);
+  const [employeeId, setEmployeeId] = useState<string | null>(null);
 
   const chantier = useMemo(
     () =>
@@ -850,31 +855,30 @@ export function ChantierFicheProvider({ children }: { children: ReactNode }) {
 
   const close = useCallback(() => setSelectedId(null), []);
 
-  const value = useMemo(
-    () => ({ open, close, chantier, openEmployee: setEmployee }),
-    [open, close, chantier],
+  const openEmployee = useCallback(
+    (id: string) => {
+      if (members.some((m) => m.id === id)) setEmployeeId(id);
+    },
+    [members],
   );
 
-  const employeeMember = employee
-    ? members.find((m) => m.id === employee.id) ?? employee
-    : null;
+  const closeEmployee = useCallback(() => setEmployeeId(null), []);
+
+  const value = useMemo(
+    () => ({
+      open,
+      close,
+      chantier,
+      openEmployee,
+      closeEmployee,
+      employeeId,
+    }),
+    [open, close, chantier, openEmployee, closeEmployee, employeeId],
+  );
 
   return (
     <ChantierFicheContext.Provider value={value}>
       {children}
-      <PushPage
-        open={!!employeeMember}
-        onClose={() => setEmployee(null)}
-        title=""
-        transparentHeader
-      >
-        {employeeMember ? (
-          <EmployeeFiche
-            member={employeeMember}
-            onClose={() => setEmployee(null)}
-          />
-        ) : null}
-      </PushPage>
     </ChantierFicheContext.Provider>
   );
 }

@@ -25,12 +25,15 @@ import {
   ChantierFicheProvider,
   useChantierFiche,
 } from "../components/ChantierFiche/ChantierFiche";
+import { PushPage } from "../components/PushPage/PushPage";
+import { EmployeeFiche } from "../components/EmployeeFiche/EmployeeFiche";
 import {
   CHANTIER_STATUS_COLOR,
   ChantiersProvider,
   useChantiers,
   type Chantier,
 } from "../store/chantiers";
+import { useTeam } from "../store/team";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/ChantierMap/ChantierMap.css";
@@ -318,7 +321,15 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     chantier: ficheChantier,
     close: closeFiche,
     openEmployee,
+    closeEmployee,
+    employeeId,
   } = useChantierFiche();
+  const { members } = useTeam();
+  const employeeMember = useMemo(
+    () =>
+      employeeId ? members.find((m) => m.id === employeeId) ?? null : null,
+    [employeeId, members],
+  );
   const mapRef = useRef<MapApi>(null);
   const appleMapRef = useRef<AppleMapApi>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -537,6 +548,19 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           </AppleSheet>
         </div>
       ) : null}
+      <PushPage
+        open={!!employeeMember}
+        onClose={closeEmployee}
+        title=""
+        transparentHeader
+      >
+        {employeeMember ? (
+          <EmployeeFiche
+            member={employeeMember}
+            onClose={closeEmployee}
+          />
+        ) : null}
+      </PushPage>
     </>
   );
 }
