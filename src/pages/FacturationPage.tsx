@@ -29,6 +29,8 @@ const DEMO_METRICS = [
 
 const SHEET_TITLES = ["Devis", "Factures", "Relances"] as const;
 
+const METRIC_VALUE_STRINGS = DEMO_METRICS.map((m) => m.value);
+
 function FacturationBotEyes({ g = EYES }: { g?: EyeG }) {
   const reduce = useReducedMotion();
   const [blink, setBlink] = useState(false);
@@ -176,7 +178,11 @@ function FacturationBotHeader({
         />
         <span>Relance activée</span>
       </p>
-      <AnimatedNumber value={value} caption={caption} />
+      <AnimatedNumber
+        value={value}
+        caption={caption}
+        valueStrings={METRIC_VALUE_STRINGS}
+      />
     </section>
   );
 }

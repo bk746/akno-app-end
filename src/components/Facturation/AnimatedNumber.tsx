@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
 const CHAR_SPRING = {
@@ -11,71 +11,166 @@ const CHAR_STAGGER_S = 0.025;
 
 const CAPTION_TRANSITION = { duration: 0.25, ease: [0.32, 0.72, 0, 1] as const };
 
+const VALUE_CLIP_HEIGHT_PX = 64;
+const CAPTION_CLIP_HEIGHT_PX = 50;
+
+const EDGE_MASK =
+  "linear-gradient(to bottom, transparent 0%, #000 20%, #000 80%, transparent 100%)";
+
+const VALUE_ROW_CLASS = "bot-header__value facturation-page__amount";
+
 type AnimatedNumberProps = {
   value: string;
   caption: string;
+  /** Valeurs démo pour fixer la largeur au maximum (évite le décalage horizontal). */
+  valueStrings?: readonly string[];
 };
 
-function AnimatedValue({ value }: { value: string }) {
+function useMaxTextWidth(
+  samples: readonly string[],
+  className: string,
+): number {
+  const key = samples.join("\0");
+  const [width, setWidth] = useState(0);
+
+  useLayoutEffect(() => {
+    const probe = document.createElement("span");
+    probe.className = className;
+    probe.setAttribute("aria-hidden", "true");
+    probe.style.cssText =
+      "position:absolute;left:-9999px;top:0;visibility:hidden;white-space:nowrap;pointer-events:none;margin:0;";
+    document.body.appendChild(probe);
+    let max = 0;
+    for (const text of samples) {
+      probe.textContent = text;
+      max = Math.max(max, probe.getBoundingClientRect().width);
+    }
+    document.body.removeChild(probe);
+    setWidth(Math.ceil(max));
+  }, [key, className]);
+
+  return width;
+}
+
+function AnimatedValue({
+  value,
+  clipWidth,
+}: {
+  value: string;
+  clipWidth: number;
+}) {
   const chars = useMemo(() => Array.from(value), [value]);
 
   return (
-    <motion.p
-      layout
-      className="bot-header__value facturation-page__amount"
-      aria-label={value}
+    <div
+      className="facturation-animated-number__value-clip"
       style={{
-        display: "flex",
-        flexWrap: "nowrap",
-        alignItems: "baseline",
-        justifyContent: "center",
+        position: "relative",
+        boxSizing: "border-box",
+        width: clipWidth > 0 ? clipWidth : undefined,
+        maxWidth: "100%",
+        height: VALUE_CLIP_HEIGHT_PX,
+        marginTop: 16,
+        marginLeft: "auto",
+        marginRight: "auto",
+        overflow: "hidden",
+        WebkitMaskImage: EDGE_MASK,
+        maskImage: EDGE_MASK,
       }}
     >
-      <AnimatePresence mode="popLayout" initial={false}>
-        {chars.map((char, index) => (
-          <motion.span
-            key={`${value}-${index}-${char}`}
-            layout
-            initial={{ y: "40%", opacity: 0, filter: "blur(6px)" }}
-            animate={{ y: 0, opacity: 1, filter: "blur(0px)" }}
-            exit={{ y: "-40%", opacity: 0, filter: "blur(6px)" }}
-            transition={{
-              ...CHAR_SPRING,
-              delay: index * CHAR_STAGGER_S,
-            }}
-            style={{ display: "inline-block" }}
-            aria-hidden={char === " "}
-          >
-            {char === " " ? "\u00a0" : char}
-          </motion.span>
-        ))}
+      <AnimatePresence initial={false}>
+        <motion.div
+          key={value}
+          className={VALUE_ROW_CLASS}
+          aria-label={value}
+          style={{
+            position: "absolute",
+            left: "50%",
+            top: 0,
+            height: "100%",
+            display: "flex",
+            flexWrap: "nowrap",
+            alignItems: "center",
+            justifyContent: "center",
+            margin: 0,
+            x: "-50%",
+            whiteSpace: "nowrap",
+            pointerEvents: "none",
+          }}
+        >
+          {chars.map((char, index) => (
+            <motion.span
+              key={`${value}-${index}`}
+              initial={{ y: "40%", opacity: 0, filter: "blur(6px)" }}
+              animate={{ y: 0, opacity: 1, filter: "blur(0px)" }}
+              exit={{ y: "-40%", opacity: 0, filter: "blur(6px)" }}
+              transition={{
+                ...CHAR_SPRING,
+                delay: index * CHAR_STAGGER_S,
+              }}
+              style={{ display: "inline-block" }}
+            >
+              {char === " " ? "\u00a0" : char}
+            </motion.span>
+          ))}
+        </motion.div>
       </AnimatePresence>
-    </motion.p>
+    </div>
   );
 }
 
 function AnimatedCaption({ caption }: { caption: string }) {
   return (
-    <AnimatePresence mode="popLayout" initial={false}>
-      <motion.p
-        key={caption}
-        layout
-        className="bot-header__caption"
-        initial={{ opacity: 0, y: 6, filter: "blur(4px)" }}
-        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-        exit={{ opacity: 0, y: -6, filter: "blur(4px)" }}
-        transition={CAPTION_TRANSITION}
-      >
-        {caption}
-      </motion.p>
-    </AnimatePresence>
+    <div
+      className="facturation-animated-number__caption-clip"
+      style={{
+        position: "relative",
+        width: "100%",
+        height: CAPTION_CLIP_HEIGHT_PX,
+        marginTop: 8,
+        overflow: "hidden",
+        WebkitMaskImage: EDGE_MASK,
+        maskImage: EDGE_MASK,
+      }}
+    >
+      <AnimatePresence initial={false}>
+        <motion.p
+          key={caption}
+          className="bot-header__caption"
+          initial={{ opacity: 0, y: 6, filter: "blur(4px)" }}
+          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+          exit={{ opacity: 0, y: -6, filter: "blur(4px)" }}
+          transition={CAPTION_TRANSITION}
+          style={{
+            position: "absolute",
+            left: "50%",
+            top: 0,
+            width: "max-content",
+            maxWidth: "calc(100% - 8px)",
+            margin: 0,
+            x: "-50%",
+            textAlign: "center",
+            pointerEvents: "none",
+          }}
+        >
+          {caption}
+        </motion.p>
+      </AnimatePresence>
+    </div>
   );
 }
 
-export function AnimatedNumber({ value, caption }: AnimatedNumberProps) {
+export function AnimatedNumber({
+  value,
+  caption,
+  valueStrings,
+}: AnimatedNumberProps) {
+  const samples = valueStrings ?? [value];
+  const clipWidth = useMaxTextWidth(samples, VALUE_ROW_CLASS);
+
   return (
     <div className="facturation-page__stats">
-      <AnimatedValue value={value} />
+      <AnimatedValue value={value} clipWidth={clipWidth} />
       <AnimatedCaption caption={caption} />
     </div>
   );
