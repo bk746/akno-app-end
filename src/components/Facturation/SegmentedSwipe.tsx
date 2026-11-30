@@ -5,19 +5,14 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import {
-  motion,
-  useMotionValue,
-  useSpring,
-  useTransform,
-} from "motion/react";
+import { motion, useMotionValue, useSpring, useTransform } from "motion/react";
 import { hapticTap } from "../ClientFiche/haptics";
 import "./FacturationSegmented.css";
 
 const SEGMENTS = ["Devis", "Factures", "Relances"] as const;
+const SEGMENT_COUNT = SEGMENTS.length;
 const SPRING = { stiffness: 400, damping: 32 };
 const TAP_SLOP_PX = 8;
-const DRAG_SCALE = 1.04;
 
 const LABEL_INK: CSSProperties = {
   flex: 1,
@@ -42,7 +37,6 @@ export type SegmentedSwipeProps = {
 export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const segmentRef = useRef(0);
-  const [trackWidth, setTrackWidth] = useState(0);
   const [loupe, setLoupe] = useState(false);
 
   const dragRef = useRef({
@@ -57,17 +51,12 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
   const springX = useSpring(x, SPRING);
   const scale = useMotionValue(1);
   const springScale = useSpring(scale, SPRING);
-
-  const pillX = useTransform([x, springX], ([dragX, snapX]) =>
-    loupe ? (dragX as number) : (snapX as number),
-  );
-  const labelNudge = useTransform(pillX, (v) => -v);
+  const labelNudge = useTransform(springX, (v) => -v);
 
   const measure = useCallback(() => {
     const track = trackRef.current;
     if (!track) return;
-    setTrackWidth(track.clientWidth);
-    segmentRef.current = track.clientWidth / SEGMENTS.length;
+    segmentRef.current = track.clientWidth / SEGMENT_COUNT;
     x.set(active * segmentRef.current);
   }, [active, x]);
 
@@ -85,7 +74,7 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
   }, [active, x, scale]);
 
   const snapToIndex = (index: number, haptic = true) => {
-    const clamped = Math.max(0, Math.min(SEGMENTS.length - 1, index));
+    const clamped = Math.max(0, Math.min(SEGMENT_COUNT - 1, index));
     x.set(clamped * segmentRef.current);
     scale.set(1);
     setLoupe(false);
@@ -107,12 +96,13 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
     const pendingRaw = btn?.dataset.segmentIndex;
     const pendingIndex =
       pendingRaw !== undefined ? Number.parseInt(pendingRaw, 10) : null;
+    const startOffset = active * segmentRef.current;
 
     dragRef.current = {
       dragging: false,
       pointerId: e.pointerId,
       startX: e.clientX,
-      startOffset: active * segmentRef.current,
+      startOffset,
       pendingIndex:
         pendingIndex !== null && !Number.isNaN(pendingIndex)
           ? pendingIndex
@@ -131,12 +121,11 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
       drag.dragging = true;
       drag.pendingIndex = null;
       setLoupe(true);
-      scale.set(DRAG_SCALE);
+      scale.set(1.15);
     }
 
-    const max = segmentRef.current * (SEGMENTS.length - 1);
-    const nextX = Math.max(0, Math.min(drag.startOffset + dx, max));
-    x.set(nextX);
+    const max = segmentRef.current * (SEGMENT_COUNT - 1);
+    x.set(Math.max(0, Math.min(drag.startOffset + dx, max)));
   };
 
   const onTrackPointerUp = (e: React.PointerEvent) => {
@@ -166,6 +155,7 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
   };
 
   const seg = segmentRef.current;
+  const pillShare = seg ? `${seg}px` : `${100 / SEGMENT_COUNT}%`;
 
   return (
     <div
@@ -199,10 +189,10 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
           </button>
         ))}
         <motion.div
-          className="facturation-seg__capsule"
+          className={`facturation-seg__capsule${loupe ? " facturation-seg__capsule--loupe" : ""}`}
           style={{
-            width: seg || `${100 / SEGMENTS.length}%`,
-            x: pillX,
+            width: pillShare,
+            x: springX,
             scale: springScale,
             zIndex: 2,
           }}
@@ -214,12 +204,12 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
             top: 0,
             left: 0,
             height: "100%",
-            width: seg || `${100 / SEGMENTS.length}%`,
+            width: pillShare,
             borderRadius: 15,
             overflow: "hidden",
             zIndex: 3,
             pointerEvents: "none",
-            x: pillX,
+            x: springX,
             scale: springScale,
           }}
         >
@@ -227,7 +217,7 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
             style={{
               display: "flex",
               alignItems: "stretch",
-              width: trackWidth || "100%",
+              width: `${SEGMENT_COUNT * 100}%`,
               height: "100%",
               x: labelNudge,
             }}
