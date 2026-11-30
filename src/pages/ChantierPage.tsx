@@ -21,7 +21,7 @@ import ChMap, {
   TILES,
   type MapApi,
 } from "../components/ChantierMap/ChMap";
-import AppleMap from "../components/ChantierMap/AppleMap";
+import AppleMap, { type AppleMapApi } from "../components/ChantierMap/AppleMap";
 import {
   ChantierFiche,
   ChantierFicheProvider,
@@ -431,6 +431,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const { chantiers } = useChantiers();
   const { open: openFiche, chantier: ficheChantier } = useChantierFiche();
   const mapRef = useRef<MapApi>(null);
+  const appleMapRef = useRef<AppleMapApi>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [attribOpen, setAttribOpen] = useState(false);
   const [mapkitFailed, setMapkitFailed] = useState(false);
@@ -451,7 +452,8 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   useEffect(() => {
     if (fittedRef.current || chantiers.length === 0 || ficheChantier) return;
     const id = requestAnimationFrame(() => {
-      mapRef.current?.fit(
+      const api = mapkitFailed ? mapRef.current : appleMapRef.current;
+      api?.fit(
         chantiers.map((c) => ({ lat: c.lat, lng: c.lng })),
         { top: 72, bottom: mapBottomInsetPx() },
       );
@@ -477,16 +479,26 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
 
   const flyToChantier = useCallback((c: Chantier) => {
     setSelectedId(c.id);
-    mapRef.current?.flyTo(c.lat, c.lng, { offsetY: carouselFlyOffsetY() });
-  }, []);
+    const offsetY = carouselFlyOffsetY();
+    if (!mapkitFailed) {
+      appleMapRef.current?.flyToChantier(c.lat, c.lng, offsetY);
+      return;
+    }
+    mapRef.current?.flyTo(c.lat, c.lng, { offsetY });
+  }, [mapkitFailed]);
 
   const openChantier = useCallback(
     (c: Chantier) => {
       setSelectedId(c.id);
-      mapRef.current?.flyTo(c.lat, c.lng, { offsetY: detailOffsetY() });
+      const offsetY = detailOffsetY();
+      if (!mapkitFailed) {
+        appleMapRef.current?.flyToChantier(c.lat, c.lng, offsetY);
+      } else {
+        mapRef.current?.flyTo(c.lat, c.lng, { offsetY });
+      }
       openFiche(c.id);
     },
-    [openFiche],
+    [mapkitFailed, openFiche],
   );
 
   const onCarouselCentered = useCallback(
@@ -521,7 +533,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           />
         ) : (
           <AppleMap
-            ref={mapRef}
+            ref={appleMapRef}
             items={mapItems}
             selected={selectedId}
             layer="sat"

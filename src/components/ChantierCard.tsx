@@ -6,6 +6,8 @@ import {
 } from "../store/chantiers";
 import { memberInitials, useTeam } from "../store/team";
 
+const CARD_HEIGHT_PX = 232;
+
 function formatCardDates(start: string, end: string) {
   const fmt = (iso: string) =>
     new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", {
@@ -87,10 +89,12 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
         display: "flex",
         flexDirection: "column",
         alignItems: "stretch",
-        gap: 10,
+        justifyContent: "flex-start",
+        gap: 12,
         width: "100%",
+        height: CARD_HEIGHT_PX,
         margin: 0,
-        padding: 18,
+        padding: 20,
         borderRadius: 24,
         background: "rgba(255, 255, 255, 0.82)",
         WebkitBackdropFilter: "blur(24px) saturate(180%)",
@@ -101,6 +105,7 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
         cursor: "pointer",
         boxSizing: "border-box",
         WebkitTapHighlightColor: "transparent",
+        overflow: "hidden",
       }}
     >
       <div
@@ -109,6 +114,7 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
           alignItems: "center",
           justifyContent: "space-between",
           gap: 12,
+          flex: "none",
         }}
       >
         <span
@@ -163,10 +169,14 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
       <h3
         style={{
           margin: 0,
-          fontSize: 22,
+          flex: "none",
+          fontSize: 20,
           fontWeight: 700,
           lineHeight: 1.2,
           color: "#000",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
         }}
       >
         {chantier.title}
@@ -175,6 +185,7 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
       <p
         style={{
           margin: 0,
+          flex: "none",
           fontSize: 15,
           lineHeight: 1.35,
           color: "#6E6E73",
@@ -191,6 +202,7 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
           display: "flex",
           alignItems: "center",
           gap: 10,
+          flex: "none",
         }}
       >
         <div
@@ -233,6 +245,8 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
             alignItems: "center",
             gap: 10,
             minWidth: 0,
+            flex: "none",
+            marginTop: "auto",
           }}
         >
           <TeamAvatars members={teamMembers} />
@@ -251,7 +265,9 @@ export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
             {onSiteText}
           </span>
         </div>
-      ) : null}
+      ) : (
+        <div style={{ flex: 1, minHeight: 0 }} aria-hidden />
+      )}
     </div>
   );
 }

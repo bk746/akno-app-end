@@ -278,6 +278,106 @@ function setView(
 const VIGNETTE =
   "linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0) 180px), linear-gradient(0deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 260px)";
 
+const FLY_DIST_HIGH_M = 6000;
+const FLY_DIST_NEAR_M = 350;
+const FLY_NEAR_SKIP_M = 300;
+const FLY_DUR_ZOOM_OUT_MS = 450;
+const FLY_DUR_PAN_MS = 500;
+const FLY_DUR_ZOOM_IN_MS = 650;
+
+let flyToken = 0;
+let lastChantierFly: { lat: number; lng: number } | null = null;
+
+export type AppleMapApi = MapApi & {
+  flyToChantier: (lat: number, lng: number, offsetY?: number) => void;
+};
+
+function haversineMeters(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(a));
+}
+
+function waitFlightMs(ms: number, token: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    window.setTimeout(() => resolve(flyToken === token), ms);
+  });
+}
+
+function setCameraDistance(m: any, meters: number, animate: boolean) {
+  if (typeof m.setCameraDistanceAnimated === "function") {
+    m.setCameraDistanceAnimated(meters, animate);
+    return;
+  }
+  m.cameraDistance = meters;
+}
+
+function runFlyToChantier(
+  m: any,
+  lat: number,
+  lng: number,
+  offsetY: number,
+  viewport: { h: number; w: number },
+) {
+  const token = ++flyToken;
+  const near =
+    lastChantierFly != null &&
+    haversineMeters(lastChantierFly.lat, lastChantierFly.lng, lat, lng) <
+      FLY_NEAR_SKIP_M;
+
+  (async () => {
+    if (!near) {
+      setCameraDistance(m, FLY_DIST_HIGH_M, true);
+      if (!(await waitFlightMs(FLY_DUR_ZOOM_OUT_MS, token))) return;
+      centerAnimated(m, lat, lng, 0, true, viewport);
+      if (!(await waitFlightMs(FLY_DUR_PAN_MS, token))) return;
+    }
+
+    centerAnimated(m, lat, lng, offsetY, true, viewport);
+    setCameraDistance(m, FLY_DIST_NEAR_M, true);
+    if (!(await waitFlightMs(FLY_DUR_ZOOM_IN_MS, token))) return;
+    lastChantierFly = { lat, lng };
+  })();
+}
+
+function applyAnnotationStyle(
+  a: any,
+  isSelected: boolean,
+  mk: any,
+  m: any,
+) {
+  const Required = mk.Annotation?.DisplayPriority?.Required;
+  const Default = mk.Annotation?.DisplayPriority?.Default;
+  if (Required != null && Default != null) {
+    a.displayPriority = isSelected ? Required : Default;
+  }
+  a.alpha = isSelected ? 1 : 0.7;
+  if (isSelected) {
+    a.selected = true;
+    m.selectedAnnotation = a;
+  } else if (a.selected) {
+    a.selected = false;
+  }
+  try {
+    if ("size" in a) {
+      a.size = isSelected
+        ? { width: 40, height: 40 }
+        : { width: 30, height: 30 };
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 type Props = {
   items: MapItem[];
   selected: string | null;
@@ -293,14 +393,15 @@ type Props = {
   preload?: boolean;
 };
 
-const noopApi: MapApi = {
+const noopApi: AppleMapApi = {
   flyTo: () => {},
   fit: () => {},
   view: () => {},
   zoom: () => 12,
+  flyToChantier: () => {},
 };
 
-const AppleMap = forwardRef<MapApi, Props>(function AppleMap(
+const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
   {
     items,
     selected,
@@ -386,6 +487,11 @@ const AppleMap = forwardRef<MapApi, Props>(function AppleMap(
           const vp = measureMapViewport(el.current, mapMountEl);
           return currentZoom(m, vp.w);
         },
+        flyToChantier: (lat, lng, offsetY = 0) =>
+          run((m) => {
+            const vp = measureMapViewport(el.current, mapMountEl);
+            runFlyToChantier(m, lat, lng, offsetY, vp);
+          }),
       };
     },
     [initial.zoom, preload],
@@ -484,6 +590,7 @@ const AppleMap = forwardRef<MapApi, Props>(function AppleMap(
       for (const it of items) {
         seen.add(it.id);
         const coord = new mk.Coordinate(it.lat, it.lng);
+        const isSelected = it.id === selected;
         let a = annotations.current.get(it.id);
         if (a) {
           a.coordinate = coord;
@@ -496,10 +603,14 @@ const AppleMap = forwardRef<MapApi, Props>(function AppleMap(
             glyphText: "",
             glyphImage: { 1: HELMET_URL, 2: HELMET_URL, 3: HELMET_URL },
             data: { id: it.id },
+            displayPriority: isSelected
+              ? mk.Annotation?.DisplayPriority?.Required
+              : mk.Annotation?.DisplayPriority?.Default,
           });
           m.addAnnotation(a);
           annotations.current.set(it.id, a);
         }
+        applyAnnotationStyle(a, isSelected, mk, m);
       }
       for (const [id, a] of annotations.current) {
         if (!seen.has(id)) {
@@ -507,9 +618,9 @@ const AppleMap = forwardRef<MapApi, Props>(function AppleMap(
           annotations.current.delete(id);
         }
       }
-      const sel = selected ? annotations.current.get(selected) : null;
-      if (sel && !sel.selected) sel.selected = true;
-      if (!sel && m.selectedAnnotation) m.selectedAnnotation = null;
+      if (!selected && m.selectedAnnotation) {
+        m.selectedAnnotation = null;
+      }
     });
   }, [items, selected, preload]); // eslint-disable-line react-hooks/exhaustive-deps
 
