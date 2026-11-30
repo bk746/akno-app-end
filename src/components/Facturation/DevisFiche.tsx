@@ -19,30 +19,41 @@ const BG = "#f2f2f7";
 const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
 const NAV_H = 44;
 const COLLAPSE_PX = 100;
+const FOOTER_PAD_Y = 12;
+const FOOTER_BTN_H = 50;
+
+const SCROLL_PAD_BOTTOM = `calc(env(safe-area-inset-bottom, 0px) + ${
+  FOOTER_PAD_Y + FOOTER_BTN_H + FOOTER_PAD_Y
+}px)`;
 
 const SHELL: CSSProperties = {
   display: "flex",
   flexDirection: "column",
   flex: 1,
   width: "100%",
-  minHeight: "100%",
+  minHeight: 0,
   height: "100%",
+  maxHeight: "100%",
   background: BG,
   position: "relative",
-  isolation: "isolate",
   boxSizing: "border-box",
   WebkitFontSmoothing: "antialiased",
 };
 
 const SCROLL: CSSProperties = {
-  flex: 1,
+  flex: "1 1 auto",
+  width: "100%",
+  height: "100%",
+  maxHeight: "100%",
   minHeight: 0,
   overflowY: "auto",
+  overflowX: "hidden",
   WebkitOverflowScrolling: "touch",
   overscrollBehavior: "contain",
+  touchAction: "pan-y",
   background: BG,
   paddingTop: `calc(${NAV_TOP} + ${NAV_H}px + 8px)`,
-  paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 96px)",
+  paddingBottom: SCROLL_PAD_BOTTOM,
   boxSizing: "border-box",
 };
 
@@ -477,37 +488,45 @@ function FixedPrimaryAction({
         insetInline: 0,
         bottom: 0,
         zIndex: 100,
-        padding: "12px 16px calc(env(safe-area-inset-bottom, 0px) + 12px)",
-        background: "rgba(242, 242, 247, 0.82)",
-        WebkitBackdropFilter: "blur(20px) saturate(180%)",
-        backdropFilter: "blur(20px) saturate(180%)",
-        borderTop: "0.5px solid rgba(60, 60, 67, 0.12)",
-        boxSizing: "border-box",
+        pointerEvents: "none",
       }}
     >
-      <button
-        type="button"
-        onClick={() => logAction(primary.action, devis)}
+      <div
         style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: "100%",
-          height: 50,
-          margin: 0,
-          padding: "0 16px",
-          border: "none",
-          borderRadius: 14,
-          background: "#007aff",
-          color: "#fff",
-          fontSize: 17,
-          fontWeight: 600,
-          cursor: "pointer",
-          WebkitTapHighlightColor: "transparent",
+          padding: `${FOOTER_PAD_Y}px 16px calc(env(safe-area-inset-bottom, 0px) + ${FOOTER_PAD_Y}px)`,
+          background: "rgba(242, 242, 247, 0.82)",
+          WebkitBackdropFilter: "blur(20px) saturate(180%)",
+          backdropFilter: "blur(20px) saturate(180%)",
+          borderTop: "0.5px solid rgba(60, 60, 67, 0.12)",
+          boxSizing: "border-box",
+          pointerEvents: "none",
         }}
       >
-        {primary.label}
-      </button>
+        <button
+          type="button"
+          onClick={() => logAction(primary.action, devis)}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            width: "100%",
+            height: FOOTER_BTN_H,
+            margin: 0,
+            padding: "0 16px",
+            border: "none",
+            borderRadius: 14,
+            background: "#007aff",
+            color: "#fff",
+            fontSize: 17,
+            fontWeight: 600,
+            cursor: "pointer",
+            pointerEvents: "auto",
+            WebkitTapHighlightColor: "transparent",
+          }}
+        >
+          {primary.label}
+        </button>
+      </div>
     </div>
   );
 }
