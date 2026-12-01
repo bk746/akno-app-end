@@ -14,7 +14,6 @@ import "./PushPage.css";
 const PUSH_MS = 500;
 const EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 const BACK_SHIFT_RATIO = 0.3;
-const VEIL_OPACITY = 0.1;
 const DISMISS_FRACTION = 0.35;
 const VELOCITY_WINDOW_MS = 80;
 const VELOCITY_PROJECTION_MS = 200;
@@ -41,7 +40,6 @@ export function PushPage({
   transparentHeader = false,
 }: PushPageProps) {
   const portalRef = useRef<HTMLDivElement>(null);
-  const veilRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLElement | null>(null);
   const dragXRef = useRef(0);
@@ -76,9 +74,8 @@ export function PushPage({
 
   const applyPresented = useCallback((progress: number) => {
     const page = pageRef.current;
-    const veil = veilRef.current;
     const root = backdropRef.current;
-    if (!page || !veil || !root) return;
+    if (!page || !root) return;
 
     const width = window.innerWidth;
     const dragX = progress * width;
@@ -86,57 +83,43 @@ export function PushPage({
 
     page.style.transition = "none";
     root.style.transition = "none";
-    veil.style.transition = "none";
 
     page.style.transform = `translate3d(${dragX}px, 0, 0)`;
     const bgShift = -BACK_SHIFT_RATIO * (1 - progress) * 100;
     root.style.transform = `translate3d(${bgShift}%, 0, 0)`;
-    veil.style.opacity = String(VEIL_OPACITY * (1 - progress));
   }, []);
 
   const applyOpenMotion = useCallback((animate: boolean) => {
     const page = pageRef.current;
-    const veil = veilRef.current;
     const root = backdropRef.current;
-    if (!page || !veil || !root) return;
+    if (!page || !root) return;
 
     const transformTransition = animate
       ? `transform ${PUSH_MS}ms ${EASING}`
       : "none";
-    const opacityTransition = animate
-      ? `opacity ${PUSH_MS}ms ${EASING}`
-      : "none";
 
     page.style.transition = transformTransition;
     root.style.transition = transformTransition;
-    veil.style.transition = opacityTransition;
 
     page.style.transform = "translate3d(0, 0, 0)";
     root.style.transform = `translate3d(${-BACK_SHIFT_RATIO * 100}%, 0, 0)`;
-    veil.style.opacity = String(VEIL_OPACITY);
     dragXRef.current = 0;
   }, []);
 
   const applyClosedMotion = useCallback((animate: boolean) => {
     const page = pageRef.current;
-    const veil = veilRef.current;
     const root = backdropRef.current;
-    if (!page || !veil || !root) return;
+    if (!page || !root) return;
 
     const transformTransition = animate
       ? `transform ${PUSH_MS}ms ${EASING}`
       : "none";
-    const opacityTransition = animate
-      ? `opacity ${PUSH_MS}ms ${EASING}`
-      : "none";
 
     page.style.transition = transformTransition;
     root.style.transition = transformTransition;
-    veil.style.transition = opacityTransition;
 
     page.style.transform = "translate3d(100%, 0, 0)";
     root.style.transform = "translate3d(0, 0, 0)";
-    veil.style.opacity = "0";
     dragXRef.current = 0;
   }, []);
 
@@ -193,9 +176,8 @@ export function PushPage({
       backdropRef.current ?? document.querySelector<HTMLElement>(".root");
 
     const page = pageRef.current;
-    const veil = veilRef.current;
     const root = backdropRef.current;
-    if (!page || !veil || !root) return;
+    if (!page || !root) return;
 
     root.style.transformOrigin = "center center";
 
@@ -366,7 +348,6 @@ export function PushPage({
 
   return createPortal(
     <div ref={portalRef} className="push-page-portal">
-      <div ref={veilRef} className="push-page-veil" aria-hidden />
       <div
         ref={pageRef}
         className={

@@ -175,7 +175,7 @@ function TopNav({
                 width: 30,
                 height: 30,
                 borderRadius: "50%",
-                background: "rgba(120, 120, 128, 0.16)",
+                background: "#e5e5ea",
                 color: "#3c3c43",
               }}
             >

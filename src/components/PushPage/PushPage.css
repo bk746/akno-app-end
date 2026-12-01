@@ -12,15 +12,6 @@
   pointer-events: auto;
 }
 
-.push-page-veil {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  background: #000;
-  opacity: 0;
-  pointer-events: none;
-}
-
 .push-page {
   position: fixed;
   inset: 0;
@@ -38,7 +29,6 @@
   overflow: hidden;
   isolation: isolate;
   border-radius: var(--device-radius);
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12);
 }
 
 .push-page--flat {

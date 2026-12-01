@@ -1,0 +1,8 @@
+{
+  "name": "akno",
+  "short_name": "akno",
+  "display": "standalone",
+  "start_url": "/",
+  "theme_color": "#F2F2F7",
+  "background_color": "#F2F2F7"
+}
