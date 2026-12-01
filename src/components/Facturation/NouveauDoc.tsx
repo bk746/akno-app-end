@@ -17,22 +17,32 @@ import { PushPage } from "../PushPage/PushPage";
 import { ApercuDoc, type ApercuPaymentForm, type DocPhoto } from "./ApercuDoc";
 import {
   addDevisDraft,
+  getDevisNouveauDocSeed,
   readMentionsDefaults,
+  updateDevisFromDraft,
   type DevisDraftLineInput,
   type DevisDraftMentions,
   type DevisDraftTotalsInput,
+  type DevisEditorSnapshot,
   type DevisLineSectionInput,
+  type DevisNouveauDocSeed,
   type DevisRemiseMode,
+  listDevisNumbers,
 } from "../../store/devis";
 import {
   addFactureDraft,
+  getFactureNouveauDocSeed,
+  listFactureNumbers,
   type FactureDocKind,
   type FactureDraftLineInput,
   type FactureDraftMentions,
   type FactureDraftTotalsInput,
+  type FactureEditorSnapshot,
   type FactureLineSectionInput,
+  type FactureNouveauDocSeed,
   type FactureRemiseMode,
 } from "../../store/factures";
+import { seedNumerotationFromExisting } from "../../lib/numerotation";
 import { DEMO_CHANTIERS, type Chantier } from "../../store/chantiers";
 import {
   CATEGORIE_LABEL,
@@ -77,11 +87,33 @@ type LocalLine = {
 
 type RemiseState = { mode: "percent" | "euro"; value: number };
 
+export type NouveauDocMode = "create" | "edit" | "duplicate";
+
 export type NouveauDocProps = {
   type: DocType;
+  mode?: NouveauDocMode;
+  sourceId?: string;
   onClose: () => void;
   onCreated?: (id: string) => void;
+  onSaved?: (id: string) => void;
 };
+
+function storedLinesToLocal(
+  stored: DevisNouveauDocSeed["editorLines"],
+): LocalLine[] {
+  return stored.map((l) => ({
+    id: l.id,
+    sectionId: l.sectionId,
+    articleId: l.articleId,
+    designation: l.designation,
+    quantity: l.quantity,
+    unitPriceHt: l.unitPriceHt,
+    tva: (l.tvaRate === 10 || l.tvaRate === 5.5 ? l.tvaRate : 20) as ArticleTva,
+    unite: (UNIT_OPTIONS.includes(l.unite as ArticleUnite)
+      ? l.unite
+      : "u") as ArticleUnite,
+  }));
+}
 
 function formatMontantFr(amount: number): string {
   return new Intl.NumberFormat("fr-FR", {
@@ -2158,8 +2190,29 @@ function RemiseEditor({
   );
 }
 
-export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
-  const title = type === "devis" ? "Nouveau devis" : "Nouvelle facture";
+export function NouveauDoc({
+  type,
+  mode = "create",
+  sourceId,
+  onClose,
+  onCreated,
+  onSaved,
+}: NouveauDocProps) {
+  const title = useMemo(() => {
+    if (mode === "edit") {
+      return type === "devis" ? "Modifier le devis" : "Modifier la facture";
+    }
+    return type === "devis" ? "Nouveau devis" : "Nouvelle facture";
+  }, [mode, type]);
+  const submitLabel = mode === "edit" ? "Enregistrer" : "Créer";
+  const seedAppliedRef = useRef(false);
+
+  useEffect(() => {
+    seedNumerotationFromExisting([
+      ...listDevisNumbers(),
+      ...listFactureNumbers(),
+    ]);
+  }, []);
 
   const [clientName, setClientName] = useState<string | null>(null);
   const [chantierName, setChantierName] = useState<string | null>(null);
@@ -2222,6 +2275,64 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
       computeTotals(lines, remise, acomptePercent, type === "devis"),
     [lines, remise, acomptePercent, type],
   );
+
+  const applyDevisSeed = useCallback((seed: DevisNouveauDocSeed) => {
+    setClientName(seed.clientName);
+    setChantierName(seed.chantierName);
+    setSubject(seed.subject);
+    setValidityDays(seed.validityDays);
+    setSections(
+      seed.sections.length > 0
+        ? seed.sections.map((s) => ({ id: s.id, title: s.title }))
+        : [{ id: DEFAULT_SECTION_ID, title: "" }],
+    );
+    setActiveSectionId(seed.sections[0]?.id ?? DEFAULT_SECTION_ID);
+    setLines(storedLinesToLocal(seed.editorLines));
+    setRemise(seed.remise);
+    setAcomptePercent(seed.acomptePercent);
+    if (seed.paymentForm) setPaymentForm(seed.paymentForm);
+    if (seed.devisMentionsForm) setDevisMentionsForm(seed.devisMentionsForm);
+    setClientNote(seed.clientNote);
+    setDocPhotos(seed.docPhotos);
+  }, []);
+
+  const applyFactureSeed = useCallback((seed: FactureNouveauDocSeed) => {
+    setClientName(seed.clientName);
+    setChantierName(seed.chantierName);
+    setSubject(seed.subject);
+    setFactureKind(seed.docKind);
+    setDueIso(seed.dueAtIso);
+    setSections(
+      seed.sections.length > 0
+        ? seed.sections.map((s) => ({ id: s.id, title: s.title }))
+        : [{ id: DEFAULT_SECTION_ID, title: "" }],
+    );
+    setActiveSectionId(seed.sections[0]?.id ?? DEFAULT_SECTION_ID);
+    setLines(storedLinesToLocal(seed.editorLines));
+    setRemise(seed.remise);
+    if (seed.paymentForm) setPaymentForm(seed.paymentForm);
+    if (seed.penaltiesForm) setPenaltiesForm(seed.penaltiesForm);
+    setClientNote(seed.clientNote);
+    setDocPhotos(seed.docPhotos);
+  }, []);
+
+  useEffect(() => {
+    if (!sourceId || mode === "create") return;
+    if (seedAppliedRef.current) return;
+    if (type === "devis") {
+      const seed = getDevisNouveauDocSeed(sourceId);
+      if (seed) {
+        applyDevisSeed(seed);
+        seedAppliedRef.current = true;
+      }
+    } else {
+      const seed = getFactureNouveauDocSeed(sourceId);
+      if (seed) {
+        applyFactureSeed(seed);
+        seedAppliedRef.current = true;
+      }
+    }
+  }, [applyDevisSeed, applyFactureSeed, mode, sourceId, type]);
 
   const canCreate = clientName != null && clientName.length > 0 && lines.length > 0;
   const canPreview = canCreate;
@@ -2425,12 +2536,46 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
     totalTtc: totals.totalTtc,
   });
 
+  const buildDevisEditorSnapshot = (): DevisEditorSnapshot => ({
+    editorLines: lines.map((l) => ({
+      id: l.id,
+      sectionId: l.sectionId,
+      articleId: l.articleId,
+      designation: l.designation,
+      quantity: l.quantity,
+      unitPriceHt: l.unitPriceHt,
+      tvaRate: l.tva,
+      unite: l.unite,
+    })),
+    paymentForm,
+    devisMentionsForm,
+    docPhotos,
+    clientNote,
+  });
+
+  const buildFactureEditorSnapshot = (): FactureEditorSnapshot => ({
+    editorLines: lines.map((l) => ({
+      id: l.id,
+      sectionId: l.sectionId,
+      articleId: l.articleId,
+      designation: l.designation,
+      quantity: l.quantity,
+      unitPriceHt: l.unitPriceHt,
+      tvaRate: l.tva,
+      unite: l.unite,
+    })),
+    paymentForm,
+    penaltiesForm,
+    docPhotos,
+    clientNote,
+  });
+
   const handleCreate = () => {
     if (!canCreate || !clientName) return;
     const draftLines = toDraftLines();
     const storeSections = toStoreSections();
     if (type === "devis") {
-      const id = addDevisDraft({
+      const base = {
         clientName,
         chantierName,
         subject,
@@ -2446,10 +2591,19 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
           clientNote,
           photos: docPhotos,
         } as unknown as DevisDraftMentions,
-      });
+        editorSnapshot: buildDevisEditorSnapshot(),
+      };
+      if (mode === "edit" && sourceId) {
+        if (updateDevisFromDraft(sourceId, base)) {
+          onSaved?.(sourceId);
+          onClose();
+        }
+        return;
+      }
+      const id = addDevisDraft(base);
       onCreated?.(id);
     } else {
-      const id = addFactureDraft({
+      const base = {
         clientName,
         chantierName,
         subject,
@@ -2465,7 +2619,9 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
           clientNote,
           photos: docPhotos,
         } as unknown as FactureDraftMentions,
-      });
+        editorSnapshot: buildFactureEditorSnapshot(),
+      };
+      const id = addFactureDraft(base);
       onCreated?.(id);
     }
     onClose();
@@ -2542,7 +2698,7 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                 disabled={!canCreate}
                 onClick={handleCreate}
               >
-                Créer
+                {submitLabel}
               </button>
             </>
           )}

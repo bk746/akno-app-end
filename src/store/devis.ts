@@ -1,3 +1,8 @@
+import {
+  allocateNextDocumentNumber,
+  seedNumerotationFromExisting,
+} from "../lib/numerotation";
+
 export type DevisStatus = "en_attente" | "signe" | "refuse" | "expire";
 
 export type DevisSection = "recent" | "older";
@@ -34,6 +39,68 @@ export type DevisOnSiteSignature = {
   pngDataUrl: string;
 };
 
+export type DevisEditorLineStored = {
+  id: string;
+  sectionId: string;
+  articleId: string | null;
+  designation: string;
+  quantity: number;
+  unitPriceHt: number;
+  tvaRate: number;
+  unite: string;
+};
+
+export type DevisPaymentFormStored = {
+  delayId: "reception" | "15" | "30" | "45fm" | "60";
+  means: {
+    virement: boolean;
+    cheque: boolean;
+    especes: boolean;
+    carte: boolean;
+  };
+  earlyDiscount: boolean;
+};
+
+export type DevisMentionsFormStored = {
+  bonPourAccord: boolean;
+  devisGratuit: boolean;
+  validiteRappel: boolean;
+  decennale: boolean;
+  decennaleInsurer: string;
+  decennalePolicy: string;
+};
+
+export type DevisDocPhotoStored = {
+  id: string;
+  dataUrl: string;
+  caption: string;
+  w: number;
+  h: number;
+};
+
+export type DevisEditorSnapshot = {
+  editorLines: DevisEditorLineStored[];
+  paymentForm?: DevisPaymentFormStored;
+  devisMentionsForm?: DevisMentionsFormStored;
+  docPhotos?: DevisDocPhotoStored[];
+  clientNote?: string;
+};
+
+export type DevisNouveauDocSeed = {
+  clientName: string;
+  chantierName: string | null;
+  subject: string;
+  validityDays: number;
+  sections: DevisLineSectionInput[];
+  editorLines: DevisEditorLineStored[];
+  remise: { mode: DevisRemiseMode; value: number };
+  acomptePercent: number;
+  paymentForm?: DevisPaymentFormStored;
+  devisMentionsForm?: DevisMentionsFormStored;
+  clientNote: string;
+  docPhotos: DevisDocPhotoStored[];
+};
+
 export type DevisDetail = Devis & {
   issuedAt: string;
   validUntil: string;
@@ -43,6 +110,7 @@ export type DevisDetail = Devis & {
   tva: number;
   history: readonly DevisHistoryEntry[];
   onSiteSignature?: DevisOnSiteSignature;
+  draftForm?: DevisDraftFormData;
 };
 
 export const DEVIS_STATUS_LABEL: Record<DevisStatus, string> = {
@@ -159,6 +227,7 @@ const DEVIS_EXTRA: Record<
   > & {
     lines: readonly DevisLine[];
     onSiteSignature?: DevisOnSiteSignature;
+    draftForm?: DevisDraftFormData;
   }
 > = {
   "d-047": {
@@ -388,6 +457,13 @@ type DevisRuntimePatch = {
   status?: DevisStatus;
   onSiteSignature?: DevisOnSiteSignature;
   history?: readonly DevisHistoryEntry[];
+  draftForm?: DevisDraftFormData;
+  clientName?: string;
+  subject?: string;
+  amountTtc?: number;
+  lines?: readonly DevisLine[];
+  chantierName?: string | null;
+  validUntil?: string;
 };
 
 const DEVIS_RUNTIME: Record<string, DevisRuntimePatch> = {};
@@ -404,14 +480,30 @@ export function getDevisDetail(id: string): DevisDetail | undefined {
   const status = patch?.status ?? base.status;
   const onSiteSignature =
     patch?.onSiteSignature ?? extra.onSiteSignature;
+  const lines = patch?.lines ?? extra.lines;
+  const draftForm = patch?.draftForm ?? extra.draftForm;
+  const clientName = patch?.clientName ?? base.clientName;
+  const subject = patch?.subject ?? base.subject;
+  const amountTtc = patch?.amountTtc ?? base.amountTtc;
+  const chantierName = patch?.chantierName ?? extra.chantierName;
+  const validUntil = patch?.validUntil ?? extra.validUntil;
+  const totalHtPatched = sumLinesHt(lines);
+  const tvaPatched = Math.max(0, amountTtc - totalHtPatched);
   return {
     ...base,
     ...extra,
+    clientName,
+    subject,
+    amountTtc,
     status,
     history,
     onSiteSignature,
-    totalHt,
-    tva,
+    lines,
+    draftForm,
+    chantierName,
+    validUntil,
+    totalHt: totalHtPatched,
+    tva: tvaPatched,
   };
 }
 
@@ -623,6 +715,10 @@ export type DevisDraftFormData = {
   acomptePercent: number;
   totals: DevisDraftTotalsInput;
   mentions: DevisDraftMentions;
+  editorLines?: DevisEditorLineStored[];
+  paymentForm?: DevisPaymentFormStored;
+  devisMentionsForm?: DevisMentionsFormStored;
+  docPhotos?: DevisDocPhotoStored[];
 };
 
 export type AddDevisDraftInput = {
@@ -636,6 +732,7 @@ export type AddDevisDraftInput = {
   acomptePercent?: number;
   totals?: DevisDraftTotalsInput;
   mentions?: DevisDraftMentions;
+  editorSnapshot?: DevisEditorSnapshot;
 };
 
 function amountTtcFromDraftLines(lines: DevisDraftLineInput[]): number {
@@ -646,50 +743,178 @@ function amountTtcFromDraftLines(lines: DevisDraftLineInput[]): number {
   return Math.round(ttc);
 }
 
-export function addDevisDraft(input: AddDevisDraftInput): string {
-  const now = new Date();
-  userDevisSeq += 1;
-  const id = `d-user-${userDevisSeq}`;
-  const number = `D-2026-${String(userDevisSeq).padStart(3, "0")}`;
-  const subject =
-    input.subject?.trim() ||
-    input.lines[0]?.designation.trim() ||
-    "Nouveau devis";
-  const amountTtc =
-    input.totals?.totalTtc ?? amountTtcFromDraftLines(input.lines);
-  const storeLines: DevisLine[] = input.lines.map((l) => ({
-    designation: l.designation,
-    quantity: l.quantity,
-    unitPriceHt: l.unitPriceHt,
-  }));
-
-  const validUntil = new Date(now);
-  validUntil.setDate(validUntil.getDate() + (input.validityDays ?? 30));
-
+function buildDevisDraftForm(input: AddDevisDraftInput, subject: string): DevisDraftFormData | undefined {
+  if (!input.totals) return undefined;
   const emptyMentions: DevisDraftMentions = {
     paymentConditions: "",
     devisMentions: "",
     clientNote: "",
   };
-  const draftForm: DevisDraftFormData | undefined = input.totals
-    ? {
-        subject,
-        validityDays: input.validityDays ?? 30,
-        sections: input.sections ?? [],
-        remise: input.remise ?? { mode: "percent", value: 0 },
-        acomptePercent: input.acomptePercent ?? 0,
-        totals: input.totals,
-        mentions: input.mentions ?? emptyMentions,
-      }
-    : undefined;
+  const mentions = input.mentions ?? emptyMentions;
+  return {
+    subject,
+    validityDays: input.validityDays ?? 30,
+    sections: input.sections ?? [],
+    remise: input.remise ?? { mode: "percent", value: 0 },
+    acomptePercent: input.acomptePercent ?? 0,
+    totals: input.totals,
+    mentions,
+    editorLines: input.editorSnapshot?.editorLines,
+    paymentForm: input.editorSnapshot?.paymentForm,
+    devisMentionsForm: input.editorSnapshot?.devisMentionsForm,
+    docPhotos: input.editorSnapshot?.docPhotos,
+  };
+}
+
+function devisLinesFromInput(input: AddDevisDraftInput): DevisLine[] {
+  return input.lines.map((l) => ({
+    designation: l.designation,
+    quantity: l.quantity,
+    unitPriceHt: l.unitPriceHt,
+  }));
+}
+
+export function getDevisNouveauDocSeed(id: string): DevisNouveauDocSeed | undefined {
+  const detail = getDevisDetail(id);
+  const extra = DEVIS_EXTRA[id] ?? USER_DEVIS_EXTRA[id];
+  if (!detail || !extra) return undefined;
+  const form = detail.draftForm;
+  const sections =
+    form?.sections && form.sections.length > 0
+      ? [...form.sections]
+      : [{ id: "sec-default", title: "" as const }];
+  const defaultSectionId = sections[0]?.id ?? "sec-default";
+
+  let editorLines = form?.editorLines;
+  if (!editorLines?.length) {
+    editorLines = detail.lines.map((l, index) => ({
+      id: `line-seed-${id}-${index}`,
+      sectionId: defaultSectionId,
+      articleId: null,
+      designation: l.designation,
+      quantity: l.quantity,
+      unitPriceHt: l.unitPriceHt,
+      tvaRate: detail.totalHt > 0.004
+        ? Math.round((detail.tva / detail.totalHt) * 1000) / 10
+        : 20,
+      unite: "u",
+    }));
+  }
+
+  const mentions = form?.mentions;
+  const clientNote =
+    inputClientNoteFromMentions(mentions) ??
+    inputClientNoteFromMentions(extra.draftForm?.mentions) ??
+    "";
+
+  return {
+    clientName: detail.clientName,
+    chantierName: detail.chantierName,
+    subject: form?.subject ?? detail.subject,
+    validityDays: form?.validityDays ?? 30,
+    sections,
+    editorLines,
+    remise: form?.remise ?? { mode: "percent", value: 0 },
+    acomptePercent: form?.acomptePercent ?? 0,
+    paymentForm: form?.paymentForm,
+    devisMentionsForm: form?.devisMentionsForm,
+    clientNote,
+    docPhotos: Array.isArray(form?.docPhotos) ? [...form.docPhotos] : [],
+  };
+}
+
+function inputClientNoteFromMentions(
+  mentions: DevisDraftMentions | undefined,
+): string | undefined {
+  return typeof mentions?.clientNote === "string" ? mentions.clientNote : undefined;
+}
+
+function mergeDevisDraftInput(id: string, input: AddDevisDraftInput): {
+  subject: string;
+  amountTtc: number;
+  storeLines: DevisLine[];
+  draftForm: DevisDraftFormData | undefined;
+  validUntil: string;
+} {
+  const subject =
+    input.subject?.trim() ||
+    input.lines[0]?.designation.trim() ||
+    "Devis";
+  const amountTtc =
+    input.totals?.totalTtc ?? amountTtcFromDraftLines(input.lines);
+  const storeLines = devisLinesFromInput(input);
+  const draftForm = buildDevisDraftForm(input, subject);
+  const validUntil = new Date();
+  validUntil.setDate(validUntil.getDate() + (input.validityDays ?? 30));
+  return {
+    subject,
+    amountTtc,
+    storeLines,
+    draftForm,
+    validUntil: formatDocDateLong(validUntil),
+  };
+}
+
+export function updateDevisFromDraft(
+  id: string,
+  input: AddDevisDraftInput,
+): boolean {
+  const detail = getDevisDetail(id);
+  if (!detail || detail.status === "signe") return false;
+  const merged = mergeDevisDraftInput(id, input);
+
+  const userIdx = USER_DEVIS.findIndex((d) => d.id === id);
+  if (userIdx >= 0) {
+    USER_DEVIS[userIdx] = {
+      ...USER_DEVIS[userIdx]!,
+      clientName: input.clientName,
+      initials: initialsFromName(input.clientName),
+      subject: merged.subject,
+      amountTtc: merged.amountTtc,
+    };
+    const prev = USER_DEVIS_EXTRA[id];
+    if (!prev) return false;
+    USER_DEVIS_EXTRA[id] = {
+      ...prev,
+      chantierName: input.chantierName ?? null,
+      lines: merged.storeLines,
+      validUntil: merged.validUntil,
+      draftForm: merged.draftForm,
+      onSiteSignature: undefined,
+    };
+    return true;
+  }
+
+  const extra = DEVIS_EXTRA[id] ?? USER_DEVIS_EXTRA[id];
+  if (!extra) return false;
+  DEVIS_RUNTIME[id] = {
+    ...(DEVIS_RUNTIME[id] ?? {}),
+    clientName: input.clientName,
+    subject: merged.subject,
+    amountTtc: merged.amountTtc,
+    lines: merged.storeLines,
+    chantierName: input.chantierName ?? null,
+    validUntil: merged.validUntil,
+    draftForm: merged.draftForm,
+    onSiteSignature: undefined,
+  };
+  return true;
+}
+
+export function addDevisDraft(input: AddDevisDraftInput): string {
+  const now = new Date();
+  userDevisSeq += 1;
+  const id = `d-user-${userDevisSeq}`;
+  const number = allocateNextDocumentNumber("devis", now.getFullYear());
+  const merged = mergeDevisDraftInput(id, input);
 
   USER_DEVIS.push({
     id,
     number,
     clientName: input.clientName,
     initials: initialsFromName(input.clientName),
-    subject,
-    amountTtc,
+    subject: merged.subject,
+    amountTtc: merged.amountTtc,
     status: "en_attente",
     dateShort: formatDocDateShort(now),
     section: "recent",
@@ -697,11 +922,11 @@ export function addDevisDraft(input: AddDevisDraftInput): string {
 
   USER_DEVIS_EXTRA[id] = {
     issuedAt: formatDocDateLong(now),
-    validUntil: formatDocDateLong(validUntil),
+    validUntil: merged.validUntil,
     chantierName: input.chantierName ?? null,
-    lines: storeLines,
+    lines: merged.storeLines,
     history: [],
-    ...(draftForm ? { draftForm } : {}),
+    ...(merged.draftForm ? { draftForm: merged.draftForm } : {}),
   };
 
   return id;
@@ -710,3 +935,9 @@ export function addDevisDraft(input: AddDevisDraftInput): string {
 export function getUserDevis(): readonly Devis[] {
   return USER_DEVIS;
 }
+
+export function listDevisNumbers(): string[] {
+  return [...DEMO_DEVIS, ...USER_DEVIS].map((d) => d.number);
+}
+
+seedNumerotationFromExisting([...DEMO_DEVIS].map((d) => d.number));

@@ -7,10 +7,13 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { Copy, FileText, Pencil, Send } from "lucide-react";
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
 import { MorphMenu } from "../MorphMenu/MorphMenu";
+import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { DevisApercu } from "./DevisApercu";
+import { NouveauDoc, type NouveauDocMode } from "./NouveauDoc";
 import { SignatureSheet } from "./SignatureSheet";
 import {
   DEVIS_STATUS_COLOR,
@@ -221,10 +224,12 @@ function ActionChip({
   icon: Icon,
   label,
   onPress,
+  disabled = false,
 }: {
   icon: typeof Send;
   label: string;
   onPress: () => void;
+  disabled?: boolean;
 }) {
   const [pressed, setPressed] = useState(false);
 
@@ -250,9 +255,9 @@ function ActionChip({
         border: "none",
         borderRadius: 12,
         background: "#fff",
-        color: "#007aff",
-        cursor: "pointer",
-        opacity: pressed ? 0.5 : 1,
+        color: disabled ? "#8e8e93" : "#007aff",
+        cursor: disabled ? "default" : "pointer",
+        opacity: disabled ? 0.38 : pressed ? 0.5 : 1,
         transition: "opacity 0.12s ease",
         WebkitTapHighlightColor: "transparent",
       }}
@@ -523,6 +528,8 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [apercuOpen, setApercuOpen] = useState(false);
   const [signatureOpen, setSignatureOpen] = useState(false);
+  const [docEditorOpen, setDocEditorOpen] = useState(false);
+  const [docEditorMode, setDocEditorMode] = useState<NouveauDocMode>("edit");
   const [detailTick, setDetailTick] = useState(0);
 
   const devis = useMemo(
@@ -580,7 +587,10 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
           {
             label: "Dupliquer",
             icon: <Copy size={20} strokeWidth={2} />,
-            onSelect: () => logAction("Dupliquer", devis),
+            onSelect: () => {
+              setDocEditorMode("duplicate");
+              setDocEditorOpen(true);
+            },
           },
           {
             label: "Convertir en facture",
@@ -642,7 +652,17 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
 
         <DevisQuickActions
           devis={devis}
+          signed={devis.status === "signe"}
           onPdf={() => setApercuOpen(true)}
+          onEdit={() => {
+            setDocEditorMode("edit");
+            setDocEditorOpen(true);
+          }}
+          onEditBlocked={() => {
+            window.alert(
+              "Un devis signé ne peut plus être modifié. Duplique-le pour en faire un nouveau.",
+            );
+          }}
         />
 
         <p style={SECTION_TITLE}>Informations</p>
@@ -754,16 +774,49 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
         open={apercuOpen}
         onClose={() => setApercuOpen(false)}
       />
+
+      {createPortal(
+        <ModalSheet
+          open={docEditorOpen}
+          onClose={() => setDocEditorOpen(false)}
+          title=""
+          headerBackground="#F2F2F7"
+        >
+          {docEditorOpen ? (
+            <NouveauDoc
+              type="devis"
+              mode={docEditorMode}
+              sourceId={devisId}
+              onClose={() => setDocEditorOpen(false)}
+              onCreated={() => {
+                setDocEditorOpen(false);
+                setDetailTick((t) => t + 1);
+              }}
+              onSaved={() => {
+                setDocEditorOpen(false);
+                setDetailTick((t) => t + 1);
+              }}
+            />
+          ) : null}
+        </ModalSheet>,
+        document.body,
+      )}
     </div>
   );
 }
 
 function DevisQuickActions({
   devis,
+  signed,
   onPdf,
+  onEdit,
+  onEditBlocked,
 }: {
   devis: DevisDetail;
+  signed: boolean;
   onPdf: () => void;
+  onEdit: () => void;
+  onEditBlocked: () => void;
 }) {
   return (
     <div
@@ -782,7 +835,11 @@ function DevisQuickActions({
       <ActionChip
         icon={Pencil}
         label="Modifier"
-        onPress={() => logAction("Modifier", devis)}
+        disabled={signed}
+        onPress={() => {
+          if (signed) onEditBlocked();
+          else onEdit();
+        }}
       />
       <ActionChip
         icon={FileText}

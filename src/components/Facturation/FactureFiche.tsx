@@ -6,9 +6,12 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { BellRing, Copy, FileText, Send, Undo2 } from "lucide-react";
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
 import { MorphMenu } from "../MorphMenu/MorphMenu";
+import { ModalSheet } from "../ModalSheet/ModalSheet";
+import { NouveauDoc } from "./NouveauDoc";
 import {
   FACTURE_STATUS_COLOR,
   formatFactureAmountTtc,
@@ -503,6 +506,8 @@ export function FactureFiche({ factureId }: FactureFicheProps) {
   const menuBtnRef = useRef<HTMLButtonElement>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [docEditorOpen, setDocEditorOpen] = useState(false);
+  const [detailTick, setDetailTick] = useState(0);
 
   const facture = getFactureDetail(factureId);
 
@@ -518,7 +523,7 @@ export function FactureFiche({ factureId }: FactureFicheProps) {
     update();
     el.addEventListener("scroll", update, { passive: true });
     return () => el.removeEventListener("scroll", update);
-  }, [factureId]);
+  }, [factureId, detailTick]);
 
   if (!facture) {
     return (
@@ -563,7 +568,7 @@ export function FactureFiche({ factureId }: FactureFicheProps) {
           {
             label: "Dupliquer",
             icon: <Copy size={20} strokeWidth={2} />,
-            onSelect: () => logAction("Dupliquer", facture),
+            onSelect: () => setDocEditorOpen(true),
           },
         ]}
         onDangerSelect={() => logAction("Supprimer", facture)}
@@ -739,6 +744,29 @@ export function FactureFiche({ factureId }: FactureFicheProps) {
       </div>
 
       <FixedPrimaryAction facture={facture} />
+
+      {createPortal(
+        <ModalSheet
+          open={docEditorOpen}
+          onClose={() => setDocEditorOpen(false)}
+          title=""
+          headerBackground="#F2F2F7"
+        >
+          {docEditorOpen ? (
+            <NouveauDoc
+              type="facture"
+              mode="duplicate"
+              sourceId={factureId}
+              onClose={() => setDocEditorOpen(false)}
+              onCreated={() => {
+                setDocEditorOpen(false);
+                setDetailTick((t) => t + 1);
+              }}
+            />
+          ) : null}
+        </ModalSheet>,
+        document.body,
+      )}
     </div>
   );
 }

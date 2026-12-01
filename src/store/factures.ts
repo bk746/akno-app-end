@@ -1,3 +1,8 @@
+import {
+  allocateNextDocumentNumber,
+  seedNumerotationFromExisting,
+} from "../lib/numerotation";
+
 export type FactureStatus = "en_retard" | "a_encaisser" | "payee";
 
 export type FactureType = "acompte" | "situation" | "solde";
@@ -167,7 +172,10 @@ const FACTURE_EXTRA: Record<
   Omit<
     FactureDetail,
     keyof Facture | "totalHt" | "tva" | "lines" | "amountTtc"
-  > & { lines: readonly FactureLine[] }
+  > & {
+    lines: readonly FactureLine[];
+    draftForm?: FactureDraftFormData;
+  }
 > = {
   "f-037": {
     statusHeader: "À encaisser",
@@ -424,12 +432,76 @@ export type FactureDraftMentions = {
   clientNote: string;
 };
 
+export type FactureEditorLineStored = {
+  id: string;
+  sectionId: string;
+  articleId: string | null;
+  designation: string;
+  quantity: number;
+  unitPriceHt: number;
+  tvaRate: number;
+  unite: string;
+};
+
+export type FacturePaymentFormStored = {
+  delayId: "reception" | "15" | "30" | "45fm" | "60";
+  means: {
+    virement: boolean;
+    cheque: boolean;
+    especes: boolean;
+    carte: boolean;
+  };
+  earlyDiscount: boolean;
+};
+
+export type FacturePenaltiesFormStored = {
+  latePenalties: boolean;
+  indemnity40: boolean;
+};
+
+export type FactureDocPhotoStored = {
+  id: string;
+  dataUrl: string;
+  caption: string;
+  w: number;
+  h: number;
+};
+
+export type FactureEditorSnapshot = {
+  editorLines: FactureEditorLineStored[];
+  paymentForm?: FacturePaymentFormStored;
+  penaltiesForm?: FacturePenaltiesFormStored;
+  docPhotos?: FactureDocPhotoStored[];
+  clientNote?: string;
+};
+
+export type FactureNouveauDocSeed = {
+  clientName: string;
+  chantierName: string | null;
+  subject: string;
+  docKind: FactureDocKind;
+  dueAtIso: string;
+  sections: FactureLineSectionInput[];
+  editorLines: FactureEditorLineStored[];
+  remise: { mode: FactureRemiseMode; value: number };
+  paymentForm?: FacturePaymentFormStored;
+  penaltiesForm?: FacturePenaltiesFormStored;
+  clientNote: string;
+  docPhotos: FactureDocPhotoStored[];
+};
+
 export type FactureDraftFormData = {
   subject: string;
   sections: FactureLineSectionInput[];
   remise: { mode: FactureRemiseMode; value: number };
   totals: FactureDraftTotalsInput;
   mentions: FactureDraftMentions;
+  docKind?: FactureDocKind;
+  dueAt?: string;
+  editorLines?: FactureEditorLineStored[];
+  paymentForm?: FacturePaymentFormStored;
+  penaltiesForm?: FacturePenaltiesFormStored;
+  docPhotos?: FactureDocPhotoStored[];
 };
 
 export type AddFactureDraftInput = {
@@ -443,6 +515,7 @@ export type AddFactureDraftInput = {
   remise?: { mode: FactureRemiseMode; value: number };
   totals?: FactureDraftTotalsInput;
   mentions?: FactureDraftMentions;
+  editorSnapshot?: FactureEditorSnapshot;
 };
 
 function factureTypeFromKind(kind: FactureDocKind): {
@@ -499,11 +572,104 @@ function formatDueFromIso(iso: string): string {
   return formatFactureDateLong(d);
 }
 
+function buildFactureDraftForm(
+  input: AddFactureDraftInput,
+  subject: string,
+): FactureDraftFormData | undefined {
+  if (!input.totals) return undefined;
+  const emptyMentions: FactureDraftMentions = {
+    paymentConditions: "",
+    latePenalties: "",
+    clientNote: "",
+  };
+  return {
+    subject,
+    sections: input.sections ?? [],
+    remise: input.remise ?? { mode: "percent", value: 0 },
+    totals: input.totals,
+    mentions: input.mentions ?? emptyMentions,
+    docKind: input.docKind,
+    dueAt: input.dueAt,
+    editorLines: input.editorSnapshot?.editorLines,
+    paymentForm: input.editorSnapshot?.paymentForm,
+    penaltiesForm: input.editorSnapshot?.penaltiesForm,
+    docPhotos: input.editorSnapshot?.docPhotos,
+  };
+}
+
+export function getFactureNouveauDocSeed(
+  id: string,
+): FactureNouveauDocSeed | undefined {
+  const detail = getFactureDetail(id);
+  const extra = FACTURE_EXTRA[id] ?? USER_FACTURE_EXTRA[id];
+  if (!detail || !extra) return undefined;
+  const form = extra.draftForm;
+  const sections =
+    form?.sections && form.sections.length > 0
+      ? [...form.sections]
+      : [{ id: "sec-default", title: "" as const }];
+  const defaultSectionId = sections[0]?.id ?? "sec-default";
+  let editorLines = form?.editorLines;
+  if (!editorLines?.length) {
+    editorLines = detail.lines.map((l, index) => ({
+      id: `line-seed-${id}-${index}`,
+      sectionId: defaultSectionId,
+      articleId: null,
+      designation: l.designation,
+      quantity: l.quantity,
+      unitPriceHt: l.unitPriceHt,
+      tvaRate:
+        detail.totalHt > 0.004
+          ? Math.round((detail.tva / detail.totalHt) * 1000) / 10
+          : 20,
+      unite: "u",
+    }));
+  }
+
+  let docKind: FactureDocKind = form?.docKind ?? detail.factureType;
+  if (detail.typeLabel === "Facture simple") docKind = "simple";
+
+  let dueAtIso = form?.dueAt ?? "";
+  if (!dueAtIso && detail.dueAt) {
+    const m = detail.dueAt.match(/(\d{1,2})\s+(\w+)\.?\s+(\d{4})/);
+    dueAtIso = m ? new Date(`${m[3]}-${m[2]}-${m[1]}T12:00:00`).toISOString().slice(0, 10) : defaultDueIsoFallback();
+  }
+  if (!dueAtIso) dueAtIso = defaultDueIsoFallback();
+
+  return {
+    clientName: detail.clientName,
+    chantierName: detail.chantierName,
+    subject:
+      form?.subject ??
+      detail.lines[0]?.designation ??
+      detail.typeLabel ??
+      "Facture",
+    docKind,
+    dueAtIso,
+    sections,
+    editorLines,
+    remise: form?.remise ?? { mode: "percent", value: 0 },
+    paymentForm: form?.paymentForm,
+    penaltiesForm: form?.penaltiesForm,
+    clientNote:
+      typeof form?.mentions?.clientNote === "string"
+        ? form.mentions.clientNote
+        : "",
+    docPhotos: Array.isArray(form?.docPhotos) ? [...form.docPhotos] : [],
+  };
+}
+
+function defaultDueIsoFallback(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 30);
+  return d.toISOString().slice(0, 10);
+}
+
 export function addFactureDraft(input: AddFactureDraftInput): string {
   const now = new Date();
   userFactureSeq += 1;
   const id = `f-user-${userFactureSeq}`;
-  const number = `F-2026-${String(userFactureSeq).padStart(3, "0")}`;
+  const number = allocateNextDocumentNumber("facture", now.getFullYear());
   const { factureType, typeLabel } = factureTypeFromKind(input.docKind);
   const amountTtc = input.totals?.totalTtc ?? factureAmountTtc(input.lines);
   const subject =
@@ -511,20 +677,7 @@ export function addFactureDraft(input: AddFactureDraftInput): string {
     input.lines[0]?.designation.trim() ||
     "Nouvelle facture";
 
-  const emptyMentions: FactureDraftMentions = {
-    paymentConditions: "",
-    latePenalties: "",
-    clientNote: "",
-  };
-  const draftForm: FactureDraftFormData | undefined = input.totals
-    ? {
-        subject,
-        sections: input.sections ?? [],
-        remise: input.remise ?? { mode: "percent", value: 0 },
-        totals: input.totals,
-        mentions: input.mentions ?? emptyMentions,
-      }
-    : undefined;
+  const draftForm = buildFactureDraftForm(input, subject);
   const storeLines: FactureLine[] = input.lines.map((l) => ({
     designation: l.designation,
     quantity: l.quantity,
@@ -564,3 +717,9 @@ export function addFactureDraft(input: AddFactureDraftInput): string {
 export function getUserFactures(): readonly Facture[] {
   return USER_FACTURES;
 }
+
+export function listFactureNumbers(): string[] {
+  return [...DEMO_FACTURES, ...USER_FACTURES].map((f) => f.number);
+}
+
+seedNumerotationFromExisting([...DEMO_FACTURES].map((f) => f.number));
