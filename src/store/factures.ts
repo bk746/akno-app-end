@@ -386,7 +386,10 @@ const USER_FACTURE_EXTRA: Record<
   Omit<
     FactureDetail,
     keyof Facture | "totalHt" | "tva" | "lines" | "amountTtc"
-  > & { lines: readonly FactureLine[] }
+  > & {
+    lines: readonly FactureLine[];
+    draftForm?: FactureDraftFormData;
+  }
 > = {};
 
 let userFactureSeq = 100;
@@ -398,14 +401,40 @@ export type FactureDraftLineInput = {
   quantity: number;
   unitPriceHt: number;
   tvaRate: number;
+  sectionId?: string;
+};
+
+export type FactureRemiseMode = "percent" | "euro";
+
+export type FactureLineSectionInput = {
+  id: string;
+  title: string;
+};
+
+export type FactureDraftTotalsInput = {
+  totalHtBrut: number;
+  totalHtNet: number;
+  tvaByRate: Partial<Record<"20" | "10" | "5.5", number>>;
+  totalTtc: number;
+};
+
+export type FactureDraftFormData = {
+  subject: string;
+  sections: FactureLineSectionInput[];
+  remise: { mode: FactureRemiseMode; value: number };
+  totals: FactureDraftTotalsInput;
 };
 
 export type AddFactureDraftInput = {
   clientName: string;
   chantierName?: string | null;
+  subject?: string;
   docKind: FactureDocKind;
   dueAt: string;
   lines: FactureDraftLineInput[];
+  sections?: FactureLineSectionInput[];
+  remise?: { mode: FactureRemiseMode; value: number };
+  totals?: FactureDraftTotalsInput;
 };
 
 function factureTypeFromKind(kind: FactureDocKind): {
@@ -468,7 +497,20 @@ export function addFactureDraft(input: AddFactureDraftInput): string {
   const id = `f-user-${userFactureSeq}`;
   const number = `F-2026-${String(userFactureSeq).padStart(3, "0")}`;
   const { factureType, typeLabel } = factureTypeFromKind(input.docKind);
-  const amountTtc = factureAmountTtc(input.lines);
+  const amountTtc = input.totals?.totalTtc ?? factureAmountTtc(input.lines);
+  const subject =
+    input.subject?.trim() ||
+    input.lines[0]?.designation.trim() ||
+    "Nouvelle facture";
+
+  const draftForm: FactureDraftFormData | undefined = input.totals
+    ? {
+        subject,
+        sections: input.sections ?? [],
+        remise: input.remise ?? { mode: "percent", value: 0 },
+        totals: input.totals,
+      }
+    : undefined;
   const storeLines: FactureLine[] = input.lines.map((l) => ({
     designation: l.designation,
     quantity: l.quantity,
@@ -499,6 +541,7 @@ export function addFactureDraft(input: AddFactureDraftInput): string {
     remainingToPay: amountTtc,
     lines: storeLines,
     history: [],
+    ...(draftForm ? { draftForm } : {}),
   };
 
   return id;

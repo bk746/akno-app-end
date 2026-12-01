@@ -399,7 +399,10 @@ const USER_DEVIS_EXTRA: Record<
   Omit<
     DevisDetail,
     keyof Devis | "totalHt" | "tva" | "lines" | "amountTtc"
-  > & { lines: readonly DevisLine[] }
+  > & {
+    lines: readonly DevisLine[];
+    draftForm?: DevisDraftFormData;
+  }
 > = {};
 
 let userDevisSeq = 100;
@@ -433,12 +436,44 @@ export type DevisDraftLineInput = {
   quantity: number;
   unitPriceHt: number;
   tvaRate: number;
+  sectionId?: string;
+};
+
+export type DevisRemiseMode = "percent" | "euro";
+
+export type DevisLineSectionInput = {
+  id: string;
+  title: string;
+};
+
+export type DevisDraftTotalsInput = {
+  totalHtBrut: number;
+  totalHtNet: number;
+  tvaByRate: Partial<Record<"20" | "10" | "5.5", number>>;
+  totalTtc: number;
+  acompteAmount: number;
+  netAPayer: number;
+};
+
+export type DevisDraftFormData = {
+  subject: string;
+  validityDays: number;
+  sections: DevisLineSectionInput[];
+  remise: { mode: DevisRemiseMode; value: number };
+  acomptePercent: number;
+  totals: DevisDraftTotalsInput;
 };
 
 export type AddDevisDraftInput = {
   clientName: string;
   chantierName?: string | null;
+  subject?: string;
+  validityDays?: number;
   lines: DevisDraftLineInput[];
+  sections?: DevisLineSectionInput[];
+  remise?: { mode: DevisRemiseMode; value: number };
+  acomptePercent?: number;
+  totals?: DevisDraftTotalsInput;
 };
 
 function amountTtcFromDraftLines(lines: DevisDraftLineInput[]): number {
@@ -455,8 +490,11 @@ export function addDevisDraft(input: AddDevisDraftInput): string {
   const id = `d-user-${userDevisSeq}`;
   const number = `D-2026-${String(userDevisSeq).padStart(3, "0")}`;
   const subject =
-    input.lines[0]?.designation.trim() || "Nouveau devis";
-  const amountTtc = amountTtcFromDraftLines(input.lines);
+    input.subject?.trim() ||
+    input.lines[0]?.designation.trim() ||
+    "Nouveau devis";
+  const amountTtc =
+    input.totals?.totalTtc ?? amountTtcFromDraftLines(input.lines);
   const storeLines: DevisLine[] = input.lines.map((l) => ({
     designation: l.designation,
     quantity: l.quantity,
@@ -464,7 +502,18 @@ export function addDevisDraft(input: AddDevisDraftInput): string {
   }));
 
   const validUntil = new Date(now);
-  validUntil.setDate(validUntil.getDate() + 30);
+  validUntil.setDate(validUntil.getDate() + (input.validityDays ?? 30));
+
+  const draftForm: DevisDraftFormData | undefined = input.totals
+    ? {
+        subject,
+        validityDays: input.validityDays ?? 30,
+        sections: input.sections ?? [],
+        remise: input.remise ?? { mode: "percent", value: 0 },
+        acomptePercent: input.acomptePercent ?? 0,
+        totals: input.totals,
+      }
+    : undefined;
 
   USER_DEVIS.push({
     id,
@@ -484,6 +533,7 @@ export function addDevisDraft(input: AddDevisDraftInput): string {
     chantierName: input.chantierName ?? null,
     lines: storeLines,
     history: [],
+    ...(draftForm ? { draftForm } : {}),
   };
 
   return id;

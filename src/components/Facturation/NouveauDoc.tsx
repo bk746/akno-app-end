@@ -1,17 +1,28 @@
-import { useMemo, useState, type MouseEvent } from "react";
-import { ChevronRight, Search } from "lucide-react";
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { ChevronRight, Search, Trash2 } from "lucide-react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { ContactsList } from "../ContactsList/ContactsList";
 import {
   addDevisDraft,
-  formatDevisAmountTtc,
   type DevisDraftLineInput,
+  type DevisDraftTotalsInput,
+  type DevisLineSectionInput,
+  type DevisRemiseMode,
 } from "../../store/devis";
 import {
   addFactureDraft,
-  formatFactureAmountTtc,
   type FactureDocKind,
   type FactureDraftLineInput,
+  type FactureDraftTotalsInput,
+  type FactureLineSectionInput,
+  type FactureRemiseMode,
 } from "../../store/factures";
 import { DEMO_CHANTIERS, type Chantier } from "../../store/chantiers";
 import {
@@ -22,9 +33,11 @@ import {
   UNIT_LABEL,
   type ArticlePrix,
   type ArticleTva,
+  type ArticleUnite,
 } from "../../store/prix";
 
 const CHANTIER_STORAGE = "akno-chantiers";
+const DEFAULT_SECTION_ID = "sec-default";
 
 const FACTURE_KIND_OPTIONS: { id: FactureDocKind; label: string }[] = [
   { id: "acompte", label: "Acompte" },
@@ -33,17 +46,27 @@ const FACTURE_KIND_OPTIONS: { id: FactureDocKind; label: string }[] = [
   { id: "simple", label: "Facture simple" },
 ];
 
+const VALIDITY_OPTIONS = [15, 30, 60, 90] as const;
+const ACOMPTE_OPTIONS = [0, 30, 40, 50] as const;
+const TVA_OPTIONS: ArticleTva[] = [20, 10, 5.5];
+const UNIT_OPTIONS = Object.keys(UNIT_LABEL) as ArticleUnite[];
+
 type DocType = "devis" | "facture";
+
+type LineSection = { id: string; title: string };
 
 type LocalLine = {
   id: string;
-  articleId: string;
+  sectionId: string;
+  articleId: string | null;
   designation: string;
   quantity: number;
   unitPriceHt: number;
   tva: ArticleTva;
-  unite: ArticlePrix["unite"];
+  unite: ArticleUnite;
 };
+
+type RemiseState = { mode: "percent" | "euro"; value: number };
 
 export type NouveauDocProps = {
   type: DocType;
@@ -51,13 +74,17 @@ export type NouveauDocProps = {
   onCreated?: (id: string) => void;
 };
 
-function lineTotalTtc(line: LocalLine): number {
-  const ht = line.quantity * line.unitPriceHt;
-  return ht * (1 + line.tva / 100);
+function formatMontantFr(amount: number): string {
+  return new Intl.NumberFormat("fr-FR", {
+    style: "currency",
+    currency: "EUR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount);
 }
 
-function formatQty(q: number): string {
-  return new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(q);
+function lineHt(line: LocalLine): number {
+  return line.quantity * line.unitPriceHt;
 }
 
 function defaultDueIso(): string {
@@ -79,8 +106,75 @@ function readChantiersForPicker(): Chantier[] {
   return [...DEMO_CHANTIERS];
 }
 
+function newSectionId(): string {
+  return `sec-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function newLineId(): string {
+  return `line-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function computeTotals(
+  lines: LocalLine[],
+  remise: RemiseState,
+  acomptePercent: number,
+  includeAcompte: boolean,
+): {
+  totalHtBrut: number;
+  remiseAmount: number;
+  totalHtNet: number;
+  tvaByRate: Partial<Record<"20" | "10" | "5.5", number>>;
+  totalTva: number;
+  totalTtc: number;
+  acompteAmount: number;
+  netAPayer: number;
+} {
+  const totalHtBrut = lines.reduce((acc, l) => acc + lineHt(l), 0);
+  let remiseAmount = 0;
+  if (remise.mode === "percent") {
+    remiseAmount = (totalHtBrut * remise.value) / 100;
+  } else {
+    remiseAmount = remise.value;
+  }
+  remiseAmount = Math.min(Math.max(0, remiseAmount), totalHtBrut);
+  const totalHtNet = totalHtBrut - remiseAmount;
+
+  const tvaByRate: Partial<Record<"20" | "10" | "5.5", number>> = {};
+  let totalTva = 0;
+
+  for (const line of lines) {
+    const ht = lineHt(line);
+    const share = totalHtBrut > 0 ? ht / totalHtBrut : 0;
+    const htNet = ht - remiseAmount * share;
+    const tva = htNet * (line.tva / 100);
+    const key = String(line.tva) as "20" | "10" | "5.5";
+    tvaByRate[key] = (tvaByRate[key] ?? 0) + tva;
+    totalTva += tva;
+  }
+
+  const totalTtc = totalHtNet + totalTva;
+  const acompteAmount = includeAcompte
+    ? (totalTtc * acomptePercent) / 100
+    : 0;
+  const netAPayer = includeAcompte ? totalTtc - acompteAmount : totalTtc;
+
+  return {
+    totalHtBrut,
+    remiseAmount,
+    totalHtNet,
+    tvaByRate,
+    totalTva,
+    totalTtc,
+    acompteAmount,
+    netAPayer,
+  };
+}
+
+function tvaLabel(rate: "20" | "10" | "5.5"): string {
+  return rate === "5.5" ? "5,5 %" : `${rate} %`;
+}
+
 const STYLES = `
-/* Feuille principale uniquement (pas les ModalSheet imbriquées contact / prix). */
 .modal-sheet:has(> .modal-sheet-content > .nouveau-doc) .modal-sheet-close {
   display: none !important;
   pointer-events: none;
@@ -120,7 +214,6 @@ const STYLES = `
   line-height: 1;
   cursor: pointer;
   pointer-events: auto;
-  -webkit-tap-highlight-color: transparent;
 }
 
 .nouveau-doc__nav-btn--cancel {
@@ -152,6 +245,11 @@ const STYLES = `
   cursor: default;
 }
 
+.nouveau-doc__nav-btn--create:not(:disabled) {
+  font-weight: 700;
+  color: #007aff;
+}
+
 .nouveau-doc__scroll {
   flex: 1;
   min-height: 0;
@@ -165,7 +263,6 @@ const STYLES = `
 .nouveau-doc__section-label {
   margin: 0 0 8px 12px;
   font-size: 13px;
-  font-weight: 400;
   text-transform: uppercase;
   letter-spacing: 0.02em;
   color: #6c6c70;
@@ -176,6 +273,23 @@ const STYLES = `
   border-radius: 12px;
   background: #fff;
   overflow: hidden;
+}
+
+.nouveau-doc__field {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 12px 16px;
+  border: none;
+  background: #fff;
+  font: inherit;
+  font-size: 17px;
+  color: #000;
+  box-sizing: border-box;
+}
+
+.nouveau-doc__field::placeholder {
+  color: rgba(60, 60, 67, 0.35);
 }
 
 .nouveau-doc__row {
@@ -193,10 +307,6 @@ const STYLES = `
   color: #000;
   cursor: pointer;
   box-sizing: border-box;
-}
-
-.nouveau-doc__row:active {
-  background: rgba(60, 60, 67, 0.08);
 }
 
 .nouveau-doc__row-label {
@@ -231,7 +341,7 @@ const STYLES = `
   background: rgba(60, 60, 67, 0.18);
 }
 
-.nouveau-doc__add-line {
+.nouveau-doc__link {
   display: block;
   width: 100%;
   margin: 0;
@@ -240,9 +350,56 @@ const STYLES = `
   background: #fff;
   text-align: left;
   font-size: 17px;
-  font-weight: 400;
   color: #007aff;
   cursor: pointer;
+}
+
+.nouveau-doc__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #6c6c70;
+  background: rgba(242, 242, 247, 0.65);
+}
+
+.nouveau-doc__section-sub {
+  padding: 8px 16px 10px;
+  font-size: 15px;
+  color: rgba(60, 60, 67, 0.6);
+  text-align: right;
+  background: rgba(242, 242, 247, 0.4);
+}
+
+.nouveau-doc__swipe {
+  position: relative;
+  overflow: hidden;
+}
+
+.nouveau-doc__swipe-actions {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: flex;
+  width: 88px;
+}
+
+.nouveau-doc__swipe-delete {
+  flex: 1;
+  border: none;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nouveau-doc__swipe-content {
+  position: relative;
+  background: #fff;
+  transition: transform 0.2s ease;
+  will-change: transform;
 }
 
 .nouveau-doc__line {
@@ -250,6 +407,7 @@ const STYLES = `
   align-items: flex-start;
   gap: 12px;
   padding: 12px 16px;
+  cursor: pointer;
 }
 
 .nouveau-doc__line-main {
@@ -277,18 +435,6 @@ const STYLES = `
   font-variant-numeric: tabular-nums;
 }
 
-.nouveau-doc__qty {
-  width: 52px;
-  margin: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  font: inherit;
-  font-size: 15px;
-  text-align: center;
-  color: #007aff;
-}
-
 .nouveau-doc__totals {
   padding: 12px 16px;
 }
@@ -301,7 +447,7 @@ const STYLES = `
   font-size: 17px;
 }
 
-.nouveau-doc__total-row--ttc {
+.nouveau-doc__total-row--emph {
   font-weight: 600;
 }
 
@@ -369,7 +515,7 @@ const STYLES = `
 .nouveau-doc-prix__row {
   display: block;
   width: 100%;
-  margin-bottom: 0;
+  margin-bottom: 8px;
   padding: 12px 16px;
   border: none;
   border-radius: 12px;
@@ -385,7 +531,103 @@ const STYLES = `
   font-size: 15px;
   color: rgba(60, 60, 67, 0.6);
 }
+
+.nouveau-doc-form__label {
+  display: block;
+  margin: 12px 16px 6px;
+  font-size: 13px;
+  color: #6c6c70;
+  text-transform: uppercase;
+}
+
+.nouveau-doc-form__input {
+  display: block;
+  width: calc(100% - 32px);
+  margin: 0 16px 12px;
+  padding: 12px 14px;
+  border: none;
+  border-radius: 12px;
+  background: #fff;
+  font-size: 17px;
+}
 `;
+
+function SwipeableLine({
+  line,
+  onEdit,
+  onDelete,
+}: {
+  line: LocalLine;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const [offset, setOffset] = useState(0);
+  const startX = useRef(0);
+  const dragging = useRef(false);
+  const maxReveal = 88;
+
+  const onPointerDown = (e: ReactPointerEvent) => {
+    if ((e.target as HTMLElement).closest("input")) return;
+    dragging.current = true;
+    startX.current = e.clientX - offset;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const onPointerMove = (e: ReactPointerEvent) => {
+    if (!dragging.current) return;
+    const next = Math.min(0, Math.max(-maxReveal, e.clientX - startX.current));
+    setOffset(next);
+  };
+
+  const endDrag = () => {
+    dragging.current = false;
+    setOffset((o) => (o < -maxReveal / 2 ? -maxReveal : 0));
+  };
+
+  return (
+    <div className="nouveau-doc__swipe">
+      <div className="nouveau-doc__swipe-actions" aria-hidden={offset === 0}>
+        <button
+          type="button"
+          className="nouveau-doc__swipe-delete"
+          onClick={() => {
+            setOffset(0);
+            onDelete();
+          }}
+        >
+          <Trash2 size={20} strokeWidth={2} aria-hidden />
+        </button>
+      </div>
+      <div
+        className="nouveau-doc__swipe-content"
+        style={{ transform: `translateX(${offset}px)` }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onClick={() => {
+          if (offset === 0) onEdit();
+        }}
+      >
+        <div className="nouveau-doc__line">
+          <div className="nouveau-doc__line-main">
+            <span className="nouveau-doc__line-name">{line.designation}</span>
+            <span className="nouveau-doc__line-meta">
+              {new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(
+                line.quantity,
+              )}{" "}
+              × {formatPrixHt(line.unitPriceHt)}/{UNIT_LABEL[line.unite]} · TVA{" "}
+              {line.tva} %
+            </span>
+          </div>
+          <span className="nouveau-doc__line-total">
+            {formatMontantFr(lineHt(line))}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function PrixPicker({
   onPick,
@@ -426,8 +668,6 @@ function PrixPicker({
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Rechercher dans la bibliothèque"
           autoComplete="off"
-          autoCorrect="off"
-          spellCheck={false}
         />
       </div>
       <div className="nouveau-doc-prix__scroll">
@@ -436,36 +676,829 @@ function PrixPicker({
             <h3 className="nouveau-doc-prix__group-title">
               {CATEGORIE_LABEL[cat as keyof typeof CATEGORIE_LABEL]}
             </h3>
-          {items.map((article) => (
-            <button
-              key={article.id}
-              type="button"
-              className="nouveau-doc-prix__row"
-              onClick={() => {
-                onPick(article);
-                onClose();
-              }}
-            >
-              <span>{article.nom}</span>
-              <span className="nouveau-doc-prix__sub">
-                {formatPrixHt(article.prixVenteHt)}/{UNIT_LABEL[article.unite]} ·
-                TVA {article.tva} %
-              </span>
-            </button>
-          ))}
-        </section>
-      ))}
+            {items.map((article) => (
+              <button
+                key={article.id}
+                type="button"
+                className="nouveau-doc-prix__row"
+                onClick={() => {
+                  onPick(article);
+                  onClose();
+                }}
+              >
+                <span>{article.nom}</span>
+                <span className="nouveau-doc-prix__sub">
+                  {formatPrixHt(article.prixVenteHt)}/{UNIT_LABEL[article.unite]} ·
+                  TVA {article.tva} %
+                </span>
+              </button>
+            ))}
+          </section>
+        ))}
       </div>
     </div>
   );
 }
 
-function ChantierPicker({
+function LineEditor({
+  initial,
+  onSave,
+}: {
+  initial: LocalLine;
+  onSave: (line: LocalLine) => void;
+}) {
+  const [designation, setDesignation] = useState(initial.designation);
+  const [quantity, setQuantity] = useState(String(initial.quantity));
+  const [unitPriceHt, setUnitPriceHt] = useState(String(initial.unitPriceHt));
+  const [unite, setUnite] = useState<ArticleUnite>(initial.unite);
+  const [tva, setTva] = useState<ArticleTva>(initial.tva);
+  const [uniteOpen, setUniteOpen] = useState(false);
+  const [tvaOpen, setTvaOpen] = useState(false);
+
+  const handleSave = () => {
+    const q = Number.parseFloat(quantity.replace(",", "."));
+    const p = Number.parseFloat(unitPriceHt.replace(",", "."));
+    if (!designation.trim() || !Number.isFinite(q) || q <= 0 || !Number.isFinite(p)) {
+      return;
+    }
+    onSave({
+      ...initial,
+      designation: designation.trim(),
+      quantity: q,
+      unitPriceHt: p,
+      unite,
+      tva,
+    });
+  };
+
+  return (
+    <div className="nouveau-doc-prix">
+      <div className="nouveau-doc-prix__scroll">
+        <label className="nouveau-doc-form__label" htmlFor="line-name">
+          Désignation
+        </label>
+        <input
+          id="line-name"
+          className="nouveau-doc-form__input"
+          value={designation}
+          onChange={(e) => setDesignation(e.target.value)}
+        />
+        <label className="nouveau-doc-form__label" htmlFor="line-qty">
+          Quantité
+        </label>
+        <input
+          id="line-qty"
+          className="nouveau-doc-form__input"
+          inputMode="decimal"
+          value={quantity}
+          onChange={(e) => setQuantity(e.target.value)}
+        />
+        <button
+          type="button"
+          className="nouveau-doc__row"
+          style={{ borderRadius: 12, margin: "0 16px 8px" }}
+          onClick={() => setUniteOpen(true)}
+        >
+          <span className="nouveau-doc__row-label">Unité</span>
+          <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
+            {UNIT_LABEL[unite]}
+          </span>
+          <ChevronRight size={20} className="nouveau-doc__row-chevron" />
+        </button>
+        <label className="nouveau-doc-form__label" htmlFor="line-prix">
+          Prix HT
+        </label>
+        <input
+          id="line-prix"
+          className="nouveau-doc-form__input"
+          inputMode="decimal"
+          value={unitPriceHt}
+          onChange={(e) => setUnitPriceHt(e.target.value)}
+        />
+        <button
+          type="button"
+          className="nouveau-doc__row"
+          style={{ borderRadius: 12, margin: "0 16px 8px" }}
+          onClick={() => setTvaOpen(true)}
+        >
+          <span className="nouveau-doc__row-label">TVA</span>
+          <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
+            {tva} %
+          </span>
+          <ChevronRight size={20} className="nouveau-doc__row-chevron" />
+        </button>
+        <button
+          type="button"
+          className="nouveau-doc__link"
+          style={{ marginTop: 16, borderRadius: 12 }}
+          onClick={handleSave}
+        >
+          Enregistrer la ligne
+        </button>
+      </div>
+
+      <ModalSheet
+        open={uniteOpen}
+        onClose={() => setUniteOpen(false)}
+        title="Unité"
+        headerBackground="#F2F2F7"
+      >
+        {uniteOpen ? (
+          <OptionList
+            options={UNIT_OPTIONS.map((u) => ({
+              id: u,
+              label: UNIT_LABEL[u],
+            }))}
+            value={unite}
+            onPick={(id) => {
+              setUnite(id as ArticleUnite);
+              setUniteOpen(false);
+            }}
+          />
+        ) : null}
+      </ModalSheet>
+
+      <ModalSheet
+        open={tvaOpen}
+        onClose={() => setTvaOpen(false)}
+        title="TVA"
+        headerBackground="#F2F2F7"
+      >
+        {tvaOpen ? (
+          <OptionList
+            options={TVA_OPTIONS.map((r) => ({ id: String(r), label: `${r} %` }))}
+            value={String(tva)}
+            onPick={(id) => {
+              setTva(Number(id) as ArticleTva);
+              setTvaOpen(false);
+            }}
+          />
+        ) : null}
+      </ModalSheet>
+    </div>
+  );
+}
+
+function OptionList<T extends string>({
+  options,
+  value,
   onPick,
 }: {
-  onPick: (label: string) => void;
-  onClose: () => void;
+  options: { id: T; label: string }[];
+  value: T;
+  onPick: (id: T) => void;
 }) {
+  return (
+    <div className="nouveau-doc-prix">
+      <div className="nouveau-doc-prix__scroll">
+        {options.map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            className="nouveau-doc__row"
+            style={{ borderRadius: 12, marginBottom: 8 }}
+            onClick={() => onPick(opt.id)}
+          >
+            <span className="nouveau-doc__row-label">{opt.label}</span>
+            {value === opt.id ? (
+              <span className="nouveau-doc__check">✓</span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function RemiseEditor({
+  remise,
+  onChange,
+}: {
+  remise: RemiseState;
+  onChange: (next: RemiseState) => void;
+}) {
+  const [mode, setMode] = useState(remise.mode);
+  const [value, setValue] = useState(String(remise.value));
+
+  return (
+    <div className="nouveau-doc-prix">
+      <div className="nouveau-doc-prix__scroll">
+        <button
+          type="button"
+          className="nouveau-doc__row"
+          style={{ borderRadius: 12, marginBottom: 8 }}
+          onClick={() => setMode("percent")}
+        >
+          <span className="nouveau-doc__row-label">Pourcentage (%)</span>
+          {mode === "percent" ? <span className="nouveau-doc__check">✓</span> : null}
+        </button>
+        <button
+          type="button"
+          className="nouveau-doc__row"
+          style={{ borderRadius: 12, marginBottom: 8 }}
+          onClick={() => setMode("euro")}
+        >
+          <span className="nouveau-doc__row-label">Montant (€)</span>
+          {mode === "euro" ? <span className="nouveau-doc__check">✓</span> : null}
+        </button>
+        <label className="nouveau-doc-form__label" htmlFor="remise-val">
+          Valeur
+        </label>
+        <input
+          id="remise-val"
+          className="nouveau-doc-form__input"
+          inputMode="decimal"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
+        <button
+          type="button"
+          className="nouveau-doc__link"
+          style={{ marginTop: 8, borderRadius: 12 }}
+          onClick={() => {
+            const v = Number.parseFloat(value.replace(",", "."));
+            onChange({
+              mode,
+              value: Number.isFinite(v) ? Math.max(0, v) : 0,
+            });
+          }}
+        >
+          Appliquer
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
+  const title = type === "devis" ? "Nouveau devis" : "Nouvelle facture";
+
+  const [clientName, setClientName] = useState<string | null>(null);
+  const [chantierName, setChantierName] = useState<string | null>(null);
+  const [subject, setSubject] = useState("");
+  const [validityDays, setValidityDays] = useState(30);
+  const [factureKind, setFactureKind] = useState<FactureDocKind>("acompte");
+  const [dueIso, setDueIso] = useState(defaultDueIso);
+
+  const [sections, setSections] = useState<LineSection[]>([
+    { id: DEFAULT_SECTION_ID, title: "" },
+  ]);
+  const [activeSectionId, setActiveSectionId] = useState(DEFAULT_SECTION_ID);
+  const [lines, setLines] = useState<LocalLine[]>([]);
+  const [remise, setRemise] = useState<RemiseState>({ mode: "percent", value: 0 });
+  const [acomptePercent, setAcomptePercent] = useState(0);
+
+  const [contactsOpen, setContactsOpen] = useState(false);
+  const [prixOpen, setPrixOpen] = useState(false);
+  const [sectionPickOpen, setSectionPickOpen] = useState(false);
+  const [chantierOpen, setChantierOpen] = useState(false);
+  const [typeOpen, setTypeOpen] = useState(false);
+  const [validityOpen, setValidityOpen] = useState(false);
+  const [remiseOpen, setRemiseOpen] = useState(false);
+  const [acompteOpen, setAcompteOpen] = useState(false);
+  const [sectionTitleOpen, setSectionTitleOpen] = useState(false);
+  const [newSectionTitle, setNewSectionTitle] = useState("");
+  const [editingLine, setEditingLine] = useState<LocalLine | null>(null);
+
+  const totals = useMemo(
+    () =>
+      computeTotals(lines, remise, acomptePercent, type === "devis"),
+    [lines, remise, acomptePercent, type],
+  );
+
+  const canCreate = clientName != null && clientName.length > 0 && lines.length > 0;
+
+  const factureTypeLabel =
+    FACTURE_KIND_OPTIONS.find((o) => o.id === factureKind)?.label ?? "Acompte";
+
+  const remiseLabel =
+    remise.value <= 0
+      ? "Aucune"
+      : remise.mode === "percent"
+        ? `${remise.value} %`
+        : formatMontantFr(remise.value);
+
+  const addLineFromArticle = useCallback(
+    (article: ArticlePrix) => {
+      setLines((prev) => [
+        ...prev,
+        {
+          id: newLineId(),
+          sectionId: activeSectionId,
+          articleId: article.id,
+          designation: article.nom,
+          quantity: 1,
+          unitPriceHt: article.prixVenteHt,
+          tva: article.tva,
+          unite: article.unite,
+        },
+      ]);
+    },
+    [activeSectionId],
+  );
+
+  const confirmNewSection = () => {
+    const t = newSectionTitle.trim();
+    if (!t) return;
+    const id = newSectionId();
+    setSections((prev) => [...prev, { id, title: t }]);
+    setActiveSectionId(id);
+    setNewSectionTitle("");
+    setSectionTitleOpen(false);
+  };
+
+  const toDraftLines = (): (DevisDraftLineInput & FactureDraftLineInput)[] =>
+    lines.map((l) => ({
+      designation: l.designation,
+      quantity: l.quantity,
+      unitPriceHt: l.unitPriceHt,
+      tvaRate: l.tva,
+      sectionId: l.sectionId,
+    }));
+
+  const toStoreSections = (): (DevisLineSectionInput & FactureLineSectionInput)[] =>
+    sections
+      .filter((s) => s.title.trim().length > 0)
+      .map((s) => ({ id: s.id, title: s.title }));
+
+  const toDevisTotalsInput = (): DevisDraftTotalsInput => ({
+    totalHtBrut: totals.totalHtBrut,
+    totalHtNet: totals.totalHtNet,
+    tvaByRate: {
+      "20": totals.tvaByRate["20"] ?? 0,
+      "10": totals.tvaByRate["10"] ?? 0,
+      "5.5": totals.tvaByRate["5.5"] ?? 0,
+    },
+    totalTtc: totals.totalTtc,
+    acompteAmount: totals.acompteAmount,
+    netAPayer: totals.netAPayer,
+  });
+
+  const toFactureTotalsInput = (): FactureDraftTotalsInput => ({
+    totalHtBrut: totals.totalHtBrut,
+    totalHtNet: totals.totalHtNet,
+    tvaByRate: {
+      "20": totals.tvaByRate["20"] ?? 0,
+      "10": totals.tvaByRate["10"] ?? 0,
+      "5.5": totals.tvaByRate["5.5"] ?? 0,
+    },
+    totalTtc: totals.totalTtc,
+  });
+
+  const handleCreate = () => {
+    if (!canCreate || !clientName) return;
+    const draftLines = toDraftLines();
+    const storeSections = toStoreSections();
+    if (type === "devis") {
+      const id = addDevisDraft({
+        clientName,
+        chantierName,
+        subject,
+        validityDays,
+        lines: draftLines,
+        sections: storeSections,
+        remise: remise as { mode: DevisRemiseMode; value: number },
+        acomptePercent,
+        totals: toDevisTotalsInput(),
+      });
+      onCreated?.(id);
+    } else {
+      const id = addFactureDraft({
+        clientName,
+        chantierName,
+        subject,
+        docKind: factureKind,
+        dueAt: dueIso,
+        lines: draftLines,
+        sections: storeSections,
+        remise: remise as { mode: FactureRemiseMode; value: number },
+        totals: toFactureTotalsInput(),
+      });
+      onCreated?.(id);
+    }
+    onClose();
+  };
+
+  const sectionBlocks = useMemo(() => {
+    const ordered = sections.filter(
+      (s) => s.id === DEFAULT_SECTION_ID || s.title.trim().length > 0,
+    );
+    const withLines = ordered.filter((s) =>
+      lines.some((l) => l.sectionId === s.id),
+    );
+    const use = withLines.length > 0 ? withLines : ordered.slice(0, 1);
+    return use.map((section) => ({
+      section,
+      lines: lines.filter((l) => l.sectionId === section.id),
+      subtotalHt: lines
+        .filter((l) => l.sectionId === section.id)
+        .reduce((acc, l) => acc + lineHt(l), 0),
+    }));
+  }, [sections, lines]);
+
+  return (
+    <>
+      <style>{STYLES}</style>
+      <div className="nouveau-doc">
+        <header className="nouveau-doc__nav" aria-label={title}>
+          <button
+            type="button"
+            className="nouveau-doc__nav-btn nouveau-doc__nav-btn--cancel"
+            onClick={onClose}
+          >
+            Annuler
+          </button>
+          <h1 className="nouveau-doc__nav-title">{title}</h1>
+          <button
+            type="button"
+            className="nouveau-doc__nav-btn nouveau-doc__nav-btn--create"
+            disabled={!canCreate}
+            onClick={handleCreate}
+          >
+            Créer
+          </button>
+        </header>
+
+        <div className="nouveau-doc__scroll">
+          <p className="nouveau-doc__section-label">Client</p>
+          <div className="nouveau-doc__card">
+            <button
+              type="button"
+              className="nouveau-doc__row"
+              onClick={() => setContactsOpen(true)}
+            >
+              <span className="nouveau-doc__row-label">Choisir un client</span>
+              {clientName ? (
+                <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
+                  {clientName}
+                </span>
+              ) : null}
+              <ChevronRight size={20} strokeWidth={2.2} className="nouveau-doc__row-chevron" />
+            </button>
+          </div>
+
+          <p className="nouveau-doc__section-label">Infos</p>
+          <div className="nouveau-doc__card">
+            <input
+              type="text"
+              className="nouveau-doc__field"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              placeholder="Ex. Rénovation salle de bain"
+              autoComplete="off"
+            />
+            {type === "devis" ? (
+              <>
+                <div className="nouveau-doc__sep" />
+                <button
+                  type="button"
+                  className="nouveau-doc__row"
+                  onClick={() => setValidityOpen(true)}
+                >
+                  <span className="nouveau-doc__row-label">Validité</span>
+                  <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
+                    {validityDays} jours
+                  </span>
+                  <ChevronRight size={20} className="nouveau-doc__row-chevron" />
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="nouveau-doc__sep" />
+                <button
+                  type="button"
+                  className="nouveau-doc__row"
+                  onClick={() => setTypeOpen(true)}
+                >
+                  <span className="nouveau-doc__row-label">Type</span>
+                  <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
+                    {factureTypeLabel}
+                  </span>
+                  <ChevronRight size={20} className="nouveau-doc__row-chevron" />
+                </button>
+                <div className="nouveau-doc__sep" />
+                <label className="nouveau-doc__row">
+                  <span className="nouveau-doc__row-label">Échéance</span>
+                  <input
+                    type="date"
+                    className="nouveau-doc__field-input"
+                    value={dueIso}
+                    onChange={(e) => setDueIso(e.target.value)}
+                  />
+                </label>
+              </>
+            )}
+          </div>
+
+          <p className="nouveau-doc__section-label">Chantier</p>
+          <div className="nouveau-doc__card">
+            <button
+              type="button"
+              className="nouveau-doc__row"
+              onClick={() => setChantierOpen(true)}
+            >
+              <span className="nouveau-doc__row-label">Lier un chantier</span>
+              <span
+                className={`nouveau-doc__row-value${chantierName ? " nouveau-doc__row-value--set" : ""}`}
+              >
+                {chantierName ?? "Optionnel"}
+              </span>
+              <ChevronRight size={20} className="nouveau-doc__row-chevron" />
+            </button>
+          </div>
+
+          <p className="nouveau-doc__section-label">Lignes</p>
+          <div className="nouveau-doc__card">
+            <button
+              type="button"
+              className="nouveau-doc__link"
+              onClick={() => setPrixOpen(true)}
+            >
+              Depuis la bibliothèque
+            </button>
+            <div className="nouveau-doc__sep" />
+            <button
+              type="button"
+              className="nouveau-doc__link"
+              onClick={() =>
+                setEditingLine({
+                  id: newLineId(),
+                  sectionId: activeSectionId,
+                  articleId: null,
+                  designation: "",
+                  quantity: 1,
+                  unitPriceHt: 0,
+                  tva: 20,
+                  unite: "u",
+                })
+              }
+            >
+              Ligne libre
+            </button>
+            <div className="nouveau-doc__sep" />
+            <button
+              type="button"
+              className="nouveau-doc__link"
+              onClick={() => setSectionTitleOpen(true)}
+            >
+              Ajouter une section
+            </button>
+            {sections.filter((s) => s.title).length > 0 ? (
+              <>
+                <div className="nouveau-doc__sep" />
+                <button
+                  type="button"
+                  className="nouveau-doc__row"
+                  onClick={() => setSectionPickOpen(true)}
+                >
+                  <span className="nouveau-doc__row-label">Section active</span>
+                  <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
+                    {sections.find((s) => s.id === activeSectionId)?.title ||
+                      "Général"}
+                  </span>
+                  <ChevronRight size={20} className="nouveau-doc__row-chevron" />
+                </button>
+              </>
+            ) : null}
+          </div>
+
+          {sectionBlocks.map(({ section, lines: secLines, subtotalHt }) => (
+            <div key={section.id} className="nouveau-doc__card">
+              {section.title ? (
+                <div className="nouveau-doc__section-head">{section.title}</div>
+              ) : null}
+              {secLines.map((line, index) => (
+                <div key={line.id}>
+                  {index > 0 ? <div className="nouveau-doc__sep" /> : null}
+                  <SwipeableLine
+                    line={line}
+                    onEdit={() => setEditingLine(line)}
+                    onDelete={() =>
+                      setLines((prev) => prev.filter((l) => l.id !== line.id))
+                    }
+                  />
+                </div>
+              ))}
+              {secLines.length > 0 ? (
+                <div className="nouveau-doc__section-sub">
+                  Sous-total HT {formatMontantFr(subtotalHt)}
+                </div>
+              ) : null}
+            </div>
+          ))}
+
+          <p className="nouveau-doc__section-label">Totaux</p>
+          <div className="nouveau-doc__card">
+            <div className="nouveau-doc__totals">
+              <button
+                type="button"
+                className="nouveau-doc__total-row"
+                style={{ width: "100%", border: "none", background: "transparent", padding: "6px 0", cursor: "pointer", textAlign: "left", font: "inherit", color: "inherit" }}
+                onClick={() => setRemiseOpen(true)}
+              >
+                <span>Remise</span>
+                <span>{remiseLabel}</span>
+              </button>
+              {type === "devis" ? (
+                <button
+                  type="button"
+                  className="nouveau-doc__total-row"
+                  style={{ width: "100%", border: "none", background: "transparent", padding: "6px 0", cursor: "pointer", textAlign: "left", font: "inherit", color: "inherit" }}
+                  onClick={() => setAcompteOpen(true)}
+                >
+                  <span>Acompte demandé</span>
+                  <span>
+                    {acomptePercent > 0
+                      ? `${acomptePercent} % (${formatMontantFr(totals.acompteAmount)})`
+                      : "0 %"}
+                  </span>
+                </button>
+              ) : null}
+              <div className="nouveau-doc__sep" style={{ margin: "8px 0" }} />
+              <div className="nouveau-doc__total-row">
+                <span>Total HT</span>
+                <span>{formatMontantFr(totals.totalHtBrut)}</span>
+              </div>
+              <div className="nouveau-doc__total-row">
+                <span>HT après remise</span>
+                <span>{formatMontantFr(totals.totalHtNet)}</span>
+              </div>
+              {(["20", "10", "5.5"] as const).map((rate) => {
+                const v = totals.tvaByRate[rate];
+                if (v == null || v < 0.005) return null;
+                return (
+                  <div key={rate} className="nouveau-doc__total-row">
+                    <span>TVA {tvaLabel(rate)}</span>
+                    <span>{formatMontantFr(v)}</span>
+                  </div>
+                );
+              })}
+              <div className="nouveau-doc__total-row nouveau-doc__total-row--emph">
+                <span>Total TTC</span>
+                <span>{formatMontantFr(totals.totalTtc)}</span>
+              </div>
+              {type === "devis" ? (
+                <div className="nouveau-doc__total-row nouveau-doc__total-row--emph">
+                  <span>Net à payer</span>
+                  <span>{formatMontantFr(totals.netAPayer)}</span>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <ModalSheet open={contactsOpen} onClose={() => setContactsOpen(false)} title="Contacts" blurHeader>
+        {contactsOpen ? (
+          <ContactsListSelectMode
+            onSelect={(name) => {
+              setClientName(name);
+              setContactsOpen(false);
+            }}
+          />
+        ) : null}
+      </ModalSheet>
+
+      <ModalSheet open={prixOpen} onClose={() => setPrixOpen(false)} title="Bibliothèque de prix" headerBackground="#F2F2F7">
+        {prixOpen ? (
+          <PrixPicker onClose={() => setPrixOpen(false)} onPick={addLineFromArticle} />
+        ) : null}
+      </ModalSheet>
+
+      <ModalSheet
+        open={editingLine != null}
+        onClose={() => setEditingLine(null)}
+        title={editingLine && lines.some((l) => l.id === editingLine.id) ? "Modifier la ligne" : "Ligne libre"}
+        headerBackground="#F2F2F7"
+      >
+        {editingLine ? (
+          <LineEditor
+            initial={editingLine}
+            onSave={(next) => {
+              const exists = lines.some((l) => l.id === next.id);
+              if (exists) {
+                setLines((prev) => prev.map((l) => (l.id === next.id ? next : l)));
+              } else if (next.designation.trim() && next.unitPriceHt > 0) {
+                setLines((prev) => [...prev, next]);
+              }
+              setEditingLine(null);
+            }}
+          />
+        ) : null}
+      </ModalSheet>
+
+      <ModalSheet open={chantierOpen} onClose={() => setChantierOpen(false)} title="Chantiers" headerBackground="#F2F2F7">
+        {chantierOpen ? (
+          <ChantierPicker
+            onPick={(label) => {
+              setChantierName(label);
+              setChantierOpen(false);
+            }}
+          />
+        ) : null}
+      </ModalSheet>
+
+      <ModalSheet open={typeOpen} onClose={() => setTypeOpen(false)} title="Type de facture" headerBackground="#F2F2F7">
+        {typeOpen ? (
+          <OptionList<FactureDocKind>
+            options={FACTURE_KIND_OPTIONS.map((o) => ({ id: o.id, label: o.label }))}
+            value={factureKind}
+            onPick={(id) => {
+              setFactureKind(id);
+              setTypeOpen(false);
+            }}
+          />
+        ) : null}
+      </ModalSheet>
+
+      <ModalSheet open={validityOpen} onClose={() => setValidityOpen(false)} title="Validité" headerBackground="#F2F2F7">
+        {validityOpen ? (
+          <OptionList
+            options={VALIDITY_OPTIONS.map((d) => ({
+              id: String(d),
+              label: `${d} jours`,
+            }))}
+            value={String(validityDays)}
+            onPick={(id) => {
+              setValidityDays(Number(id));
+              setValidityOpen(false);
+            }}
+          />
+        ) : null}
+      </ModalSheet>
+
+      <ModalSheet open={remiseOpen} onClose={() => setRemiseOpen(false)} title="Remise" headerBackground="#F2F2F7">
+        {remiseOpen ? (
+          <RemiseEditor
+            remise={remise}
+            onChange={(next) => {
+              setRemise(next);
+              setRemiseOpen(false);
+            }}
+          />
+        ) : null}
+      </ModalSheet>
+
+      <ModalSheet open={acompteOpen} onClose={() => setAcompteOpen(false)} title="Acompte demandé" headerBackground="#F2F2F7">
+        {acompteOpen ? (
+          <OptionList
+            options={ACOMPTE_OPTIONS.map((p) => ({
+              id: String(p),
+              label: `${p} %`,
+            }))}
+            value={String(acomptePercent)}
+            onPick={(id) => {
+              setAcomptePercent(Number(id));
+              setAcompteOpen(false);
+            }}
+          />
+        ) : null}
+      </ModalSheet>
+
+      <ModalSheet open={sectionPickOpen} onClose={() => setSectionPickOpen(false)} title="Section active" headerBackground="#F2F2F7">
+        {sectionPickOpen ? (
+          <OptionList
+            options={[
+              { id: DEFAULT_SECTION_ID, label: "Général" },
+              ...sections
+                .filter((s) => s.title.trim())
+                .map((s) => ({ id: s.id, label: s.title })),
+            ]}
+            value={activeSectionId}
+            onPick={(id) => {
+              setActiveSectionId(id);
+              setSectionPickOpen(false);
+            }}
+          />
+        ) : null}
+      </ModalSheet>
+
+      <ModalSheet open={sectionTitleOpen} onClose={() => setSectionTitleOpen(false)} title="Nouvelle section" headerBackground="#F2F2F7">
+        {sectionTitleOpen ? (
+          <div className="nouveau-doc-prix">
+            <div className="nouveau-doc-prix__scroll">
+              <label className="nouveau-doc-form__label" htmlFor="sec-title">
+                Titre de section
+              </label>
+              <input
+                id="sec-title"
+                className="nouveau-doc-form__input"
+                value={newSectionTitle}
+                onChange={(e) => setNewSectionTitle(e.target.value)}
+                placeholder="Ex. Électricité"
+              />
+              <button type="button" className="nouveau-doc__link" style={{ borderRadius: 12 }} onClick={confirmNewSection}>
+                Ajouter
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </ModalSheet>
+    </>
+  );
+}
+
+function ChantierPicker({ onPick }: { onPick: (label: string) => void }) {
   const chantiers = useMemo(() => readChantiersForPicker(), []);
   return (
     <div className="nouveau-doc-prix">
@@ -475,7 +1508,6 @@ function ChantierPicker({
             key={c.id}
             type="button"
             className="nouveau-doc-prix__row"
-            style={{ marginBottom: 8 }}
             onClick={() => onPick(c.title)}
           >
             <span>{c.title}</span>
@@ -487,334 +1519,6 @@ function ChantierPicker({
   );
 }
 
-function FactureTypePicker({
-  value,
-  onPick,
-}: {
-  value: FactureDocKind;
-  onPick: (kind: FactureDocKind) => void;
-}) {
-  return (
-    <div className="nouveau-doc-prix">
-      <div className="nouveau-doc-prix__scroll">
-        {FACTURE_KIND_OPTIONS.map((opt) => (
-          <button
-            key={opt.id}
-            type="button"
-            className="nouveau-doc__row"
-            style={{ borderRadius: 12, marginBottom: 8 }}
-            onClick={() => onPick(opt.id)}
-          >
-            <span className="nouveau-doc__row-label">{opt.label}</span>
-            {value === opt.id ? (
-              <span className="nouveau-doc__check" aria-hidden>
-                ✓
-              </span>
-            ) : null}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
-  const title = type === "devis" ? "Nouveau devis" : "Nouvelle facture";
-
-  const [clientName, setClientName] = useState<string | null>(null);
-  const [chantierName, setChantierName] = useState<string | null>(null);
-  const [lines, setLines] = useState<LocalLine[]>([]);
-  const [factureKind, setFactureKind] = useState<FactureDocKind>("acompte");
-  const [dueIso, setDueIso] = useState(defaultDueIso);
-
-  const [contactsOpen, setContactsOpen] = useState(false);
-  const [prixOpen, setPrixOpen] = useState(false);
-  const [chantierOpen, setChantierOpen] = useState(false);
-  const [typeOpen, setTypeOpen] = useState(false);
-
-  const totals = useMemo(() => {
-    const ttc = lines.reduce((acc, l) => acc + lineTotalTtc(l), 0);
-    const ht = lines.reduce((acc, l) => acc + l.quantity * l.unitPriceHt, 0);
-    const tva = ttc - ht;
-    return { ht, tva, ttc };
-  }, [lines]);
-
-  const canCreate = clientName != null && clientName.length > 0 && lines.length > 0;
-
-  const factureTypeLabel =
-    FACTURE_KIND_OPTIONS.find((o) => o.id === factureKind)?.label ?? "Acompte";
-
-  const addArticle = (article: ArticlePrix) => {
-    setLines((prev) => [
-      ...prev,
-      {
-        id: `line-${Date.now()}-${article.id}`,
-        articleId: article.id,
-        designation: article.nom,
-        quantity: 1,
-        unitPriceHt: article.prixVenteHt,
-        tva: article.tva,
-        unite: article.unite,
-      },
-    ]);
-  };
-
-  const toDraftLines = (): DevisDraftLineInput[] =>
-    lines.map((l) => ({
-      designation: l.designation,
-      quantity: l.quantity,
-      unitPriceHt: l.unitPriceHt,
-      tvaRate: l.tva,
-    }));
-
-  const handleCreate = () => {
-    if (!canCreate || !clientName) return;
-    const draftLines = toDraftLines();
-    if (type === "devis") {
-      const id = addDevisDraft({
-        clientName,
-        chantierName,
-        lines: draftLines,
-      });
-      onCreated?.(id);
-    } else {
-      const id = addFactureDraft({
-        clientName,
-        chantierName,
-        docKind: factureKind,
-        dueAt: dueIso,
-        lines: draftLines as FactureDraftLineInput[],
-      });
-      onCreated?.(id);
-    }
-    onClose();
-  };
-
-  const formatMoney = (n: number) =>
-    type === "devis" ? formatDevisAmountTtc(n) : formatFactureAmountTtc(n);
-
-  return (
-  <>
-    <style>{STYLES}</style>
-    <div className="nouveau-doc">
-      <header className="nouveau-doc__nav" aria-label={title}>
-        <button
-          type="button"
-          className="nouveau-doc__nav-btn nouveau-doc__nav-btn--cancel"
-          onClick={onClose}
-        >
-          Annuler
-        </button>
-        <h1 className="nouveau-doc__nav-title">{title}</h1>
-        <button
-          type="button"
-          className="nouveau-doc__nav-btn nouveau-doc__nav-btn--create"
-          disabled={!canCreate}
-          onClick={handleCreate}
-        >
-          Créer
-        </button>
-      </header>
-
-      <div className="nouveau-doc__scroll">
-        <p className="nouveau-doc__section-label">Client</p>
-        <div className="nouveau-doc__card">
-          <button
-            type="button"
-            className="nouveau-doc__row"
-            onClick={() => setContactsOpen(true)}
-          >
-            <span className="nouveau-doc__row-label">Choisir un client</span>
-            {clientName ? (
-              <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
-                {clientName}
-              </span>
-            ) : null}
-            <ChevronRight size={20} strokeWidth={2.2} className="nouveau-doc__row-chevron" />
-          </button>
-        </div>
-
-        <p className="nouveau-doc__section-label">Chantier</p>
-        <div className="nouveau-doc__card">
-          <button
-            type="button"
-            className="nouveau-doc__row"
-            onClick={() => setChantierOpen(true)}
-          >
-            <span className="nouveau-doc__row-label">Lier un chantier</span>
-            <span
-              className={`nouveau-doc__row-value${chantierName ? " nouveau-doc__row-value--set" : ""}`}
-            >
-              {chantierName ?? "Optionnel"}
-            </span>
-            <ChevronRight size={20} strokeWidth={2.2} className="nouveau-doc__row-chevron" />
-          </button>
-        </div>
-
-        {type === "facture" ? (
-          <>
-            <p className="nouveau-doc__section-label">Facturation</p>
-            <div className="nouveau-doc__card">
-              <button
-                type="button"
-                className="nouveau-doc__row"
-                onClick={() => setTypeOpen(true)}
-              >
-                <span className="nouveau-doc__row-label">Type</span>
-                <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
-                  {factureTypeLabel}
-                </span>
-                <ChevronRight size={20} strokeWidth={2.2} className="nouveau-doc__row-chevron" />
-              </button>
-              <div className="nouveau-doc__sep" />
-              <label className="nouveau-doc__row">
-                <span className="nouveau-doc__row-label">Échéance</span>
-                <input
-                  type="date"
-                  className="nouveau-doc__field-input"
-                  value={dueIso}
-                  onChange={(e) => setDueIso(e.target.value)}
-                />
-              </label>
-            </div>
-          </>
-        ) : null}
-
-        <p className="nouveau-doc__section-label">Lignes</p>
-        <div className="nouveau-doc__card">
-          <button
-            type="button"
-            className="nouveau-doc__add-line"
-            onClick={() => setPrixOpen(true)}
-          >
-            Ajouter une ligne
-          </button>
-          {lines.map((line, index) => (
-            <div key={line.id}>
-              {index > 0 ? <div className="nouveau-doc__sep" /> : null}
-              <div className="nouveau-doc__line">
-                <div className="nouveau-doc__line-main">
-                  <span className="nouveau-doc__line-name">{line.designation}</span>
-                  <span className="nouveau-doc__line-meta">
-                    <input
-                      type="number"
-                      className="nouveau-doc__qty"
-                      min={0.01}
-                      step={0.01}
-                      value={line.quantity}
-                      onChange={(e) => {
-                        const q = Number.parseFloat(e.target.value);
-                        if (!Number.isFinite(q) || q <= 0) return;
-                        setLines((prev) =>
-                          prev.map((l) =>
-                            l.id === line.id ? { ...l, quantity: q } : l,
-                          ),
-                        );
-                      }}
-                      aria-label="Quantité"
-                    />{" "}
-                    × {formatPrixHt(line.unitPriceHt)}/{UNIT_LABEL[line.unite]}
-                  </span>
-                </div>
-                <span className="nouveau-doc__line-total">
-                  {formatMoney(Math.round(lineTotalTtc(line)))}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <p className="nouveau-doc__section-label">Totaux</p>
-        <div className="nouveau-doc__card">
-          <div className="nouveau-doc__totals">
-            <div className="nouveau-doc__total-row">
-              <span>Total HT</span>
-              <span>{formatMoney(Math.round(totals.ht))}</span>
-            </div>
-            <div className="nouveau-doc__total-row">
-              <span>TVA</span>
-              <span>{formatMoney(Math.round(totals.tva))}</span>
-            </div>
-            <div className="nouveau-doc__total-row nouveau-doc__total-row--ttc">
-              <span>Total TTC</span>
-              <span>{formatMoney(Math.round(totals.ttc))}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <ModalSheet
-      open={contactsOpen}
-      onClose={() => setContactsOpen(false)}
-      title="Contacts"
-      blurHeader
-    >
-      {contactsOpen ? (
-        <ContactsListSelectMode
-          onSelect={(name) => {
-            setClientName(name);
-            setContactsOpen(false);
-          }}
-        />
-      ) : null}
-    </ModalSheet>
-
-    <ModalSheet
-      open={prixOpen}
-      onClose={() => setPrixOpen(false)}
-      title="Bibliothèque de prix"
-      headerBackground="#F2F2F7"
-    >
-      {prixOpen ? (
-        <PrixPicker
-          onClose={() => setPrixOpen(false)}
-          onPick={addArticle}
-        />
-      ) : null}
-    </ModalSheet>
-
-    <ModalSheet
-      open={chantierOpen}
-      onClose={() => setChantierOpen(false)}
-      title="Chantiers"
-      headerBackground="#F2F2F7"
-    >
-      {chantierOpen ? (
-        <ChantierPicker
-          onClose={() => setChantierOpen(false)}
-          onPick={(label) => {
-            setChantierName(label);
-            setChantierOpen(false);
-          }}
-        />
-      ) : null}
-    </ModalSheet>
-
-    <ModalSheet
-      open={typeOpen}
-      onClose={() => setTypeOpen(false)}
-      title="Type de facture"
-      headerBackground="#F2F2F7"
-    >
-      {typeOpen ? (
-        <FactureTypePicker
-          value={factureKind}
-          onPick={(kind) => {
-            setFactureKind(kind);
-            setTypeOpen(false);
-          }}
-        />
-      ) : null}
-    </ModalSheet>
-  </>
-  );
-}
-
-/**
- * ContactsList n’expose pas de callback de sélection : on intercepte les taps
- * sur la liste existante pour choisir un client sans modifier ContactsList.
- */
 function ContactsListSelectMode({ onSelect }: { onSelect: (name: string) => void }) {
   const handleCapture = (e: MouseEvent) => {
     const target = e.target as HTMLElement;
