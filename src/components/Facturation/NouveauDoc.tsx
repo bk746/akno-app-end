@@ -586,6 +586,130 @@ const STYLES = `
   font-weight: 600;
 }
 
+.nouveau-doc__switch {
+  position: relative;
+  flex: none;
+  appearance: none;
+  width: 51px;
+  height: 31px;
+  margin: 0;
+  border: none;
+  border-radius: 16px;
+  background: rgba(120, 120, 128, 0.16);
+  cursor: pointer;
+  transition: background 0.25s ease;
+}
+
+.nouveau-doc__switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.18);
+  transition: transform 0.25s ease;
+}
+
+.nouveau-doc__switch:checked {
+  background: #34c759;
+}
+
+.nouveau-doc__switch:checked::after {
+  transform: translateX(20px);
+}
+
+.nouveau-doc__settings-group-title {
+  margin: 0 0 8px 28px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: #6c6c70;
+}
+
+.nouveau-doc__settings-group {
+  margin-bottom: 20px;
+}
+
+.nouveau-doc__settings-group .nouveau-doc__card {
+  margin-bottom: 0;
+}
+
+.nouveau-doc__settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 11px 16px;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.25;
+  text-align: left;
+  color: #000;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__settings-row--static {
+  cursor: default;
+}
+
+.nouveau-doc__settings-row-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nouveau-doc__settings-preview {
+  margin: 8px 28px 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #8e8e93;
+}
+
+.nouveau-doc__settings-field-inset {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 11px 16px;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 17px;
+  color: #000;
+}
+
+.nouveau-doc__settings-field-inset::placeholder {
+  color: rgba(60, 60, 67, 0.3);
+}
+
+.nouveau-doc__settings-note {
+  display: block;
+  width: 100%;
+  min-height: 120px;
+  margin: 0;
+  padding: 12px 16px 24px;
+  border: none;
+  background: transparent;
+  resize: vertical;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.35;
+  color: #000;
+}
+
+.nouveau-doc__settings-note::placeholder {
+  color: rgba(60, 60, 67, 0.3);
+}
+
 .nouveau-doc-prix {
   display: flex;
   flex-direction: column;
@@ -817,12 +941,180 @@ function usePushFieldFocus(enabled: boolean, ref: RefObject<HTMLElement | null>)
 type PushScreen =
   | {
       kind: "mention";
-      field: MentionFieldKey;
+      field: "payment";
       title: string;
-      draft: string;
+      payment: PaymentConditionsForm;
     }
+  | {
+      kind: "mention";
+      field: "secondary";
+      title: string;
+      devisMentions: DevisMentionsForm;
+      penalties: PenaltiesForm;
+    }
+  | { kind: "mention"; field: "note"; title: string; note: string }
   | { kind: "section"; draft: string }
   | { kind: "line"; line: LocalLine; isNew: boolean };
+
+type MentionFieldKey = "payment" | "secondary" | "note";
+
+const PAYMENT_DELAY_OPTIONS = [
+  { id: "reception", label: "À réception", summary: "À réception" },
+  { id: "15", label: "15 jours", summary: "15 jours" },
+  { id: "30", label: "30 jours", summary: "30 jours" },
+  { id: "45fm", label: "45 jours fin de mois", summary: "45 j. fin de mois" },
+  { id: "60", label: "60 jours", summary: "60 jours" },
+] as const;
+
+type PaymentDelayId = (typeof PAYMENT_DELAY_OPTIONS)[number]["id"];
+
+type PaymentMeanId = "virement" | "cheque" | "especes" | "carte";
+
+const PAYMENT_MEANS: { id: PaymentMeanId; label: string }[] = [
+  { id: "virement", label: "Virement" },
+  { id: "cheque", label: "Chèque" },
+  { id: "especes", label: "Espèces" },
+  { id: "carte", label: "Carte bancaire" },
+];
+
+type PaymentConditionsForm = {
+  delayId: PaymentDelayId;
+  means: Record<PaymentMeanId, boolean>;
+  earlyDiscount: boolean;
+};
+
+type DevisMentionsForm = {
+  bonPourAccord: boolean;
+  devisGratuit: boolean;
+  validiteRappel: boolean;
+  decennale: boolean;
+  decennaleInsurer: string;
+  decennalePolicy: string;
+};
+
+type PenaltiesForm = {
+  latePenalties: boolean;
+  indemnity40: boolean;
+};
+
+function defaultPaymentConditionsForm(): PaymentConditionsForm {
+  return {
+    delayId: "30",
+    means: {
+      virement: true,
+      cheque: true,
+      especes: false,
+      carte: false,
+    },
+    earlyDiscount: false,
+  };
+}
+
+function defaultDevisMentionsForm(): DevisMentionsForm {
+  return {
+    bonPourAccord: true,
+    devisGratuit: false,
+    validiteRappel: true,
+    decennale: false,
+    decennaleInsurer: "",
+    decennalePolicy: "",
+  };
+}
+
+function defaultPenaltiesForm(): PenaltiesForm {
+  return {
+    latePenalties: true,
+    indemnity40: true,
+  };
+}
+
+function buildPaymentConditionsText(form: PaymentConditionsForm): string {
+  const delay =
+    PAYMENT_DELAY_OPTIONS.find((o) => o.id === form.delayId)?.label ?? "30 jours";
+  const sentences: string[] = [];
+  if (form.delayId === "reception") {
+    sentences.push("Paiement à réception.");
+  } else if (form.delayId === "45fm") {
+    sentences.push("Paiement à 45 jours fin de mois.");
+  } else {
+    sentences.push(`Paiement à ${delay.toLowerCase()}.`);
+  }
+  const means = PAYMENT_MEANS.filter((m) => form.means[m.id]).map((m) => m.label);
+  if (means.length > 0) {
+    sentences.push(`Moyens de paiement acceptés : ${means.join(", ")}.`);
+  }
+  sentences.push(
+    form.earlyDiscount
+      ? "Escompte pour paiement anticipé applicable selon accord."
+      : "Pas d'escompte pour paiement anticipé.",
+  );
+  return sentences.join(" ");
+}
+
+function summarizePaymentConditions(form: PaymentConditionsForm): string {
+  const delay =
+    PAYMENT_DELAY_OPTIONS.find((o) => o.id === form.delayId)?.summary ?? "30 jours";
+  const means = PAYMENT_MEANS.filter((m) => form.means[m.id]).map((m) => m.label);
+  if (means.length === 0) return delay;
+  return `${delay} · ${means.join(", ")}`;
+}
+
+function buildDevisMentionsText(
+  form: DevisMentionsForm,
+  validityDays: number,
+): string {
+  const parts: string[] = [];
+  if (form.bonPourAccord) {
+    parts.push("Bon pour accord, date et signature du client.");
+  }
+  if (form.devisGratuit) {
+    parts.push("Devis établi gratuitement.");
+  }
+  if (form.validiteRappel) {
+    parts.push(`Validité du devis : ${validityDays} jours.`);
+  }
+  if (form.decennale) {
+    const insurer = form.decennaleInsurer.trim();
+    const policy = form.decennalePolicy.trim();
+    if (insurer && policy) {
+      parts.push(`Assurance décennale : ${insurer}, police n° ${policy}.`);
+    } else if (insurer) {
+      parts.push(`Assurance décennale : ${insurer}.`);
+    } else if (policy) {
+      parts.push(`Assurance décennale — police n° ${policy}.`);
+    } else {
+      parts.push("Assurance décennale souscrite.");
+    }
+  }
+  return parts.join(" ");
+}
+
+function summarizeDevisMentions(form: DevisMentionsForm): string {
+  const bits: string[] = [];
+  if (form.bonPourAccord) bits.push("Bon pour accord");
+  if (form.devisGratuit) bits.push("Devis gratuit");
+  if (form.validiteRappel) bits.push("Validité");
+  if (form.decennale) bits.push("Décennale");
+  return bits.length > 0 ? bits.join(", ") : "Aucune";
+}
+
+function buildPenaltiesText(form: PenaltiesForm): string {
+  const parts: string[] = [];
+  if (form.latePenalties) {
+    parts.push("Pénalités de retard : 3 fois le taux d'intérêt légal.");
+  }
+  if (form.indemnity40) {
+    parts.push("Indemnité forfaitaire pour frais de recouvrement : 40 €.");
+  }
+  return parts.join(" ");
+}
+
+function summarizePenalties(form: PenaltiesForm): string {
+  const bits: string[] = [];
+  if (form.latePenalties) bits.push("Pénalités");
+  if (form.indemnity40) bits.push("40 €");
+  return bits.length > 0 ? bits.join(", ") : "Aucune";
+}
 
 function previewMentionOneLine(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -830,9 +1122,246 @@ function previewMentionOneLine(text: string): string {
   return flat.length > 36 ? `${flat.slice(0, 36)}…` : flat;
 }
 
-type MentionFieldKey = "payment" | "secondary" | "note";
+function IoDocSwitch({
+  checked,
+  onChange,
+  ariaLabel,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  ariaLabel: string;
+}) {
+  return (
+    <input
+      type="checkbox"
+      className="nouveau-doc__switch"
+      checked={checked}
+      aria-label={ariaLabel}
+      onChange={(e) => onChange(e.target.checked)}
+    />
+  );
+}
 
-function MentionPushBody({
+function PaymentConditionsPushBody({
+  value,
+  onChange,
+}: {
+  value: PaymentConditionsForm;
+  onChange: (next: PaymentConditionsForm) => void;
+}) {
+  const preview = buildPaymentConditionsText(value);
+  return (
+    <div className="nouveau-doc__scroll">
+      <div className="nouveau-doc__settings-group">
+        <p className="nouveau-doc__settings-group-title">Délai</p>
+        <div className="nouveau-doc__card">
+          {PAYMENT_DELAY_OPTIONS.map((opt, index) => (
+            <div key={opt.id}>
+              {index > 0 ? <div className="nouveau-doc__sep" /> : null}
+              <button
+                type="button"
+                className="nouveau-doc__settings-row"
+                onClick={() => onChange({ ...value, delayId: opt.id })}
+              >
+                <span className="nouveau-doc__settings-row-label">{opt.label}</span>
+                {value.delayId === opt.id ? (
+                  <span className="nouveau-doc__check">✓</span>
+                ) : null}
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="nouveau-doc__settings-group">
+        <p className="nouveau-doc__settings-group-title">Moyens acceptés</p>
+        <div className="nouveau-doc__card">
+          {PAYMENT_MEANS.map((m, index) => (
+            <div key={m.id}>
+              {index > 0 ? <div className="nouveau-doc__sep" /> : null}
+              <div className="nouveau-doc__settings-row nouveau-doc__settings-row--static">
+                <span className="nouveau-doc__settings-row-label">{m.label}</span>
+                <IoDocSwitch
+                  checked={value.means[m.id]}
+                  ariaLabel={m.label}
+                  onChange={(on) =>
+                    onChange({
+                      ...value,
+                      means: { ...value.means, [m.id]: on },
+                    })
+                  }
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="nouveau-doc__settings-group">
+        <p className="nouveau-doc__settings-group-title">Escompte</p>
+        <div className="nouveau-doc__card">
+          <div className="nouveau-doc__settings-row nouveau-doc__settings-row--static">
+            <span className="nouveau-doc__settings-row-label">
+              Escompte pour paiement anticipé
+            </span>
+            <IoDocSwitch
+              checked={value.earlyDiscount}
+              ariaLabel="Escompte pour paiement anticipé"
+              onChange={(earlyDiscount) => onChange({ ...value, earlyDiscount })}
+            />
+          </div>
+        </div>
+        {!value.earlyDiscount ? (
+          <p className="nouveau-doc__settings-preview">Pas d&apos;escompte</p>
+        ) : null}
+      </div>
+
+      <p className="nouveau-doc__settings-preview">{preview}</p>
+    </div>
+  );
+}
+
+function DevisMentionsPushBody({
+  value,
+  onChange,
+  validityDays,
+}: {
+  value: DevisMentionsForm;
+  onChange: (next: DevisMentionsForm) => void;
+  validityDays: number;
+}) {
+  const preview = buildDevisMentionsText(value, validityDays);
+  return (
+    <div className="nouveau-doc__scroll">
+      <div className="nouveau-doc__settings-group">
+        <p className="nouveau-doc__settings-group-title">Mentions</p>
+        <div className="nouveau-doc__card">
+          <div className="nouveau-doc__settings-row nouveau-doc__settings-row--static">
+            <span className="nouveau-doc__settings-row-label">
+              Bon pour accord, date et signature
+            </span>
+            <IoDocSwitch
+              checked={value.bonPourAccord}
+              ariaLabel="Bon pour accord, date et signature"
+              onChange={(bonPourAccord) => onChange({ ...value, bonPourAccord })}
+            />
+          </div>
+          <div className="nouveau-doc__sep" />
+          <div className="nouveau-doc__settings-row nouveau-doc__settings-row--static">
+            <span className="nouveau-doc__settings-row-label">Devis gratuit</span>
+            <IoDocSwitch
+              checked={value.devisGratuit}
+              ariaLabel="Devis gratuit"
+              onChange={(devisGratuit) => onChange({ ...value, devisGratuit })}
+            />
+          </div>
+          <div className="nouveau-doc__sep" />
+          <div className="nouveau-doc__settings-row nouveau-doc__settings-row--static">
+            <span className="nouveau-doc__settings-row-label">
+              Validité rappelée sur le devis
+            </span>
+            <IoDocSwitch
+              checked={value.validiteRappel}
+              ariaLabel="Validité rappelée sur le devis"
+              onChange={(validiteRappel) => onChange({ ...value, validiteRappel })}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="nouveau-doc__settings-group">
+        <p className="nouveau-doc__settings-group-title">Assurance décennale</p>
+        <div className="nouveau-doc__card">
+          <div className="nouveau-doc__settings-row nouveau-doc__settings-row--static">
+            <span className="nouveau-doc__settings-row-label">Assurance décennale</span>
+            <IoDocSwitch
+              checked={value.decennale}
+              ariaLabel="Assurance décennale"
+              onChange={(decennale) => onChange({ ...value, decennale })}
+            />
+          </div>
+          {value.decennale ? (
+            <>
+              <div className="nouveau-doc__sep" />
+              <input
+                type="text"
+                className="nouveau-doc__settings-field-inset"
+                value={value.decennaleInsurer}
+                onChange={(e) =>
+                  onChange({ ...value, decennaleInsurer: e.target.value })
+                }
+                placeholder="Assureur"
+                autoComplete="organization"
+              />
+              <div className="nouveau-doc__sep" />
+              <input
+                type="text"
+                className="nouveau-doc__settings-field-inset"
+                value={value.decennalePolicy}
+                onChange={(e) =>
+                  onChange({ ...value, decennalePolicy: e.target.value })
+                }
+                placeholder="Numéro de police"
+                autoComplete="off"
+              />
+            </>
+          ) : null}
+        </div>
+      </div>
+
+      {preview ? (
+        <p className="nouveau-doc__settings-preview">{preview}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function PenaltiesPushBody({
+  value,
+  onChange,
+}: {
+  value: PenaltiesForm;
+  onChange: (next: PenaltiesForm) => void;
+}) {
+  const preview = buildPenaltiesText(value);
+  return (
+    <div className="nouveau-doc__scroll">
+      <div className="nouveau-doc__settings-group">
+        <p className="nouveau-doc__settings-group-title">Pénalités</p>
+        <div className="nouveau-doc__card">
+          <div className="nouveau-doc__settings-row nouveau-doc__settings-row--static">
+            <span className="nouveau-doc__settings-row-label">
+              Pénalités de retard (3 × taux légal)
+            </span>
+            <IoDocSwitch
+              checked={value.latePenalties}
+              ariaLabel="Pénalités de retard"
+              onChange={(latePenalties) => onChange({ ...value, latePenalties })}
+            />
+          </div>
+          <div className="nouveau-doc__sep" />
+          <div className="nouveau-doc__settings-row nouveau-doc__settings-row--static">
+            <span className="nouveau-doc__settings-row-label">
+              Indemnité forfaitaire de 40 €
+            </span>
+            <IoDocSwitch
+              checked={value.indemnity40}
+              ariaLabel="Indemnité forfaitaire de 40 euros"
+              onChange={(indemnity40) => onChange({ ...value, indemnity40 })}
+            />
+          </div>
+        </div>
+      </div>
+      {preview ? (
+        <p className="nouveau-doc__settings-preview">{preview}</p>
+      ) : (
+        <p className="nouveau-doc__settings-preview">Aucune mention</p>
+      )}
+    </div>
+  );
+}
+
+function ClientNotePushBody({
   value,
   onChange,
   focusRef,
@@ -844,16 +1373,14 @@ function MentionPushBody({
   usePushFieldFocus(true, focusRef);
   return (
     <div className="nouveau-doc__scroll">
-      <p className="nouveau-doc__section-label">Texte</p>
-      <div className="nouveau-doc__card">
-        <textarea
-          ref={focusRef}
-          className="nouveau-doc__textarea"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          rows={6}
-        />
-      </div>
+      <textarea
+        ref={focusRef}
+        className="nouveau-doc__settings-note"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Message affiché en bas du document"
+        rows={6}
+      />
     </div>
   );
 }
@@ -1322,15 +1849,34 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
   const lineDesignationRef = useRef<HTMLInputElement>(null);
   const lineEditorApi = useRef({ save: () => {}, canSubmit: false });
 
-  const [paymentConditions, setPaymentConditions] = useState(
-    () => readMentionsDefaults().paymentConditions,
-  );
-  const [secondaryMentions, setSecondaryMentions] = useState(() => {
-    const d = readMentionsDefaults();
-    return type === "devis" ? d.devisMentions : d.latePenalties;
-  });
+  const [paymentForm, setPaymentForm] = useState(defaultPaymentConditionsForm);
+  const [devisMentionsForm, setDevisMentionsForm] = useState(defaultDevisMentionsForm);
+  const [penaltiesForm, setPenaltiesForm] = useState(defaultPenaltiesForm);
   const [clientNote, setClientNote] = useState(
     () => readMentionsDefaults().clientNote,
+  );
+
+  const paymentConditionsText = useMemo(
+    () => buildPaymentConditionsText(paymentForm),
+    [paymentForm],
+  );
+  const secondaryMentionsText = useMemo(
+    () =>
+      type === "devis"
+        ? buildDevisMentionsText(devisMentionsForm, validityDays)
+        : buildPenaltiesText(penaltiesForm),
+    [devisMentionsForm, penaltiesForm, type, validityDays],
+  );
+  const paymentSummary = useMemo(
+    () => summarizePaymentConditions(paymentForm),
+    [paymentForm],
+  );
+  const secondarySummary = useMemo(
+    () =>
+      type === "devis"
+        ? summarizeDevisMentions(devisMentionsForm)
+        : summarizePenalties(penaltiesForm),
+    [devisMentionsForm, penaltiesForm, type],
   );
   const totals = useMemo(
     () =>
@@ -1426,11 +1972,15 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
     blurActiveElement();
     if (pushScreen.kind === "mention") {
       if (pushScreen.field === "payment") {
-        setPaymentConditions(pushScreen.draft);
+        setPaymentForm(pushScreen.payment);
       } else if (pushScreen.field === "secondary") {
-        setSecondaryMentions(pushScreen.draft);
+        if (type === "devis") {
+          setDevisMentionsForm(pushScreen.devisMentions);
+        } else {
+          setPenaltiesForm(pushScreen.penalties);
+        }
       } else {
-        setClientNote(pushScreen.draft);
+        setClientNote(pushScreen.note);
       }
     } else if (pushScreen.kind === "section") {
       confirmNewSectionFromDraft(pushScreen.draft);
@@ -1438,7 +1988,7 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
       lineEditorApi.current.save();
     }
     requestAnimationFrame(() => setPushScreen(null));
-  }, [confirmNewSectionFromDraft, pushOkDisabled, pushScreen]);
+  }, [confirmNewSectionFromDraft, pushOkDisabled, pushScreen, type]);
 
   const toDraftLines = (): (DevisDraftLineInput & FactureDraftLineInput)[] =>
     lines.map((l) => ({
@@ -1494,8 +2044,8 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
         acomptePercent,
         totals: toDevisTotalsInput(),
         mentions: {
-          paymentConditions,
-          devisMentions: secondaryMentions,
+          paymentConditions: paymentConditionsText,
+          devisMentions: secondaryMentionsText,
           clientNote,
         } satisfies DevisDraftMentions,
       });
@@ -1512,8 +2062,8 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
         remise: remise as { mode: FactureRemiseMode; value: number },
         totals: toFactureTotalsInput(),
         mentions: {
-          paymentConditions,
-          latePenalties: secondaryMentions,
+          paymentConditions: paymentConditionsText,
+          latePenalties: secondaryMentionsText,
           clientNote,
         } satisfies FactureDraftMentions,
       });
@@ -1790,13 +2340,13 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                   kind: "mention",
                   field: "payment",
                   title: "Conditions de paiement",
-                  draft: paymentConditions,
+                  payment: { ...paymentForm, means: { ...paymentForm.means } },
                 })
               }
             >
               <span className="nouveau-doc__row-label">Conditions de paiement</span>
               <span className="nouveau-doc__row-value">
-                {previewMentionOneLine(paymentConditions)}
+                {paymentSummary}
               </span>
               <ChevronRight size={20} className="nouveau-doc__row-chevron" />
             </button>
@@ -1809,7 +2359,8 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                   kind: "mention",
                   field: "secondary",
                   title: type === "devis" ? "Mentions" : "Pénalités de retard",
-                  draft: secondaryMentions,
+                  devisMentions: { ...devisMentionsForm },
+                  penalties: { ...penaltiesForm },
                 })
               }
             >
@@ -1817,7 +2368,7 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                 {type === "devis" ? "Mentions" : "Pénalités de retard"}
               </span>
               <span className="nouveau-doc__row-value">
-                {previewMentionOneLine(secondaryMentions)}
+                {secondarySummary}
               </span>
               <ChevronRight size={20} className="nouveau-doc__row-chevron" />
             </button>
@@ -1830,7 +2381,7 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                   kind: "mention",
                   field: "note",
                   title: "Note au client",
-                  draft: clientNote,
+                  note: clientNote,
                 })
               }
             >
@@ -1919,12 +2470,38 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                 exit={{ x: "100%" }}
                 transition={PUSH_TRANSITION}
               >
-                {pushScreen.kind === "mention" ? (
-                  <MentionPushBody
-                    value={pushScreen.draft}
-                    onChange={(draft) =>
-                      setPushScreen({ ...pushScreen, draft })
+                {pushScreen.kind === "mention" &&
+                pushScreen.field === "payment" ? (
+                  <PaymentConditionsPushBody
+                    value={pushScreen.payment}
+                    onChange={(payment) =>
+                      setPushScreen({ ...pushScreen, payment })
                     }
+                  />
+                ) : null}
+                {pushScreen.kind === "mention" &&
+                pushScreen.field === "secondary" ? (
+                  type === "devis" ? (
+                    <DevisMentionsPushBody
+                      value={pushScreen.devisMentions}
+                      validityDays={validityDays}
+                      onChange={(devisMentions) =>
+                        setPushScreen({ ...pushScreen, devisMentions })
+                      }
+                    />
+                  ) : (
+                    <PenaltiesPushBody
+                      value={pushScreen.penalties}
+                      onChange={(penalties) =>
+                        setPushScreen({ ...pushScreen, penalties })
+                      }
+                    />
+                  )
+                ) : null}
+                {pushScreen.kind === "mention" && pushScreen.field === "note" ? (
+                  <ClientNotePushBody
+                    value={pushScreen.note}
+                    onChange={(note) => setPushScreen({ ...pushScreen, note })}
                     focusRef={mentionFocusRef}
                   />
                 ) : null}
