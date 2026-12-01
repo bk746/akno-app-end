@@ -14,6 +14,7 @@ import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { ContactsList } from "../ContactsList/ContactsList";
 import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
 import { PushPage } from "../PushPage/PushPage";
+import { ApercuDoc } from "./ApercuDoc";
 import {
   addDevisDraft,
   readMentionsDefaults,
@@ -486,6 +487,15 @@ const STYLES = `
   background: rgba(60, 60, 67, 0.08);
 }
 
+.nouveau-doc__link--preview:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.nouveau-doc__link--preview:not(:disabled):active {
+  background: rgba(60, 60, 67, 0.08);
+}
+
 .nouveau-doc__link-icon {
   flex: none;
   color: #007aff;
@@ -883,6 +893,38 @@ function BooksVerticalIcon({ className }: { className?: string }) {
   );
 }
 
+function DocTextMagnifyingglassIcon({ className }: { className?: string }) {
+  return (
+    <svg {...SF_ICON_PROPS} className={className}>
+      <path
+        d="M6.25 4.75h6.5A1.5 1.5 0 0 1 14.25 6.5v9a1.5 1.5 0 0 1-1.5 1.5h-6.5A1.5 1.5 0 0 1 5 15.5v-9A1.5 1.5 0 0 1 6.25 4.75Z"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M7.5 8h5M7.5 10.5h5M7.5 13h3.25"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+      />
+      <circle
+        cx="14.75"
+        cy="14.75"
+        r="3.25"
+        stroke="currentColor"
+        strokeWidth="1.65"
+      />
+      <path
+        d="M17.1 17.1 19.5 19.5"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 function SquareAndPencilIcon({ className }: { className?: string }) {
   return (
     <svg {...SF_ICON_PROPS} className={className}>
@@ -986,7 +1028,8 @@ type PushScreen =
     }
   | { kind: "mention"; field: "note"; title: string; note: string }
   | { kind: "section"; draft: string }
-  | { kind: "line"; line: LocalLine; isNew: boolean };
+  | { kind: "line"; line: LocalLine; isNew: boolean }
+  | { kind: "preview" };
 
 type MentionFieldKey = "payment" | "secondary" | "note";
 
@@ -1857,6 +1900,13 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
   );
 
   const canCreate = clientName != null && clientName.length > 0 && lines.length > 0;
+  const canPreview = canCreate;
+
+  const chantierAddress = useMemo(() => {
+    if (!chantierName) return null;
+    const c = readChantiersForPicker().find((ch) => ch.title === chantierName);
+    return c?.adresse?.trim() || null;
+  }, [chantierName]);
 
   const factureTypeLabel =
     FACTURE_KIND_OPTIONS.find((o) => o.id === factureKind)?.label ?? "Acompte";
@@ -1925,6 +1975,7 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
 
   const pushNavTitle = useMemo(() => {
     if (!pushScreen) return "";
+    if (pushScreen.kind === "preview") return "Aperçu";
     if (pushScreen.kind === "mention") return pushScreen.title;
     if (pushScreen.kind === "section") return "Nouvelle section";
     return lines.some((l) => l.id === pushScreen.line.id)
@@ -1934,6 +1985,7 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
 
   const pushOkDisabled = useMemo(() => {
     if (!pushScreen) return true;
+    if (pushScreen.kind === "preview") return true;
     if (pushScreen.kind === "section") return pushScreen.draft.trim().length === 0;
     if (pushScreen.kind === "line") return !lineCanSubmit;
     return false;
@@ -2079,14 +2131,24 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                 ‹ {title}
               </button>
               <h1 className="nouveau-doc__nav-title">{pushNavTitle}</h1>
-              <button
-                type="button"
-                className="nouveau-doc__nav-btn nouveau-doc__nav-btn--ok"
-                disabled={pushOkDisabled}
-                onClick={confirmPush}
-              >
-                OK
-              </button>
+              {pushScreen.kind === "preview" ? (
+                <span
+                  className="nouveau-doc__nav-btn nouveau-doc__nav-btn--ok"
+                  style={{ visibility: "hidden" }}
+                  aria-hidden
+                >
+                  OK
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="nouveau-doc__nav-btn nouveau-doc__nav-btn--ok"
+                  disabled={pushOkDisabled}
+                  onClick={confirmPush}
+                >
+                  OK
+                </button>
+              )}
             </>
           ) : (
             <>
@@ -2418,6 +2480,20 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
               ) : null}
             </div>
           </div>
+
+          <div className="nouveau-doc__card">
+            <button
+              type="button"
+              className="nouveau-doc__link nouveau-doc__link--action nouveau-doc__link--preview"
+              disabled={!canPreview}
+              onClick={() => {
+                if (canPreview) setPushScreen({ kind: "preview" });
+              }}
+            >
+              <DocTextMagnifyingglassIcon className="nouveau-doc__link-icon" />
+              Aperçu
+            </button>
+          </div>
             </div>
           </motion.div>
 
@@ -2425,11 +2501,13 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
             {pushScreen ? (
               <motion.div
                 key={
-                  pushScreen.kind === "line"
-                    ? `line-${pushScreen.line.id}`
-                    : pushScreen.kind === "mention"
-                      ? `mention-${pushScreen.field}`
-                      : "section"
+                  pushScreen.kind === "preview"
+                    ? "preview"
+                    : pushScreen.kind === "line"
+                      ? `line-${pushScreen.line.id}`
+                      : pushScreen.kind === "mention"
+                        ? `mention-${pushScreen.field}`
+                        : "section"
                 }
                 className="nouveau-doc__push-panel"
                 initial={{ x: "100%" }}
@@ -2487,6 +2565,27 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                     onSave={persistLineFromPush}
                     designationFocusRef={lineDesignationRef}
                     onEditorState={handleLineEditorState}
+                  />
+                ) : null}
+                {pushScreen.kind === "preview" && clientName ? (
+                  <ApercuDoc
+                    type={type}
+                    clientName={clientName}
+                    chantierName={chantierName}
+                    chantierAddress={chantierAddress}
+                    subject={subject}
+                    validityDays={validityDays}
+                    dueIso={dueIso}
+                    factureKindLabel={factureTypeLabel}
+                    sections={sections}
+                    lines={lines}
+                    remise={remise}
+                    acomptePercent={acomptePercent}
+                    totals={totals}
+                    paymentConditions={paymentConditionsText}
+                    secondaryMentions={secondaryMentionsText}
+                    clientNote={clientNote}
+                    showBonPourAccord={devisMentionsForm.bonPourAccord}
                   />
                 ) : null}
               </motion.div>
