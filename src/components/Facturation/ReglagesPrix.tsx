@@ -1,13 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Search, Trash2 } from "lucide-react";
+import { ChevronRight, Plus, Search } from "lucide-react";
 import {
   CATEGORIE_LABEL,
   CATEGORIE_ORDER,
   UNIT_LABEL,
   applyPrixCatalog,
   formatPrixHt,
-  formatPrixLigne,
   margePercent,
   newArticleId,
   newCompagnonId,
@@ -42,6 +41,31 @@ function parseNum(raw: string): number {
   const n = Number.parseFloat(raw.replace(",", "."));
   return Number.isFinite(n) ? n : 0;
 }
+
+function formatTauxH(amount: number): string {
+  return `${formatPrixHt(amount)}/h`;
+}
+
+function articleSubtitle(article: ArticlePrix): string {
+  const prix = `${formatPrixHt(article.prixVenteHt)}/${UNIT_LABEL[article.unite]}`;
+  const marge = margePercent(article.prixAchatHt, article.prixVenteHt);
+  return `${prix} · marge ${marge} %`;
+}
+
+const ROW_BTN: CSSProperties = {
+  position: "relative",
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  width: "100%",
+  margin: 0,
+  padding: "10px 12px 10px 16px",
+  border: "none",
+  background: "transparent",
+  textAlign: "left",
+  cursor: "pointer",
+  boxSizing: "border-box",
+};
 
 function ArticleFiche({
   initial,
@@ -235,91 +259,76 @@ function pillStyle(active: boolean, disabled: boolean): CSSProperties {
   };
 }
 
-function CompagnonRow({
-  compagnon,
-  editing,
-  onChange,
-  onDelete,
+function CompagnonFiche({
+  initial,
+  isNew,
+  onSave,
+  onClose,
 }: {
-  compagnon: Compagnon;
-  editing: boolean;
-  onChange: (c: Compagnon) => void;
-  onDelete: () => void;
+  initial: Compagnon;
+  isNew: boolean;
+  onSave: (c: Compagnon) => void;
+  onClose: () => void;
 }) {
-  const startX = useRef(0);
-  const [offset, setOffset] = useState(0);
+  const { scrollRef, scrollProgress } = useReglagesScroll();
+  const { editing, draft, setDraft, startEdit, cancelEdit, endEdit } =
+    useReglagesEditDraft(initial);
 
-  const onTouchStart = (e: React.TouchEvent) => {
-    if (!editing) return;
-    startX.current = e.touches[0]?.clientX ?? 0;
-  };
-  const onTouchEnd = (e: React.TouchEvent) => {
-    if (!editing) return;
-    const dx = (e.changedTouches[0]?.clientX ?? 0) - startX.current;
-    if (dx < -60) setOffset(-72);
-    else setOffset(0);
+  useEffect(() => {
+    if (isNew) startEdit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- édition à l'ouverture
+  }, []);
+
+  const save = () => {
+    if (!draft.nom.trim()) return;
+    onSave(draft);
+    endEdit();
   };
 
   return (
-    <div style={{ position: "relative", overflow: "hidden" }}>
-      {editing ? (
-        <button
-          type="button"
-          onClick={onDelete}
-          style={{
-            position: "absolute",
-            right: 0,
-            top: 0,
-            bottom: 0,
-            width: 72,
-            border: "none",
-            background: "#ff3b30",
-            color: "#fff",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-          aria-label="Supprimer"
-        >
-          <Trash2 size={18} aria-hidden />
-        </button>
-      ) : null}
-      <div
-        style={{
-          transform: `translateX(${offset}px)`,
-          transition: "transform 0.2s ease",
-          background: "#fff",
-        }}
-        onTouchStart={onTouchStart}
-        onTouchEnd={onTouchEnd}
-      >
-        <ReglageChamp
-          label="Nom"
-          value={compagnon.nom}
-          editing={editing}
-          onChange={(nom) => onChange({ ...compagnon, nom })}
-        />
-        <ReglageChamp
-          label="Taux vente / h"
-          value={String(compagnon.tauxVente)}
-          displayValue={formatPrixHt(compagnon.tauxVente)}
-          editing={editing}
-          inputMode="numeric"
-          onChange={(v) =>
-            onChange({ ...compagnon, tauxVente: parseNum(v) })
-          }
-        />
-        <ReglageChamp
-          label="Coût revient / h"
-          value={String(compagnon.coutRevient)}
-          displayValue={formatPrixHt(compagnon.coutRevient)}
-          editing={editing}
-          inputMode="numeric"
-          onChange={(v) =>
-            onChange({ ...compagnon, coutRevient: parseNum(v) })
-          }
-          last
-        />
+    <div style={SHELL}>
+      <ReglagesSwitchStyles />
+      <ReglagesSubNav
+        title="Compagnon"
+        scrollProgress={scrollProgress}
+        editing={editing}
+        onEdit={startEdit}
+        onCancel={isNew ? onClose : cancelEdit}
+        onSave={save}
+      />
+      <div ref={scrollRef} style={SCROLL}>
+        <ReglagesLargeTitle opacity={Math.max(0, 1 - scrollProgress)}>
+          {draft.nom || "Nouveau compagnon"}
+        </ReglagesLargeTitle>
+        <section style={CARD}>
+          <ReglageChamp
+            label="Nom"
+            value={draft.nom}
+            editing={editing}
+            onChange={(nom) => setDraft({ ...draft, nom })}
+          />
+          <ReglageChamp
+            label="Taux de vente"
+            value={String(draft.tauxVente)}
+            displayValue={formatTauxH(draft.tauxVente)}
+            editing={editing}
+            inputMode="numeric"
+            onChange={(v) =>
+              setDraft({ ...draft, tauxVente: parseNum(v) })
+            }
+          />
+          <ReglageChamp
+            label="Coût de revient"
+            value={String(draft.coutRevient)}
+            displayValue={formatTauxH(draft.coutRevient)}
+            editing={editing}
+            inputMode="numeric"
+            onChange={(v) =>
+              setDraft({ ...draft, coutRevient: parseNum(v) })
+            }
+            last
+          />
+        </section>
       </div>
     </div>
   );
@@ -330,6 +339,10 @@ export function ReglagesPrix() {
   const [query, setQuery] = useState("");
   const [articleOpen, setArticleOpen] = useState<{
     article: ArticlePrix;
+    isNew: boolean;
+  } | null>(null);
+  const [compagnonOpen, setCompagnonOpen] = useState<{
+    compagnon: Compagnon;
     isNew: boolean;
   } | null>(null);
 
@@ -388,15 +401,41 @@ export function ReglagesPrix() {
     });
   };
 
+  const persistDraft = (nextDraft: PrixCatalog) => {
+    setDraft(nextDraft);
+    const saved = applyPrixCatalog(nextDraft);
+    setCatalog(saved);
+  };
+
+  const saveCompagnon = (compagnon: Compagnon) => {
+    const exists = draft.taux.compagnons.some((c) => c.id === compagnon.id);
+    const compagnons = exists
+      ? draft.taux.compagnons.map((c) =>
+          c.id === compagnon.id ? compagnon : c,
+        )
+      : [...draft.taux.compagnons, compagnon];
+    persistDraft({ ...draft, taux: { ...draft.taux, compagnons } });
+    setCompagnonOpen(null);
+  };
+
+  const openNewCompagnon = () => {
+    setCompagnonOpen({
+      isNew: true,
+      compagnon: {
+        id: newCompagnonId(),
+        nom: "",
+        tauxVente: draft.taux.tauxHoraireVente,
+        coutRevient: draft.taux.coutHoraireRevient,
+      },
+    });
+  };
+
   const saveArticle = (article: ArticlePrix) => {
     const exists = draft.articles.some((a) => a.id === article.id);
     const articles = exists
       ? draft.articles.map((a) => (a.id === article.id ? article : a))
       : [...draft.articles, article];
-    const nextDraft = { ...draft, articles };
-    setDraft(nextDraft);
-    const saved = applyPrixCatalog(nextDraft);
-    setCatalog(saved);
+    persistDraft({ ...draft, articles });
     setArticleOpen(null);
   };
 
@@ -419,9 +458,9 @@ export function ReglagesPrix() {
         <p style={SECTION_TITLE}>Taux horaires</p>
         <section style={CARD}>
           <ReglageChamp
-            label="Taux horaire vente"
+            label="Taux de vente"
             value={String(draft.taux.tauxHoraireVente)}
-            displayValue={formatPrixHt(draft.taux.tauxHoraireVente)}
+            displayValue={formatTauxH(draft.taux.tauxHoraireVente)}
             editing={editing}
             inputMode="numeric"
             onChange={(v) =>
@@ -429,9 +468,9 @@ export function ReglagesPrix() {
             }
           />
           <ReglageChamp
-            label="Coût horaire revient"
+            label="Coût de revient"
             value={String(draft.taux.coutHoraireRevient)}
-            displayValue={formatPrixHt(draft.taux.coutHoraireRevient)}
+            displayValue={formatTauxH(draft.taux.coutHoraireRevient)}
             editing={editing}
             inputMode="numeric"
             onChange={(v) =>
@@ -439,7 +478,7 @@ export function ReglagesPrix() {
             }
           />
           <ReglageChamp
-            label="Frais déplacement"
+            label="Déplacement"
             value={String(draft.taux.fraisDeplacementForfait)}
             displayValue={formatPrixHt(draft.taux.fraisDeplacementForfait)}
             editing={editing}
@@ -447,67 +486,76 @@ export function ReglagesPrix() {
             onChange={(v) =>
               patchTaux({ fraisDeplacementForfait: parseNum(v) })
             }
-            last={!editing && draft.taux.compagnons.length === 0}
+            last
           />
         </section>
 
-        {draft.taux.compagnons.length > 0 || editing ? (
-          <>
-            <p style={SECTION_TITLE}>Compagnons</p>
-            <section style={CARD}>
-              {draft.taux.compagnons.map((c, i) => (
-                <CompagnonRow
-                  key={c.id}
-                  compagnon={c}
-                  editing={editing}
-                  onChange={(next) => {
-                    const compagnons = [...draft.taux.compagnons];
-                    compagnons[i] = next;
-                    patchTaux({ compagnons });
-                  }}
-                  onDelete={() => {
-                    patchTaux({
-                      compagnons: draft.taux.compagnons.filter(
-                        (x) => x.id !== c.id,
-                      ),
-                    });
-                  }}
-                />
-              ))}
-              {editing ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    patchTaux({
-                      compagnons: [
-                        ...draft.taux.compagnons,
-                        {
-                          id: newCompagnonId(),
-                          nom: "Nouveau compagnon",
-                          tauxVente: draft.taux.tauxHoraireVente,
-                          coutRevient: draft.taux.coutHoraireRevient,
-                        },
-                      ],
-                    })
-                  }
-                  style={{
-                    width: "100%",
-                    margin: 0,
-                    padding: "14px 16px",
-                    border: "none",
-                    background: "transparent",
-                    color: "#007aff",
-                    fontSize: 17,
-                    textAlign: "left",
-                    cursor: "pointer",
-                  }}
-                >
-                  Ajouter un compagnon
-                </button>
+        <p style={SECTION_TITLE}>Compagnons</p>
+        <section style={CARD}>
+          {draft.taux.compagnons.map((c, i) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() =>
+                setCompagnonOpen({ compagnon: c, isNew: false })
+              }
+              style={{ ...ROW_BTN, minHeight: 44 }}
+            >
+              <span
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  fontSize: 17,
+                  color: "#000",
+                }}
+              >
+                {c.nom}
+              </span>
+              <span
+                style={{
+                  flexShrink: 0,
+                  fontSize: 17,
+                  color: "rgba(60,60,67,0.6)",
+                }}
+              >
+                {formatTauxH(c.tauxVente)}
+              </span>
+              <ChevronRight
+                size={18}
+                strokeWidth={2}
+                color="rgba(60,60,67,0.3)"
+                aria-hidden
+              />
+              {i < draft.taux.compagnons.length - 1 ? (
+                <span aria-hidden style={{ ...SEP, left: 16 }} />
               ) : null}
-            </section>
-          </>
-        ) : null}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={openNewCompagnon}
+            style={{
+              position: "relative",
+              width: "100%",
+              margin: 0,
+              padding: "14px 16px",
+              border: "none",
+              background: "transparent",
+              color: "#007aff",
+              fontSize: 17,
+              textAlign: "left",
+              cursor: "pointer",
+            }}
+          >
+            {draft.taux.compagnons.length > 0 ? (
+              <span aria-hidden style={{ ...SEP, left: 16 }} />
+            ) : null}
+            Ajouter un compagnon
+          </button>
+        </section>
 
         <div
           style={{
@@ -547,54 +595,38 @@ export function ReglagesPrix() {
                   onClick={() =>
                     setArticleOpen({ article, isNew: false })
                   }
-                  style={{
-                    position: "relative",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    width: "100%",
-                    minHeight: 44,
-                    margin: 0,
-                    padding: "10px 16px",
-                    border: "none",
-                    background: "transparent",
-                    textAlign: "left",
-                    cursor: "pointer",
-                  }}
+                  style={{ ...ROW_BTN, alignItems: "center", minHeight: 58 }}
                 >
-                  <span
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                      fontSize: 17,
-                      color: "#000",
-                    }}
-                  >
-                    {article.nom}
+                  <span style={{ flex: 1, minWidth: 0, paddingRight: 4 }}>
+                    <span
+                      style={{
+                        display: "block",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                        fontSize: 17,
+                        color: "#000",
+                      }}
+                    >
+                      {article.nom}
+                    </span>
+                    <span
+                      style={{
+                        display: "block",
+                        marginTop: 2,
+                        fontSize: 15,
+                        color: "rgba(60,60,67,0.6)",
+                      }}
+                    >
+                      {articleSubtitle(article)}
+                    </span>
                   </span>
-                  <span
-                    style={{
-                      flexShrink: 0,
-                      fontSize: 15,
-                      color: "#000",
-                    }}
-                  >
-                    {formatPrixLigne(article.prixVenteHt, article.unite)}
-                  </span>
-                  <span
-                    style={{
-                      flexShrink: 0,
-                      fontSize: 13,
-                      color: "rgba(60,60,67,0.6)",
-                      minWidth: 44,
-                      textAlign: "right",
-                    }}
-                  >
-                    {margePercent(article.prixAchatHt, article.prixVenteHt)} %
-                  </span>
+                  <ChevronRight
+                    size={18}
+                    strokeWidth={2}
+                    color="rgba(60,60,67,0.3)"
+                    aria-hidden
+                  />
                   {i < items.length - 1 ? (
                     <span aria-hidden style={{ ...SEP, left: 16 }} />
                   ) : null}
@@ -643,6 +675,26 @@ export function ReglagesPrix() {
                 isNew={articleOpen.isNew}
                 onSave={saveArticle}
                 onClose={() => setArticleOpen(null)}
+              />
+            </PushPage>,
+            document.body,
+          )
+        : null}
+
+      {compagnonOpen
+        ? createPortal(
+            <PushPage
+              open
+              onClose={() => setCompagnonOpen(null)}
+              title=""
+              transparentHeader
+            >
+              <CompagnonFiche
+                key={compagnonOpen.compagnon.id}
+                initial={compagnonOpen.compagnon}
+                isNew={compagnonOpen.isNew}
+                onSave={saveCompagnon}
+                onClose={() => setCompagnonOpen(null)}
               />
             </PushPage>,
             document.body,
