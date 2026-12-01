@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   applyFacturationSettings,
@@ -24,9 +24,17 @@ import {
   useReglagesEditDraft,
   useReglagesScroll,
 } from "./ReglageChamp";
-import { Bell, FileText, Receipt, Shield, ChevronRight } from "lucide-react";
+import { Bell, CircleDollarSign, FileText, Receipt, Shield, ChevronRight } from "lucide-react";
+import { prixHomeSummary, readPrixCatalog } from "../../store/prix";
+import { ReglagesPrix } from "./ReglagesPrix";
 
-type SubPage = "entreprise" | "devis" | "factures" | "relances" | "assurance";
+type SubPage =
+  | "entreprise"
+  | "prix"
+  | "devis"
+  | "factures"
+  | "relances"
+  | "assurance";
 
 export type FacturationReglagesProps = {
   settings: FacturationSettings;
@@ -107,6 +115,10 @@ export function FacturationReglages({
 
   const { entreprise, devis, factures, relances, assurance } = settings;
   const relanceSummary = relances.automaticEnabled ? "Activées" : "Désactivées";
+  const prixSummary = useMemo(
+    () => prixHomeSummary(readPrixCatalog()),
+    [subPage],
+  );
 
   const initials = entrepriseInitials(entreprise.raisonSociale);
 
@@ -199,6 +211,17 @@ export function FacturationReglages({
           <ChevronRight size={20} color="rgba(60,60,67,0.3)" aria-hidden />
         </button>
 
+        <section style={{ ...CARD, marginBottom: 20 }} aria-label="Prix et taux horaires">
+          <SettingsNavRow
+            label="Prix et taux horaires"
+            summary={prixSummary}
+            icon={<CircleDollarSign size={18} strokeWidth={2.2} />}
+            iconBg="#5856d6"
+            onPress={() => setSubPage("prix")}
+            last
+          />
+        </section>
+
         <section style={CARD} aria-label="Réglages documents">
           <SettingsNavRow
             label="Devis"
@@ -245,6 +268,8 @@ export function FacturationReglages({
                   settings={settings}
                   onSettingsChange={onSettingsChange}
                 />
+              ) : subPage === "prix" ? (
+                <ReglagesPrix />
               ) : subPage === "devis" ? (
                 <ReglagesDevis
                   settings={settings}
