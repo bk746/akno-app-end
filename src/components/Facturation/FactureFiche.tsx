@@ -30,6 +30,7 @@ const FOOTER_PAD_Y = 12;
 const FOOTER_BTN_H = 50;
 
 const FOOTER_SAFE_PAD = 8;
+const OVERLAY_OPEN_MS = 300;
 const SCROLL_PAD_BOTTOM = `calc(env(safe-area-inset-bottom, 0px) + ${
   FOOTER_PAD_Y + FOOTER_BTN_H + FOOTER_SAFE_PAD
 }px)`;
@@ -634,6 +635,32 @@ export function FactureFiche({
   const [deleteAlertOpen, setDeleteAlertOpen] = useState(false);
   const [blockedAlertOpen, setBlockedAlertOpen] = useState(false);
   const [detailTick, setDetailTick] = useState(0);
+  const deferredDocTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+
+  const scheduleOpenNouveauDoc = useCallback(
+    (launch: NouveauDocLaunch, afterOverlayClose?: () => void) => {
+      if (deferredDocTimerRef.current != null) {
+        window.clearTimeout(deferredDocTimerRef.current);
+      }
+      afterOverlayClose?.();
+      deferredDocTimerRef.current = window.setTimeout(() => {
+        deferredDocTimerRef.current = null;
+        onOpenNouveauDoc(launch);
+      }, OVERLAY_OPEN_MS);
+    },
+    [onOpenNouveauDoc],
+  );
+
+  useEffect(
+    () => () => {
+      if (deferredDocTimerRef.current != null) {
+        window.clearTimeout(deferredDocTimerRef.current);
+      }
+    },
+    [],
+  );
 
   const facture = getFactureDetail(factureId);
 
@@ -695,11 +722,14 @@ export function FactureFiche({
             label: "Dupliquer",
             icon: <Copy size={20} strokeWidth={2} />,
             onSelect: () =>
-              onOpenNouveauDoc({
-                type: "facture",
-                mode: "duplicate",
-                sourceId: factureId,
-              }),
+              scheduleOpenNouveauDoc(
+                {
+                  type: "facture",
+                  mode: "duplicate",
+                  sourceId: factureId,
+                },
+                () => setMenuOpen(false),
+              ),
           },
         ]}
         onDangerSelect={() => {

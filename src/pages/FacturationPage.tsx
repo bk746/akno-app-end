@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -34,15 +35,18 @@ import {
   DEVIS_STATUS_LABEL,
   formatDevisAmountTtc,
   getAllDevis,
+  getDevisDetail,
   type Devis,
 } from "../store/devis";
 import {
   FACTURE_STATUS_COLOR,
   formatFactureAmountTtc,
   getAllFactures,
+  getFactureDetail,
   type Facture,
   type FactureStatus,
 } from "../store/factures";
+import { SuccessHud } from "../components/SuccessHud";
 import { getRelanceDetail } from "../store/relances";
 import {
   cloneFacturationSettings,
@@ -575,6 +579,12 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [docLaunch, setDocLaunch] = useState<NouveauDocLaunch | null>(null);
   const [listTick, setListTick] = useState(0);
   const [devisFicheTick, setDevisFicheTick] = useState(0);
+  const [successHud, setSuccessHud] = useState<{
+    title: string;
+    subtitle: string;
+    docType: "devis" | "facture";
+    docId: string;
+  } | null>(null);
   const facturationSettings = useFacturationSettings();
 
   const refreshLists = () => setListTick((t) => t + 1);
@@ -648,6 +658,42 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
     setPlusOpen(false);
     if (getRelanceDetail(NEW_ENTITY_ID)) openRelanceFiche(NEW_ENTITY_ID);
   };
+
+  const finishDocumentCreation = useCallback(
+    (docType: "devis" | "facture", docId: string) => {
+      const detail =
+        docType === "devis" ? getDevisDetail(docId) : getFactureDetail(docId);
+      const number = detail?.number ?? "";
+      if (docLaunch?.fromDevisId && devisFicheOpen) {
+        setDevisFicheTick((t) => t + 1);
+      }
+      setNouveauDocOpen(false);
+      setDocLaunch(null);
+      refreshLists();
+      setSegment(docType === "facture" ? 1 : 0);
+      setSuccessHud({
+        title: docType === "devis" ? "Devis créé" : "Facture créée",
+        subtitle: number,
+        docType,
+        docId,
+      });
+    },
+    [devisFicheOpen, docLaunch?.fromDevisId],
+  );
+
+  const handleSuccessHudHidden = useCallback(() => {
+    setSuccessHud((hud) => {
+      if (!hud) return null;
+      if (hud.docType === "devis") {
+        setDevisFicheId(hud.docId);
+        setDevisFicheOpen(true);
+      } else {
+        setFactureFicheId(hud.docId);
+        setFactureFicheOpen(true);
+      }
+      return null;
+    });
+  }, []);
 
   return (
     <>
@@ -750,53 +796,61 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         document.body,
       )}
       {createPortal(
-        <ModalSheet
-          open={nouveauDocOpen}
-          onClose={() => {
-            setNouveauDocOpen(false);
-            setDocLaunch(null);
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 26000,
+            pointerEvents: nouveauDocOpen ? "auto" : "none",
           }}
-          title=""
-          headerBackground="#F2F2F7"
         >
-          {nouveauDocOpen ? (
-            <NouveauDoc
-              key={JSON.stringify(
-                docLaunch ?? { type: nouveauDocType, mode: "create" },
-              )}
-              type={docLaunch?.type ?? nouveauDocType}
-              mode={docLaunch?.mode ?? "create"}
-              sourceId={docLaunch?.sourceId}
-              fromDevisId={docLaunch?.fromDevisId}
-              convertKind={docLaunch?.convertKind}
-              onClose={() => {
-                setNouveauDocOpen(false);
-                setDocLaunch(null);
-              }}
-              onCreated={() => {
-                refreshLists();
-                if ((docLaunch?.type ?? nouveauDocType) === "facture") {
-                  setSegment(1);
-                }
-                if (docLaunch?.fromDevisId && devisFicheOpen) {
-                  setDevisFicheTick((t) => t + 1);
-                }
-                setNouveauDocOpen(false);
-                setDocLaunch(null);
-              }}
-              onSaved={(id) => {
-                refreshLists();
-                if (devisFicheOpen && devisFicheId === id) {
-                  setDevisFicheTick((t) => t + 1);
-                }
-                setNouveauDocOpen(false);
-                setDocLaunch(null);
-              }}
-            />
-          ) : null}
-        </ModalSheet>,
+          <ModalSheet
+            open={nouveauDocOpen}
+            onClose={() => {
+              setNouveauDocOpen(false);
+              setDocLaunch(null);
+            }}
+            title=""
+            headerBackground="#F2F2F7"
+          >
+            {nouveauDocOpen ? (
+              <NouveauDoc
+                key={JSON.stringify(
+                  docLaunch ?? { type: nouveauDocType, mode: "create" },
+                )}
+                type={docLaunch?.type ?? nouveauDocType}
+                mode={docLaunch?.mode ?? "create"}
+                sourceId={docLaunch?.sourceId}
+                fromDevisId={docLaunch?.fromDevisId}
+                convertKind={docLaunch?.convertKind}
+                onClose={() => {
+                  setNouveauDocOpen(false);
+                  setDocLaunch(null);
+                }}
+                onCreated={(id) => {
+                  const docType = docLaunch?.type ?? nouveauDocType;
+                  finishDocumentCreation(docType, id);
+                }}
+                onSaved={(id) => {
+                  refreshLists();
+                  if (devisFicheOpen && devisFicheId === id) {
+                    setDevisFicheTick((t) => t + 1);
+                  }
+                  setNouveauDocOpen(false);
+                  setDocLaunch(null);
+                }}
+              />
+            ) : null}
+          </ModalSheet>
+        </div>,
         document.body,
       )}
+      <SuccessHud
+        open={successHud != null}
+        title={successHud?.title ?? ""}
+        subtitle={successHud?.subtitle}
+        onHidden={handleSuccessHudHidden}
+      />
       <MorphMenu
         open={plusOpen}
         onClose={() => setPlusOpen(false)}

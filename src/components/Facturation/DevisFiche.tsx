@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Copy, FileText, Pencil, Send } from "lucide-react";
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
 import { MorphMenu } from "../MorphMenu/MorphMenu";
@@ -122,6 +123,8 @@ const GLASS_MORE_BTN: CSSProperties = {
 function logAction(action: string, devis: DevisDetail) {
   console.log(`[DevisFiche] ${action}`, devis.number);
 }
+
+const OVERLAY_OPEN_MS = 300;
 
 const GLASS_MORE_ICON: CSSProperties = {
   display: "block",
@@ -252,12 +255,13 @@ function ConvertFactureActionSheet({
   open,
   onClose,
   onPick,
+  onExitComplete,
 }: {
   open: boolean;
   onClose: () => void;
   onPick: (kind: DevisFactureConvertKind) => void;
+  onExitComplete?: () => void;
 }) {
-  if (!open) return null;
   const btn: CSSProperties = {
     display: "block",
     width: "100%",
@@ -272,52 +276,74 @@ function ConvertFactureActionSheet({
     WebkitTapHighlightColor: "transparent",
   };
   return (
-    <div
-      role="dialog"
-      aria-modal
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 3000,
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "flex-end",
-        padding: "0 8px calc(env(safe-area-inset-bottom, 0px) + 8px)",
-        background: "rgba(0, 0, 0, 0.4)",
-        boxSizing: "border-box",
-      }}
-      onClick={onClose}
-    >
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <div style={{ borderRadius: 14, overflow: "hidden" }}>
-          <button
-            type="button"
-            style={{ ...btn, borderBottom: "0.5px solid rgba(60, 60, 67, 0.16)" }}
-            onClick={() => {
-              onPick("acompte30");
-              onClose();
-            }}
+    <AnimatePresence onExitComplete={onExitComplete}>
+      {open ? (
+        <motion.div
+          role="dialog"
+          aria-modal
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.25 }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 3000,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "flex-end",
+            padding: "0 8px calc(env(safe-area-inset-bottom, 0px) + 8px)",
+            background: "rgba(0, 0, 0, 0.4)",
+            boxSizing: "border-box",
+          }}
+          onClick={onClose}
+        >
+          <motion.div
+            initial={{ y: 24, opacity: 0.92 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 16, opacity: 0 }}
+            transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
+            style={{ display: "flex", flexDirection: "column", gap: 8 }}
+            onClick={(e) => e.stopPropagation()}
           >
-            Facture d&apos;acompte (30 %)
-          </button>
-          <button
-            type="button"
-            style={btn}
-            onClick={() => {
-              onPick("solde100");
-              onClose();
-            }}
-          >
-            Facture de solde (100 %)
-          </button>
-        </div>
-        <div style={{ borderRadius: 14, overflow: "hidden" }}>
-          <button type="button" style={{ ...btn, fontWeight: 600 }} onClick={onClose}>
-            Annuler
-          </button>
-        </div>
-      </div>
-    </div>
+            <div style={{ borderRadius: 14, overflow: "hidden" }}>
+              <button
+                type="button"
+                style={{
+                  ...btn,
+                  borderBottom: "0.5px solid rgba(60, 60, 67, 0.16)",
+                }}
+                onClick={() => {
+                  onPick("acompte30");
+                  onClose();
+                }}
+              >
+                Facture d&apos;acompte (30 %)
+              </button>
+              <button
+                type="button"
+                style={btn}
+                onClick={() => {
+                  onPick("solde100");
+                  onClose();
+                }}
+              >
+                Facture de solde (100 %)
+              </button>
+            </div>
+            <div style={{ borderRadius: 14, overflow: "hidden" }}>
+              <button
+                type="button"
+                style={{ ...btn, fontWeight: 600 }}
+                onClick={onClose}
+              >
+                Annuler
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
   );
 }
 
@@ -730,22 +756,58 @@ export function DevisFiche({
   const [convertSheetOpen, setConvertSheetOpen] = useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = useState(false);
   const [detailTick, setDetailTick] = useState(0);
+  const pendingConvertKindRef = useRef<DevisFactureConvertKind | null>(null);
+  const deferredDocTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+
+  const scheduleOpenNouveauDoc = useCallback(
+    (launch: NouveauDocLaunch, afterOverlayClose?: () => void) => {
+      if (deferredDocTimerRef.current != null) {
+        window.clearTimeout(deferredDocTimerRef.current);
+      }
+      afterOverlayClose?.();
+      deferredDocTimerRef.current = window.setTimeout(() => {
+        deferredDocTimerRef.current = null;
+        onOpenNouveauDoc(launch);
+      }, OVERLAY_OPEN_MS);
+    },
+    [onOpenNouveauDoc],
+  );
+
+  useEffect(
+    () => () => {
+      if (deferredDocTimerRef.current != null) {
+        window.clearTimeout(deferredDocTimerRef.current);
+      }
+    },
+    [],
+  );
 
   const openConvertToFacture = useCallback(() => {
-    setConvertSheetOpen(true);
+    setMenuOpen(false);
+    window.setTimeout(() => setConvertSheetOpen(true), 80);
   }, []);
 
-  const launchFactureFromDevis = useCallback(
-    (kind: DevisFactureConvertKind) => {
-      onOpenNouveauDoc({
-        type: "facture",
-        mode: "fromDevis",
-        fromDevisId: devisId,
-        convertKind: kind,
-      });
-    },
-    [devisId, onOpenNouveauDoc],
-  );
+  const handleConvertSheetExit = useCallback(() => {
+    const kind = pendingConvertKindRef.current;
+    if (!kind) return;
+    pendingConvertKindRef.current = null;
+    scheduleOpenNouveauDoc({
+      type: "facture",
+      mode: "fromDevis",
+      fromDevisId: devisId,
+      convertKind: kind,
+    });
+  }, [devisId, scheduleOpenNouveauDoc]);
+
+  const handleConvertPick = useCallback((kind: DevisFactureConvertKind) => {
+    pendingConvertKindRef.current = kind;
+    setConvertSheetOpen(false);
+    window.setTimeout(() => {
+      handleConvertSheetExit();
+    }, OVERLAY_OPEN_MS);
+  }, [handleConvertSheetExit]);
 
   const devis = useMemo(
     () => getDevisDetail(devisId),
@@ -803,11 +865,14 @@ export function DevisFiche({
             label: "Dupliquer",
             icon: <Copy size={20} strokeWidth={2} />,
             onSelect: () => {
-              onOpenNouveauDoc({
-                type: "devis",
-                mode: "duplicate",
-                sourceId: devisId,
-              });
+              scheduleOpenNouveauDoc(
+                {
+                  type: "devis",
+                  mode: "duplicate",
+                  sourceId: devisId,
+                },
+                () => setMenuOpen(false),
+              );
             },
           },
           ...(devis.status === "signe"
@@ -877,7 +942,7 @@ export function DevisFiche({
           signed={devis.status === "signe"}
           onPdf={() => setApercuOpen(true)}
           onEdit={() => {
-            onOpenNouveauDoc({
+            scheduleOpenNouveauDoc({
               type: "devis",
               mode: "edit",
               sourceId: devisId,
@@ -1004,7 +1069,8 @@ export function DevisFiche({
       <ConvertFactureActionSheet
         open={convertSheetOpen}
         onClose={() => setConvertSheetOpen(false)}
-        onPick={launchFactureFromDevis}
+        onPick={handleConvertPick}
+        onExitComplete={handleConvertSheetExit}
       />
 
       <IosAlert
