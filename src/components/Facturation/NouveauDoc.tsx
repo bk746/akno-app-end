@@ -1,12 +1,14 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
-  type ReactNode,
+  type RefObject,
 } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { ChevronRight, Search, Trash2 } from "lucide-react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { ContactsList } from "../ContactsList/ContactsList";
@@ -201,6 +203,58 @@ const STYLES = `
 
 .nouveau-doc-subsheet--plain {
   background: #f2f2f7;
+}
+
+.nouveau-doc__stack {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.nouveau-doc__stack-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  will-change: transform;
+}
+
+.nouveau-doc__stack-root--under {
+  pointer-events: none;
+}
+
+.nouveau-doc__push-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #f2f2f7;
+  will-change: transform;
+}
+
+.nouveau-doc__nav-btn--back {
+  min-width: 0;
+  max-width: 46%;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 17px;
+}
+
+.nouveau-doc__nav-btn--ok {
+  min-width: 52px;
+  text-align: right;
+  font-weight: 600;
+  color: #007aff;
+}
+
+.nouveau-doc__nav-btn--ok:disabled {
+  color: #c7c7cc;
+  cursor: default;
 }
 
 .nouveau-doc {
@@ -734,45 +788,41 @@ function RectangleStackBadgePlusIcon({ className }: { className?: string }) {
   );
 }
 
-function DocSubSheet({
-  title,
-  canSubmit,
-  submitLabel = "Ajouter",
-  onCancel,
-  onSubmit,
-  children,
-}: {
-  title: string;
-  canSubmit: boolean;
-  submitLabel?: string;
-  onCancel: () => void;
-  onSubmit: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <div className="nouveau-doc nouveau-doc-subsheet nouveau-doc-subsheet--nav">
-      <header className="nouveau-doc__nav" aria-label={title}>
-        <button
-          type="button"
-          className="nouveau-doc__nav-btn nouveau-doc__nav-btn--cancel"
-          onClick={onCancel}
-        >
-          Annuler
-        </button>
-        <h1 className="nouveau-doc__nav-title">{title}</h1>
-        <button
-          type="button"
-          className="nouveau-doc__nav-btn nouveau-doc__nav-btn--create"
-          disabled={!canSubmit}
-          onClick={onSubmit}
-        >
-          {submitLabel}
-        </button>
-      </header>
-      <div className="nouveau-doc__scroll">{children}</div>
-    </div>
-  );
+const PUSH_TRANSITION = {
+  type: "spring" as const,
+  damping: 28,
+  stiffness: 320,
+  mass: 0.85,
+};
+
+const PUSH_FOCUS_DELAY_MS = 360;
+
+function blurActiveElement() {
+  const el = document.activeElement;
+  if (el instanceof HTMLElement && el !== document.body) {
+    el.blur();
+  }
 }
+
+function usePushFieldFocus(enabled: boolean, ref: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!enabled) return;
+    const id = window.setTimeout(() => {
+      ref.current?.focus({ preventScroll: true });
+    }, PUSH_FOCUS_DELAY_MS);
+    return () => window.clearTimeout(id);
+  }, [enabled, ref]);
+}
+
+type PushScreen =
+  | {
+      kind: "mention";
+      field: MentionFieldKey;
+      title: string;
+      draft: string;
+    }
+  | { kind: "section"; draft: string }
+  | { kind: "line"; line: LocalLine; isNew: boolean };
 
 function previewMentionOneLine(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -782,65 +832,48 @@ function previewMentionOneLine(text: string): string {
 
 type MentionFieldKey = "payment" | "secondary" | "note";
 
-function MentionsEditSheet({
-  title,
+function MentionPushBody({
   value,
   onChange,
-  onCancel,
-  onConfirm,
+  focusRef,
 }: {
-  title: string;
   value: string;
   onChange: (v: string) => void;
-  onCancel: () => void;
-  onConfirm: () => void;
+  focusRef: RefObject<HTMLTextAreaElement | null>;
 }) {
+  usePushFieldFocus(true, focusRef);
   return (
-    <DocSubSheet
-      title={title}
-      submitLabel="OK"
-      canSubmit
-      onCancel={onCancel}
-      onSubmit={onConfirm}
-    >
+    <div className="nouveau-doc__scroll">
       <p className="nouveau-doc__section-label">Texte</p>
       <div className="nouveau-doc__card">
         <textarea
+          ref={focusRef}
           className="nouveau-doc__textarea"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           rows={6}
-          autoFocus
         />
       </div>
-    </DocSubSheet>
+    </div>
   );
 }
 
-function NouvelleSectionSheet({
+function SectionPushBody({
   value,
   onChange,
-  onCancel,
-  onSubmit,
+  focusRef,
 }: {
   value: string;
   onChange: (v: string) => void;
-  onCancel: () => void;
-  onSubmit: () => void;
+  focusRef: RefObject<HTMLInputElement | null>;
 }) {
-  const canSubmit = value.trim().length > 0;
-
+  usePushFieldFocus(true, focusRef);
   return (
-    <DocSubSheet
-      title="Nouvelle section"
-      canSubmit={canSubmit}
-      onCancel={onCancel}
-      onSubmit={onSubmit}
-    >
+    <div className="nouveau-doc__scroll">
       <p className="nouveau-doc__section-label">Titre de section</p>
       <div className="nouveau-doc__card">
         <input
-          id="sec-title"
+          ref={focusRef}
           type="text"
           className="nouveau-doc__field"
           value={value}
@@ -849,7 +882,7 @@ function NouvelleSectionSheet({
           autoComplete="off"
         />
       </div>
-    </DocSubSheet>
+    </div>
   );
 }
 
@@ -1009,17 +1042,15 @@ function PrixPicker({
 }
 
 function LineEditor({
-  sheetTitle,
-  submitLabel,
   initial,
-  onCancel,
   onSave,
+  designationFocusRef,
+  onEditorState,
 }: {
-  sheetTitle: string;
-  submitLabel: string;
   initial: LocalLine;
-  onCancel: () => void;
   onSave: (line: LocalLine) => void;
+  designationFocusRef: RefObject<HTMLInputElement | null>;
+  onEditorState?: (state: { save: () => void; canSubmit: boolean }) => void;
 }) {
   const [designation, setDesignation] = useState(initial.designation);
   const [quantity, setQuantity] = useState(String(initial.quantity));
@@ -1041,7 +1072,7 @@ function LineEditor({
     );
   }, [designation, quantity, unitPriceHt]);
 
-  const handleSave = () => {
+  const handleSave = useCallback(() => {
     if (!canSubmit) return;
     const q = Number.parseFloat(quantity.replace(",", "."));
     const p = Number.parseFloat(unitPriceHt.replace(",", "."));
@@ -1053,20 +1084,21 @@ function LineEditor({
       unite,
       tva,
     });
-  };
+  }, [canSubmit, designation, initial, onSave, quantity, tva, unitPriceHt, unite]);
+
+  useEffect(() => {
+    onEditorState?.({ save: handleSave, canSubmit });
+  }, [canSubmit, handleSave, onEditorState]);
+
+  usePushFieldFocus(true, designationFocusRef);
 
   return (
     <>
-      <DocSubSheet
-        title={sheetTitle}
-        submitLabel={submitLabel}
-        canSubmit={canSubmit}
-        onCancel={onCancel}
-        onSubmit={handleSave}
-      >
+      <div className="nouveau-doc__scroll">
         <p className="nouveau-doc__section-label">Désignation</p>
         <div className="nouveau-doc__card">
           <input
+            ref={designationFocusRef}
             id="line-name"
             type="text"
             className="nouveau-doc__field"
@@ -1122,7 +1154,7 @@ function LineEditor({
             <ChevronRight size={20} className="nouveau-doc__row-chevron" />
           </button>
         </div>
-      </DocSubSheet>
+      </div>
 
       <ModalSheet
         open={uniteOpen}
@@ -1283,9 +1315,12 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
   const [validityOpen, setValidityOpen] = useState(false);
   const [remiseOpen, setRemiseOpen] = useState(false);
   const [acompteOpen, setAcompteOpen] = useState(false);
-  const [sectionTitleOpen, setSectionTitleOpen] = useState(false);
-  const [newSectionTitle, setNewSectionTitle] = useState("");
-  const [editingLine, setEditingLine] = useState<LocalLine | null>(null);
+  const [pushScreen, setPushScreen] = useState<PushScreen | null>(null);
+  const [lineCanSubmit, setLineCanSubmit] = useState(false);
+  const mentionFocusRef = useRef<HTMLTextAreaElement>(null);
+  const sectionFocusRef = useRef<HTMLInputElement>(null);
+  const lineDesignationRef = useRef<HTMLInputElement>(null);
+  const lineEditorApi = useRef({ save: () => {}, canSubmit: false });
 
   const [paymentConditions, setPaymentConditions] = useState(
     () => readMentionsDefaults().paymentConditions,
@@ -1297,12 +1332,6 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
   const [clientNote, setClientNote] = useState(
     () => readMentionsDefaults().clientNote,
   );
-  const [mentionEdit, setMentionEdit] = useState<{
-    field: MentionFieldKey;
-    title: string;
-    draft: string;
-  } | null>(null);
-
   const totals = useMemo(
     () =>
       computeTotals(lines, remise, acomptePercent, type === "devis"),
@@ -1347,15 +1376,69 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
     [activeSectionId],
   );
 
-  const confirmNewSection = () => {
-    const t = newSectionTitle.trim();
+  const confirmNewSectionFromDraft = useCallback((draft: string) => {
+    const t = draft.trim();
     if (!t) return;
     const id = newSectionId();
     setSections((prev) => [...prev, { id, title: t }]);
     setActiveSectionId(id);
-    setNewSectionTitle("");
-    setSectionTitleOpen(false);
-  };
+  }, []);
+
+  const popPush = useCallback(() => {
+    blurActiveElement();
+    requestAnimationFrame(() => setPushScreen(null));
+  }, []);
+
+  const handleLineEditorState = useCallback(
+    (state: { save: () => void; canSubmit: boolean }) => {
+      lineEditorApi.current = state;
+      setLineCanSubmit(state.canSubmit);
+    },
+    [],
+  );
+
+  const persistLineFromPush = useCallback((next: LocalLine) => {
+    setLines((prev) => {
+      const exists = prev.some((l) => l.id === next.id);
+      if (exists) return prev.map((l) => (l.id === next.id ? next : l));
+      return [...prev, next];
+    });
+  }, []);
+
+  const pushNavTitle = useMemo(() => {
+    if (!pushScreen) return "";
+    if (pushScreen.kind === "mention") return pushScreen.title;
+    if (pushScreen.kind === "section") return "Nouvelle section";
+    return lines.some((l) => l.id === pushScreen.line.id)
+      ? "Modifier la ligne"
+      : "Ligne libre";
+  }, [lines, pushScreen]);
+
+  const pushOkDisabled = useMemo(() => {
+    if (!pushScreen) return true;
+    if (pushScreen.kind === "section") return pushScreen.draft.trim().length === 0;
+    if (pushScreen.kind === "line") return !lineCanSubmit;
+    return false;
+  }, [lineCanSubmit, pushScreen]);
+
+  const confirmPush = useCallback(() => {
+    if (!pushScreen || pushOkDisabled) return;
+    blurActiveElement();
+    if (pushScreen.kind === "mention") {
+      if (pushScreen.field === "payment") {
+        setPaymentConditions(pushScreen.draft);
+      } else if (pushScreen.field === "secondary") {
+        setSecondaryMentions(pushScreen.draft);
+      } else {
+        setClientNote(pushScreen.draft);
+      }
+    } else if (pushScreen.kind === "section") {
+      confirmNewSectionFromDraft(pushScreen.draft);
+    } else if (pushScreen.kind === "line") {
+      lineEditorApi.current.save();
+    }
+    requestAnimationFrame(() => setPushScreen(null));
+  }, [confirmNewSectionFromDraft, pushOkDisabled, pushScreen]);
 
   const toDraftLines = (): (DevisDraftLineInput & FactureDraftLineInput)[] =>
     lines.map((l) => ({
@@ -1460,26 +1543,58 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
     <>
       <style>{STYLES}</style>
       <div className="nouveau-doc">
-        <header className="nouveau-doc__nav" aria-label={title}>
-          <button
-            type="button"
-            className="nouveau-doc__nav-btn nouveau-doc__nav-btn--cancel"
-            onClick={onClose}
-          >
-            Annuler
-          </button>
-          <h1 className="nouveau-doc__nav-title">{title}</h1>
-          <button
-            type="button"
-            className="nouveau-doc__nav-btn nouveau-doc__nav-btn--create"
-            disabled={!canCreate}
-            onClick={handleCreate}
-          >
-            Créer
-          </button>
+        <header
+          className="nouveau-doc__nav"
+          aria-label={pushScreen ? pushNavTitle : title}
+        >
+          {pushScreen ? (
+            <>
+              <button
+                type="button"
+                className="nouveau-doc__nav-btn nouveau-doc__nav-btn--cancel nouveau-doc__nav-btn--back"
+                onClick={popPush}
+              >
+                ‹ {title}
+              </button>
+              <h1 className="nouveau-doc__nav-title">{pushNavTitle}</h1>
+              <button
+                type="button"
+                className="nouveau-doc__nav-btn nouveau-doc__nav-btn--ok"
+                disabled={pushOkDisabled}
+                onClick={confirmPush}
+              >
+                OK
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="nouveau-doc__nav-btn nouveau-doc__nav-btn--cancel"
+                onClick={onClose}
+              >
+                Annuler
+              </button>
+              <h1 className="nouveau-doc__nav-title">{title}</h1>
+              <button
+                type="button"
+                className="nouveau-doc__nav-btn nouveau-doc__nav-btn--create"
+                disabled={!canCreate}
+                onClick={handleCreate}
+              >
+                Créer
+              </button>
+            </>
+          )}
         </header>
 
-        <div className="nouveau-doc__scroll">
+        <div className="nouveau-doc__stack">
+          <motion.div
+            className={`nouveau-doc__stack-root${pushScreen ? " nouveau-doc__stack-root--under" : ""}`}
+            animate={{ x: pushScreen ? "-30%" : "0%" }}
+            transition={PUSH_TRANSITION}
+          >
+            <div className="nouveau-doc__scroll">
           <p className="nouveau-doc__section-label">Client</p>
           <div className="nouveau-doc__card">
             <button
@@ -1591,15 +1706,19 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
               type="button"
               className="nouveau-doc__link nouveau-doc__link--action"
               onClick={() =>
-                setEditingLine({
-                  id: newLineId(),
-                  sectionId: activeSectionId,
-                  articleId: null,
-                  designation: "",
-                  quantity: 1,
-                  unitPriceHt: 0,
-                  tva: 20,
-                  unite: "u",
+                setPushScreen({
+                  kind: "line",
+                  isNew: true,
+                  line: {
+                    id: newLineId(),
+                    sectionId: activeSectionId,
+                    articleId: null,
+                    designation: "",
+                    quantity: 1,
+                    unitPriceHt: 0,
+                    tva: 20,
+                    unite: "u",
+                  },
                 })
               }
             >
@@ -1610,7 +1729,7 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
             <button
               type="button"
               className="nouveau-doc__link nouveau-doc__link--action"
-              onClick={() => setSectionTitleOpen(true)}
+              onClick={() => setPushScreen({ kind: "section", draft: "" })}
             >
               <RectangleStackBadgePlusIcon className="nouveau-doc__link-icon" />
               Ajouter une section
@@ -1644,7 +1763,9 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                   {index > 0 ? <div className="nouveau-doc__sep" /> : null}
                   <SwipeableLine
                     line={line}
-                    onEdit={() => setEditingLine(line)}
+                    onEdit={() =>
+                      setPushScreen({ kind: "line", isNew: false, line })
+                    }
                     onDelete={() =>
                       setLines((prev) => prev.filter((l) => l.id !== line.id))
                     }
@@ -1665,7 +1786,8 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
               type="button"
               className="nouveau-doc__row"
               onClick={() =>
-                setMentionEdit({
+                setPushScreen({
+                  kind: "mention",
                   field: "payment",
                   title: "Conditions de paiement",
                   draft: paymentConditions,
@@ -1683,7 +1805,8 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
               type="button"
               className="nouveau-doc__row"
               onClick={() =>
-                setMentionEdit({
+                setPushScreen({
+                  kind: "mention",
                   field: "secondary",
                   title: type === "devis" ? "Mentions" : "Pénalités de retard",
                   draft: secondaryMentions,
@@ -1703,7 +1826,8 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
               type="button"
               className="nouveau-doc__row"
               onClick={() =>
-                setMentionEdit({
+                setPushScreen({
+                  kind: "mention",
                   field: "note",
                   title: "Note au client",
                   draft: clientNote,
@@ -1776,6 +1900,55 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
               ) : null}
             </div>
           </div>
+            </div>
+          </motion.div>
+
+          <AnimatePresence>
+            {pushScreen ? (
+              <motion.div
+                key={
+                  pushScreen.kind === "line"
+                    ? `line-${pushScreen.line.id}`
+                    : pushScreen.kind === "mention"
+                      ? `mention-${pushScreen.field}`
+                      : "section"
+                }
+                className="nouveau-doc__push-panel"
+                initial={{ x: "100%" }}
+                animate={{ x: 0 }}
+                exit={{ x: "100%" }}
+                transition={PUSH_TRANSITION}
+              >
+                {pushScreen.kind === "mention" ? (
+                  <MentionPushBody
+                    value={pushScreen.draft}
+                    onChange={(draft) =>
+                      setPushScreen({ ...pushScreen, draft })
+                    }
+                    focusRef={mentionFocusRef}
+                  />
+                ) : null}
+                {pushScreen.kind === "section" ? (
+                  <SectionPushBody
+                    value={pushScreen.draft}
+                    onChange={(draft) =>
+                      setPushScreen({ ...pushScreen, draft })
+                    }
+                    focusRef={sectionFocusRef}
+                  />
+                ) : null}
+                {pushScreen.kind === "line" ? (
+                  <LineEditor
+                    key={pushScreen.line.id}
+                    initial={pushScreen.line}
+                    onSave={persistLineFromPush}
+                    designationFocusRef={lineDesignationRef}
+                    onEditorState={handleLineEditorState}
+                  />
+                ) : null}
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
         </div>
       </div>
 
@@ -1808,37 +1981,6 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
       <ModalSheet open={prixOpen} onClose={() => setPrixOpen(false)} title="Bibliothèque de prix" headerBackground="#F2F2F7">
         {prixOpen ? (
           <PrixPicker onClose={() => setPrixOpen(false)} onPick={addLineFromArticle} />
-        ) : null}
-      </ModalSheet>
-
-      <ModalSheet
-        open={editingLine != null}
-        onClose={() => setEditingLine(null)}
-        title=""
-        headerBackground="#F2F2F7"
-      >
-        {editingLine ? (
-          <LineEditor
-            sheetTitle={
-              lines.some((l) => l.id === editingLine.id)
-                ? "Modifier la ligne"
-                : "Ligne libre"
-            }
-            submitLabel={
-              lines.some((l) => l.id === editingLine.id) ? "Enregistrer" : "Ajouter"
-            }
-            initial={editingLine}
-            onCancel={() => setEditingLine(null)}
-            onSave={(next) => {
-              const exists = lines.some((l) => l.id === next.id);
-              if (exists) {
-                setLines((prev) => prev.map((l) => (l.id === next.id ? next : l)));
-              } else {
-                setLines((prev) => [...prev, next]);
-              }
-              setEditingLine(null);
-            }}
-          />
         ) : null}
       </ModalSheet>
 
@@ -1928,47 +2070,6 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
         ) : null}
       </ModalSheet>
 
-      <ModalSheet
-        open={sectionTitleOpen}
-        onClose={() => setSectionTitleOpen(false)}
-        title=""
-        headerBackground="#F2F2F7"
-      >
-        {sectionTitleOpen ? (
-          <NouvelleSectionSheet
-            value={newSectionTitle}
-            onChange={setNewSectionTitle}
-            onCancel={() => setSectionTitleOpen(false)}
-            onSubmit={confirmNewSection}
-          />
-        ) : null}
-      </ModalSheet>
-
-      <ModalSheet
-        open={mentionEdit != null}
-        onClose={() => setMentionEdit(null)}
-        title=""
-        headerBackground="#F2F2F7"
-      >
-        {mentionEdit ? (
-          <MentionsEditSheet
-            title={mentionEdit.title}
-            value={mentionEdit.draft}
-            onChange={(draft) => setMentionEdit({ ...mentionEdit, draft })}
-            onCancel={() => setMentionEdit(null)}
-            onConfirm={() => {
-              if (mentionEdit.field === "payment") {
-                setPaymentConditions(mentionEdit.draft);
-              } else if (mentionEdit.field === "secondary") {
-                setSecondaryMentions(mentionEdit.draft);
-              } else {
-                setClientNote(mentionEdit.draft);
-              }
-              setMentionEdit(null);
-            }}
-          />
-        ) : null}
-      </ModalSheet>
     </>
   );
 }
