@@ -33,28 +33,39 @@ const LIST_ROOT: CSSProperties = {
   paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 120px)",
   background: "#fff",
   overflow: "visible",
-  touchAction: "pan-y",
   overscrollBehavior: "contain",
-  willChange: "transform",
 };
 
 /**
  * Comme Réception : seul `.sheet-content` défile ; styles passifs, pas de listeners scroll en JS.
  */
 const DOC_LIST_SHEET_SCROLL_CSS = `
-.facturation-page-root .sheet-content.doc-list-scroll-host {
+.facturation-page-root .sheet-content.doc-list-scroll-host:not(.sheet-content--locked) {
   overflow-y: auto;
   overscroll-behavior: contain;
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
-  will-change: transform;
 }
 
-.facturation-page-root .sheet-content.doc-list-scroll-host .doc-list-root {
+.facturation-page-root .sheet-content.doc-list-scroll-host.sheet-content--locked {
+  overflow: hidden;
+  touch-action: none;
+}
+
+.facturation-page-root
+  .sheet-content.doc-list-scroll-host:not(.sheet-content--locked)
+  .doc-list-root {
   overflow: visible;
   touch-action: pan-y;
   overscroll-behavior: contain;
+}
+
+.facturation-page-root
+  .sheet-content.doc-list-scroll-host.sheet-content--locked
+  .doc-list-root {
+  overflow: hidden;
+  touch-action: none;
 }
 
 .facturation-devis-row:active,

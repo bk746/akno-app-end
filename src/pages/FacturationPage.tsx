@@ -74,10 +74,15 @@ const FACTURATION_PAGE_CSS = `
   padding: 0;
 }
 
-.facturation-page-root .sheet-content {
+.facturation-page-root .sheet-content:not(.sheet-content--locked) {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
+}
+
+.facturation-page-root .sheet-content.sheet-content--locked {
+  overflow: hidden;
+  touch-action: none;
 }
 
 .facturation-devis-row:active,
