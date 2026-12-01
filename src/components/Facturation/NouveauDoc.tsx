@@ -28,15 +28,11 @@ import {
   type DevisNouveauDocSeed,
   type DevisRemiseMode,
   listDevisNumbers,
-  recordDevisFactureCreated,
 } from "../../store/devis";
 import {
   addFactureDraft,
   getFactureNouveauDocSeed,
-  getFactureSeedFromDevis,
-  getFactureDetail,
   listFactureNumbers,
-  type DevisInvoiceMode,
   type FactureDocKind,
   type FactureDraftLineInput,
   type FactureDraftMentions,
@@ -91,133 +87,22 @@ type LocalLine = {
 
 type RemiseState = { mode: "percent" | "euro"; value: number };
 
-export type NouveauDocMode = "create" | "edit" | "duplicate" | "fromDevis";
+export type NouveauDocMode = "create" | "edit" | "duplicate";
 
 export type NouveauDocLaunch = {
   type: DocType;
   mode?: NouveauDocMode;
   sourceId?: string;
-  fromDevisId?: string;
 };
 
 export type NouveauDocProps = {
   type: DocType;
   mode?: NouveauDocMode;
   sourceId?: string;
-  fromDevisId?: string;
   onClose: () => void;
   onCreated?: (id: string) => void;
   onSaved?: (id: string) => void;
 };
-
-function FromDevisInvoiceToolbar({
-  mode,
-  acomptePercent,
-  onModeChange,
-  onAcomptePercentChange,
-}: {
-  mode: DevisInvoiceMode;
-  acomptePercent: number;
-  onModeChange: (next: DevisInvoiceMode) => void;
-  onAcomptePercentChange: (next: number) => void;
-}) {
-  return (
-    <motion.div
-      layout
-      style={{ padding: "4px 16px 16px", boxSizing: "border-box" }}
-    >
-      <div
-        style={{
-          display: "flex",
-          padding: 2,
-          borderRadius: 8,
-          background: "rgba(118, 118, 128, 0.12)",
-          boxSizing: "border-box",
-        }}
-        role="tablist"
-        aria-label="Type de facture"
-      >
-        {(["acompte", "solde"] as const).map((id) => {
-          const selected = mode === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              onClick={() => onModeChange(id)}
-              style={{
-                flex: 1,
-                margin: 0,
-                padding: "7px 8px",
-                border: "none",
-                borderRadius: 7,
-                background: selected ? "#fff" : "transparent",
-                boxShadow: selected
-                  ? "0 1px 2px rgba(0, 0, 0, 0.12), 0 0.5px 0 rgba(0, 0, 0, 0.04)"
-                  : "none",
-                font: "inherit",
-                fontSize: 13,
-                fontWeight: selected ? 600 : 400,
-                color: "#000",
-                cursor: "pointer",
-                WebkitTapHighlightColor: "transparent",
-              }}
-            >
-              {id === "acompte" ? "Acompte" : "Solde"}
-            </button>
-          );
-        })}
-      </div>
-      {mode === "acompte" ? (
-        <div
-          style={{
-            marginTop: 12,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "11px 16px",
-            borderRadius: 10,
-            background: "#fff",
-            boxSizing: "border-box",
-          }}
-        >
-          <span style={{ fontSize: 17, color: "#000" }}>Pourcentage</span>
-          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <input
-              type="number"
-              inputMode="decimal"
-              min={0}
-              max={100}
-              value={acomptePercent}
-              onChange={(e) => {
-                const n = Number.parseInt(e.target.value, 10);
-                onAcomptePercentChange(
-                  Number.isFinite(n)
-                    ? Math.min(100, Math.max(0, n))
-                    : acomptePercent,
-                );
-              }}
-              style={{
-                width: 52,
-                margin: 0,
-                padding: 0,
-                border: "none",
-                background: "transparent",
-                textAlign: "right",
-                font: "inherit",
-                fontSize: 17,
-                color: "#000",
-                fontVariantNumeric: "tabular-nums",
-              }}
-            />
-            <span style={{ fontSize: 17, color: "#000" }}>%</span>
-          </div>
-        </div>
-      ) : null}
-    </motion.div>
-  );
-}
 
 function storedLinesToLocal(
   stored: DevisNouveauDocSeed["editorLines"],
@@ -2315,7 +2200,6 @@ export function NouveauDoc({
   type,
   mode = "create",
   sourceId,
-  fromDevisId,
   onClose,
   onCreated,
   onSaved,
@@ -2328,10 +2212,6 @@ export function NouveauDoc({
   }, [mode, type]);
   const submitLabel = mode === "edit" ? "Enregistrer" : "Créer";
   const seedAppliedRef = useRef(false);
-  const fromDevisInvoiceReadyRef = useRef(false);
-  const [fromDevisInvoiceMode, setFromDevisInvoiceMode] =
-    useState<DevisInvoiceMode>("solde");
-  const [fromDevisAcomptePercent, setFromDevisAcomptePercent] = useState(30);
   const factureSourceDevisRef = useRef<{
     id?: string;
     number?: string;
@@ -2450,47 +2330,8 @@ export function NouveauDoc({
     };
   }, []);
 
-  const applyFromDevisInvoiceSeed = useCallback(
-    (invoiceMode: DevisInvoiceMode, acomptePct: number) => {
-      if (!fromDevisId) return;
-      const seed = getFactureSeedFromDevis(
-        fromDevisId,
-        invoiceMode,
-        acomptePct,
-      );
-      if (!seed) return;
-      setFactureKind(seed.docKind);
-      setSections(
-        seed.sections.length > 0
-          ? seed.sections.map((s) => ({ id: s.id, title: s.title }))
-          : [{ id: DEFAULT_SECTION_ID, title: "" }],
-      );
-      setActiveSectionId(seed.sections[0]?.id ?? DEFAULT_SECTION_ID);
-      setLines(storedLinesToLocal(seed.editorLines));
-      setRemise(seed.remise);
-      factureSourceDevisRef.current = {
-        id: seed.sourceDevisId,
-        number: seed.sourceDevisNumber,
-      };
-    },
-    [fromDevisId],
-  );
-
   useEffect(() => {
     if (seedAppliedRef.current) return;
-    if (mode === "fromDevis" && fromDevisId && type === "facture") {
-      const seed = getFactureSeedFromDevis(
-        fromDevisId,
-        "solde",
-        fromDevisAcomptePercent,
-      );
-      if (seed) {
-        applyFactureSeed(seed);
-        fromDevisInvoiceReadyRef.current = true;
-        seedAppliedRef.current = true;
-      }
-      return;
-    }
     if (!sourceId || mode === "create") return;
     if (type === "devis") {
       const seed = getDevisNouveauDocSeed(sourceId);
@@ -2505,20 +2346,7 @@ export function NouveauDoc({
         seedAppliedRef.current = true;
       }
     }
-  }, [applyDevisSeed, applyFactureSeed, fromDevisId, mode, sourceId, type]);
-
-  useEffect(() => {
-    if (mode !== "fromDevis" || type !== "facture" || !fromDevisId) return;
-    if (!fromDevisInvoiceReadyRef.current) return;
-    applyFromDevisInvoiceSeed(fromDevisInvoiceMode, fromDevisAcomptePercent);
-  }, [
-    applyFromDevisInvoiceSeed,
-    fromDevisAcomptePercent,
-    fromDevisInvoiceMode,
-    fromDevisId,
-    mode,
-    type,
-  ]);
+  }, [applyDevisSeed, applyFactureSeed, mode, sourceId, type]);
 
   const canCreate = clientName != null && clientName.length > 0 && lines.length > 0;
   const canPreview = canCreate;
@@ -2812,13 +2640,6 @@ export function NouveauDoc({
         sourceDevisNumber: factureSourceDevisRef.current.number,
       };
       const id = addFactureDraft(base);
-      const srcDevisId = factureSourceDevisRef.current.id;
-      if (srcDevisId) {
-        const created = getFactureDetail(id);
-        if (created?.number) {
-          recordDevisFactureCreated(srcDevisId, created.number);
-        }
-      }
       if (onCreated) onCreated(id);
       else onClose();
       return;
@@ -2909,14 +2730,6 @@ export function NouveauDoc({
             transition={PUSH_TRANSITION}
           >
             <div className="nouveau-doc__scroll">
-          {mode === "fromDevis" && type === "facture" ? (
-            <FromDevisInvoiceToolbar
-              mode={fromDevisInvoiceMode}
-              acomptePercent={fromDevisAcomptePercent}
-              onModeChange={setFromDevisInvoiceMode}
-              onAcomptePercentChange={setFromDevisAcomptePercent}
-            />
-          ) : null}
           <p className="nouveau-doc__section-label">Client</p>
           <div className="nouveau-doc__card">
             <button

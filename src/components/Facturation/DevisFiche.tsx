@@ -7,16 +7,15 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
-import { Copy, FileText, Pencil, Send } from "lucide-react";
+import { motion } from "motion/react";
+import { Copy, FileText, Pencil, Percent, Send } from "lucide-react";
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
 import { MorphMenu } from "../MorphMenu/MorphMenu";
 import { DevisApercu } from "./DevisApercu";
-import type { NouveauDocLaunch } from "./NouveauDoc";
 import { SignatureSheet } from "./SignatureSheet";
 import {
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
-  deleteDevis,
   formatDevisAmountTtc,
   getDevisDetail,
   signDevisOnSite,
@@ -122,7 +121,6 @@ function logAction(action: string, devis: DevisDetail) {
   console.log(`[DevisFiche] ${action}`, devis.number);
 }
 
-const OVERLAY_OPEN_MS = 300;
 const GLASS_MORE_ICON: CSSProperties = {
   display: "block",
   flex: "none",
@@ -563,21 +561,164 @@ function TotalRow({
   );
 }
 
+function AcomptePercentAlert({
+  open,
+  value,
+  onChange,
+  onCancel,
+  onConfirm,
+}: {
+  open: boolean;
+  value: number;
+  onChange: (n: number) => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  if (!open) return null;
+  return (
+    <div
+      role="dialog"
+      aria-modal
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 3000,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+        background: "rgba(0, 0, 0, 0.4)",
+        boxSizing: "border-box",
+      }}
+      onClick={onCancel}
+    >
+      <div
+        style={{
+          width: "min(270px, 100%)",
+          borderRadius: 14,
+          background: "rgba(255, 255, 255, 0.92)",
+          WebkitBackdropFilter: "blur(20px) saturate(180%)",
+          backdropFilter: "blur(20px) saturate(180%)",
+          overflow: "hidden",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div style={{ padding: "20px 16px 12px", textAlign: "center" }}>
+          <p
+            style={{
+              margin: "0 0 12px",
+              fontSize: 17,
+              fontWeight: 600,
+              lineHeight: 1.25,
+            }}
+          >
+            Facturer un acompte
+          </p>
+          <motion.div
+            initial={{ opacity: 0.6 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.25 }}
+          >
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                padding: "8px 12px",
+                borderRadius: 10,
+                background: "rgba(118, 118, 128, 0.12)",
+              }}
+            >
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={100}
+                value={value}
+                onChange={(e) => {
+                  const n = Number.parseInt(e.target.value, 10);
+                  if (Number.isFinite(n)) onChange(Math.min(100, Math.max(1, n)));
+                }}
+                style={{
+                  width: 48,
+                  margin: 0,
+                  padding: 0,
+                  border: "none",
+                  background: "transparent",
+                  textAlign: "right",
+                  font: "inherit",
+                  fontSize: 17,
+                  fontWeight: 600,
+                }}
+              />
+              <span style={{ fontSize: 17, fontWeight: 600 }}>%</span>
+            </div>
+          </motion.div>
+        </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            borderTop: "0.5px solid rgba(60, 60, 67, 0.16)",
+          }}
+        >
+          <button
+            type="button"
+            onClick={onCancel}
+            style={{
+              margin: 0,
+              padding: "12px 8px",
+              border: "none",
+              borderRight: "0.5px solid rgba(60, 60, 67, 0.16)",
+              background: "transparent",
+              font: "inherit",
+              fontSize: 17,
+              color: "#007aff",
+            }}
+          >
+            Annuler
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            style={{
+              margin: 0,
+              padding: "12px 8px",
+              border: "none",
+              background: "transparent",
+              font: "inherit",
+              fontSize: 17,
+              fontWeight: 600,
+              color: "#007aff",
+            }}
+          >
+            Créer
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function FixedPrimaryAction({
   devis,
-  onSignInPerson,
-  onCreateInvoice,
+  onSign,
+  onFacturer,
+  onViewFacture,
 }: {
   devis: DevisDetail;
-  onSignInPerson: () => void;
-  onCreateInvoice: () => void;
+  onSign: () => void;
+  onFacturer: () => void;
+  onViewFacture: (factureId: string) => void;
 }) {
   const primary =
-    devis.status === "en_attente"
-      ? { label: "Faire signer sur place", action: "Faire signer sur place" }
+    devis.status === "brouillon" || devis.status === "en_attente"
+      ? { label: "Faire signer", action: "sign" as const }
       : devis.status === "signe"
-        ? { label: "Créer la facture", action: "Créer la facture" }
-        : null;
+        ? { label: "Facturer", action: "facture" as const }
+        : devis.status === "facture" && devis.linkedFactureId
+          ? { label: "Voir la facture", action: "view" as const }
+          : null;
 
   if (!primary) return null;
 
@@ -606,8 +747,9 @@ function FixedPrimaryAction({
         <button
           type="button"
           onClick={() => {
-            if (primary.action === "Faire signer sur place") onSignInPerson();
-            else onCreateInvoice();
+            if (primary.action === "sign") onSign();
+            else if (primary.action === "facture") onFacturer();
+            else if (devis.linkedFactureId) onViewFacture(devis.linkedFactureId);
           }}
           style={{
             display: "flex",
@@ -637,14 +779,24 @@ function FixedPrimaryAction({
 
 type DevisFicheProps = {
   devisId: string;
-  onOpenNouveauDoc: (launch: NouveauDocLaunch) => void;
+  onEditDevis: () => void;
+  onDuplicateDevis: () => void;
+  onFacturerSolde: () => void;
+  onFacturerAcompte: (percent: number) => void;
+  onDevisSigned: () => void;
+  onOpenFacture: (factureId: string) => void;
   onDevisDeleted: () => void;
   onDocumentsChanged?: () => void;
 };
 
 export function DevisFiche({
   devisId,
-  onOpenNouveauDoc,
+  onEditDevis,
+  onDuplicateDevis,
+  onFacturerSolde,
+  onFacturerAcompte,
+  onDevisSigned,
+  onOpenFacture,
   onDevisDeleted,
   onDocumentsChanged,
 }: DevisFicheProps) {
@@ -655,49 +807,9 @@ export function DevisFiche({
   const [apercuOpen, setApercuOpen] = useState(false);
   const [signatureOpen, setSignatureOpen] = useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = useState(false);
+  const [acompteAlertOpen, setAcompteAlertOpen] = useState(false);
+  const [acomptePercent, setAcomptePercent] = useState(30);
   const [detailTick, setDetailTick] = useState(0);
-  const deferredDocTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
-
-  const scheduleOpenNouveauDoc = useCallback(
-    (launch: NouveauDocLaunch, afterOverlayClose?: () => void) => {
-      if (deferredDocTimerRef.current != null) {
-        window.clearTimeout(deferredDocTimerRef.current);
-      }
-      afterOverlayClose?.();
-      deferredDocTimerRef.current = window.setTimeout(() => {
-        deferredDocTimerRef.current = null;
-        onOpenNouveauDoc(launch);
-      }, OVERLAY_OPEN_MS);
-    },
-    [onOpenNouveauDoc],
-  );
-
-  useEffect(
-    () => () => {
-      if (deferredDocTimerRef.current != null) {
-        window.clearTimeout(deferredDocTimerRef.current);
-      }
-    },
-    [],
-  );
-
-  const openFactureFromDevis = useCallback(
-    (afterMenuClose?: boolean) => {
-      const launch: NouveauDocLaunch = {
-        type: "facture",
-        mode: "fromDevis",
-        fromDevisId: devisId,
-      };
-      if (afterMenuClose) {
-        scheduleOpenNouveauDoc(launch, () => setMenuOpen(false));
-        return;
-      }
-      onOpenNouveauDoc(launch);
-    },
-    [devisId, onOpenNouveauDoc, scheduleOpenNouveauDoc],
-  );
 
   const devis = useMemo(
     () => getDevisDetail(devisId),
@@ -751,26 +863,35 @@ export function DevisFiche({
         onClose={() => setMenuOpen(false)}
         getAnchor={getMenuAnchor}
         lightItems={[
+          ...(devis.status !== "signe" && devis.status !== "facture"
+            ? [
+                {
+                  label: "Modifier",
+                  icon: <Pencil size={20} strokeWidth={2} />,
+                  onSelect: () => {
+                    setMenuOpen(false);
+                    onEditDevis();
+                  },
+                },
+              ]
+            : []),
           {
             label: "Dupliquer",
             icon: <Copy size={20} strokeWidth={2} />,
             onSelect: () => {
-              scheduleOpenNouveauDoc(
-                {
-                  type: "devis",
-                  mode: "duplicate",
-                  sourceId: devisId,
-                },
-                () => setMenuOpen(false),
-              );
+              setMenuOpen(false);
+              onDuplicateDevis();
             },
           },
           ...(devis.status === "signe"
             ? [
                 {
-                  label: "Convertir en facture",
-                  icon: <FileText size={20} strokeWidth={2} />,
-                  onSelect: () => openFactureFromDevis(true),
+                  label: "Facturer un acompte",
+                  icon: <Percent size={20} strokeWidth={2} />,
+                  onSelect: () => {
+                    setMenuOpen(false);
+                    setAcompteAlertOpen(true);
+                  },
                 },
               ]
             : []),
@@ -823,21 +944,23 @@ export function DevisFiche({
           >
             <span style={{ color: "#8e8e93" }}>{devis.number}</span>
             <span style={{ color: "#8e8e93" }}> · </span>
-            <span style={{ color: statusColor }}>● {statusLabel}</span>
+            <motion.span
+              key={devis.status}
+              initial={{ opacity: 0.2 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.35, ease: "easeOut" }}
+              style={{ color: statusColor }}
+            >
+              ● {statusLabel}
+            </motion.span>
           </p>
         </header>
 
         <DevisQuickActions
           devis={devis}
-          signed={devis.status === "signe"}
+          signed={devis.status === "signe" || devis.status === "facture"}
           onPdf={() => setApercuOpen(true)}
-          onEdit={() => {
-            onOpenNouveauDoc({
-              type: "devis",
-              mode: "edit",
-              sourceId: devisId,
-            });
-          }}
+          onEdit={() => onEditDevis()}
           onEditBlocked={() => {
             window.alert(
               "Un devis signé ne peut plus être modifié. Duplique-le pour en faire un nouveau.",
@@ -932,8 +1055,9 @@ export function DevisFiche({
 
       <FixedPrimaryAction
         devis={devis}
-        onSignInPerson={() => setSignatureOpen(true)}
-        onCreateInvoice={() => openFactureFromDevis(false)}
+        onSign={() => setSignatureOpen(true)}
+        onFacturer={onFacturerSolde}
+        onViewFacture={onOpenFacture}
       />
 
       <SignatureSheet
@@ -946,6 +1070,7 @@ export function DevisFiche({
           if (signDevisOnSite(devisId, { nom, pngDataUrl })) {
             setSignatureOpen(false);
             setDetailTick((t) => t + 1);
+            onDevisSigned();
           }
         }}
       />
@@ -954,6 +1079,17 @@ export function DevisFiche({
         devisId={devisId}
         open={apercuOpen}
         onClose={() => setApercuOpen(false)}
+      />
+
+      <AcomptePercentAlert
+        open={acompteAlertOpen}
+        value={acomptePercent}
+        onChange={setAcomptePercent}
+        onCancel={() => setAcompteAlertOpen(false)}
+        onConfirm={() => {
+          setAcompteAlertOpen(false);
+          onFacturerAcompte(acomptePercent);
+        }}
       />
 
       <IosAlert
@@ -965,10 +1101,8 @@ export function DevisFiche({
         onCancel={() => setDeleteAlertOpen(false)}
         onConfirm={() => {
           setDeleteAlertOpen(false);
-          if (deleteDevis(devisId)) {
-            onDocumentsChanged?.();
-            onDevisDeleted();
-          }
+          onDocumentsChanged?.();
+          onDevisDeleted();
         }}
       />
     </div>

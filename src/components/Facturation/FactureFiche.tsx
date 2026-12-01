@@ -10,6 +10,7 @@ import { BellRing, Copy, FileText, Send, Undo2 } from "lucide-react";
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
 import { MorphMenu } from "../MorphMenu/MorphMenu";
 import type { NouveauDocLaunch } from "./NouveauDoc";
+import { findDevisIdByNumber } from "../../store/devis";
 import {
   FACTURE_STATUS_COLOR,
   deleteFacture,
@@ -394,22 +395,35 @@ function GroupedRow({
   label,
   value,
   last,
+  onPress,
 }: {
   label: string;
   value: string;
   last?: boolean;
+  onPress?: () => void;
 }) {
+  const Wrapper = onPress ? "button" : "div";
   return (
-    <div
+    <Wrapper
+      type={onPress ? "button" : undefined}
+      onClick={onPress}
       style={{
         position: "relative",
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
         gap: 12,
+        width: "100%",
         minHeight: 44,
+        margin: 0,
         padding: "11px 16px",
+        border: "none",
+        background: "transparent",
         boxSizing: "border-box",
+        textAlign: "left",
+        font: "inherit",
+        cursor: onPress ? "pointer" : undefined,
+        WebkitTapHighlightColor: "transparent",
       }}
     >
       <span style={{ color: "#000", fontSize: 17, lineHeight: 1.25 }}>{label}</span>
@@ -417,7 +431,7 @@ function GroupedRow({
         style={{
           flex: 1,
           minWidth: 0,
-          color: VALUE_GRAY,
+          color: onPress ? "#007aff" : VALUE_GRAY,
           fontSize: 17,
           lineHeight: 1.25,
           textAlign: "right",
@@ -438,7 +452,7 @@ function GroupedRow({
           }}
         />
       ) : null}
-    </div>
+    </Wrapper>
   );
 }
 
@@ -619,6 +633,7 @@ function FixedPrimaryAction({ facture }: { facture: FactureDetail }) {
 type FactureFicheProps = {
   factureId: string;
   onOpenNouveauDoc: (launch: NouveauDocLaunch) => void;
+  onOpenDevis: (devisId: string) => void;
   onFactureDeleted: () => void;
   onDocumentsChanged?: () => void;
 };
@@ -626,6 +641,7 @@ type FactureFicheProps = {
 export function FactureFiche({
   factureId,
   onOpenNouveauDoc,
+  onOpenDevis,
   onFactureDeleted,
 }: FactureFicheProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -697,6 +713,9 @@ export function FactureFiche({
       : facture.factureType === "situation"
         ? facture.typeLabel
         : "Solde";
+
+  const sourceDevisId =
+    facture.sourceDevisId ?? findDevisIdByNumber(facture.devisNumber);
 
   return (
     <div style={SHELL}>
@@ -818,7 +837,15 @@ export function FactureFiche({
         <p style={SECTION_TITLE}>Informations</p>
         <section style={CARD} aria-label="Informations">
           <GroupedRow label="Type" value={typeDisplay} />
-          <GroupedRow label="Devis d'origine" value={facture.devisNumber} />
+          <GroupedRow
+            label="Devis d'origine"
+            value={facture.devisNumber}
+            onPress={
+              sourceDevisId
+                ? () => onOpenDevis(sourceDevisId)
+                : undefined
+            }
+          />
           <GroupedRow
             label="Chantier lié"
             value={facture.chantierName ?? "Aucun"}

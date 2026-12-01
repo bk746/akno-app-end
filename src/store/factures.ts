@@ -2,7 +2,12 @@ import {
   allocateNextDocumentNumber,
   seedNumerotationFromExisting,
 } from "../lib/numerotation";
-import { getDevisDetail, getDevisNouveauDocSeed } from "./devis";
+import {
+  getDevisDetail,
+  getDevisNouveauDocSeed,
+  markDevisInvoiced,
+  recordDevisFactureCreated,
+} from "./devis";
 
 export type FactureStatus = "en_retard" | "a_encaisser" | "payee";
 
@@ -54,6 +59,7 @@ export type FactureDetail = Facture & {
   alreadyPaid: number;
   remainingToPay: number;
   history: readonly FactureHistoryEntry[];
+  sourceDevisId?: string;
 };
 
 export const FACTURE_STATUS_LABEL: Record<FactureStatus, string> = {
@@ -398,6 +404,7 @@ const USER_FACTURE_EXTRA: Record<
   > & {
     lines: readonly FactureLine[];
     draftForm?: FactureDraftFormData;
+    sourceDevisId?: string;
   }
 > = {};
 
@@ -826,6 +833,86 @@ export function deleteFacture(id: string): boolean {
 
 export function getAllFactures(): Facture[] {
   return [...DEMO_FACTURES, ...USER_FACTURES];
+}
+
+function formatFactureHistoryStamp(d: Date): string {
+  const date = d.toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const time = d.toLocaleTimeString("fr-FR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `${date} · ${time}`;
+}
+
+export function createFactureFromDevis(
+  devisId: string,
+  mode: DevisInvoiceMode,
+  acomptePercent = 30,
+): string | undefined {
+  const seed = getFactureSeedFromDevis(devisId, mode, acomptePercent);
+  if (!seed) return undefined;
+
+  const lines: FactureDraftLineInput[] = seed.editorLines.map((l) => ({
+    designation: l.designation,
+    quantity: l.quantity,
+    unitPriceHt: l.unitPriceHt,
+    tvaRate: l.tvaRate,
+    sectionId: l.sectionId,
+  }));
+  const computed = computeStoredLinesTtc(seed.editorLines, seed.remise);
+  const totalHtBrut = seed.editorLines.reduce(
+    (acc, l) => acc + l.quantity * l.unitPriceHt,
+    0,
+  );
+
+  const id = addFactureDraft({
+    clientName: seed.clientName,
+    chantierName: seed.chantierName,
+    subject: seed.subject,
+    docKind: seed.docKind,
+    dueAt: seed.dueAtIso,
+    lines,
+    sections: seed.sections,
+    remise: seed.remise,
+    totals: {
+      totalHtBrut,
+      totalHtNet: computed.totalHtNet,
+      tvaByRate: { 20: computed.totalTva },
+      totalTtc: computed.totalTtc,
+    },
+    sourceDevisId: seed.sourceDevisId,
+    sourceDevisNumber: seed.sourceDevisNumber,
+  });
+
+  const created = getFactureDetail(id);
+  if (seed.sourceDevisId && created?.number) {
+    recordDevisFactureCreated(seed.sourceDevisId, created.number);
+  }
+  if (mode === "solde" && seed.sourceDevisId) {
+    markDevisInvoiced(seed.sourceDevisId, id);
+  }
+
+  const extra = USER_FACTURE_EXTRA[id];
+  if (extra) {
+    USER_FACTURE_EXTRA[id] = {
+      ...extra,
+      statusHeader: "Émise",
+      sourceDevisId: seed.sourceDevisId,
+      history: [
+        {
+          kind: "emise",
+          label: "Émise",
+          date: formatFactureHistoryStamp(new Date()),
+        },
+      ],
+    };
+  }
+
+  return id;
 }
 
 export function addFactureDraft(input: AddFactureDraftInput): string {
