@@ -41,6 +41,8 @@ const DEMO_METRICS = [
 
 const METRIC_VALUE_STRINGS = DEMO_METRICS.map((m) => m.value);
 
+let openFacturationReglagesHandler: (() => void) | null = null;
+
 const FACTURATION_PAGE_CSS = `
 .facturation-page-root {
   position: absolute;
@@ -49,11 +51,21 @@ const FACTURATION_PAGE_CSS = `
   flex-direction: column;
   overflow: hidden;
   min-height: 0;
-  /* Laisse les taps atteindre la top bar (sibling au-dessus dans le flex). */
+  /* Sibling après la top bar : ne pas capter les taps du bandeau (feuille en position fixed). */
   pointer-events: none;
 }
 
-.facturation-page-root > * {
+.facturation-page-root .facturation-seg,
+.facturation-page-root .sheet {
+  pointer-events: auto;
+}
+
+.facturation-page-root .sheet-veil {
+  pointer-events: none;
+}
+
+.facturation-page__top-bar {
+  z-index: 10;
   pointer-events: auto;
 }
 
@@ -206,52 +218,32 @@ function FacturationBot({ size = 120 }: { size?: number }) {
 
 export const FacturationTopBar = forwardRef<HTMLElement>(
   function FacturationTopBar(_props, ref) {
-    const [reglagesOpen, setReglagesOpen] = useState(false);
-
     return (
-      <>
-        <header ref={ref} className="top-bar">
-          <h1 className="top-bar__title">Facturation</h1>
-          <div className="top-bar__pill">
-            <button type="button" className="top-bar__btn" aria-label="Ajouter">
-              <PlusIcon
-                className="top-bar__icon top-bar__icon--plus"
-                aria-hidden
-              />
-            </button>
-            <button
-              type="button"
-              className="top-bar__btn"
-              aria-label="Réglages"
-              onPointerUp={(e) => {
-                e.stopPropagation();
-                if (!reglagesOpen) setReglagesOpen(true);
-              }}
-            >
-              <EllipsisIcon
-                className="top-bar__icon top-bar__icon--ellipsis"
-                aria-hidden
-              />
-            </button>
-          </div>
-        </header>
-        {createPortal(
-          <PushPage
-            open={reglagesOpen}
-            onClose={() => setReglagesOpen(false)}
-            title=""
-            transparentHeader
-          >
-            <FacturationReglages
-              settings={facturationSettingsStore.settings}
-              onSettingsChange={(next) =>
-                facturationSettingsStore.setSettings(next)
-              }
+      <header ref={ref} className="top-bar facturation-page__top-bar">
+        <h1 className="top-bar__title">Facturation</h1>
+        <div className="top-bar__pill">
+          <button type="button" className="top-bar__btn" aria-label="Ajouter">
+            <PlusIcon
+              className="top-bar__icon top-bar__icon--plus"
+              aria-hidden
             />
-          </PushPage>,
-          document.body,
-        )}
-      </>
+          </button>
+          <button
+            type="button"
+            className="top-bar__btn"
+            aria-label="Réglages"
+            onClick={(e) => {
+              e.stopPropagation();
+              openFacturationReglagesHandler?.();
+            }}
+          >
+            <EllipsisIcon
+              className="top-bar__icon top-bar__icon--ellipsis"
+              aria-hidden
+            />
+          </button>
+        </div>
+      </header>
     );
   },
 );
@@ -308,8 +300,16 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [factureFicheId, setFactureFicheId] = useState<string | null>(null);
   const [relanceFicheOpen, setRelanceFicheOpen] = useState(false);
   const [relanceFicheId, setRelanceFicheId] = useState<string | null>(null);
+  const [reglagesOpen, setReglagesOpen] = useState(false);
   const facturationSettings = useFacturationSettings();
   const { value, caption } = DEMO_METRICS[segment];
+
+  useEffect(() => {
+    openFacturationReglagesHandler = () => setReglagesOpen(true);
+    return () => {
+      openFacturationReglagesHandler = null;
+    };
+  }, []);
   /** Pas de titre feuille : alignement du 1er titre de section identique sur les 3 onglets. */
   const sheetTitle = "";
 
@@ -400,6 +400,22 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
           {relanceFicheId ? (
             <RelanceFiche relanceId={relanceFicheId} />
           ) : null}
+        </PushPage>,
+        document.body,
+      )}
+      {createPortal(
+        <PushPage
+          open={reglagesOpen}
+          onClose={() => setReglagesOpen(false)}
+          title=""
+          transparentHeader
+        >
+          <FacturationReglages
+            settings={facturationSettingsStore.settings}
+            onSettingsChange={(next) =>
+              facturationSettingsStore.setSettings(next)
+            }
+          />
         </PushPage>,
         document.body,
       )}
