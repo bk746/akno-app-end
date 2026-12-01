@@ -14,7 +14,8 @@ import { DevisList } from "../components/Facturation/DevisList";
 import { DevisFiche } from "../components/Facturation/DevisFiche";
 import { FacturesList } from "../components/Facturation/FacturesList";
 import { FactureFiche } from "../components/Facturation/FactureFiche";
-import { FacturationSheetEmpty } from "../components/Facturation/FacturationSheetEmpty";
+import { RelancesList } from "../components/Facturation/RelancesList";
+import { RelanceFiche } from "../components/Facturation/RelanceFiche";
 import { PushPage } from "../components/PushPage/PushPage";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
@@ -32,8 +33,6 @@ const DEMO_METRICS = [
   { value: "3 240 €", caption: "à encaisser" },
   { value: "4", caption: "relances actives" },
 ] as const;
-
-const SHEET_TITLES = ["Devis", "Factures", "Relances"] as const;
 
 const METRIC_VALUE_STRINGS = DEMO_METRICS.map((m) => m.value);
 
@@ -59,7 +58,8 @@ const FACTURATION_PAGE_CSS = `
 }
 
 .facturation-devis-row:active,
-.facturation-facture-row:active {
+.facturation-facture-row:active,
+.facturation-relance-row:active {
   transform: scale(0.98);
 }
 `;
@@ -230,9 +230,11 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [devisFicheId, setDevisFicheId] = useState<string | null>(null);
   const [factureFicheOpen, setFactureFicheOpen] = useState(false);
   const [factureFicheId, setFactureFicheId] = useState<string | null>(null);
+  const [relanceFicheOpen, setRelanceFicheOpen] = useState(false);
+  const [relanceFicheId, setRelanceFicheId] = useState<string | null>(null);
   const { value, caption } = DEMO_METRICS[segment];
-  /** Devis et Factures : pas de titre feuille (alignement liste identique). Relances seulement. */
-  const sheetTitle = segment <= 1 ? "" : SHEET_TITLES[segment];
+  /** Pas de titre feuille : alignement du 1er titre de section identique sur les 3 onglets. */
+  const sheetTitle = "";
 
   const openDevisFiche = (id: string) => {
     setDevisFicheId(id);
@@ -255,6 +257,16 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
     setFactureFicheId(null);
   };
 
+  const openRelanceFiche = (id: string) => {
+    setRelanceFicheId(id);
+    setRelanceFicheOpen(true);
+  };
+
+  const closeRelanceFiche = () => {
+    setRelanceFicheOpen(false);
+    setRelanceFicheId(null);
+  };
+
   return (
     <>
       <style>{FACTURATION_PAGE_CSS}</style>
@@ -262,17 +274,15 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         <FacturationBotHeader value={value} caption={caption} />
         <SegmentedSwipe active={segment} onChange={setSegment} />
         <AppleSheet title={sheetTitle} headerRef={headerRef}>
-          {segment <= 1 ? (
-            <div className="facturation-sheet-list">
-              {segment === 0 ? (
-                <DevisList onOpenDevis={openDevisFiche} />
-              ) : (
-                <FacturesList onOpenFacture={openFactureFiche} />
-              )}
-            </div>
-          ) : (
-            <FacturationSheetEmpty segment={segment} />
-          )}
+          <div className="facturation-sheet-list">
+            {segment === 0 ? (
+              <DevisList onOpenDevis={openDevisFiche} />
+            ) : segment === 1 ? (
+              <FacturesList onOpenFacture={openFactureFiche} />
+            ) : (
+              <RelancesList onOpenRelance={openRelanceFiche} />
+            )}
+          </div>
         </AppleSheet>
       </div>
       {createPortal(
@@ -295,6 +305,19 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         >
           {factureFicheId ? (
             <FactureFiche factureId={factureFicheId} />
+          ) : null}
+        </PushPage>,
+        document.body,
+      )}
+      {createPortal(
+        <PushPage
+          open={relanceFicheOpen}
+          onClose={closeRelanceFiche}
+          title=""
+          transparentHeader
+        >
+          {relanceFicheId ? (
+            <RelanceFiche relanceId={relanceFicheId} />
           ) : null}
         </PushPage>,
         document.body,
