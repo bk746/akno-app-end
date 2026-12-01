@@ -99,6 +99,10 @@ export function PushPage({
       ? `transform ${PUSH_MS}ms ${EASING}`
       : "none";
 
+    if (animate) {
+      setTopColor("#f2f2f7", PUSH_MS, EASING);
+    }
+
     page.style.transition = transformTransition;
     root.style.transition = transformTransition;
 
@@ -115,6 +119,10 @@ export function PushPage({
     const transformTransition = animate
       ? `transform ${PUSH_MS}ms ${EASING}`
       : "none";
+
+    if (animate) {
+      setTopColor("#000", PUSH_MS, EASING);
+    }
 
     page.style.transition = transformTransition;
     root.style.transition = transformTransition;
@@ -168,10 +176,6 @@ export function PushPage({
 
   useEffect(() => {
     if (!open) return;
-
-    const previousTopColor =
-      document.documentElement.style.background || "#000";
-    setTopColor("#f2f2f7");
 
     closingRef.current = false;
     finishedRef.current = false;
@@ -335,7 +339,6 @@ export function PushPage({
       page.removeEventListener("pointercancel", onPointerUp);
       page.removeEventListener("transitionend", onTransitionEnd);
       cleanupBackdrop();
-      setTopColor(previousTopColor);
     };
   }, [
     applyClosedMotion,
