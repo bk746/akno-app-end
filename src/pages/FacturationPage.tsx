@@ -16,9 +16,9 @@ import { FacturesList } from "../components/Facturation/FacturesList";
 import { FactureFiche } from "../components/Facturation/FactureFiche";
 import { RelancesList } from "../components/Facturation/RelancesList";
 import { RelanceFiche } from "../components/Facturation/RelanceFiche";
-import { RelanceReglages } from "../components/Facturation/RelanceReglages";
+import { FacturationReglages } from "../components/Facturation/FacturationReglages";
 import { PushPage } from "../components/PushPage/PushPage";
-import { cloneRelanceSettings } from "../store/relanceSettings";
+import { cloneFacturationSettings } from "../store/facturationSettings";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/BotHeader/BotHeader.css";
@@ -69,29 +69,12 @@ const FACTURATION_PAGE_CSS = `
   background: #8e8e93;
 }
 
-.facturation-bot-tap {
-  margin: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-  pointer-events: auto;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.facturation-bot-tap:active {
-  opacity: 0.72;
-}
-
-.facturation-bot-tap--status {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
-}
 `;
+
+/** Ouvre les réglages depuis la top bar (composant sibling dans App). */
+const facturationReglagesOpener: { open: (() => void) | null } = {
+  open: null,
+};
 
 function FacturationBotEyes({ g = EYES }: { g?: EyeG }) {
   const reduce = useReducedMotion();
@@ -207,7 +190,12 @@ export const FacturationTopBar = forwardRef<HTMLElement>(
               aria-hidden
             />
           </button>
-          <button type="button" className="top-bar__btn" aria-label="Plus">
+          <button
+            type="button"
+            className="top-bar__btn"
+            aria-label="Réglages"
+            onClick={() => facturationReglagesOpener.open?.()}
+          >
             <EllipsisIcon
               className="top-bar__icon top-bar__icon--ellipsis"
               aria-hidden
@@ -223,12 +211,10 @@ function FacturationBotHeader({
   value,
   caption,
   relanceActive,
-  onOpenRelanceReglages,
 }: {
   value: string;
   caption: string;
   relanceActive: boolean;
-  onOpenRelanceReglages: () => void;
 }) {
   const statusLabel = relanceActive ? "Relance activée" : "Relance désactivée";
   return (
@@ -236,22 +222,12 @@ function FacturationBotHeader({
       className="bot-header"
       aria-label={relanceActive ? "Relances automatiques activées" : "Relances automatiques désactivées"}
     >
-      <button
-        type="button"
-        className="facturation-bot-tap bot-header__avatar"
-        aria-label="Réglages des relances"
-        onClick={onOpenRelanceReglages}
-      >
-        <div className="bot-header__image-wrap" aria-hidden>
+      <div className="bot-header__avatar" aria-hidden>
+        <div className="bot-header__image-wrap">
           <FacturationBot size={120} />
         </div>
-      </button>
-      <button
-        type="button"
-        className="facturation-bot-tap facturation-bot-tap--status bot-header__status-row"
-        aria-label={statusLabel}
-        onClick={onOpenRelanceReglages}
-      >
+      </div>
+      <p className="bot-header__status-row">
         <span
           className={
             relanceActive
@@ -261,7 +237,7 @@ function FacturationBotHeader({
           aria-hidden
         />
         <span>{statusLabel}</span>
-      </button>
+      </p>
       <AnimatedNumber
         value={value}
         caption={caption}
@@ -283,11 +259,19 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [factureFicheId, setFactureFicheId] = useState<string | null>(null);
   const [relanceFicheOpen, setRelanceFicheOpen] = useState(false);
   const [relanceFicheId, setRelanceFicheId] = useState<string | null>(null);
-  const [relanceReglagesOpen, setRelanceReglagesOpen] = useState(false);
-  const [relanceSettings, setRelanceSettings] = useState(() =>
-    cloneRelanceSettings(),
+  const [facturationReglagesOpen, setFacturationReglagesOpen] =
+    useState(false);
+  const [facturationSettings, setFacturationSettings] = useState(() =>
+    cloneFacturationSettings(),
   );
   const { value, caption } = DEMO_METRICS[segment];
+
+  useEffect(() => {
+    facturationReglagesOpener.open = () => setFacturationReglagesOpen(true);
+    return () => {
+      facturationReglagesOpener.open = null;
+    };
+  }, []);
   /** Pas de titre feuille : alignement du 1er titre de section identique sur les 3 onglets. */
   const sheetTitle = "";
 
@@ -329,8 +313,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         <FacturationBotHeader
           value={value}
           caption={caption}
-          relanceActive={relanceSettings.automaticEnabled}
-          onOpenRelanceReglages={() => setRelanceReglagesOpen(true)}
+          relanceActive={facturationSettings.relances.automaticEnabled}
         />
         <SegmentedSwipe active={segment} onChange={setSegment} />
         <AppleSheet title={sheetTitle} headerRef={headerRef}>
@@ -384,14 +367,14 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       )}
       {createPortal(
         <PushPage
-          open={relanceReglagesOpen}
-          onClose={() => setRelanceReglagesOpen(false)}
+          open={facturationReglagesOpen}
+          onClose={() => setFacturationReglagesOpen(false)}
           title=""
           transparentHeader
         >
-          <RelanceReglages
-            settings={relanceSettings}
-            onSettingsChange={setRelanceSettings}
+          <FacturationReglages
+            settings={facturationSettings}
+            onSettingsChange={setFacturationSettings}
           />
         </PushPage>,
         document.body,
