@@ -6,9 +6,11 @@ import {
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { ChevronRight, Search, Trash2 } from "lucide-react";
+import { ChevronRight, Search, Trash2, UserRoundPlus } from "lucide-react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { ContactsList } from "../ContactsList/ContactsList";
+import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
+import { PushPage } from "../PushPage/PushPage";
 import {
   addDevisDraft,
   type DevisDraftLineInput,
@@ -550,6 +552,40 @@ const STYLES = `
   background: #fff;
   font-size: 17px;
 }
+
+.nouveau-doc-contacts-wrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.nouveau-doc__new-client {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 13px 20px;
+  border: none;
+  border-bottom: 0.5px solid rgba(60, 60, 67, 0.18);
+  background: #fff;
+  color: #007aff;
+  font-size: 17px;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__new-client:active {
+  background: rgba(60, 60, 67, 0.08);
+}
+
+.nouveau-doc__new-client-icon {
+  flex: none;
+  color: #007aff;
+}
 `;
 
 function SwipeableLine({
@@ -949,6 +985,7 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
   const [acomptePercent, setAcomptePercent] = useState(0);
 
   const [contactsOpen, setContactsOpen] = useState(false);
+  const [newClientOpen, setNewClientOpen] = useState(false);
   const [prixOpen, setPrixOpen] = useState(false);
   const [sectionPickOpen, setSectionPickOpen] = useState(false);
   const [chantierOpen, setChantierOpen] = useState(false);
@@ -1351,6 +1388,7 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
       <ModalSheet open={contactsOpen} onClose={() => setContactsOpen(false)} title="Contacts" blurHeader>
         {contactsOpen ? (
           <ContactsListSelectMode
+            onNewClient={() => setNewClientOpen(true)}
             onSelect={(name) => {
               setClientName(name);
               setContactsOpen(false);
@@ -1358,6 +1396,25 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
           />
         ) : null}
       </ModalSheet>
+
+      <PushPage
+        open={newClientOpen}
+        onClose={() => setNewClientOpen(false)}
+        title=""
+        transparentHeader
+      >
+        {newClientOpen ? (
+          <NewClient
+            onClose={() => setNewClientOpen(false)}
+            onSave={(draft: NewClientDraft) => {
+              const name = `${draft.firstName} ${draft.lastName}`.trim();
+              setClientName(name);
+              setNewClientOpen(false);
+              setContactsOpen(false);
+            }}
+          />
+        ) : null}
+      </PushPage>
 
       <ModalSheet open={prixOpen} onClose={() => setPrixOpen(false)} title="Bibliothèque de prix" headerBackground="#F2F2F7">
         {prixOpen ? (
@@ -1519,7 +1576,13 @@ function ChantierPicker({ onPick }: { onPick: (label: string) => void }) {
   );
 }
 
-function ContactsListSelectMode({ onSelect }: { onSelect: (name: string) => void }) {
+function ContactsListSelectMode({
+  onSelect,
+  onNewClient,
+}: {
+  onSelect: (name: string) => void;
+  onNewClient: () => void;
+}) {
   const handleCapture = (e: MouseEvent) => {
     const target = e.target as HTMLElement;
     const row = target.closest<HTMLButtonElement>(".contacts-list__row");
@@ -1533,8 +1596,23 @@ function ContactsListSelectMode({ onSelect }: { onSelect: (name: string) => void
   };
 
   return (
-    <div onClickCapture={handleCapture}>
-      <ContactsList />
+    <div className="nouveau-doc-contacts-wrap">
+      <button
+        type="button"
+        className="nouveau-doc__new-client"
+        onClick={onNewClient}
+      >
+        <UserRoundPlus
+          className="nouveau-doc__new-client-icon"
+          size={22}
+          strokeWidth={2.2}
+          aria-hidden
+        />
+        Nouveau client
+      </button>
+      <div onClickCapture={handleCapture}>
+        <ContactsList />
+      </div>
     </div>
   );
 }
