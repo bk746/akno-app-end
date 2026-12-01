@@ -364,8 +364,9 @@ function sumLinesHt(lines: readonly DevisLine[]): number {
 }
 
 export function getDevisDetail(id: string): DevisDetail | undefined {
-  const base = DEMO_DEVIS.find((d) => d.id === id);
-  const extra = DEVIS_EXTRA[id];
+  const base =
+    DEMO_DEVIS.find((d) => d.id === id) ?? USER_DEVIS.find((d) => d.id === id);
+  const extra = DEVIS_EXTRA[id] ?? USER_DEVIS_EXTRA[id];
   if (!base || !extra) return undefined;
   const totalHt = sumLinesHt(extra.lines);
   const tva = Math.max(0, base.amountTtc - totalHt);
@@ -390,4 +391,104 @@ export function devisBySection(section: DevisSection): Devis[] {
 
 export function countDevisEnAttente(): number {
   return DEMO_DEVIS.filter((d) => d.status === "en_attente").length;
+}
+
+const USER_DEVIS: Devis[] = [];
+const USER_DEVIS_EXTRA: Record<
+  string,
+  Omit<
+    DevisDetail,
+    keyof Devis | "totalHt" | "tva" | "lines" | "amountTtc"
+  > & { lines: readonly DevisLine[] }
+> = {};
+
+let userDevisSeq = 100;
+
+function initialsFromName(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return `${parts[0]!.charAt(0)}${parts[parts.length - 1]!.charAt(0)}`.toUpperCase();
+  }
+  return name.slice(0, 2).toUpperCase();
+}
+
+function formatDocDateShort(d: Date): string {
+  return d
+    .toLocaleDateString("fr-FR", { day: "numeric", month: "short" })
+    .replace(/\.$/, "");
+}
+
+function formatDocDateLong(d: Date): string {
+  return d
+    .toLocaleDateString("fr-FR", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    })
+    .replace(/\.$/, "");
+}
+
+export type DevisDraftLineInput = {
+  designation: string;
+  quantity: number;
+  unitPriceHt: number;
+  tvaRate: number;
+};
+
+export type AddDevisDraftInput = {
+  clientName: string;
+  chantierName?: string | null;
+  lines: DevisDraftLineInput[];
+};
+
+function amountTtcFromDraftLines(lines: DevisDraftLineInput[]): number {
+  const ttc = lines.reduce((acc, l) => {
+    const ht = l.quantity * l.unitPriceHt;
+    return acc + ht * (1 + l.tvaRate / 100);
+  }, 0);
+  return Math.round(ttc);
+}
+
+export function addDevisDraft(input: AddDevisDraftInput): string {
+  const now = new Date();
+  userDevisSeq += 1;
+  const id = `d-user-${userDevisSeq}`;
+  const number = `D-2026-${String(userDevisSeq).padStart(3, "0")}`;
+  const subject =
+    input.lines[0]?.designation.trim() || "Nouveau devis";
+  const amountTtc = amountTtcFromDraftLines(input.lines);
+  const storeLines: DevisLine[] = input.lines.map((l) => ({
+    designation: l.designation,
+    quantity: l.quantity,
+    unitPriceHt: l.unitPriceHt,
+  }));
+
+  const validUntil = new Date(now);
+  validUntil.setDate(validUntil.getDate() + 30);
+
+  USER_DEVIS.push({
+    id,
+    number,
+    clientName: input.clientName,
+    initials: initialsFromName(input.clientName),
+    subject,
+    amountTtc,
+    status: "en_attente",
+    dateShort: formatDocDateShort(now),
+    section: "recent",
+  });
+
+  USER_DEVIS_EXTRA[id] = {
+    issuedAt: formatDocDateLong(now),
+    validUntil: formatDocDateLong(validUntil),
+    chantierName: input.chantierName ?? null,
+    lines: storeLines,
+    history: [],
+  };
+
+  return id;
+}
+
+export function getUserDevis(): readonly Devis[] {
+  return USER_DEVIS;
 }

@@ -358,8 +358,10 @@ function sumLinesHt(lines: readonly FactureLine[]): number {
 }
 
 export function getFactureDetail(id: string): FactureDetail | undefined {
-  const base = DEMO_FACTURES.find((f) => f.id === id);
-  const extra = FACTURE_EXTRA[id];
+  const base =
+    DEMO_FACTURES.find((f) => f.id === id) ??
+    USER_FACTURES.find((f) => f.id === id);
+  const extra = FACTURE_EXTRA[id] ?? USER_FACTURE_EXTRA[id];
   if (!base || !extra) return undefined;
   const totalHt = sumLinesHt(extra.lines);
   const tva = Math.max(0, base.amountTtc - totalHt);
@@ -376,4 +378,132 @@ export function formatFactureAmountTtc(amount: number): string {
   const digits = rounded.toString();
   const spaced = digits.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
   return `${spaced} €`;
+}
+
+const USER_FACTURES: Facture[] = [];
+const USER_FACTURE_EXTRA: Record<
+  string,
+  Omit<
+    FactureDetail,
+    keyof Facture | "totalHt" | "tva" | "lines" | "amountTtc"
+  > & { lines: readonly FactureLine[] }
+> = {};
+
+let userFactureSeq = 100;
+
+export type FactureDocKind = FactureType | "simple";
+
+export type FactureDraftLineInput = {
+  designation: string;
+  quantity: number;
+  unitPriceHt: number;
+  tvaRate: number;
+};
+
+export type AddFactureDraftInput = {
+  clientName: string;
+  chantierName?: string | null;
+  docKind: FactureDocKind;
+  dueAt: string;
+  lines: FactureDraftLineInput[];
+};
+
+function factureTypeFromKind(kind: FactureDocKind): {
+  factureType: FactureType;
+  typeLabel: string;
+} {
+  switch (kind) {
+    case "acompte":
+      return { factureType: "acompte", typeLabel: "Acompte" };
+    case "situation":
+      return { factureType: "situation", typeLabel: "Situation" };
+    case "solde":
+      return { factureType: "solde", typeLabel: "Solde" };
+    case "simple":
+      return { factureType: "acompte", typeLabel: "Facture simple" };
+  }
+}
+
+function initialsFromClientName(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return `${parts[0]!.charAt(0)}${parts[parts.length - 1]!.charAt(0)}`.toUpperCase();
+  }
+  return name.slice(0, 2).toUpperCase();
+}
+
+function factureAmountTtc(lines: FactureDraftLineInput[]): number {
+  const ttc = lines.reduce((acc, l) => {
+    const ht = l.quantity * l.unitPriceHt;
+    return acc + ht * (1 + l.tvaRate / 100);
+  }, 0);
+  return Math.round(ttc);
+}
+
+function formatFactureDateShort(d: Date): string {
+  return d
+    .toLocaleDateString("fr-FR", { day: "numeric", month: "short" })
+    .replace(/\.$/, "");
+}
+
+function formatFactureDateLong(d: Date): string {
+  return d
+    .toLocaleDateString("fr-FR", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    })
+    .replace(/\.$/, "");
+}
+
+function formatDueFromIso(iso: string): string {
+  const d = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return formatFactureDateLong(d);
+}
+
+export function addFactureDraft(input: AddFactureDraftInput): string {
+  const now = new Date();
+  userFactureSeq += 1;
+  const id = `f-user-${userFactureSeq}`;
+  const number = `F-2026-${String(userFactureSeq).padStart(3, "0")}`;
+  const { factureType, typeLabel } = factureTypeFromKind(input.docKind);
+  const amountTtc = factureAmountTtc(input.lines);
+  const storeLines: FactureLine[] = input.lines.map((l) => ({
+    designation: l.designation,
+    quantity: l.quantity,
+    unitPriceHt: l.unitPriceHt,
+  }));
+
+  USER_FACTURES.push({
+    id,
+    number,
+    clientName: input.clientName,
+    initials: initialsFromClientName(input.clientName),
+    amountTtc,
+    status: "a_encaisser",
+    factureType,
+    typeLabel,
+    devisNumber: "—",
+    dateLine: formatFactureDateShort(now),
+  });
+
+  USER_FACTURE_EXTRA[id] = {
+    statusHeader: "Brouillon",
+    issuedAt: formatFactureDateLong(now),
+    dueAt: formatDueFromIso(input.dueAt),
+    paidAt: null,
+    chantierName: input.chantierName ?? null,
+    paymentMode: "—",
+    alreadyPaid: 0,
+    remainingToPay: amountTtc,
+    lines: storeLines,
+    history: [],
+  };
+
+  return id;
+}
+
+export function getUserFactures(): readonly Facture[] {
+  return USER_FACTURES;
 }

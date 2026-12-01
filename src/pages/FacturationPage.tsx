@@ -20,8 +20,8 @@ import { RelancesList } from "../components/Facturation/RelancesList";
 import { RelanceFiche } from "../components/Facturation/RelanceFiche";
 import { FacturationReglages } from "../components/Facturation/FacturationReglages";
 import { PushPage } from "../components/PushPage/PushPage";
-import { getDevisDetail } from "../store/devis";
-import { getFactureDetail } from "../store/factures";
+import { ModalSheet } from "../components/ModalSheet/ModalSheet";
+import { NouveauDoc } from "../components/Facturation/NouveauDoc";
 import { getRelanceDetail } from "../store/relances";
 import {
   cloneFacturationSettings,
@@ -340,6 +340,10 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [relanceFicheId, setRelanceFicheId] = useState<string | null>(null);
   const [reglagesOpen, setReglagesOpen] = useState(false);
   const [plusOpen, setPlusOpen] = useState(false);
+  const [nouveauDocOpen, setNouveauDocOpen] = useState(false);
+  const [nouveauDocType, setNouveauDocType] = useState<"devis" | "facture">(
+    "devis",
+  );
   const facturationSettings = useFacturationSettings();
   const { value, caption } = DEMO_METRICS[segment];
 
@@ -391,13 +395,15 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const startNewDevis = () => {
     setSegment(0);
     setPlusOpen(false);
-    if (getDevisDetail(NEW_ENTITY_ID)) openDevisFiche(NEW_ENTITY_ID);
+    setNouveauDocType("devis");
+    setNouveauDocOpen(true);
   };
 
   const startNewFacture = () => {
     setSegment(1);
     setPlusOpen(false);
-    if (getFactureDetail(NEW_ENTITY_ID)) openFactureFiche(NEW_ENTITY_ID);
+    setNouveauDocType("facture");
+    setNouveauDocOpen(true);
   };
 
   const startNewRelance = () => {
@@ -479,6 +485,22 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
             }
           />
         </PushPage>,
+        document.body,
+      )}
+      {createPortal(
+        <ModalSheet
+          open={nouveauDocOpen}
+          onClose={() => setNouveauDocOpen(false)}
+          title=""
+          headerBackground="#F2F2F7"
+        >
+          {nouveauDocOpen ? (
+            <NouveauDoc
+              type={nouveauDocType}
+              onClose={() => setNouveauDocOpen(false)}
+            />
+          ) : null}
+        </ModalSheet>,
         document.body,
       )}
       <MorphMenu
