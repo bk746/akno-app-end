@@ -50,8 +50,30 @@ import {
 const TVA_OPTIONS: ArticleTva[] = [20, 10, 5.5];
 
 function parseNum(raw: string): number {
-  const n = Number.parseFloat(raw.replace(",", "."));
+  const cleaned = raw
+    .replace(/\s/g, "")
+    .replace(/€/g, "")
+    .replace(",", ".");
+  const n = Number.parseFloat(cleaned);
   return Number.isFinite(n) ? n : 0;
+}
+
+function formatDecimalFr(n: number, decimals = 2): string {
+  return new Intl.NumberFormat("fr-FR", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(n);
+}
+
+function formatCoefFr(n: number): string {
+  return new Intl.NumberFormat("fr-FR", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(n);
+}
+
+function formatMontantInputFr(n: number): string {
+  return formatDecimalFr(n, 2);
 }
 
 function formatTauxH(amount: number): string {
@@ -345,7 +367,7 @@ function ComposantLigne({
                 <input
                   type="text"
                   inputMode="decimal"
-                  value={String(line.quantite)}
+                  value={formatQty(line.quantite)}
                   onChange={(e) => onQtyChange(parseNum(e.target.value))}
                   style={{
                     width: 72,
@@ -385,6 +407,134 @@ function ComposantLigne({
     </div>
   );
 }
+
+function SegmentedControl<T extends string | number>({
+  options,
+  value,
+  onChange,
+  disabled,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+  disabled?: boolean;
+}) {
+  const idx = Math.max(
+    0,
+    options.findIndex((o) => o.value === value),
+  );
+  const count = options.length;
+
+  return (
+    <div
+      style={{
+        position: "relative",
+        display: "flex",
+        width: "100%",
+        padding: 2,
+        borderRadius: 9,
+        background: "rgba(120,120,128,0.16)",
+        boxSizing: "border-box",
+      }}
+    >
+      <div
+        aria-hidden
+        style={{
+          position: "absolute",
+          top: 2,
+          bottom: 2,
+          left: 2,
+          width: `calc((100% - 4px) / ${count})`,
+          borderRadius: 7,
+          background: "#fff",
+          boxShadow:
+            "0 1px 2px rgba(0, 0, 0, 0.08), 0 0.5px 0 rgba(0, 0, 0, 0.04)",
+          transform: `translateX(calc(${idx} * 100%))`,
+          transition: "transform 0.22s cubic-bezier(0.4, 0, 0.2, 1)",
+          pointerEvents: "none",
+        }}
+      />
+      {options.map((opt) => (
+        <button
+          key={String(opt.value)}
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange(opt.value)}
+          style={{
+            flex: 1,
+            position: "relative",
+            zIndex: 1,
+            margin: 0,
+            padding: "7px 2px",
+            border: "none",
+            background: "transparent",
+            color: "#000",
+            fontSize: 13,
+            fontWeight: 600,
+            lineHeight: 1.2,
+            cursor: disabled ? "default" : "pointer",
+            opacity: disabled ? 0.65 : 1,
+          }}
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SegmentedField<T extends string | number>({
+  label,
+  options,
+  value,
+  onChange,
+  editing,
+  last,
+}: {
+  label: string;
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+  editing: boolean;
+  last?: boolean;
+}) {
+  return (
+    <div style={{ position: "relative", padding: "11px 16px 12px" }}>
+      <span
+        style={{
+          display: "block",
+          fontSize: 17,
+          color: "#000",
+          marginBottom: 8,
+        }}
+      >
+        {label}
+      </span>
+      <SegmentedControl
+        options={options}
+        value={value}
+        onChange={onChange}
+        disabled={!editing}
+      />
+      {!last ? <span aria-hidden style={{ ...SEP, left: 0 }} /> : null}
+    </div>
+  );
+}
+
+const UNIT_OPTIONS = (Object.keys(UNIT_LABEL) as ArticleUnite[]).map((u) => ({
+  value: u,
+  label: UNIT_LABEL[u],
+}));
+
+const CATEGORIE_OPTIONS = CATEGORIE_ORDER.map((cat) => ({
+  value: cat,
+  label: CATEGORIE_LABEL[cat],
+}));
+
+const TVA_SEGMENT_OPTIONS = TVA_OPTIONS.map((t) => ({
+  value: t,
+  label: t === 5.5 ? "5,5 %" : `${t} %`,
+}));
 
 const ROW_BTN: CSSProperties = {
   position: "relative",
@@ -517,60 +667,40 @@ function ArticleFiche({
         <ReglagesLargeTitle opacity={Math.max(0, 1 - scrollProgress)}>
           {article.nom || "Nouvel article"}
         </ReglagesLargeTitle>
-        <section style={CARD}>
+        <style>
+          {`
+            [data-article-fiche] input::placeholder {
+              color: rgba(60, 60, 67, 0.35);
+            }
+          `}
+        </style>
+        <section style={CARD} data-article-fiche>
           <ReglageChamp
             label="Nom"
             value={article.nom}
             editing={editing}
+            placeholder="Ex. Pose prise électrique"
             onChange={(nom) => patch({ nom })}
           />
-          <div style={{ padding: "8px 16px 0", fontSize: 17 }}>Catégorie</div>
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 8,
-              padding: "8px 16px 12px",
-            }}
-          >
-            {CATEGORIE_ORDER.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                disabled={!editing}
-                onClick={() => patch({ categorie: cat })}
-                style={pillStyle(article.categorie === cat, !editing)}
-              >
-                {CATEGORIE_LABEL[cat]}
-              </button>
-            ))}
-          </div>
-          <div style={{ padding: "0 16px 8px", fontSize: 17 }}>Unité</div>
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 8,
-              padding: "0 16px 12px",
-            }}
-          >
-            {(Object.keys(UNIT_LABEL) as ArticleUnite[]).map((u) => (
-              <button
-                key={u}
-                type="button"
-                disabled={!editing}
-                onClick={() => patch({ unite: u })}
-                style={pillStyle(article.unite === u, !editing)}
-              >
-                {UNIT_LABEL[u]}
-              </button>
-            ))}
-          </div>
+          <SegmentedField
+            label="Catégorie"
+            options={CATEGORIE_OPTIONS}
+            value={article.categorie}
+            onChange={(categorie) => patch({ categorie })}
+            editing={editing}
+          />
+          <SegmentedField
+            label="Unité"
+            options={UNIT_OPTIONS}
+            value={article.unite}
+            onChange={(unite) => patch({ unite })}
+            editing={editing}
+          />
           {!hasComposants ? (
             <>
               <ReglageChamp
                 label="Prix achat HT"
-                value={String(article.prixAchatHt)}
+                value={formatMontantInputFr(article.prixAchatHt)}
                 displayValue={formatPrixHt(article.prixAchatHt)}
                 editing={editing}
                 inputMode="numeric"
@@ -578,14 +708,15 @@ function ArticleFiche({
               />
               <ReglageChamp
                 label="Coefficient"
-                value={String(article.coefficient)}
+                value={formatCoefFr(article.coefficient)}
+                displayValue={formatCoefFr(article.coefficient)}
                 editing={editing}
                 inputMode="numeric"
                 onChange={setCoef}
               />
               <ReglageChamp
                 label="Prix vente HT"
-                value={String(article.prixVenteHt)}
+                value={formatMontantInputFr(article.prixVenteHt)}
                 displayValue={formatPrixHt(article.prixVenteHt)}
                 editing={editing}
                 inputMode="numeric"
@@ -593,26 +724,14 @@ function ArticleFiche({
               />
             </>
           ) : null}
-          <div style={{ padding: "0 16px 8px", fontSize: 17 }}>TVA</div>
-          <div
-            style={{
-              display: "flex",
-              gap: 8,
-              padding: "0 16px 14px",
-            }}
-          >
-            {TVA_OPTIONS.map((t) => (
-              <button
-                key={t}
-                type="button"
-                disabled={!editing}
-                onClick={() => patch({ tva: t })}
-                style={pillStyle(article.tva === t, !editing)}
-              >
-                {t === 5.5 ? "5,5 %" : `${t} %`}
-              </button>
-            ))}
-          </div>
+          <SegmentedField
+            label="TVA"
+            options={TVA_SEGMENT_OPTIONS}
+            value={article.tva}
+            onChange={(tva) => patch({ tva })}
+            editing={editing}
+            last={hasComposants}
+          />
           {!hasComposants ? (
             <ReglageChamp
               label="Marge"
@@ -718,21 +837,6 @@ function ArticleFiche({
         : null}
     </div>
   );
-}
-
-function pillStyle(active: boolean, disabled: boolean): CSSProperties {
-  return {
-    margin: 0,
-    padding: "6px 12px",
-    border: "none",
-    borderRadius: 14,
-    background: active ? "#007aff" : "rgba(120,120,128,0.16)",
-    color: active ? "#fff" : "#000",
-    fontSize: 14,
-    fontWeight: 500,
-    opacity: disabled ? 0.55 : 1,
-    cursor: disabled ? "default" : "pointer",
-  };
 }
 
 function CompagnonFiche({
