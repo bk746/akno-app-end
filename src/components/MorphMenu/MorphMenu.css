@@ -10,6 +10,10 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+.morph-menu__overlay--light {
+  z-index: 49999;
+}
+
 .morph-menu__panel {
   position: fixed;
   z-index: 40000;
@@ -23,12 +27,29 @@
   backdrop-filter: blur(40px) saturate(180%);
 }
 
+.morph-menu__panel--light {
+  z-index: 50000;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 0.5px solid rgba(60, 60, 67, 0.12);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.15);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+}
+
 .morph-menu__content {
   position: absolute;
   top: 0;
   right: 0;
   width: max-content;
   min-width: 249px;
+}
+
+.morph-menu__content--light {
+  left: 0;
+  width: 250px;
+  min-width: 250px;
+  box-sizing: border-box;
 }
 
 .morph-menu__row {
@@ -59,6 +80,23 @@
   background: rgba(255, 255, 255, 0.08);
 }
 
+.morph-menu__row--light {
+  height: 44px;
+  color: #000;
+}
+
+.morph-menu__row--light:active {
+  background: rgba(60, 60, 67, 0.08);
+}
+
+.morph-menu__row--danger {
+  color: #ff3b30;
+}
+
+.morph-menu__row--danger .morph-menu__row-icon--light {
+  color: #ff3b30;
+}
+
 .morph-menu__row-label {
   white-space: nowrap;
 }
@@ -69,7 +107,20 @@
   color: rgba(255, 255, 255, 0.85);
 }
 
+.morph-menu__row-icon--light {
+  color: #000;
+}
+
 .morph-menu__sep {
   height: 0.5px;
   background: rgba(255, 255, 255, 0.1);
+}
+
+.morph-menu__sep--light {
+  background: rgba(60, 60, 67, 0.12);
+}
+
+.morph-menu__danger-gap {
+  height: 8px;
+  background: rgba(60, 60, 67, 0.08);
 }

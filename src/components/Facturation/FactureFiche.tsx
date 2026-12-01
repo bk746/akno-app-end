@@ -6,8 +6,7 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
-import { createPortal } from "react-dom";
-import { BellRing, FileText, Send } from "lucide-react";
+import { BellRing, Copy, FileText, Receipt, Send } from "lucide-react";
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
 import { MorphMenu } from "../MorphMenu/MorphMenu";
 import {
@@ -117,107 +116,6 @@ const GLASS_MORE_ICON: CSSProperties = {
   color: "#000",
   pointerEvents: "none",
 };
-
-const MORPH_PANEL_BG = "rgba(44, 44, 46, 0.78)";
-
-function useMorphMenuRowLabels(open: boolean, first: string, second: string) {
-  useEffect(() => {
-    if (!open) return;
-    let tries = 0;
-    const apply = () => {
-      const labels = document.querySelectorAll(".morph-menu__row-label");
-      if (labels.length >= 2) {
-        labels[0].textContent = first;
-        labels[1].textContent = second;
-        document.querySelectorAll(".morph-menu__row-icon").forEach((el) => {
-          (el as HTMLElement).style.display = "none";
-        });
-        return;
-      }
-      if (++tries < 24) requestAnimationFrame(apply);
-    };
-    requestAnimationFrame(apply);
-  }, [open, first, second]);
-}
-
-function useMorphMenuExtraRow(open: boolean) {
-  const [frame, setFrame] = useState<{
-    top: number;
-    right: number;
-    width: number;
-  } | null>(null);
-
-  useEffect(() => {
-    if (!open) {
-      setFrame(null);
-      return;
-    }
-    const sync = () => {
-      const panel = document.querySelector(".morph-menu__panel");
-      if (!panel) return;
-      const r = panel.getBoundingClientRect();
-      setFrame({
-        top: r.bottom,
-        right: window.innerWidth - r.right,
-        width: r.width,
-      });
-    };
-    sync();
-    const id = window.setInterval(sync, 32);
-    return () => window.clearInterval(id);
-  }, [open]);
-
-  return frame;
-}
-
-function MorphMenuExtraDangerRow({
-  open,
-  label,
-  onPick,
-}: {
-  open: boolean;
-  label: string;
-  onPick: () => void;
-}) {
-  const frame = useMorphMenuExtraRow(open);
-  if (!open || !frame) return null;
-
-  return createPortal(
-    <div
-      style={{
-        position: "fixed",
-        top: frame.top,
-        right: frame.right,
-        width: frame.width,
-        zIndex: 40000,
-        boxSizing: "border-box",
-        overflow: "hidden",
-        background: MORPH_PANEL_BG,
-        border: "0.5px solid rgba(255, 255, 255, 0.12)",
-        borderTop: "none",
-        borderBottomLeftRadius: 22,
-        borderBottomRightRadius: 22,
-      }}
-    >
-      <div
-        style={{
-          height: 0.5,
-          background: "rgba(255, 255, 255, 0.1)",
-        }}
-      />
-      <button
-        type="button"
-        role="menuitem"
-        className="morph-menu__row"
-        style={{ color: "#ff3b30", width: "100%" }}
-        onClick={onPick}
-      >
-        <span className="morph-menu__row-label">{label}</span>
-      </button>
-    </div>,
-    document.body,
-  );
-}
 
 function logAction(action: string, facture: FactureDetail) {
   console.log(`[FactureFiche] ${action}`, facture.number);
@@ -610,8 +508,6 @@ export function FactureFiche({ factureId }: FactureFicheProps) {
 
   const getMenuAnchor = useCallback(() => menuBtnRef.current, []);
 
-  useMorphMenuRowLabels(menuOpen, "Créer un avoir", "Dupliquer");
-
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -654,25 +550,23 @@ export function FactureFiche({ factureId }: FactureFicheProps) {
         onMenuToggle={() => setMenuOpen((v) => !v)}
       />
       <MorphMenu
+        variant="light"
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
         getAnchor={getMenuAnchor}
-        onNewAppointment={() => {
-          logAction("Créer un avoir", facture);
-          setMenuOpen(false);
-        }}
-        onNewTask={() => {
-          logAction("Dupliquer", facture);
-          setMenuOpen(false);
-        }}
-      />
-      <MorphMenuExtraDangerRow
-        open={menuOpen}
-        label="Supprimer"
-        onPick={() => {
-          logAction("Supprimer", facture);
-          setMenuOpen(false);
-        }}
+        lightItems={[
+          {
+            label: "Créer un avoir",
+            icon: <Receipt size={20} strokeWidth={2} />,
+            onSelect: () => logAction("Créer un avoir", facture),
+          },
+          {
+            label: "Dupliquer",
+            icon: <Copy size={20} strokeWidth={2} />,
+            onSelect: () => logAction("Dupliquer", facture),
+          },
+        ]}
+        onDangerSelect={() => logAction("Supprimer", facture)}
       />
 
       <div ref={scrollRef} style={SCROLL}>
