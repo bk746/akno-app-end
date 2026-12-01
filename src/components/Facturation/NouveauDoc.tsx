@@ -250,7 +250,7 @@ const STYLES = `
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  padding: 12px 16px 24px;
+  padding: 20px 16px 24px;
   background: #f2f2f7;
 }
 
@@ -614,7 +614,7 @@ const STYLES = `
   height: 31px;
   min-width: 51px;
   min-height: 31px;
-  margin: 0 16px 0 0;
+  margin: 0;
   border: none;
   border-radius: 16px;
   background: rgba(120, 120, 128, 0.16);
@@ -644,11 +644,17 @@ const STYLES = `
 }
 
 .nouveau-doc__settings-group-title {
-  margin: 0 0 8px 28px;
+  margin: 0 16px 8px;
   font-size: 13px;
   text-transform: uppercase;
   letter-spacing: 0.02em;
   color: #6c6c70;
+}
+
+.nouveau-doc__settings-group .nouveau-doc__sep {
+  height: 0.5px;
+  margin-left: 16px;
+  background: rgba(60, 60, 67, 0.29);
 }
 
 .nouveau-doc__settings-group {
@@ -665,7 +671,9 @@ const STYLES = `
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  box-sizing: border-box;
   width: 100%;
+  min-height: 44px;
   margin: 0;
   padding: 11px 16px;
   border: none;
@@ -681,7 +689,6 @@ const STYLES = `
 
 .nouveau-doc__settings-row--static {
   cursor: default;
-  padding-right: 0;
 }
 
 .nouveau-doc__settings-row-label {
@@ -693,7 +700,7 @@ const STYLES = `
 }
 
 .nouveau-doc__settings-preview {
-  margin: 8px 28px 0;
+  margin: 8px 16px 0;
   font-size: 13px;
   line-height: 1.35;
   color: #8e8e93;
@@ -701,7 +708,9 @@ const STYLES = `
 
 .nouveau-doc__settings-field-inset {
   display: block;
+  box-sizing: border-box;
   width: 100%;
+  min-height: 44px;
   margin: 0;
   padding: 11px 16px;
   border: none;
@@ -1146,6 +1155,11 @@ function previewMentionOneLine(text: string): string {
   return flat.length > 36 ? `${flat.slice(0, 36)}…` : flat;
 }
 
+/** Espace insécable avant les deux-points pour l’aperçu Réglages iOS. */
+function formatSettingsPreview(text: string): string {
+  return text.replace(/ (?=:)/g, "\u00A0");
+}
+
 function IoDocSwitch({
   checked,
   onChange,
@@ -1237,7 +1251,7 @@ function PaymentConditionsPushBody({
         </div>
       </div>
 
-      <p className="nouveau-doc__settings-preview">{preview}</p>
+      <p className="nouveau-doc__settings-preview">{formatSettingsPreview(preview)}</p>
     </div>
   );
 }
@@ -1331,7 +1345,9 @@ function DevisMentionsPushBody({
       </div>
 
       {preview ? (
-        <p className="nouveau-doc__settings-preview">{preview}</p>
+        <p className="nouveau-doc__settings-preview">
+          {formatSettingsPreview(preview)}
+        </p>
       ) : null}
     </div>
   );
@@ -1374,7 +1390,9 @@ function PenaltiesPushBody({
         </div>
       </div>
       {preview ? (
-        <p className="nouveau-doc__settings-preview">{preview}</p>
+        <p className="nouveau-doc__settings-preview">
+          {formatSettingsPreview(preview)}
+        </p>
       ) : (
         <p className="nouveau-doc__settings-preview">Aucune mention</p>
       )}
