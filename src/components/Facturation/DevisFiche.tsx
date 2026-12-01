@@ -1,5 +1,15 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Ellipsis, FileText, Pencil, Send } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from "react";
+import { createPortal } from "react-dom";
+import { FileText, Pencil, Send } from "lucide-react";
+import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
+import { MorphMenu } from "../MorphMenu/MorphMenu";
 import { DevisApercu } from "./DevisApercu";
 import {
   DEVIS_STATUS_COLOR,
@@ -79,6 +89,140 @@ const CARD: CSSProperties = {
   overflow: "hidden",
 };
 
+/** Même verre que `.push-page-back` (PushPage.css), icône noire. */
+const GLASS_MORE_BTN: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: 44,
+  height: 44,
+  margin: 0,
+  padding: 0,
+  border: "0.5px solid rgba(255, 255, 255, 0.12)",
+  borderRadius: "50%",
+  background: "rgba(120, 120, 128, 0.24)",
+  color: "#000",
+  outline: "none",
+  transform: "scale(1)",
+  transformOrigin: "center center",
+  isolation: "isolate",
+  contain: "paint",
+  WebkitBackdropFilter: "blur(24px) saturate(180%)",
+  backdropFilter: "blur(24px) saturate(180%)",
+  touchAction: "manipulation",
+  cursor: "pointer",
+  WebkitTapHighlightColor: "transparent",
+};
+
+const GLASS_MORE_ICON: CSSProperties = {
+  display: "block",
+  flex: "none",
+  width: "auto",
+  height: 20,
+  pointerEvents: "none",
+};
+
+const MORPH_PANEL_BG = "rgba(44, 44, 46, 0.78)";
+
+function useMorphMenuRowLabels(open: boolean, first: string, second: string) {
+  useEffect(() => {
+    if (!open) return;
+    let tries = 0;
+    const apply = () => {
+      const labels = document.querySelectorAll(".morph-menu__row-label");
+      if (labels.length >= 2) {
+        labels[0].textContent = first;
+        labels[1].textContent = second;
+        document.querySelectorAll(".morph-menu__row-icon").forEach((el) => {
+          (el as HTMLElement).style.display = "none";
+        });
+        return;
+      }
+      if (++tries < 24) requestAnimationFrame(apply);
+    };
+    requestAnimationFrame(apply);
+  }, [open, first, second]);
+}
+
+function useMorphMenuExtraRow(open: boolean) {
+  const [frame, setFrame] = useState<{
+    top: number;
+    right: number;
+    width: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setFrame(null);
+      return;
+    }
+    const sync = () => {
+      const panel = document.querySelector(".morph-menu__panel");
+      if (!panel) return;
+      const r = panel.getBoundingClientRect();
+      setFrame({
+        top: r.bottom,
+        right: window.innerWidth - r.right,
+        width: r.width,
+      });
+    };
+    sync();
+    const id = window.setInterval(sync, 32);
+    return () => window.clearInterval(id);
+  }, [open]);
+
+  return frame;
+}
+
+function MorphMenuExtraDangerRow({
+  open,
+  label,
+  onPick,
+}: {
+  open: boolean;
+  label: string;
+  onPick: () => void;
+}) {
+  const frame = useMorphMenuExtraRow(open);
+  if (!open || !frame) return null;
+
+  return createPortal(
+    <div
+      style={{
+        position: "fixed",
+        top: frame.top,
+        right: frame.right,
+        width: frame.width,
+        zIndex: 40000,
+        boxSizing: "border-box",
+        overflow: "hidden",
+        background: MORPH_PANEL_BG,
+        border: "0.5px solid rgba(255, 255, 255, 0.12)",
+        borderTop: "none",
+        borderBottomLeftRadius: 22,
+        borderBottomRightRadius: 22,
+      }}
+    >
+      <div
+        style={{
+          height: 0.5,
+          background: "rgba(255, 255, 255, 0.1)",
+        }}
+      />
+      <button
+        type="button"
+        role="menuitem"
+        className="morph-menu__row"
+        style={{ color: "#ff3b30", width: "100%" }}
+        onClick={onPick}
+      >
+        <span className="morph-menu__row-label">{label}</span>
+      </button>
+    </div>,
+    document.body,
+  );
+}
+
 function logAction(action: string, devis: DevisDetail) {
   console.log(`[DevisFiche] ${action}`, devis.number);
 }
@@ -86,17 +230,15 @@ function logAction(action: string, devis: DevisDetail) {
 function TopNav({
   clientName,
   scrollProgress,
-  devis,
   menuOpen,
+  menuBtnRef,
   onMenuToggle,
-  onMenuClose,
 }: {
   clientName: string;
   scrollProgress: number;
-  devis: DevisDetail;
   menuOpen: boolean;
+  menuBtnRef: RefObject<HTMLButtonElement | null>;
   onMenuToggle: () => void;
-  onMenuClose: () => void;
 }) {
   return (
     <header
@@ -149,87 +291,24 @@ function TopNav({
         </div>
         <div style={{ position: "relative", pointerEvents: "auto" }}>
           <button
+            ref={menuBtnRef}
             type="button"
+            className="top-bar__btn"
             aria-label="Plus d'options"
+            aria-haspopup="menu"
             aria-expanded={menuOpen}
-            onClick={onMenuToggle}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 44,
-              height: 44,
-              margin: 0,
-              padding: 0,
-              border: "none",
-              background: "transparent",
-              cursor: "pointer",
-              WebkitTapHighlightColor: "transparent",
+            onClick={(e) => {
+              e.stopPropagation();
+              onMenuToggle();
             }}
+            style={GLASS_MORE_BTN}
           >
-            <span
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: 30,
-                height: 30,
-                borderRadius: "50%",
-                background: "#e5e5ea",
-                color: "#3c3c43",
-              }}
-            >
-              <Ellipsis size={16} strokeWidth={2.25} aria-hidden />
-            </span>
+            <EllipsisIcon
+              className="top-bar__icon top-bar__icon--ellipsis"
+              style={GLASS_MORE_ICON}
+              aria-hidden
+            />
           </button>
-          {menuOpen ? (
-            <div
-              role="menu"
-              style={{
-                position: "absolute",
-                top: 48,
-                right: 0,
-                minWidth: 220,
-                padding: "6px 0",
-                borderRadius: 12,
-                background: "rgba(255, 255, 255, 0.98)",
-                boxShadow: "0 8px 32px rgba(0, 0, 0, 0.12)",
-                pointerEvents: "auto",
-              }}
-            >
-              {(
-                [
-                  { label: "Dupliquer", danger: false },
-                  { label: "Télécharger le PDF", danger: false },
-                  { label: "Supprimer", danger: true },
-                ] as const
-              ).map(({ label, danger }) => (
-                <button
-                  key={label}
-                  type="button"
-                  role="menuitem"
-                  style={{
-                    display: "block",
-                    width: "100%",
-                    margin: 0,
-                    padding: "12px 16px",
-                    border: "none",
-                    background: "transparent",
-                    color: danger ? "#ff3b30" : "#000",
-                    fontSize: 17,
-                    textAlign: "left",
-                    cursor: "pointer",
-                  }}
-                  onClick={() => {
-                    logAction(label, devis);
-                    onMenuClose();
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          ) : null}
         </div>
       </div>
     </header>
@@ -532,11 +611,23 @@ type DevisFicheProps = {
 
 export function DevisFiche({ devisId }: DevisFicheProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [apercuOpen, setApercuOpen] = useState(false);
 
   const devis = getDevisDetail(devisId);
+
+  const getMenuAnchor = useCallback(
+    () => menuBtnRef.current,
+    [],
+  );
+
+  useMorphMenuRowLabels(
+    menuOpen,
+    "Dupliquer",
+    "Télécharger le PDF",
+  );
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -570,10 +661,30 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
       <TopNav
         clientName={devis.clientName}
         scrollProgress={scrollProgress}
-        devis={devis}
         menuOpen={menuOpen}
+        menuBtnRef={menuBtnRef}
         onMenuToggle={() => setMenuOpen((v) => !v)}
-        onMenuClose={() => setMenuOpen(false)}
+      />
+      <MorphMenu
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        getAnchor={getMenuAnchor}
+        onNewAppointment={() => {
+          logAction("Dupliquer", devis);
+          setMenuOpen(false);
+        }}
+        onNewTask={() => {
+          setApercuOpen(true);
+          setMenuOpen(false);
+        }}
+      />
+      <MorphMenuExtraDangerRow
+        open={menuOpen}
+        label="Supprimer"
+        onPick={() => {
+          logAction("Supprimer", devis);
+          setMenuOpen(false);
+        }}
       />
 
       <div ref={scrollRef} style={SCROLL}>
