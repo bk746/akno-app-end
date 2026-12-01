@@ -384,7 +384,6 @@ function setView(
   m.setRegionAnimated(new mk.CoordinateRegion(center, span), animate);
 }
 
-
 const FLY_SPAN_NEAR = 0.006;
 const FLY_SPAN_MID_BULGE = 1.4;
 const MAP_REVEAL_MS = 1500;
@@ -1335,7 +1334,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         width: "100%",
         height: "100%",
         background: preload ? undefined : "#E5E5EA",
-        visibility: preload || !active ? "hidden" : undefined,
+        visibility: preload ? "hidden" : undefined,
       }}
       role={preload ? undefined : "application"}
       aria-label={preload ? undefined : "Carte des chantiers"}
