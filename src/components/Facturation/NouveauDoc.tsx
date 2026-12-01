@@ -1,11 +1,13 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { ChevronRight, Search, Trash2 } from "lucide-react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
@@ -180,6 +182,80 @@ function tvaLabel(rate: "20" | "10" | "5.5"): string {
   return rate === "5.5" ? "5,5 %" : `${rate} %`;
 }
 
+/** Aligné sur ModalSheet (OPEN_MS / spring ~500–600 ms). */
+const SUBSHEET_OPEN_FOCUS_DELAY_MS = 560;
+const SUBSHEET_DISMISS_AFTER_BLUR_MS = 80;
+
+function blurActiveElement() {
+  const el = document.activeElement;
+  if (el instanceof HTMLElement && el !== document.body) {
+    el.blur();
+  }
+}
+
+function dismissSubSheet(callback: () => void) {
+  blurActiveElement();
+  window.setTimeout(callback, SUBSHEET_DISMISS_AFTER_BLUR_MS);
+}
+
+function useDelayedFieldFocus<T extends HTMLElement>(
+  enabled: boolean,
+  ref: RefObject<T | null>,
+) {
+  useEffect(() => {
+    if (!enabled) return;
+    const id = window.setTimeout(() => {
+      ref.current?.focus({ preventScroll: true });
+    }, SUBSHEET_OPEN_FOCUS_DELAY_MS);
+    return () => window.clearTimeout(id);
+  }, [enabled, ref]);
+}
+
+function useSubSheetKeyboardLayout(rootRef: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    const sync = () => {
+      const root = rootRef.current;
+      const sheet = root?.closest<HTMLElement>(".modal-sheet");
+      if (!root || !sheet) return;
+
+      const sheetTop = sheet.getBoundingClientRect().top;
+      const visibleBottom = vv.offsetTop + vv.height;
+      const available = visibleBottom - sheetTop;
+      const clamped = Math.max(280, Math.min(available, vv.height));
+
+      sheet.style.maxHeight = `${clamped}px`;
+      root.style.height = "100%";
+      root.style.maxHeight = "100%";
+      root.style.overflow = "hidden";
+    };
+
+    const reset = () => {
+      const root = rootRef.current;
+      const sheet = root?.closest<HTMLElement>(".modal-sheet");
+      if (sheet) {
+        sheet.style.maxHeight = "";
+      }
+      if (root) {
+        root.style.height = "";
+        root.style.maxHeight = "";
+        root.style.overflow = "";
+      }
+    };
+
+    vv.addEventListener("resize", sync);
+    vv.addEventListener("scroll", sync);
+    sync();
+    return () => {
+      vv.removeEventListener("resize", sync);
+      vv.removeEventListener("scroll", sync);
+      reset();
+    };
+  }, [rootRef]);
+}
+
 const STYLES = `
 .modal-sheet:has(> .modal-sheet-content > .nouveau-doc) .modal-sheet-close,
 .modal-sheet:has(> .modal-sheet-content > .nouveau-doc-subsheet--nav) .modal-sheet-close {
@@ -201,6 +277,12 @@ const STYLES = `
 
 .nouveau-doc-subsheet--plain {
   background: #f2f2f7;
+}
+
+.nouveau-doc-subsheet--nav {
+  overflow: hidden;
+  min-height: 0;
+  box-sizing: border-box;
 }
 
 .nouveau-doc {
@@ -740,6 +822,7 @@ function DocSubSheet({
   submitLabel = "Ajouter",
   onCancel,
   onSubmit,
+  initialFocusRef,
   children,
 }: {
   title: string;
@@ -747,15 +830,36 @@ function DocSubSheet({
   submitLabel?: string;
   onCancel: () => void;
   onSubmit: () => void;
+  initialFocusRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const noopFocusRef = useRef<HTMLElement | null>(null);
+  useSubSheetKeyboardLayout(rootRef);
+  useDelayedFieldFocus(
+    initialFocusRef != null,
+    initialFocusRef ?? noopFocusRef,
+  );
+
+  const handleCancel = useCallback(() => {
+    dismissSubSheet(onCancel);
+  }, [onCancel]);
+
+  const handleSubmit = useCallback(() => {
+    if (!canSubmit) return;
+    dismissSubSheet(onSubmit);
+  }, [canSubmit, onSubmit]);
+
   return (
-    <div className="nouveau-doc nouveau-doc-subsheet nouveau-doc-subsheet--nav">
+    <div
+      ref={rootRef}
+      className="nouveau-doc nouveau-doc-subsheet nouveau-doc-subsheet--nav"
+    >
       <header className="nouveau-doc__nav" aria-label={title}>
         <button
           type="button"
           className="nouveau-doc__nav-btn nouveau-doc__nav-btn--cancel"
-          onClick={onCancel}
+          onClick={handleCancel}
         >
           Annuler
         </button>
@@ -764,7 +868,7 @@ function DocSubSheet({
           type="button"
           className="nouveau-doc__nav-btn nouveau-doc__nav-btn--create"
           disabled={!canSubmit}
-          onClick={onSubmit}
+          onClick={handleSubmit}
         >
           {submitLabel}
         </button>
@@ -795,22 +899,25 @@ function MentionsEditSheet({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const textRef = useRef<HTMLTextAreaElement>(null);
+
   return (
     <DocSubSheet
       title={title}
       submitLabel="OK"
       canSubmit
+      initialFocusRef={textRef}
       onCancel={onCancel}
       onSubmit={onConfirm}
     >
       <p className="nouveau-doc__section-label">Texte</p>
       <div className="nouveau-doc__card">
         <textarea
+          ref={textRef}
           className="nouveau-doc__textarea"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           rows={6}
-          autoFocus
         />
       </div>
     </DocSubSheet>
@@ -829,17 +936,20 @@ function NouvelleSectionSheet({
   onSubmit: () => void;
 }) {
   const canSubmit = value.trim().length > 0;
+  const titleRef = useRef<HTMLInputElement>(null);
 
   return (
     <DocSubSheet
       title="Nouvelle section"
       canSubmit={canSubmit}
+      initialFocusRef={titleRef}
       onCancel={onCancel}
       onSubmit={onSubmit}
     >
       <p className="nouveau-doc__section-label">Titre de section</p>
       <div className="nouveau-doc__card">
         <input
+          ref={titleRef}
           id="sec-title"
           type="text"
           className="nouveau-doc__field"
@@ -1028,6 +1138,7 @@ function LineEditor({
   const [tva, setTva] = useState<ArticleTva>(initial.tva);
   const [uniteOpen, setUniteOpen] = useState(false);
   const [tvaOpen, setTvaOpen] = useState(false);
+  const designationRef = useRef<HTMLInputElement>(null);
 
   const canSubmit = useMemo(() => {
     const q = Number.parseFloat(quantity.replace(",", "."));
@@ -1061,12 +1172,14 @@ function LineEditor({
         title={sheetTitle}
         submitLabel={submitLabel}
         canSubmit={canSubmit}
+        initialFocusRef={designationRef}
         onCancel={onCancel}
         onSubmit={handleSave}
       >
         <p className="nouveau-doc__section-label">Désignation</p>
         <div className="nouveau-doc__card">
           <input
+            ref={designationRef}
             id="line-name"
             type="text"
             className="nouveau-doc__field"
