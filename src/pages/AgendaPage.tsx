@@ -34,6 +34,27 @@ import "./AgendaPage.css";
 const SEGMENTS = ["Jour", "Semaine", "Mois", "Équipe"] as const;
 const SEG_SPRING = { stiffness: 400, damping: 32 };
 
+/** Même verrouillage que Réception / Facturation : `.sheet-content--locked` piloté par AppleSheet. */
+const AGENDA_SHEET_SCROLL_CSS = `
+.sheet-content.agenda-sheet-scroll-host:not(.sheet-content--locked) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.sheet-content.agenda-sheet-scroll-host.sheet-content--locked {
+  overflow: hidden;
+  touch-action: none;
+}
+
+.sheet-content.agenda-sheet-scroll-host.sheet-content--locked .agenda-sheet-body {
+  overflow: hidden;
+  touch-action: none;
+}
+`;
+
 let agendaPlusOpenHandler: (() => void) | undefined;
 let agendaPlusButtonEl: HTMLButtonElement | null = null;
 
@@ -222,6 +243,7 @@ type AgendaPageProps = {
 function AgendaPageContent({ headerRef }: AgendaPageProps) {
   const { appointments } = useAgenda();
   const openAppointmentFiche = useOpenAppointmentFiche();
+  const sheetBodyRef = useRef<HTMLDivElement>(null);
   const [segment, setSegment] = useState(0);
   const [plusOpen, setPlusOpen] = useState(false);
   const [appointmentOpen, setAppointmentOpen] = useState(false);
@@ -264,8 +286,22 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
     setSearchOpen(false);
   };
 
+  useLayoutEffect(() => {
+    const root = sheetBodyRef.current;
+    if (!root) return;
+    const scrollHost = root.closest<HTMLElement>(".sheet-content");
+    if (!scrollHost) return;
+
+    scrollHost.classList.add("agenda-sheet-scroll-host");
+
+    return () => {
+      scrollHost.classList.remove("agenda-sheet-scroll-host");
+    };
+  }, []);
+
   return (
     <>
+      <style>{AGENDA_SHEET_SCROLL_CSS}</style>
       <AgendaBotHeader
         label="Agenda"
         value={todayAppointmentsCount}
@@ -273,22 +309,24 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
       />
       <AgendaSegmented active={segment} onChange={setSegment} />
       <AppleSheet title="Aujourd'hui" headerRef={headerRef}>
-        {segment === 0 && (
-          <AgendaDay
-            selected={selectedDate}
-            onSelectedChange={setSelectedDate}
-            weekOffset={weekOffset}
-            onWeekOffsetChange={setWeekOffset}
-          />
-        )}
-        {segment === 1 && (
-          <AgendaWeek
-            weekOffset={weekOffset}
-            onWeekOffsetChange={setWeekOffset}
-          />
-        )}
-        {segment === 2 && <AgendaMonth onPickDay={goToDay} />}
-        {segment === 3 && <AgendaTeam />}
+        <div ref={sheetBodyRef} className="agenda-sheet-body">
+          {segment === 0 && (
+            <AgendaDay
+              selected={selectedDate}
+              onSelectedChange={setSelectedDate}
+              weekOffset={weekOffset}
+              onWeekOffsetChange={setWeekOffset}
+            />
+          )}
+          {segment === 1 && (
+            <AgendaWeek
+              weekOffset={weekOffset}
+              onWeekOffsetChange={setWeekOffset}
+            />
+          )}
+          {segment === 2 && <AgendaMonth onPickDay={goToDay} />}
+          {segment === 3 && <AgendaTeam />}
+        </div>
       </AppleSheet>
       <ModalSheet
         open={searchOpen}
