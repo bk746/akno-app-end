@@ -78,6 +78,8 @@ export function App() {
           <div
             style={{
               display: tab === "chantier" ? undefined : "none",
+              visibility: tab === "chantier" ? undefined : "hidden",
+              pointerEvents: tab === "chantier" ? undefined : "none",
             }}
             aria-hidden={tab === "chantier" ? undefined : true}
           >

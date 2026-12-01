@@ -384,8 +384,6 @@ function setView(
   m.setRegionAnimated(new mk.CoordinateRegion(center, span), animate);
 }
 
-const VIGNETTE =
-  "linear-gradient(180deg, rgba(0,0,0,0.225) 0%, rgba(0,0,0,0) 180px), linear-gradient(0deg, rgba(0,0,0,0.175) 0%, rgba(0,0,0,0) 260px)";
 
 const FLY_SPAN_NEAR = 0.006;
 const FLY_SPAN_MID_BULGE = 1.4;
@@ -1337,7 +1335,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         width: "100%",
         height: "100%",
         background: preload ? undefined : "#E5E5EA",
-        visibility: preload ? "hidden" : undefined,
+        visibility: preload || !active ? "hidden" : undefined,
       }}
       role={preload ? undefined : "application"}
       aria-label={preload ? undefined : "Carte des chantiers"}
@@ -1358,24 +1356,13 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         style={{
           width: "100%",
           height: "100%",
-          filter: preload ? undefined : "brightness(0.82) saturate(1.1)",
+          filter: preload ? undefined : "saturate(1.1)",
           opacity: mapDisplayed ? 1 : 0,
           transition: preload ? undefined : "opacity 0.3s ease",
         }}
       >
         <div ref={el} style={{ width: "100%", height: "100%" }} />
       </div>
-      {!preload ? (
-        <div
-          aria-hidden
-          style={{
-            position: "absolute",
-            inset: 0,
-            pointerEvents: "none",
-            background: VIGNETTE,
-          }}
-        />
-      ) : null}
     </div>
   );
 });
