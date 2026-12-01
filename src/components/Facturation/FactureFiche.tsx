@@ -6,7 +6,7 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
-import { BellRing, Copy, FileText, Receipt, Send } from "lucide-react";
+import { BellRing, Copy, FileText, Send, Undo2 } from "lucide-react";
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
 import { MorphMenu } from "../MorphMenu/MorphMenu";
 import {
@@ -557,7 +557,7 @@ export function FactureFiche({ factureId }: FactureFicheProps) {
         lightItems={[
           {
             label: "Créer un avoir",
-            icon: <Receipt size={20} strokeWidth={2} />,
+            icon: <Undo2 size={20} strokeWidth={2} />,
             onSelect: () => logAction("Créer un avoir", facture),
           },
           {

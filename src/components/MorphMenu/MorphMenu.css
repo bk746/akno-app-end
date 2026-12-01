@@ -122,5 +122,14 @@
 
 .morph-menu__danger-gap {
   height: 8px;
-  background: rgba(60, 60, 67, 0.08);
+  background: transparent;
+  box-sizing: border-box;
+  padding: 3.75px 0 0;
+}
+
+.morph-menu__danger-gap::before {
+  content: "";
+  display: block;
+  height: 0.5px;
+  background: rgba(0, 0, 0, 0.06);
 }

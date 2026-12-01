@@ -9,7 +9,7 @@ const ROW_HEIGHT = 50;
 const LIGHT_ROW_HEIGHT = 44;
 const LIGHT_PANEL_WIDTH = 250;
 const LIGHT_GAP_BELOW_ANCHOR = 4;
-const DANGER_GAP = 8;
+const DANGER_SEP = 8;
 const SEPARATOR_HEIGHT = 0.5;
 const BORDER_WIDTH = 0.5;
 const PANEL_HEIGHT = ROW_HEIGHT * 2 + SEPARATOR_HEIGHT + BORDER_WIDTH * 2;
@@ -18,11 +18,9 @@ const PANEL_BG = "rgba(44, 44, 46, 0.78)";
 const PANEL_BORDER = "rgba(255, 255, 255, 0.12)";
 const PANEL_SHADOW = "0 12px 40px rgba(0, 0, 0, 0.5)";
 
-const LIGHT_PANEL_BG = "rgba(255, 255, 255, 0.8)";
-const LIGHT_PANEL_BORDER = "rgba(60, 60, 67, 0.12)";
-const LIGHT_PANEL_SHADOW = "0 10px 40px rgba(0, 0, 0, 0.15)";
-
 const OPEN_SPRING = { type: "spring" as const, stiffness: 500, damping: 38 };
+const LIGHT_OPEN_SPRING = { type: "spring" as const, stiffness: 400, damping: 30 };
+const LIGHT_CLOSE = { duration: 0.15, ease: "easeOut" as const };
 const RETRACT_DURATION_S = 0.24;
 const RETRACT_EASE = [0.32, 0.72, 0, 1] as const;
 const RETRACT_MS = Math.round(RETRACT_DURATION_S * 1000);
@@ -63,6 +61,7 @@ type PanelTarget = Frame & {
 };
 
 type Phase = "measuring" | "open" | "fading" | "retracting" | "dissolving";
+type LightPhase = "open" | "closing";
 
 function buttonFrame(anchor: HTMLElement): Frame {
   const r = anchor.getBoundingClientRect();
@@ -76,7 +75,7 @@ function buttonFrame(anchor: HTMLElement): Frame {
 
 function lightPanelHeight(itemCount: number) {
   const mainH = itemCount * LIGHT_ROW_HEIGHT + Math.max(0, itemCount - 1) * SEPARATOR_HEIGHT;
-  return mainH + DANGER_GAP + LIGHT_ROW_HEIGHT + BORDER_WIDTH * 2;
+  return mainH + DANGER_SEP + LIGHT_ROW_HEIGHT + BORDER_WIDTH * 2;
 }
 
 function lightOpenFrame(anchor: HTMLElement, itemCount: number): Frame {
@@ -129,15 +128,101 @@ function pressAnchor(anchor: HTMLElement) {
   );
 }
 
-function panelTheme(variant: MorphMenuProps["variant"]) {
-  if (variant === "light") {
-    return {
-      bg: LIGHT_PANEL_BG,
-      border: LIGHT_PANEL_BORDER,
-      shadow: LIGHT_PANEL_SHADOW,
-    };
-  }
-  return { bg: PANEL_BG, border: PANEL_BORDER, shadow: PANEL_SHADOW };
+function pressAnchorLight(anchor: HTMLElement) {
+  anchor.animate(
+    [
+      { transform: "scale(1)" },
+      { transform: "scale(0.9)", offset: 0.35 },
+      { transform: "scale(1)" },
+    ],
+    { duration: 260, easing: "cubic-bezier(0.25, 0.1, 0.25, 1)" },
+  );
+}
+
+function LightMenuPanel({
+  frame,
+  phase,
+  items,
+  dangerLabel,
+  onDangerSelect,
+  onPick,
+  onClose,
+  onCloseAnimDone,
+}: {
+  frame: Frame;
+  phase: LightPhase;
+  items: MorphMenuLightItem[];
+  dangerLabel: string;
+  onDangerSelect?: () => void;
+  onPick: (action: () => void) => void;
+  onClose: () => void;
+  onCloseAnimDone: () => void;
+}) {
+  const closing = phase === "closing";
+
+  return (
+    <>
+      {!closing ? (
+        <button
+          type="button"
+          className="morph-menu__overlay morph-menu__overlay--light"
+          aria-label="Fermer le menu"
+          onClick={onClose}
+        />
+      ) : null}
+      <motion.div
+        className="morph-menu__panel morph-menu__panel--light"
+        role="menu"
+        style={{
+          position: "fixed",
+          top: frame.top,
+          right: frame.right,
+          width: frame.width,
+          height: frame.height,
+          transformOrigin: "top right",
+        }}
+        initial={{ opacity: 0, scale: 0.5 }}
+        animate={
+          closing ? { opacity: 0, scale: 0.8 } : { opacity: 1, scale: 1 }
+        }
+        transition={closing ? LIGHT_CLOSE : LIGHT_OPEN_SPRING}
+        onAnimationComplete={() => {
+          if (closing) onCloseAnimDone();
+        }}
+      >
+        <div className="morph-menu__content morph-menu__content--light">
+          {items.map((item, index) => (
+            <div key={item.label}>
+              {index > 0 ? <div className="morph-menu__sep morph-menu__sep--light" /> : null}
+              <button
+                type="button"
+                role="menuitem"
+                className="morph-menu__row morph-menu__row--light"
+                onClick={() => onPick(item.onSelect)}
+              >
+                <span className="morph-menu__row-label">{item.label}</span>
+                <span className="morph-menu__row-icon morph-menu__row-icon--light" aria-hidden>
+                  {item.icon}
+                </span>
+              </button>
+            </div>
+          ))}
+          <div className="morph-menu__danger-gap" aria-hidden />
+          <button
+            type="button"
+            role="menuitem"
+            className="morph-menu__row morph-menu__row--light morph-menu__row--danger"
+            onClick={() => onPick(() => onDangerSelect?.())}
+          >
+            <span className="morph-menu__row-label">{dangerLabel}</span>
+            <span className="morph-menu__row-icon morph-menu__row-icon--light" aria-hidden>
+              <Trash2 size={20} strokeWidth={2} />
+            </span>
+          </button>
+        </div>
+      </motion.div>
+    </>
+  );
 }
 
 export function MorphMenu({
@@ -152,8 +237,11 @@ export function MorphMenu({
   onNewTask,
 }: MorphMenuProps) {
   const isLight = variant === "light";
-  const theme = panelTheme(variant);
   const items = lightItems ?? [];
+
+  const [lightMounted, setLightMounted] = useState(false);
+  const [lightPhase, setLightPhase] = useState<LightPhase>("open");
+  const [lightFrame, setLightFrame] = useState<Frame | null>(null);
 
   const [mounted, setMounted] = useState(false);
   const [phase, setPhase] = useState<Phase>("measuring");
@@ -166,6 +254,54 @@ export function MorphMenu({
   const unmountDoneRef = useRef(false);
   phaseRef.current = phase;
 
+  const finishLightUnmount = () => {
+    setLightMounted(false);
+    setLightFrame(null);
+    setLightPhase("open");
+    anchorRef.current = null;
+  };
+
+  useLayoutEffect(() => {
+    if (!isLight) return;
+
+    if (open) {
+      const anchor = getAnchor();
+      if (!anchor) return;
+      anchorRef.current = anchor;
+      setLightFrame(lightOpenFrame(anchor, items.length));
+      setLightPhase("open");
+      setLightMounted(true);
+      pressAnchorLight(anchor);
+      return;
+    }
+
+    if (lightMounted) setLightPhase("closing");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, getAnchor, isLight, items.length]);
+
+  const pickLightOption = (action: () => void) => {
+    action();
+    onClose();
+    setLightPhase("closing");
+  };
+
+  if (isLight) {
+    if (!lightMounted || !lightFrame) return null;
+    return createPortal(
+      <LightMenuPanel
+        frame={lightFrame}
+        phase={lightPhase}
+        items={items}
+        dangerLabel={dangerLabel}
+        onDangerSelect={onDangerSelect}
+        onPick={pickLightOption}
+        onClose={onClose}
+        onCloseAnimDone={finishLightUnmount}
+      />,
+      document.body,
+    );
+  }
+
   const finishUnmount = () => {
     const p = phaseRef.current;
     if ((p !== "retracting" && p !== "dissolving") || unmountDoneRef.current) return;
@@ -177,20 +313,18 @@ export function MorphMenu({
   };
 
   useLayoutEffect(() => {
+    if (isLight) return;
+
     if (open) {
       const anchor = getAnchor();
       if (!anchor) return;
       anchorRef.current = anchor;
       setClosedFrame(buttonFrame(anchor));
-      setPillBg(getComputedStyle(isLight ? anchor : pillOf(anchor)).backgroundColor);
+      setPillBg(getComputedStyle(pillOf(anchor)).backgroundColor);
       setPhase("measuring");
       setMounted(true);
-      if (!isLight) {
-        fadeIcon(anchor, 0, 80);
-        pressAnchor(anchor);
-      } else {
-        pressAnchor(anchor);
-      }
+      fadeIcon(anchor, 0, 80);
+      pressAnchor(anchor);
       return;
     }
 
@@ -199,8 +333,7 @@ export function MorphMenu({
     const anchor = anchorRef.current;
     if (anchor) {
       setClosedFrame(buttonFrame(anchor));
-      if (!isLight) showPlusIconInstant(anchor);
-      else resetIcon(anchor);
+      showPlusIconInstant(anchor);
     }
     setPhase("fading");
     const id = window.setTimeout(() => {
@@ -214,6 +347,7 @@ export function MorphMenu({
   }, [open, getAnchor, isLight]);
 
   useLayoutEffect(() => {
+    if (isLight) return;
     if (phase === "retracting") {
       const id = window.setTimeout(finishUnmount, RETRACT_MS);
       return () => window.clearTimeout(id);
@@ -222,21 +356,14 @@ export function MorphMenu({
       const id = window.setTimeout(finishUnmount, DISSOLVE_MS);
       return () => window.clearTimeout(id);
     }
-  }, [phase]);
+  }, [phase, isLight]);
 
   useLayoutEffect(() => {
+    if (isLight) return;
     if (phase !== "measuring" || !mounted) return;
     const anchor = anchorRef.current;
-    if (!anchor) return;
-
-    if (isLight) {
-      setOpenFrame(lightOpenFrame(anchor, items.length));
-      setPhase("open");
-      return;
-    }
-
     const content = contentRef.current;
-    if (!content) return;
+    if (!anchor || !content) return;
     const pill = pillOf(anchor).getBoundingClientRect();
     const contentWidth = content.offsetWidth + BORDER_WIDTH * 2;
     setOpenFrame({
@@ -246,7 +373,7 @@ export function MorphMenu({
       height: PANEL_HEIGHT,
     });
     setPhase("open");
-  }, [phase, mounted, isLight, items.length]);
+  }, [phase, mounted, isLight]);
 
   const pickOption = (action: () => void) => {
     unmountDoneRef.current = false;
@@ -266,74 +393,55 @@ export function MorphMenu({
     target = {
       ...openFrame,
       opacity: 0,
-      scale: isLight ? 0.96 : 0.96,
-      backgroundColor: theme.bg,
-      borderColor: theme.border,
-      boxShadow: theme.shadow,
+      scale: 0.96,
+      backgroundColor: PANEL_BG,
+      borderColor: PANEL_BORDER,
+      boxShadow: PANEL_SHADOW,
     };
   } else if (expanded) {
     target = {
       ...openFrame,
       opacity: 1,
       scale: 1,
-      backgroundColor: theme.bg,
-      borderColor: theme.border,
-      boxShadow: theme.shadow,
+      backgroundColor: PANEL_BG,
+      borderColor: PANEL_BORDER,
+      boxShadow: PANEL_SHADOW,
     };
   } else {
     target = {
       ...closedFrame,
-      opacity: retracting ? [1, 1, 0] : isLight ? 0 : 1,
-      scale: retracting ? 1 : isLight ? 0.6 : 1,
-      backgroundColor: retracting ? pillBg : theme.bg,
-      borderColor: retracting ? "rgba(255, 255, 255, 0)" : theme.border,
-      boxShadow: retracting ? "0 12px 40px rgba(0, 0, 0, 0)" : theme.shadow,
+      opacity: retracting ? [1, 1, 0] : 1,
+      scale: 1,
+      backgroundColor: retracting ? pillBg : PANEL_BG,
+      borderColor: retracting ? "rgba(255, 255, 255, 0)" : PANEL_BORDER,
+      boxShadow: retracting ? "0 12px 40px rgba(0, 0, 0, 0)" : PANEL_SHADOW,
     };
   }
 
   const contentVisible = phase === "open" || phase === "dissolving";
 
-  const panelClass = isLight
-    ? "morph-menu__panel morph-menu__panel--light"
-    : "morph-menu__panel";
-
-  const overlayClass = isLight
-    ? "morph-menu__overlay morph-menu__overlay--light"
-    : "morph-menu__overlay";
-
-  const initialLight = isLight
-    ? {
-        ...closedFrame,
-        opacity: 0,
-        scale: 0.6,
-        backgroundColor: theme.bg,
-        borderColor: theme.border,
-        boxShadow: theme.shadow,
-      }
-    : {
-        ...closedFrame,
-        opacity: 1,
-        scale: 1,
-        backgroundColor: PANEL_BG,
-        borderColor: PANEL_BORDER,
-        boxShadow: PANEL_SHADOW,
-      };
-
-  const menu = (
+  return (
     <>
       {phase === "open" ? (
         <button
           type="button"
-          className={overlayClass}
+          className="morph-menu__overlay"
           aria-label="Fermer le menu"
           onClick={onClose}
         />
       ) : null}
       <motion.div
-        className={panelClass}
+        className="morph-menu__panel"
         role="menu"
         style={{ transformOrigin: "top right" }}
-        initial={initialLight}
+        initial={{
+          ...closedFrame,
+          opacity: 1,
+          scale: 1,
+          backgroundColor: PANEL_BG,
+          borderColor: PANEL_BORDER,
+          boxShadow: PANEL_SHADOW,
+        }}
         animate={target}
         transition={
           dissolving
@@ -352,9 +460,7 @@ export function MorphMenu({
       >
         <motion.div
           ref={contentRef}
-          className={
-            isLight ? "morph-menu__content morph-menu__content--light" : "morph-menu__content"
-          }
+          className="morph-menu__content"
           initial={{ opacity: 0 }}
           animate={
             contentVisible
@@ -362,68 +468,31 @@ export function MorphMenu({
               : { opacity: 0, transition: { duration: CONTENT_FADE_OUT_MS / 1000 } }
           }
         >
-          {isLight ? (
-            <>
-              {items.map((item, index) => (
-                <div key={item.label}>
-                  {index > 0 ? <div className="morph-menu__sep morph-menu__sep--light" /> : null}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="morph-menu__row morph-menu__row--light"
-                    onClick={() => pickOption(item.onSelect)}
-                  >
-                    <span className="morph-menu__row-label">{item.label}</span>
-                    <span className="morph-menu__row-icon morph-menu__row-icon--light" aria-hidden>
-                      {item.icon}
-                    </span>
-                  </button>
-                </div>
-              ))}
-              <div className="morph-menu__danger-gap" aria-hidden />
-              <button
-                type="button"
-                role="menuitem"
-                className="morph-menu__row morph-menu__row--light morph-menu__row--danger"
-                onClick={() => pickOption(() => onDangerSelect?.())}
-              >
-                <span className="morph-menu__row-label">{dangerLabel}</span>
-                <span className="morph-menu__row-icon morph-menu__row-icon--light" aria-hidden>
-                  <Trash2 size={20} strokeWidth={2} />
-                </span>
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                role="menuitem"
-                className="morph-menu__row"
-                onClick={() => pickOption(() => onNewAppointment?.())}
-              >
-                <span className="morph-menu__row-label">Nouveau rendez-vous</span>
-                <span className="morph-menu__row-icon" aria-hidden>
-                  <Calendar size={20} strokeWidth={2} />
-                </span>
-              </button>
-              <div className="morph-menu__sep" />
-              <button
-                type="button"
-                role="menuitem"
-                className="morph-menu__row"
-                onClick={() => pickOption(() => onNewTask?.())}
-              >
-                <span className="morph-menu__row-label">Nouvelle tâche</span>
-                <span className="morph-menu__row-icon" aria-hidden>
-                  <CheckCircle size={20} strokeWidth={2} />
-                </span>
-              </button>
-            </>
-          )}
+          <button
+            type="button"
+            role="menuitem"
+            className="morph-menu__row"
+            onClick={() => pickOption(() => onNewAppointment?.())}
+          >
+            <span className="morph-menu__row-label">Nouveau rendez-vous</span>
+            <span className="morph-menu__row-icon" aria-hidden>
+              <Calendar size={20} strokeWidth={2} />
+            </span>
+          </button>
+          <div className="morph-menu__sep" />
+          <button
+            type="button"
+            role="menuitem"
+            className="morph-menu__row"
+            onClick={() => pickOption(() => onNewTask?.())}
+          >
+            <span className="morph-menu__row-label">Nouvelle tâche</span>
+            <span className="morph-menu__row-icon" aria-hidden>
+              <CheckCircle size={20} strokeWidth={2} />
+            </span>
+          </button>
         </motion.div>
       </motion.div>
     </>
   );
-
-  return isLight ? createPortal(menu, document.body) : menu;
 }
