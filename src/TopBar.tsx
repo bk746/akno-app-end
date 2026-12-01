@@ -15,8 +15,9 @@ export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   return (
-    <header ref={ref} className="top-bar">
+    <header className="top-bar">
       <h1 className="top-bar__title">Réception</h1>
+      <div ref={ref} className="top-bar__motion">
       <div className="top-bar__pill">
         <button
           type="button"
@@ -57,6 +58,7 @@ export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
             aria-hidden
           />
         </button>
+      </div>
       </div>
       <ModalSheet
         open={modalOpen}
