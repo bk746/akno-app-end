@@ -5,6 +5,7 @@ import {
   useState,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import { ChevronRight, Search, Trash2, UserRoundPlus } from "lucide-react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
@@ -177,9 +178,26 @@ function tvaLabel(rate: "20" | "10" | "5.5"): string {
 }
 
 const STYLES = `
-.modal-sheet:has(> .modal-sheet-content > .nouveau-doc) .modal-sheet-close {
+.modal-sheet:has(> .modal-sheet-content > .nouveau-doc) .modal-sheet-close,
+.modal-sheet:has(> .modal-sheet-content > .nouveau-doc-subsheet--nav) .modal-sheet-close {
   display: none !important;
   pointer-events: none;
+}
+
+.nouveau-doc-subsheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 100%;
+  height: 100%;
+  color: #000;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc-subsheet--plain {
+  background: #f2f2f7;
 }
 
 .nouveau-doc {
@@ -487,10 +505,11 @@ const STYLES = `
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 12px 16px;
+  margin: 20px 16px 12px;
   padding: 8px 12px;
   border-radius: 10px;
   background: rgba(118, 118, 128, 0.12);
+  box-sizing: border-box;
 }
 
 .nouveau-doc-prix__search input {
@@ -504,7 +523,8 @@ const STYLES = `
 .nouveau-doc-prix__scroll {
   flex: 1;
   overflow-y: auto;
-  padding: 0 16px 24px;
+  padding: 20px 16px 24px;
+  box-sizing: border-box;
 }
 
 .nouveau-doc-prix__group-title {
@@ -532,25 +552,6 @@ const STYLES = `
   margin-top: 2px;
   font-size: 15px;
   color: rgba(60, 60, 67, 0.6);
-}
-
-.nouveau-doc-form__label {
-  display: block;
-  margin: 12px 16px 6px;
-  font-size: 13px;
-  color: #6c6c70;
-  text-transform: uppercase;
-}
-
-.nouveau-doc-form__input {
-  display: block;
-  width: calc(100% - 32px);
-  margin: 0 16px 12px;
-  padding: 12px 14px;
-  border: none;
-  border-radius: 12px;
-  background: #fff;
-  font-size: 17px;
 }
 
 .nouveau-doc-contacts-wrap {
@@ -587,6 +588,82 @@ const STYLES = `
   color: #007aff;
 }
 `;
+
+function DocSubSheet({
+  title,
+  canSubmit,
+  submitLabel = "Ajouter",
+  onCancel,
+  onSubmit,
+  children,
+}: {
+  title: string;
+  canSubmit: boolean;
+  submitLabel?: string;
+  onCancel: () => void;
+  onSubmit: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="nouveau-doc nouveau-doc-subsheet nouveau-doc-subsheet--nav">
+      <header className="nouveau-doc__nav" aria-label={title}>
+        <button
+          type="button"
+          className="nouveau-doc__nav-btn nouveau-doc__nav-btn--cancel"
+          onClick={onCancel}
+        >
+          Annuler
+        </button>
+        <h1 className="nouveau-doc__nav-title">{title}</h1>
+        <button
+          type="button"
+          className="nouveau-doc__nav-btn nouveau-doc__nav-btn--create"
+          disabled={!canSubmit}
+          onClick={onSubmit}
+        >
+          {submitLabel}
+        </button>
+      </header>
+      <div className="nouveau-doc__scroll">{children}</div>
+    </div>
+  );
+}
+
+function NouvelleSectionSheet({
+  value,
+  onChange,
+  onCancel,
+  onSubmit,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  onCancel: () => void;
+  onSubmit: () => void;
+}) {
+  const canSubmit = value.trim().length > 0;
+
+  return (
+    <DocSubSheet
+      title="Nouvelle section"
+      canSubmit={canSubmit}
+      onCancel={onCancel}
+      onSubmit={onSubmit}
+    >
+      <p className="nouveau-doc__section-label">Titre de section</p>
+      <div className="nouveau-doc__card">
+        <input
+          id="sec-title"
+          type="text"
+          className="nouveau-doc__field"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Ex. Électricité"
+          autoComplete="off"
+        />
+      </div>
+    </DocSubSheet>
+  );
+}
 
 function SwipeableLine({
   line,
@@ -695,7 +772,7 @@ function PrixPicker({
   }, [filtered]);
 
   return (
-    <div className="nouveau-doc-prix">
+    <div className="nouveau-doc-subsheet nouveau-doc-subsheet--plain">
       <div className="nouveau-doc-prix__search">
         <Search size={18} strokeWidth={2.2} aria-hidden />
         <input
@@ -709,26 +786,33 @@ function PrixPicker({
       <div className="nouveau-doc-prix__scroll">
         {byCategory.map(({ cat, items }) => (
           <section key={cat}>
-            <h3 className="nouveau-doc-prix__group-title">
+            <p className="nouveau-doc__section-label">
               {CATEGORIE_LABEL[cat as keyof typeof CATEGORIE_LABEL]}
-            </h3>
-            {items.map((article) => (
-              <button
-                key={article.id}
-                type="button"
-                className="nouveau-doc-prix__row"
-                onClick={() => {
-                  onPick(article);
-                  onClose();
-                }}
-              >
-                <span>{article.nom}</span>
-                <span className="nouveau-doc-prix__sub">
-                  {formatPrixHt(article.prixVenteHt)}/{UNIT_LABEL[article.unite]} ·
-                  TVA {article.tva} %
-                </span>
-              </button>
-            ))}
+            </p>
+            <div className="nouveau-doc__card" style={{ marginBottom: 20 }}>
+              {items.map((article, index) => (
+                <div key={article.id}>
+                  {index > 0 ? <div className="nouveau-doc__sep" /> : null}
+                  <button
+                    type="button"
+                    className="nouveau-doc__row"
+                    style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}
+                    onClick={() => {
+                      onPick(article);
+                      onClose();
+                    }}
+                  >
+                    <span className="nouveau-doc__row-label" style={{ maxWidth: "100%" }}>
+                      {article.nom}
+                    </span>
+                    <span className="nouveau-doc-prix__sub">
+                      {formatPrixHt(article.prixVenteHt)}/{UNIT_LABEL[article.unite]} ·
+                      TVA {article.tva} %
+                    </span>
+                  </button>
+                </div>
+              ))}
+            </div>
           </section>
         ))}
       </div>
@@ -737,10 +821,16 @@ function PrixPicker({
 }
 
 function LineEditor({
+  sheetTitle,
+  submitLabel,
   initial,
+  onCancel,
   onSave,
 }: {
+  sheetTitle: string;
+  submitLabel: string;
   initial: LocalLine;
+  onCancel: () => void;
   onSave: (line: LocalLine) => void;
 }) {
   const [designation, setDesignation] = useState(initial.designation);
@@ -751,12 +841,22 @@ function LineEditor({
   const [uniteOpen, setUniteOpen] = useState(false);
   const [tvaOpen, setTvaOpen] = useState(false);
 
-  const handleSave = () => {
+  const canSubmit = useMemo(() => {
     const q = Number.parseFloat(quantity.replace(",", "."));
     const p = Number.parseFloat(unitPriceHt.replace(",", "."));
-    if (!designation.trim() || !Number.isFinite(q) || q <= 0 || !Number.isFinite(p)) {
-      return;
-    }
+    return (
+      designation.trim().length > 0 &&
+      Number.isFinite(q) &&
+      q > 0 &&
+      Number.isFinite(p) &&
+      p > 0
+    );
+  }, [designation, quantity, unitPriceHt]);
+
+  const handleSave = () => {
+    if (!canSubmit) return;
+    const q = Number.parseFloat(quantity.replace(",", "."));
+    const p = Number.parseFloat(unitPriceHt.replace(",", "."));
     onSave({
       ...initial,
       designation: designation.trim(),
@@ -768,70 +868,73 @@ function LineEditor({
   };
 
   return (
-    <div className="nouveau-doc-prix">
-      <div className="nouveau-doc-prix__scroll">
-        <label className="nouveau-doc-form__label" htmlFor="line-name">
-          Désignation
-        </label>
-        <input
-          id="line-name"
-          className="nouveau-doc-form__input"
-          value={designation}
-          onChange={(e) => setDesignation(e.target.value)}
-        />
-        <label className="nouveau-doc-form__label" htmlFor="line-qty">
-          Quantité
-        </label>
-        <input
-          id="line-qty"
-          className="nouveau-doc-form__input"
-          inputMode="decimal"
-          value={quantity}
-          onChange={(e) => setQuantity(e.target.value)}
-        />
-        <button
-          type="button"
-          className="nouveau-doc__row"
-          style={{ borderRadius: 12, margin: "0 16px 8px" }}
-          onClick={() => setUniteOpen(true)}
-        >
-          <span className="nouveau-doc__row-label">Unité</span>
-          <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
-            {UNIT_LABEL[unite]}
-          </span>
-          <ChevronRight size={20} className="nouveau-doc__row-chevron" />
-        </button>
-        <label className="nouveau-doc-form__label" htmlFor="line-prix">
-          Prix HT
-        </label>
-        <input
-          id="line-prix"
-          className="nouveau-doc-form__input"
-          inputMode="decimal"
-          value={unitPriceHt}
-          onChange={(e) => setUnitPriceHt(e.target.value)}
-        />
-        <button
-          type="button"
-          className="nouveau-doc__row"
-          style={{ borderRadius: 12, margin: "0 16px 8px" }}
-          onClick={() => setTvaOpen(true)}
-        >
-          <span className="nouveau-doc__row-label">TVA</span>
-          <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
-            {tva} %
-          </span>
-          <ChevronRight size={20} className="nouveau-doc__row-chevron" />
-        </button>
-        <button
-          type="button"
-          className="nouveau-doc__link"
-          style={{ marginTop: 16, borderRadius: 12 }}
-          onClick={handleSave}
-        >
-          Enregistrer la ligne
-        </button>
-      </div>
+    <>
+      <DocSubSheet
+        title={sheetTitle}
+        submitLabel={submitLabel}
+        canSubmit={canSubmit}
+        onCancel={onCancel}
+        onSubmit={handleSave}
+      >
+        <p className="nouveau-doc__section-label">Désignation</p>
+        <div className="nouveau-doc__card">
+          <input
+            id="line-name"
+            type="text"
+            className="nouveau-doc__field"
+            value={designation}
+            onChange={(e) => setDesignation(e.target.value)}
+            placeholder="Nom de la ligne"
+            autoComplete="off"
+          />
+        </div>
+        <p className="nouveau-doc__section-label">Détails</p>
+        <div className="nouveau-doc__card">
+          <input
+            id="line-qty"
+            type="text"
+            className="nouveau-doc__field"
+            inputMode="decimal"
+            value={quantity}
+            onChange={(e) => setQuantity(e.target.value)}
+            placeholder="Quantité"
+          />
+          <div className="nouveau-doc__sep" />
+          <button
+            type="button"
+            className="nouveau-doc__row"
+            onClick={() => setUniteOpen(true)}
+          >
+            <span className="nouveau-doc__row-label">Unité</span>
+            <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
+              {UNIT_LABEL[unite]}
+            </span>
+            <ChevronRight size={20} className="nouveau-doc__row-chevron" />
+          </button>
+          <div className="nouveau-doc__sep" />
+          <input
+            id="line-prix"
+            type="text"
+            className="nouveau-doc__field"
+            inputMode="decimal"
+            value={unitPriceHt}
+            onChange={(e) => setUnitPriceHt(e.target.value)}
+            placeholder="Prix HT"
+          />
+          <div className="nouveau-doc__sep" />
+          <button
+            type="button"
+            className="nouveau-doc__row"
+            onClick={() => setTvaOpen(true)}
+          >
+            <span className="nouveau-doc__row-label">TVA</span>
+            <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
+              {tva} %
+            </span>
+            <ChevronRight size={20} className="nouveau-doc__row-chevron" />
+          </button>
+        </div>
+      </DocSubSheet>
 
       <ModalSheet
         open={uniteOpen}
@@ -871,7 +974,7 @@ function LineEditor({
           />
         ) : null}
       </ModalSheet>
-    </div>
+    </>
   );
 }
 
@@ -885,22 +988,25 @@ function OptionList<T extends string>({
   onPick: (id: T) => void;
 }) {
   return (
-    <div className="nouveau-doc-prix">
-      <div className="nouveau-doc-prix__scroll">
-        {options.map((opt) => (
-          <button
-            key={opt.id}
-            type="button"
-            className="nouveau-doc__row"
-            style={{ borderRadius: 12, marginBottom: 8 }}
-            onClick={() => onPick(opt.id)}
-          >
-            <span className="nouveau-doc__row-label">{opt.label}</span>
-            {value === opt.id ? (
-              <span className="nouveau-doc__check">✓</span>
-            ) : null}
-          </button>
-        ))}
+    <div className="nouveau-doc-subsheet nouveau-doc-subsheet--plain">
+      <div className="nouveau-doc__scroll">
+        <div className="nouveau-doc__card">
+          {options.map((opt, index) => (
+            <div key={opt.id}>
+              {index > 0 ? <div className="nouveau-doc__sep" /> : null}
+              <button
+                type="button"
+                className="nouveau-doc__row"
+                onClick={() => onPick(opt.id)}
+              >
+                <span className="nouveau-doc__row-label">{opt.label}</span>
+                {value === opt.id ? (
+                  <span className="nouveau-doc__check">✓</span>
+                ) : null}
+              </button>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -917,40 +1023,36 @@ function RemiseEditor({
   const [value, setValue] = useState(String(remise.value));
 
   return (
-    <div className="nouveau-doc-prix">
-      <div className="nouveau-doc-prix__scroll">
-        <button
-          type="button"
-          className="nouveau-doc__row"
-          style={{ borderRadius: 12, marginBottom: 8 }}
-          onClick={() => setMode("percent")}
-        >
-          <span className="nouveau-doc__row-label">Pourcentage (%)</span>
-          {mode === "percent" ? <span className="nouveau-doc__check">✓</span> : null}
-        </button>
-        <button
-          type="button"
-          className="nouveau-doc__row"
-          style={{ borderRadius: 12, marginBottom: 8 }}
-          onClick={() => setMode("euro")}
-        >
-          <span className="nouveau-doc__row-label">Montant (€)</span>
-          {mode === "euro" ? <span className="nouveau-doc__check">✓</span> : null}
-        </button>
-        <label className="nouveau-doc-form__label" htmlFor="remise-val">
-          Valeur
-        </label>
-        <input
-          id="remise-val"
-          className="nouveau-doc-form__input"
-          inputMode="decimal"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-        />
+    <div className="nouveau-doc-subsheet nouveau-doc-subsheet--plain">
+      <div className="nouveau-doc__scroll">
+        <p className="nouveau-doc__section-label">Type de remise</p>
+        <div className="nouveau-doc__card">
+          <button type="button" className="nouveau-doc__row" onClick={() => setMode("percent")}>
+            <span className="nouveau-doc__row-label">Pourcentage (%)</span>
+            {mode === "percent" ? <span className="nouveau-doc__check">✓</span> : null}
+          </button>
+          <div className="nouveau-doc__sep" />
+          <button type="button" className="nouveau-doc__row" onClick={() => setMode("euro")}>
+            <span className="nouveau-doc__row-label">Montant (€)</span>
+            {mode === "euro" ? <span className="nouveau-doc__check">✓</span> : null}
+          </button>
+        </div>
+        <p className="nouveau-doc__section-label">Valeur</p>
+        <div className="nouveau-doc__card">
+          <input
+            id="remise-val"
+            type="text"
+            className="nouveau-doc__field"
+            inputMode="decimal"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            placeholder="0"
+          />
+        </div>
         <button
           type="button"
           className="nouveau-doc__link"
-          style={{ marginTop: 8, borderRadius: 12 }}
+          style={{ borderRadius: 12, background: "#fff", marginBottom: 20 }}
           onClick={() => {
             const v = Number.parseFloat(value.replace(",", "."));
             onChange({
@@ -1425,17 +1527,26 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
       <ModalSheet
         open={editingLine != null}
         onClose={() => setEditingLine(null)}
-        title={editingLine && lines.some((l) => l.id === editingLine.id) ? "Modifier la ligne" : "Ligne libre"}
+        title=""
         headerBackground="#F2F2F7"
       >
         {editingLine ? (
           <LineEditor
+            sheetTitle={
+              lines.some((l) => l.id === editingLine.id)
+                ? "Modifier la ligne"
+                : "Ligne libre"
+            }
+            submitLabel={
+              lines.some((l) => l.id === editingLine.id) ? "Enregistrer" : "Ajouter"
+            }
             initial={editingLine}
+            onCancel={() => setEditingLine(null)}
             onSave={(next) => {
               const exists = lines.some((l) => l.id === next.id);
               if (exists) {
                 setLines((prev) => prev.map((l) => (l.id === next.id ? next : l)));
-              } else if (next.designation.trim() && next.unitPriceHt > 0) {
+              } else {
                 setLines((prev) => [...prev, next]);
               }
               setEditingLine(null);
@@ -1530,25 +1641,19 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
         ) : null}
       </ModalSheet>
 
-      <ModalSheet open={sectionTitleOpen} onClose={() => setSectionTitleOpen(false)} title="Nouvelle section" headerBackground="#F2F2F7">
+      <ModalSheet
+        open={sectionTitleOpen}
+        onClose={() => setSectionTitleOpen(false)}
+        title=""
+        headerBackground="#F2F2F7"
+      >
         {sectionTitleOpen ? (
-          <div className="nouveau-doc-prix">
-            <div className="nouveau-doc-prix__scroll">
-              <label className="nouveau-doc-form__label" htmlFor="sec-title">
-                Titre de section
-              </label>
-              <input
-                id="sec-title"
-                className="nouveau-doc-form__input"
-                value={newSectionTitle}
-                onChange={(e) => setNewSectionTitle(e.target.value)}
-                placeholder="Ex. Électricité"
-              />
-              <button type="button" className="nouveau-doc__link" style={{ borderRadius: 12 }} onClick={confirmNewSection}>
-                Ajouter
-              </button>
-            </div>
-          </div>
+          <NouvelleSectionSheet
+            value={newSectionTitle}
+            onChange={setNewSectionTitle}
+            onCancel={() => setSectionTitleOpen(false)}
+            onSubmit={confirmNewSection}
+          />
         ) : null}
       </ModalSheet>
     </>
@@ -1558,19 +1663,26 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
 function ChantierPicker({ onPick }: { onPick: (label: string) => void }) {
   const chantiers = useMemo(() => readChantiersForPicker(), []);
   return (
-    <div className="nouveau-doc-prix">
-      <div className="nouveau-doc-prix__scroll">
-        {chantiers.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            className="nouveau-doc-prix__row"
-            onClick={() => onPick(c.title)}
-          >
-            <span>{c.title}</span>
-            <span className="nouveau-doc-prix__sub">{c.client}</span>
-          </button>
-        ))}
+    <div className="nouveau-doc-subsheet nouveau-doc-subsheet--plain">
+      <div className="nouveau-doc__scroll">
+        <div className="nouveau-doc__card">
+          {chantiers.map((c, index) => (
+            <div key={c.id}>
+              {index > 0 ? <div className="nouveau-doc__sep" /> : null}
+              <button
+                type="button"
+                className="nouveau-doc__row"
+                style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}
+                onClick={() => onPick(c.title)}
+              >
+                <span className="nouveau-doc__row-label" style={{ maxWidth: "100%" }}>
+                  {c.title}
+                </span>
+                <span className="nouveau-doc-prix__sub">{c.client}</span>
+              </button>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
