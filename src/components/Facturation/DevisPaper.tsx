@@ -12,6 +12,12 @@ import {
   totals,
   type DDoc,
 } from "../../lib/devisDoc";
+import type { DocPhoto } from "./ApercuDoc";
+
+function docPhotos(d: DDoc): DocPhoto[] {
+  const raw = (d as DDoc & { photos?: DocPhoto[] }).photos;
+  return Array.isArray(raw) ? raw.filter((p) => p.dataUrl) : [];
+}
 
 const PAPER_CSS = `
 .devis-paper-outer {
@@ -77,6 +83,11 @@ const PAPER_CSS = `
 .devis-paper-mentions-cols p { margin: 0 0 6px; break-inside: avoid-column; }
 .devis-paper-footer { margin-top: 24px; display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid #e4e4e9; padding-top: 10px; font-size: 10px; color: #6c6c74; }
 .devis-paper-tabular { font-variant-numeric: tabular-nums; }
+.devis-paper-photos { margin-top: 28px; }
+.devis-paper-photos-title { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #6c6c74; }
+.devis-paper-photos-grid { margin-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.devis-paper-photo-img { display: block; width: 100%; height: auto; border-radius: 6px; object-fit: cover; background: #f7f7f9; }
+.devis-paper-photo-cap { margin-top: 6px; font-size: 10px; line-height: 1.35; color: #6c6c74; }
 `;
 
 export type DevisPaperProps = {
@@ -115,6 +126,7 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
     MENTIONS(d).find(([head]) => head === "Conditions de paiement")?.[1] || "";
   const ms = MENTIONS(d).filter(([head]) => head !== "Conditions de paiement");
   const legal = legalLine();
+  const photos = docPhotos(d);
 
   return (
     <>
@@ -407,6 +419,26 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
                 </div>
               </div>
             )}
+
+            {photos.length > 0 ? (
+              <div className="devis-paper-photos">
+                <div className="devis-paper-photos-title">Photos</div>
+                <div className="devis-paper-photos-grid">
+                  {photos.map((ph) => (
+                    <div key={ph.id}>
+                      <img
+                        src={ph.dataUrl}
+                        alt={ph.caption.trim() || "Photo du document"}
+                        className="devis-paper-photo-img"
+                      />
+                      {ph.caption.trim() ? (
+                        <p className="devis-paper-photo-cap">{ph.caption.trim()}</p>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             <div className="devis-paper-footer">
               <span>

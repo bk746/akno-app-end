@@ -12,6 +12,14 @@ import { UNIT_LABEL, type ArticleUnite } from "../../store/prix";
 
 export type ApercuDocType = "devis" | "facture";
 
+export type DocPhoto = {
+  id: string;
+  dataUrl: string;
+  caption: string;
+  w: number;
+  h: number;
+};
+
 export type ApercuPaymentForm = {
   delayId: "reception" | "15" | "30" | "45fm" | "60";
   means: {
@@ -63,6 +71,7 @@ export type ApercuDocProps = {
   secondaryMentions: string;
   clientNote: string;
   showBonPourAccord: boolean;
+  photos: DocPhoto[];
   onRegisterShare?: (share: (() => void) | null) => void;
 };
 
@@ -251,7 +260,7 @@ function buildDDocFromProps(props: ApercuDocProps): DDoc {
       ? props.acomptePercent
       : 0;
 
-  return {
+  const doc: DDoc & { photos?: DocPhoto[] } = {
     num: docNumForPaper(props.type),
     date: issued,
     valid: validUntil,
@@ -264,6 +273,10 @@ function buildDDocFromProps(props: ApercuDocProps): DDoc {
     conditions,
     notes: notesParts.length > 0 ? notesParts.join("\n\n") : undefined,
   };
+  if (props.photos.length > 0) {
+    doc.photos = props.photos;
+  }
+  return doc as DDoc;
 }
 
 export function ApercuDoc(props: ApercuDocProps) {

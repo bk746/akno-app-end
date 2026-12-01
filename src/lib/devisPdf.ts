@@ -1,6 +1,12 @@
 import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import { CO, MENTIONS, accentRgb, contactLine, devisGratuitLabel, e2, legalLine, legalName, pct, qty, totals, type DDoc } from "./devisDoc"
+import type { DocPhoto } from "../components/Facturation/ApercuDoc"
+
+function docPhotos(d: DDoc): DocPhoto[] {
+  const raw = (d as DDoc & { photos?: DocPhoto[] }).photos
+  return Array.isArray(raw) ? raw.filter((p) => p.dataUrl) : []
+}
 
 /** update61 · Preuve de signature électronique (journal de la page publique de signature). */
 export type SignProof = { png?: string | null; nom: string; at: string; ip?: string | null; ua?: string | null; hash: string; certifTva?: boolean | null; events?: { event: string; at: string; ip?: string | null; ua?: string | null; event_hash: string; prev_hash?: string | null; document_hash?: string | null }[] }
@@ -144,6 +150,48 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
       if (i < items.length) newPage()
     }
   }
+
+  const pdfPhotos = docPhotos(d)
+  if (pdfPhotos.length) {
+    newPage()
+    cap("Photos", M, y)
+    y += 7
+  const colW = (CW - 10) / 2
+  const capSz = 7.2
+  let rowY = y
+  for (let i = 0; i < pdfPhotos.length; i += 2) {
+    const pair = pdfPhotos.slice(i, i + 2)
+    const imgHeights = pair.map((ph) => {
+      const ar = ph.w > 0 && ph.h > 0 ? ph.h / ph.w : 0.75
+      return colW * ar
+    })
+    const rowImgH = Math.max(...imgHeights)
+    const capLines = pair.map((ph) =>
+      ph.caption.trim() ? (wrap(ph.caption.trim(), colW, capSz) as string[]) : [],
+    )
+    const capH = Math.max(capLines[0].length, capLines[1]?.length ?? 0) * lh(capSz)
+    ensure(rowImgH + capH + 6)
+    if (i > 0 && rowY + rowImgH + capH > BOT) {
+      newPage()
+      rowY = y
+    }
+    pair.forEach((ph, col) => {
+      const x = M + col * (colW + 10)
+      const ar = ph.w > 0 && ph.h > 0 ? ph.h / ph.w : 0.75
+      const imgH = colW * ar
+      try {
+        const fmt = /^data:image\/png/i.test(ph.dataUrl) ? "PNG" : "JPEG"
+        pdf.addImage(ph.dataUrl, fmt, x, rowY, colW, imgH, undefined, "FAST")
+      } catch { /* image facultative */ }
+      if (ph.caption.trim()) {
+        txt(capLines[col], x, rowY + imgH + 2.5, { sz: capSz, c: MUT })
+      }
+    })
+    rowY += rowImgH + capH + 8
+  }
+  y = rowY
+  }
+
   if (sig) certificate(pdf, d, sig, (s, x, yy, o) => Math.round(txt(s, x, yy, o) / lh(o?.sz || 9)), { W, M, ACC, MUT })
   const n = pdf.getNumberOfPages()
   for (let i = 1; i <= n; i++) { pdf.setPage(i); pdf.setDrawColor(...LINE); pdf.setLineWidth(.2); pdf.line(M, 285, W - M, 285); txt(CO.pied || [legalName(), CO.siret && `SIRET ${CO.siret}`, CO.rm].filter(Boolean).join(" · "), M, 289, { sz: 6.5, c: MUT, w: CW - 26 }); txt(`Devis n° ${d.num} · page ${i} / ${n}`, W - M, 289, { sz: 6.5, c: MUT, al: "right" }) }

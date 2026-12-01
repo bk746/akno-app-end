@@ -14,7 +14,7 @@ import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { ContactsList } from "../ContactsList/ContactsList";
 import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
 import { PushPage } from "../PushPage/PushPage";
-import { ApercuDoc, type ApercuPaymentForm } from "./ApercuDoc";
+import { ApercuDoc, type ApercuPaymentForm, type DocPhoto } from "./ApercuDoc";
 import {
   addDevisDraft,
   readMentionsDefaults,
@@ -90,6 +90,68 @@ function formatMontantFr(amount: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(amount);
+}
+
+const DOC_PHOTO_MAX = 12;
+const DOC_PHOTO_MAX_EDGE_PX = 1600;
+const DOC_PHOTO_JPEG_QUALITY = 0.7;
+
+function newDocPhotoId(): string {
+  return `photo-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+async function compressDocPhoto(file: File): Promise<DocPhoto | null> {
+  if (!file.type.startsWith("image/")) return null;
+  const original = await readFileAsDataUrl(file);
+  try {
+    const img = new Image();
+    img.src = original;
+    await img.decode();
+    const scale = Math.min(
+      1,
+      DOC_PHOTO_MAX_EDGE_PX / Math.max(img.naturalWidth, img.naturalHeight, 1),
+    );
+    const w = Math.max(1, Math.round(img.naturalWidth * scale));
+    const h = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.drawImage(img, 0, 0, w, h);
+      return {
+        id: newDocPhotoId(),
+        dataUrl: canvas.toDataURL("image/jpeg", DOC_PHOTO_JPEG_QUALITY),
+        caption: "",
+        w,
+        h,
+      };
+    }
+    return {
+      id: newDocPhotoId(),
+      dataUrl: original,
+      caption: "",
+      w: img.naturalWidth,
+      h: img.naturalHeight,
+    };
+  } catch {
+    return {
+      id: newDocPhotoId(),
+      dataUrl: original,
+      caption: "",
+      w: 800,
+      h: 600,
+    };
+  }
 }
 
 function lineHt(line: LocalLine): number {
@@ -515,6 +577,109 @@ const STYLES = `
 .nouveau-doc__link-icon {
   flex: none;
   color: #007aff;
+}
+
+.nouveau-doc__photo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 12px 12px 4px;
+  box-sizing: border-box;
+}
+
+.nouveau-doc__photo-thumb {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  cursor: pointer;
+  background: #f2f2f7;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__photo-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.nouveau-doc__photo-thumb:active {
+  opacity: 0.85;
+}
+
+.nouveau-doc__photo-file-input {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.nouveau-doc__action-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 8px 8px calc(env(safe-area-inset-bottom, 0px) + 8px);
+  background: rgba(0, 0, 0, 0.4);
+  box-sizing: border-box;
+}
+
+.nouveau-doc__action-group {
+  width: 100%;
+  max-width: 400px;
+  margin: 0 auto;
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+.nouveau-doc__action-btn {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 16px;
+  border: none;
+  border-top: 0.5px solid rgba(60, 60, 67, 0.18);
+  background: transparent;
+  font: inherit;
+  font-size: 20px;
+  line-height: 1.2;
+  color: #007aff;
+  text-align: center;
+  cursor: pointer;
+}
+
+.nouveau-doc__action-btn:first-child {
+  border-top: none;
+}
+
+.nouveau-doc__action-btn--danger {
+  color: #ff3b30;
+}
+
+.nouveau-doc__action-cancel {
+  width: 100%;
+  max-width: 400px;
+  margin: 8px auto 0;
+  padding: 16px;
+  border: none;
+  border-radius: 14px;
+  background: #fff;
+  font: inherit;
+  font-size: 20px;
+  font-weight: 600;
+  color: #007aff;
+  cursor: pointer;
 }
 
 .nouveau-doc__section-head {
@@ -945,6 +1110,26 @@ function PersonBadgePlusIcon({ className }: { className?: string }) {
         strokeWidth="1.5"
         strokeLinecap="round"
       />
+    </svg>
+  );
+}
+
+function CameraIcon({ className }: { className?: string }) {
+  return (
+    <svg {...SF_ICON_PROPS} className={className}>
+      <path
+        d="M7 9.5h10a2 2 0 0 1 2 2v5.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V11.5a2 2 0 0 1 2-2Z"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M9 9.5V8.25A1.25 1.25 0 0 1 10.25 7h3.5A1.25 1.25 0 0 1 15 8.25V9.5"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+      />
+      <circle cx="12" cy="13.25" r="2.45" stroke="currentColor" strokeWidth="1.65" />
     </svg>
   );
 }
@@ -2007,6 +2192,12 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
   const lineDesignationRef = useRef<HTMLInputElement>(null);
   const lineEditorApi = useRef({ save: () => {}, canSubmit: false });
   const apercuShareRef = useRef<(() => void) | null>(null);
+  const photoFileInputRef = useRef<HTMLInputElement>(null);
+
+  const [docPhotos, setDocPhotos] = useState<DocPhoto[]>([]);
+  const [photoMenuId, setPhotoMenuId] = useState<string | null>(null);
+  const [photoCaptionId, setPhotoCaptionId] = useState<string | null>(null);
+  const [photoCaptionDraft, setPhotoCaptionDraft] = useState("");
 
   const [paymentForm, setPaymentForm] = useState(defaultPaymentConditionsForm);
   const [devisMentionsForm, setDevisMentionsForm] = useState(defaultDevisMentionsForm);
@@ -2093,6 +2284,50 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
 
   const registerApercuShare = useCallback((share: (() => void) | null) => {
     apercuShareRef.current = share;
+  }, []);
+
+  const handlePhotoFiles = useCallback(
+    async (fileList: FileList | null) => {
+      if (!fileList?.length) return;
+      const slots = DOC_PHOTO_MAX - docPhotos.length;
+      if (slots <= 0) return;
+      const picked = Array.from(fileList).slice(0, slots);
+      const next: DocPhoto[] = [];
+      for (const file of picked) {
+        const compressed = await compressDocPhoto(file);
+        if (compressed) next.push(compressed);
+      }
+      if (next.length > 0) {
+        setDocPhotos((prev) => [...prev, ...next].slice(0, DOC_PHOTO_MAX));
+      }
+      if (photoFileInputRef.current) photoFileInputRef.current.value = "";
+    },
+    [docPhotos.length],
+  );
+
+  const openPhotoCaptionEditor = useCallback(
+    (id: string) => {
+      const ph = docPhotos.find((p) => p.id === id);
+      setPhotoMenuId(null);
+      setPhotoCaptionId(id);
+      setPhotoCaptionDraft(ph?.caption ?? "");
+    },
+    [docPhotos],
+  );
+
+  const savePhotoCaption = useCallback(() => {
+    if (!photoCaptionId) return;
+    const caption = photoCaptionDraft.trim();
+    setDocPhotos((prev) =>
+      prev.map((p) => (p.id === photoCaptionId ? { ...p, caption } : p)),
+    );
+    setPhotoCaptionId(null);
+    setPhotoCaptionDraft("");
+  }, [photoCaptionDraft, photoCaptionId]);
+
+  const deletePhoto = useCallback((id: string) => {
+    setDocPhotos((prev) => prev.filter((p) => p.id !== id));
+    setPhotoMenuId(null);
   }, []);
 
   const handleLineEditorState = useCallback(
@@ -2209,7 +2444,8 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
           paymentConditions: paymentConditionsText,
           devisMentions: secondaryMentionsText,
           clientNote,
-        } satisfies DevisDraftMentions,
+          photos: docPhotos,
+        } as unknown as DevisDraftMentions,
       });
       onCreated?.(id);
     } else {
@@ -2227,7 +2463,8 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
           paymentConditions: paymentConditionsText,
           latePenalties: secondaryMentionsText,
           clientNote,
-        } satisfies FactureDraftMentions,
+          photos: docPhotos,
+        } as unknown as FactureDraftMentions,
       });
       onCreated?.(id);
     }
@@ -2503,6 +2740,45 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
             </div>
           ))}
 
+          <p className="nouveau-doc__section-label">Photos</p>
+          <div className="nouveau-doc__card">
+            {docPhotos.length > 0 ? (
+              <div className="nouveau-doc__photo-grid">
+                {docPhotos.map((ph) => (
+                  <button
+                    key={ph.id}
+                    type="button"
+                    className="nouveau-doc__photo-thumb"
+                    aria-label="Options photo"
+                    onClick={() => setPhotoMenuId(ph.id)}
+                  >
+                    <img src={ph.dataUrl} alt="" draggable={false} />
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {docPhotos.length > 0 ? <div className="nouveau-doc__sep" /> : null}
+            <button
+              type="button"
+              className="nouveau-doc__link nouveau-doc__link--action"
+              disabled={docPhotos.length >= DOC_PHOTO_MAX}
+              onClick={() => photoFileInputRef.current?.click()}
+            >
+              <CameraIcon className="nouveau-doc__link-icon" />
+              Ajouter des photos
+            </button>
+            <input
+              ref={photoFileInputRef}
+              className="nouveau-doc__photo-file-input"
+              type="file"
+              accept="image/*"
+              multiple
+              tabIndex={-1}
+              aria-hidden
+              onChange={(e) => void handlePhotoFiles(e.target.files)}
+            />
+          </div>
+
           <p className="nouveau-doc__section-label">Conditions et notes</p>
           <div className="nouveau-doc__card">
             <button
@@ -2725,6 +3001,7 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                     secondaryMentions={secondaryMentionsText}
                     clientNote={clientNote}
                     showBonPourAccord={devisMentionsForm.bonPourAccord}
+                    photos={docPhotos}
                     onRegisterShare={registerApercuShare}
                   />
                 ) : null}
@@ -2849,6 +3126,84 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
               setSectionPickOpen(false);
             }}
           />
+        ) : null}
+      </ModalSheet>
+
+      {photoMenuId ? (
+        <div
+          className="nouveau-doc__action-veil"
+          role="presentation"
+          onClick={() => setPhotoMenuId(null)}
+        >
+          <div
+            className="nouveau-doc__action-group"
+            role="group"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="nouveau-doc__action-btn"
+              onClick={() => openPhotoCaptionEditor(photoMenuId)}
+            >
+              Ajouter une légende
+            </button>
+            <button
+              type="button"
+              className="nouveau-doc__action-btn nouveau-doc__action-btn--danger"
+              onClick={() => deletePhoto(photoMenuId)}
+            >
+              Supprimer
+            </button>
+          </div>
+          <button
+            type="button"
+            className="nouveau-doc__action-cancel"
+            onClick={() => setPhotoMenuId(null)}
+          >
+            Annuler
+          </button>
+        </div>
+      ) : null}
+
+      <ModalSheet
+        open={photoCaptionId !== null}
+        onClose={() => {
+          setPhotoCaptionId(null);
+          setPhotoCaptionDraft("");
+        }}
+        title="Légende"
+        headerBackground="#F2F2F7"
+      >
+        {photoCaptionId ? (
+          <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
+            <div className="nouveau-doc__card">
+              <input
+                type="text"
+                className="nouveau-doc__field"
+                value={photoCaptionDraft}
+                onChange={(e) => setPhotoCaptionDraft(e.target.value)}
+                placeholder="Description de la photo"
+                autoComplete="off"
+                autoFocus
+              />
+            </div>
+            <button
+              type="button"
+              className="nouveau-doc__nav-btn nouveau-doc__nav-btn--ok"
+              style={{
+                display: "block",
+                width: "100%",
+                marginTop: 20,
+                padding: "12px 16px",
+                borderRadius: 10,
+                background: "#fff",
+                textAlign: "center",
+              }}
+              onClick={savePhotoCaption}
+            >
+              Enregistrer
+            </button>
+          </div>
         ) : null}
       </ModalSheet>
 
