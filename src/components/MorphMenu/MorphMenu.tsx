@@ -14,6 +14,14 @@ const SEPARATOR_HEIGHT = 0.5;
 const BORDER_WIDTH = 0.5;
 const PANEL_HEIGHT = ROW_HEIGHT * 2 + SEPARATOR_HEIGHT + BORDER_WIDTH * 2;
 
+function darkPanelHeight(rowCount: number) {
+  return (
+    rowCount * ROW_HEIGHT +
+    Math.max(0, rowCount - 1) * SEPARATOR_HEIGHT +
+    BORDER_WIDTH * 2
+  );
+}
+
 const PANEL_BG = "rgba(44, 44, 46, 0.78)";
 const PANEL_BORDER = "rgba(255, 255, 255, 0.12)";
 const PANEL_SHADOW = "0 12px 40px rgba(0, 0, 0, 0.5)";
@@ -33,12 +41,20 @@ export type MorphMenuLightItem = {
   onSelect: () => void;
 };
 
+export type MorphMenuDarkItem = {
+  label: string;
+  icon: ReactNode;
+  onSelect: () => void;
+};
+
 type MorphMenuProps = {
   open: boolean;
   onClose: () => void;
   getAnchor: () => HTMLElement | null;
   variant?: "light";
   lightItems?: MorphMenuLightItem[];
+  /** Sous-menu sombre (ex. Facturation) : hauteur et lignes dynamiques. */
+  menuItems?: MorphMenuDarkItem[];
   onDangerSelect?: () => void;
   dangerLabel?: string;
   onNewAppointment?: () => void;
@@ -225,12 +241,76 @@ function LightMenuPanel({
   );
 }
 
+function DarkMenuRows({
+  menuItems,
+  pickOption,
+  onNewAppointment,
+  onNewTask,
+}: {
+  menuItems?: MorphMenuDarkItem[];
+  pickOption: (action: () => void) => void;
+  onNewAppointment?: () => void;
+  onNewTask?: () => void;
+}) {
+  if (menuItems && menuItems.length > 0) {
+    return (
+      <>
+        {menuItems.map((item, index) => (
+          <div key={item.label}>
+            {index > 0 ? <div className="morph-menu__sep" /> : null}
+            <button
+              type="button"
+              role="menuitem"
+              className="morph-menu__row"
+              onClick={() => pickOption(item.onSelect)}
+            >
+              <span className="morph-menu__row-label">{item.label}</span>
+              <span className="morph-menu__row-icon" aria-hidden>
+                {item.icon}
+              </span>
+            </button>
+          </div>
+        ))}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        role="menuitem"
+        className="morph-menu__row"
+        onClick={() => pickOption(() => onNewAppointment?.())}
+      >
+        <span className="morph-menu__row-label">Nouveau rendez-vous</span>
+        <span className="morph-menu__row-icon" aria-hidden>
+          <Calendar size={20} strokeWidth={2} />
+        </span>
+      </button>
+      <div className="morph-menu__sep" />
+      <button
+        type="button"
+        role="menuitem"
+        className="morph-menu__row"
+        onClick={() => pickOption(() => onNewTask?.())}
+      >
+        <span className="morph-menu__row-label">Nouvelle tâche</span>
+        <span className="morph-menu__row-icon" aria-hidden>
+          <CheckCircle size={20} strokeWidth={2} />
+        </span>
+      </button>
+    </>
+  );
+}
+
 export function MorphMenu({
   open,
   onClose,
   getAnchor,
   variant,
   lightItems,
+  menuItems,
   onDangerSelect,
   dangerLabel = "Supprimer",
   onNewAppointment,
@@ -238,6 +318,10 @@ export function MorphMenu({
 }: MorphMenuProps) {
   const isLight = variant === "light";
   const items = lightItems ?? [];
+  const darkCustomItems = menuItems && menuItems.length > 0 ? menuItems : null;
+  const darkOpenHeight = darkCustomItems
+    ? darkPanelHeight(darkCustomItems.length)
+    : PANEL_HEIGHT;
 
   const [lightMounted, setLightMounted] = useState(false);
   const [lightPhase, setLightPhase] = useState<LightPhase>("open");
@@ -370,10 +454,10 @@ export function MorphMenu({
       top: pill.top,
       right: window.innerWidth - pill.right,
       width: Math.max(MIN_PANEL_WIDTH, contentWidth),
-      height: PANEL_HEIGHT,
+      height: darkOpenHeight,
     });
     setPhase("open");
-  }, [phase, mounted, isLight]);
+  }, [phase, mounted, isLight, darkOpenHeight]);
 
   const pickOption = (action: () => void) => {
     unmountDoneRef.current = false;
@@ -468,29 +552,12 @@ export function MorphMenu({
               : { opacity: 0, transition: { duration: CONTENT_FADE_OUT_MS / 1000 } }
           }
         >
-          <button
-            type="button"
-            role="menuitem"
-            className="morph-menu__row"
-            onClick={() => pickOption(() => onNewAppointment?.())}
-          >
-            <span className="morph-menu__row-label">Nouveau rendez-vous</span>
-            <span className="morph-menu__row-icon" aria-hidden>
-              <Calendar size={20} strokeWidth={2} />
-            </span>
-          </button>
-          <div className="morph-menu__sep" />
-          <button
-            type="button"
-            role="menuitem"
-            className="morph-menu__row"
-            onClick={() => pickOption(() => onNewTask?.())}
-          >
-            <span className="morph-menu__row-label">Nouvelle tâche</span>
-            <span className="morph-menu__row-icon" aria-hidden>
-              <CheckCircle size={20} strokeWidth={2} />
-            </span>
-          </button>
+          <DarkMenuRows
+            menuItems={darkCustomItems ?? undefined}
+            pickOption={pickOption}
+            onNewAppointment={onNewAppointment}
+            onNewTask={onNewTask}
+          />
         </motion.div>
       </motion.div>
     </>

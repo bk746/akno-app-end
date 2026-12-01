@@ -6,9 +6,8 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { createRoot, type Root } from "react-dom/client";
 import { motion, useReducedMotion } from "motion/react";
-import { Bell, FileText, Receipt } from "lucide-react";
+import { Bell, File, FileText } from "lucide-react";
 import { MorphMenu } from "../components/MorphMenu/MorphMenu";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { AnimatedNumber } from "../components/Facturation/AnimatedNumber";
@@ -64,122 +63,6 @@ function registerFacturationPlusButton(el: HTMLButtonElement | null) {
 }
 
 const NEW_ENTITY_ID = "new";
-
-function useFacturationPlusMenuLabels(open: boolean) {
-  useEffect(() => {
-    if (!open) return;
-    let tries = 0;
-    let iconRoots: Root[] = [];
-    const apply = () => {
-      const panel = document.querySelector(".morph-menu__panel");
-      if (!panel) {
-        if (++tries < 24) requestAnimationFrame(apply);
-        return;
-      }
-      const labels = panel.querySelectorAll(".morph-menu__row-label");
-      if (labels.length < 2) {
-        if (++tries < 24) requestAnimationFrame(apply);
-        return;
-      }
-      labels[0].textContent = "Nouveau devis";
-      labels[1].textContent = "Nouvelle facture";
-      const icons = panel.querySelectorAll(".morph-menu__row-icon");
-      iconRoots.forEach((r) => r.unmount());
-      iconRoots = [];
-      if (icons[0]) {
-        const root = createRoot(icons[0]);
-        root.render(<FileText size={20} strokeWidth={2} />);
-        iconRoots.push(root);
-      }
-      if (icons[1]) {
-        const root = createRoot(icons[1]);
-        root.render(<Receipt size={20} strokeWidth={2} />);
-        iconRoots.push(root);
-      }
-    };
-    requestAnimationFrame(apply);
-    return () => {
-      iconRoots.forEach((r) => r.unmount());
-    };
-  }, [open]);
-}
-
-function useFacturationPlusThirdRowFrame(open: boolean) {
-  const [frame, setFrame] = useState<{
-    top: number;
-    right: number;
-    width: number;
-  } | null>(null);
-
-  useEffect(() => {
-    if (!open) {
-      setFrame(null);
-      return;
-    }
-    const sync = () => {
-      const panel = document.querySelector(".morph-menu__panel");
-      if (!panel) return;
-      const r = panel.getBoundingClientRect();
-      setFrame({
-        top: r.bottom,
-        right: window.innerWidth - r.right,
-        width: r.width,
-      });
-    };
-    sync();
-    const id = window.setInterval(sync, 32);
-    return () => window.clearInterval(id);
-  }, [open]);
-
-  return frame;
-}
-
-function FacturationPlusMenuThirdRow({
-  open,
-  onPick,
-}: {
-  open: boolean;
-  onPick: () => void;
-}) {
-  const frame = useFacturationPlusThirdRowFrame(open);
-  if (!open || !frame) return null;
-
-  return createPortal(
-    <div
-      style={{
-        position: "fixed",
-        top: frame.top,
-        right: frame.right,
-        width: frame.width,
-        zIndex: 40000,
-        boxSizing: "border-box",
-        overflow: "hidden",
-        background: "rgba(44, 44, 46, 0.78)",
-        border: "0.5px solid rgba(255, 255, 255, 0.12)",
-        borderTop: "none",
-        borderBottomLeftRadius: 22,
-        borderBottomRightRadius: 22,
-        WebkitBackdropFilter: "blur(40px) saturate(180%)",
-        backdropFilter: "blur(40px) saturate(180%)",
-      }}
-    >
-      <div className="morph-menu__sep" />
-      <button
-        type="button"
-        role="menuitem"
-        className="morph-menu__row"
-        style={{ width: "100%" }}
-        onClick={onPick}
-      >
-        <span className="morph-menu__row-label">Nouvelle relance</span>
-        <span className="morph-menu__row-icon" aria-hidden>
-          <Bell size={20} strokeWidth={2} />
-        </span>
-      </button>
-    </div>,
-    document.body,
-  );
-}
 
 const FACTURATION_PAGE_CSS = `
 .facturation-page-root {
@@ -465,8 +348,6 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
     [],
   );
 
-  useFacturationPlusMenuLabels(plusOpen);
-
   useEffect(() => {
     openFacturationReglagesHandler = () => setReglagesOpen(true);
     return () => {
@@ -604,12 +485,23 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         open={plusOpen}
         onClose={() => setPlusOpen(false)}
         getAnchor={() => facturationPlusButtonEl}
-        onNewAppointment={startNewDevis}
-        onNewTask={startNewFacture}
-      />
-      <FacturationPlusMenuThirdRow
-        open={plusOpen}
-        onPick={startNewRelance}
+        menuItems={[
+          {
+            label: "Nouveau devis",
+            icon: <File size={20} strokeWidth={2} />,
+            onSelect: startNewDevis,
+          },
+          {
+            label: "Nouvelle facture",
+            icon: <FileText size={20} strokeWidth={2} />,
+            onSelect: startNewFacture,
+          },
+          {
+            label: "Nouvelle relance",
+            icon: <Bell size={20} strokeWidth={2} />,
+            onSelect: startNewRelance,
+          },
+        ]}
       />
     </>
   );
