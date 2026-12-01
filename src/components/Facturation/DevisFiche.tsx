@@ -118,7 +118,8 @@ const GLASS_MORE_ICON: CSSProperties = {
   display: "block",
   flex: "none",
   width: "auto",
-  height: 20,
+  height: 4,
+  color: "#000",
   pointerEvents: "none",
 };
 
@@ -304,7 +305,7 @@ function TopNav({
             style={GLASS_MORE_BTN}
           >
             <EllipsisIcon
-              className="top-bar__icon top-bar__icon--ellipsis"
+              className="top-bar__icon"
               style={GLASS_MORE_ICON}
               aria-hidden
             />
