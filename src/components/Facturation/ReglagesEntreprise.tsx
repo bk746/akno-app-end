@@ -1,0 +1,271 @@
+import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import {
+  applyFacturationSettings,
+  maskIban,
+  type EntrepriseSettings,
+  type FacturationSettings,
+  validateIban,
+  validateSiret,
+  validateTvaIntra,
+} from "../../store/facturationSettings";
+import { PushPage } from "../PushPage/PushPage";
+import {
+  CARD,
+  ReglagesLargeTitle,
+  ReglagesLongTextPage,
+  ReglageChamp,
+  ReglagesSubNav,
+  ReglagesSwitchStyles,
+  SCROLL,
+  SECTION_TITLE,
+  SHELL,
+  ValidationErrors,
+  useReglagesEditDraft,
+  useReglagesScroll,
+} from "./ReglageChamp";
+
+export type ReglagesEntrepriseProps = {
+  settings: FacturationSettings;
+  onSettingsChange: (next: FacturationSettings) => void;
+};
+
+export function ReglagesEntreprise({
+  settings,
+  onSettingsChange,
+}: ReglagesEntrepriseProps) {
+  const { scrollRef, scrollProgress } = useReglagesScroll();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [longTextField, setLongTextField] = useState<"adresse" | null>(null);
+
+  const { editing, draft, setDraft, errors, setErrors, startEdit, cancelEdit, endEdit } =
+    useReglagesEditDraft(settings.entreprise);
+
+  const patch = (partial: Partial<EntrepriseSettings>) => {
+    setDraft({ ...draft, ...partial });
+  };
+
+  const save = () => {
+    const msgs: string[] = [];
+    const sErr = validateSiret(draft.siret);
+    const tErr = validateTvaIntra(draft.tvaIntra);
+    const iErr = validateIban(draft.iban);
+    if (sErr) msgs.push(sErr);
+    if (tErr) msgs.push(tErr);
+    if (iErr) msgs.push(iErr);
+    setErrors(msgs);
+    if (msgs.length > 0) return;
+
+    const next = applyFacturationSettings({
+      ...settings,
+      entreprise: { ...draft },
+    });
+    onSettingsChange(next);
+    endEdit();
+  };
+
+  const onLogoPick = (file: File | undefined) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        patch({ logoDataUrl: reader.result });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <div style={SHELL}>
+      <ReglagesSwitchStyles />
+      <ReglagesSubNav
+        title="Entreprise"
+        scrollProgress={scrollProgress}
+        editing={editing}
+        onEdit={startEdit}
+        onCancel={cancelEdit}
+        onSave={save}
+      />
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        style={{ display: "none" }}
+        onChange={(e) => onLogoPick(e.target.files?.[0])}
+      />
+      <div ref={scrollRef} style={SCROLL}>
+        <ReglagesLargeTitle opacity={Math.max(0, 1 - scrollProgress)}>
+          Entreprise
+        </ReglagesLargeTitle>
+
+        <section style={{ ...CARD, marginBottom: 12 }}>
+          <button
+            type="button"
+            disabled={!editing}
+            onClick={() => editing && fileRef.current?.click()}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              width: "100%",
+              padding: "14px 16px",
+              margin: 0,
+              border: "none",
+              background: "transparent",
+              cursor: editing ? "pointer" : "default",
+              opacity: editing ? 1 : 0.85,
+            }}
+          >
+            <span
+              style={{
+                width: 56,
+                height: 56,
+                borderRadius: "50%",
+                overflow: "hidden",
+                background: "#007aff",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "#fff",
+                fontSize: 20,
+                fontWeight: 600,
+                flexShrink: 0,
+              }}
+            >
+              {draft.logoDataUrl ? (
+                <img
+                  src={draft.logoDataUrl}
+                  alt=""
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
+              ) : (
+                draft.raisonSociale.slice(0, 2).toUpperCase()
+              )}
+            </span>
+            <span style={{ fontSize: 17, color: "#007aff" }}>
+              {editing ? "Choisir un logo" : "Logo"}
+            </span>
+          </button>
+        </section>
+
+        <ValidationErrors messages={errors} />
+
+        <p style={SECTION_TITLE}>Identité</p>
+        <section style={CARD} aria-label="Identité">
+          <ReglageChamp
+            label="Raison sociale"
+            value={draft.raisonSociale}
+            editing={editing}
+            onChange={(v) => patch({ raisonSociale: v })}
+          />
+          <ReglageChamp
+            label="Forme juridique"
+            value={draft.formeJuridique}
+            editing={editing}
+            onChange={(v) => patch({ formeJuridique: v })}
+          />
+          <ReglageChamp
+            label="Capital"
+            value={draft.capital}
+            editing={editing}
+            onChange={(v) => patch({ capital: v })}
+          />
+          <ReglageChamp
+            label="SIRET"
+            value={draft.siret}
+            editing={editing}
+            inputMode="numeric"
+            onChange={(v) => patch({ siret: v.replace(/\D/g, "").slice(0, 14) })}
+            error={editing ? validateSiret(draft.siret) : null}
+          />
+          <ReglageChamp
+            label="TVA intracom."
+            value={draft.tvaIntra}
+            editing={editing}
+            onChange={(v) => patch({ tvaIntra: v.replace(/\s/g, "").toUpperCase() })}
+            error={editing ? validateTvaIntra(draft.tvaIntra) : null}
+          />
+          <ReglageChamp
+            label="RCS / RM"
+            value={draft.rcsRm}
+            editing={editing}
+            onChange={(v) => patch({ rcsRm: v })}
+            last
+          />
+        </section>
+
+        <p style={SECTION_TITLE}>Coordonnées</p>
+        <section style={CARD}>
+          <ReglageChamp
+            label="Adresse"
+            value={draft.adresse}
+            editing={editing}
+            multiline
+            onOpenLongText={
+              editing ? () => setLongTextField("adresse") : undefined
+            }
+            onChange={(v) => patch({ adresse: v })}
+          />
+          <ReglageChamp
+            label="Téléphone"
+            value={draft.telephone}
+            editing={editing}
+            inputMode="tel"
+            onChange={(v) => patch({ telephone: v })}
+          />
+          <ReglageChamp
+            label="E-mail"
+            value={draft.email}
+            editing={editing}
+            inputMode="email"
+            onChange={(v) => patch({ email: v })}
+          />
+          <ReglageChamp
+            label="Site web"
+            value={draft.siteWeb}
+            editing={editing}
+            inputMode="url"
+            onChange={(v) => patch({ siteWeb: v })}
+            last
+          />
+        </section>
+
+        <p style={SECTION_TITLE}>Banque</p>
+        <section style={CARD}>
+          <ReglageChamp
+            label="IBAN"
+            value={draft.iban}
+            displayValue={editing ? draft.iban : maskIban(draft.iban)}
+            editing={editing}
+            onChange={(v) => patch({ iban: v.replace(/\s/g, "").toUpperCase() })}
+            error={editing ? validateIban(draft.iban) : null}
+          />
+          <ReglageChamp
+            label="BIC"
+            value={draft.bic}
+            editing={editing}
+            onChange={(v) => patch({ bic: v.toUpperCase() })}
+            last
+          />
+        </section>
+      </div>
+
+      {longTextField === "adresse"
+        ? createPortal(
+            <PushPage open onClose={() => setLongTextField(null)} title="" transparentHeader>
+              <ReglagesLongTextPage
+                title="Adresse"
+                value={draft.adresse}
+                editing={editing}
+                onChange={(v) => patch({ adresse: v })}
+                onClose={() => setLongTextField(null)}
+              />
+            </PushPage>,
+            document.body,
+          )
+        : null}
+    </div>
+  );
+}
+
+export default ReglagesEntreprise;

@@ -1,29 +1,102 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { type FacturationSettings } from "../../store/facturationSettings";
+import {
+  applyFacturationSettings,
+  assuranceShortName,
+  entrepriseInitials,
+  type FacturationSettings,
+} from "../../store/facturationSettings";
 import { PushPage } from "../PushPage/PushPage";
 import { ReglagesDevis } from "./ReglagesDevis";
+import { ReglagesEntreprise } from "./ReglagesEntreprise";
 import { ReglagesFactures } from "./ReglagesFactures";
 import { ReglagesRelances } from "./ReglagesRelances";
 import {
   CARD,
-  ChevronNavRow,
+  ReglageChamp,
   ReglagesLargeTitle,
+  ReglagesSubNav,
   ReglagesSwitchStyles,
-  ReglagesTopNav,
   SCROLL,
-  SECTION_TITLE,
+  SettingsNavRow,
   SHELL,
+  ValidationErrors,
+  useReglagesEditDraft,
   useReglagesScroll,
-  ValueRow,
-} from "./ReglagesDevis";
+} from "./ReglageChamp";
+import { Bell, FileText, Receipt, Shield, ChevronRight } from "lucide-react";
 
-type SubPage = "devis" | "factures" | "relances";
+type SubPage = "entreprise" | "devis" | "factures" | "relances" | "assurance";
 
 export type FacturationReglagesProps = {
   settings: FacturationSettings;
   onSettingsChange: (next: FacturationSettings) => void;
 };
+
+function ReglagesAssurance({
+  settings,
+  onSettingsChange,
+}: FacturationReglagesProps) {
+  const { scrollRef, scrollProgress } = useReglagesScroll();
+  const { editing, draft, setDraft, errors, setErrors, startEdit, cancelEdit, endEdit } =
+    useReglagesEditDraft(settings.assurance);
+
+  const save = () => {
+    if (!draft.assureur.trim()) {
+      setErrors(["Indiquez le nom de l'assureur."]);
+      return;
+    }
+    setErrors([]);
+    const next = applyFacturationSettings({
+      ...settings,
+      assurance: { ...draft },
+    });
+    onSettingsChange(next);
+    endEdit();
+  };
+
+  return (
+    <div style={SHELL}>
+      <ReglagesSwitchStyles />
+      <ReglagesSubNav
+        title="Assurance"
+        scrollProgress={scrollProgress}
+        editing={editing}
+        onEdit={startEdit}
+        onCancel={cancelEdit}
+        onSave={save}
+      />
+      <div ref={scrollRef} style={SCROLL}>
+        <ReglagesLargeTitle opacity={Math.max(0, 1 - scrollProgress)}>
+          Assurance décennale
+        </ReglagesLargeTitle>
+        <ValidationErrors messages={errors} />
+        <section style={CARD}>
+          <ReglageChamp
+            label="Assureur"
+            value={draft.assureur}
+            editing={editing}
+            onChange={(v) => setDraft({ ...draft, assureur: v })}
+          />
+          <ReglageChamp
+            label="N° de contrat"
+            value={draft.numeroContrat}
+            editing={editing}
+            onChange={(v) => setDraft({ ...draft, numeroContrat: v })}
+          />
+          <ReglageChamp
+            label="Zone couverte"
+            value={draft.zoneCouverte}
+            editing={editing}
+            multiline
+            onChange={(v) => setDraft({ ...draft, zoneCouverte: v })}
+            last
+          />
+        </section>
+      </div>
+    </div>
+  );
+}
 
 export function FacturationReglages({
   settings,
@@ -32,58 +105,128 @@ export function FacturationReglages({
   const { scrollRef, scrollProgress } = useReglagesScroll();
   const [subPage, setSubPage] = useState<SubPage | null>(null);
 
-  const { entreprise, assurance } = settings;
+  const { entreprise, devis, factures, relances, assurance } = settings;
+  const relanceSummary = relances.automaticEnabled ? "Activées" : "Désactivées";
+
+  const initials = entrepriseInitials(entreprise.raisonSociale);
 
   return (
     <div style={SHELL}>
       <ReglagesSwitchStyles />
-      <ReglagesTopNav title="Réglages" scrollProgress={scrollProgress} />
+      <ReglagesSubNav
+        title="Réglages"
+        scrollProgress={scrollProgress}
+        editing={false}
+        showEditControls={false}
+        onEdit={() => {}}
+        onCancel={() => {}}
+        onSave={() => {}}
+      />
       <div ref={scrollRef} style={SCROLL}>
-        <ReglagesLargeTitle>Réglages</ReglagesLargeTitle>
+        <ReglagesLargeTitle opacity={Math.max(0, 1 - scrollProgress)}>
+          Réglages
+        </ReglagesLargeTitle>
 
-        <p style={SECTION_TITLE}>Entreprise</p>
-        <section style={CARD} aria-label="Entreprise">
-          <ValueRow label="Raison sociale" value={entreprise.raisonSociale} />
-          <ValueRow label="SIRET" value={entreprise.siret} />
-          <ValueRow
-            label="N° TVA intracommunautaire"
-            value={entreprise.tvaIntra}
-          />
-          <ValueRow
-            label="Forme juridique et capital"
-            value={entreprise.formeJuridique}
-          />
-          <ValueRow label="RCS / RM" value={entreprise.rcsRm} />
-          <ValueRow label="Adresse" value={entreprise.adresse} />
-          <ValueRow label="Téléphone" value={entreprise.telephone} />
-          <ValueRow label="E-mail" value={entreprise.email} />
-          <ValueRow label="Logo" value={entreprise.logoLabel} />
-          <ValueRow label="IBAN / BIC" value={entreprise.ibanBic} last />
-        </section>
+        <button
+          type="button"
+          onClick={() => setSubPage("entreprise")}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            width: "calc(100% - 32px)",
+            margin: "0 16px 20px",
+            padding: "14px 16px",
+            border: "none",
+            borderRadius: 12,
+            background: "#fff",
+            textAlign: "left",
+            cursor: "pointer",
+            boxSizing: "border-box",
+          }}
+        >
+          <span
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: "50%",
+              overflow: "hidden",
+              background: "#007aff",
+              color: "#fff",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontWeight: 600,
+              fontSize: 18,
+              flexShrink: 0,
+            }}
+          >
+            {entreprise.logoDataUrl ? (
+              <img
+                src={entreprise.logoDataUrl}
+                alt=""
+                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              />
+            ) : (
+              initials
+            )}
+          </span>
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span
+              style={{
+                display: "block",
+                fontSize: 17,
+                fontWeight: 600,
+                color: "#000",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {entreprise.raisonSociale}
+            </span>
+            <span
+              style={{
+                display: "block",
+                marginTop: 2,
+                fontSize: 15,
+                color: "rgba(60,60,67,0.6)",
+              }}
+            >
+              SIRET {entreprise.siret}
+            </span>
+          </span>
+          <ChevronRight size={20} color="rgba(60,60,67,0.3)" aria-hidden />
+        </button>
 
-        <p style={SECTION_TITLE}>Assurance</p>
-        <section style={CARD} aria-label="Assurance décennale">
-          <ValueRow
-            label="Assureur décennale"
-            value={assurance.assureur}
-          />
-          <ValueRow label="N° de contrat" value={assurance.numeroContrat} />
-          <ValueRow label="Zone couverte" value={assurance.zoneCouverte} last />
-        </section>
-
-        <p style={SECTION_TITLE}>Documents</p>
         <section style={CARD} aria-label="Réglages documents">
-          <ChevronNavRow
+          <SettingsNavRow
             label="Devis"
+            summary={`${devis.nextNumber} · ${devis.validityDays} j`}
+            icon={<FileText size={18} strokeWidth={2.2} />}
+            iconBg="#007aff"
             onPress={() => setSubPage("devis")}
           />
-          <ChevronNavRow
+          <SettingsNavRow
             label="Factures"
+            summary={`${factures.nextNumber} · ${factures.paymentDelayDays} j`}
+            icon={<Receipt size={18} strokeWidth={2.2} />}
+            iconBg="#34c759"
             onPress={() => setSubPage("factures")}
           />
-          <ChevronNavRow
+          <SettingsNavRow
             label="Relances"
+            summary={relanceSummary}
+            icon={<Bell size={18} strokeWidth={2.2} />}
+            iconBg="#ff9500"
             onPress={() => setSubPage("relances")}
+          />
+          <SettingsNavRow
+            label="Assurance décennale"
+            summary={assuranceShortName(assurance.assureur)}
+            icon={<Shield size={18} strokeWidth={2.2} />}
+            iconBg="#8e8e93"
+            onPress={() => setSubPage("assurance")}
             last
           />
         </section>
@@ -97,7 +240,12 @@ export function FacturationReglages({
               title=""
               transparentHeader
             >
-              {subPage === "devis" ? (
+              {subPage === "entreprise" ? (
+                <ReglagesEntreprise
+                  settings={settings}
+                  onSettingsChange={onSettingsChange}
+                />
+              ) : subPage === "devis" ? (
                 <ReglagesDevis
                   settings={settings}
                   onSettingsChange={onSettingsChange}
@@ -107,8 +255,13 @@ export function FacturationReglages({
                   settings={settings}
                   onSettingsChange={onSettingsChange}
                 />
-              ) : (
+              ) : subPage === "relances" ? (
                 <ReglagesRelances
+                  settings={settings}
+                  onSettingsChange={onSettingsChange}
+                />
+              ) : (
+                <ReglagesAssurance
                   settings={settings}
                   onSettingsChange={onSettingsChange}
                 />

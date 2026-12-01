@@ -6,15 +6,18 @@ export type DefaultVatRate = 20 | 10 | 5.5;
 
 export type EntrepriseSettings = {
   raisonSociale: string;
+  formeJuridique: string;
+  capital: string;
   siret: string;
   tvaIntra: string;
-  formeJuridique: string;
   rcsRm: string;
   adresse: string;
   telephone: string;
   email: string;
-  logoLabel: string;
-  ibanBic: string;
+  siteWeb: string;
+  iban: string;
+  bic: string;
+  logoDataUrl: string | null;
 };
 
 export type AssuranceSettings = {
@@ -67,6 +70,8 @@ export type FacturationSettings = {
   relances: RelancesSettings;
 };
 
+export const STORAGE_KEY = "akno.facturationSettings.v2";
+
 export const MESSAGE_TONE_LABEL: Record<MessageTone, string> = {
   aimable: "Aimable",
   ferme: "Ferme",
@@ -112,18 +117,83 @@ export function renderMessagePreview(template: string): string {
   );
 }
 
+export function digitsOnly(s: string): string {
+  return s.replace(/\D/g, "");
+}
+
+export function validateSiret(siret: string): string | null {
+  const d = digitsOnly(siret);
+  if (d.length !== 14) return "Le SIRET doit comporter 14 chiffres.";
+  return null;
+}
+
+export function validateTvaIntra(tva: string): string | null {
+  const n = tva.replace(/\s/g, "").toUpperCase();
+  if (!/^FR[A-Z0-9]{2}\d{9}$/.test(n)) {
+    return "Format attendu : FR + clé à 2 caractères + 9 chiffres.";
+  }
+  return null;
+}
+
+function ibanToCheckDigits(iban: string): string {
+  const rearranged = iban.slice(4) + iban.slice(0, 4);
+  let numeric = "";
+  for (const ch of rearranged) {
+    const code = ch.charCodeAt(0);
+    if (code >= 48 && code <= 57) numeric += ch;
+    else if (code >= 65 && code <= 90) numeric += String(code - 55);
+    else return "";
+  }
+  let remainder = 0;
+  for (let i = 0; i < numeric.length; i += 7) {
+    const block = String(remainder) + numeric.slice(i, i + 7);
+    remainder = Number(block) % 97;
+  }
+  return remainder === 1 ? "ok" : "bad";
+}
+
+export function validateIban(iban: string): string | null {
+  const n = iban.replace(/\s/g, "").toUpperCase();
+  if (n.length < 15 || n.length > 34) return "IBAN invalide.";
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]+$/.test(n)) return "IBAN invalide.";
+  if (ibanToCheckDigits(n) !== "ok") return "IBAN invalide (contrôle modulo 97).";
+  return null;
+}
+
+export function maskIban(iban: string): string {
+  const n = iban.replace(/\s/g, "");
+  if (n.length < 4) return iban;
+  const last4 = n.slice(-4);
+  return `···· ···· ···· ${last4}`;
+}
+
+export function entrepriseInitials(name: string): string {
+  const parts = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2);
+  return parts.map((p) => p[0]?.toUpperCase() ?? "").join("") || "AK";
+}
+
+export function assuranceShortName(name: string): string {
+  return name.split(/\s+/)[0] ?? name;
+}
+
 export const DEFAULT_FACTURATION_SETTINGS: FacturationSettings = {
   entreprise: {
     raisonSociale: "AKNO Électricité SARL",
-    siret: "912 345 678 00019",
-    tvaIntra: "FR12 912345678",
-    formeJuridique: "SARL au capital de 10 000 €",
+    formeJuridique: "SARL",
+    capital: "10 000 €",
+    siret: "91234567800019",
+    tvaIntra: "FR12912345678",
     rcsRm: "RCS Annecy · RM 74",
     adresse: "12 rue des Artisans, 74000 Annecy",
-    telephone: "04 50 12 34 56",
+    telephone: "0450123456",
     email: "contact@akno-electricite.fr",
-    logoLabel: "Logo chargé",
-    ibanBic: "FR76 3000 4000 0100 1234 5678 901 · BNPAFRPP",
+    siteWeb: "https://akno-electricite.fr",
+    iban: "FR7630004000010012345678901",
+    bic: "BNPAFRPP",
+    logoDataUrl: null,
   },
   assurance: {
     assureur: "Allianz France",
@@ -166,8 +236,81 @@ export const DEFAULT_FACTURATION_SETTINGS: FacturationSettings = {
   },
 };
 
+function migrateStored(raw: unknown): FacturationSettings | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  const base = cloneFacturationSettings(DEFAULT_FACTURATION_SETTINGS);
+  try {
+    if (o.entreprise && typeof o.entreprise === "object") {
+      const e = o.entreprise as Record<string, unknown>;
+      if (typeof e.raisonSociale === "string") base.entreprise.raisonSociale = e.raisonSociale;
+      if (typeof e.formeJuridique === "string") base.entreprise.formeJuridique = e.formeJuridique;
+      if (typeof e.capital === "string") base.entreprise.capital = e.capital;
+      if (typeof e.siret === "string") base.entreprise.siret = digitsOnly(e.siret) || e.siret;
+      if (typeof e.tvaIntra === "string") base.entreprise.tvaIntra = e.tvaIntra.replace(/\s/g, "");
+      if (typeof e.rcsRm === "string") base.entreprise.rcsRm = e.rcsRm;
+      if (typeof e.adresse === "string") base.entreprise.adresse = e.adresse;
+      if (typeof e.telephone === "string") base.entreprise.telephone = e.telephone;
+      if (typeof e.email === "string") base.entreprise.email = e.email;
+      if (typeof e.siteWeb === "string") base.entreprise.siteWeb = e.siteWeb;
+      if (typeof e.iban === "string") base.entreprise.iban = e.iban.replace(/\s/g, "");
+      if (typeof e.bic === "string") base.entreprise.bic = e.bic;
+      if (e.logoDataUrl === null || typeof e.logoDataUrl === "string") {
+        base.entreprise.logoDataUrl = e.logoDataUrl as string | null;
+      }
+      if (typeof e.ibanBic === "string" && !e.iban) {
+        const parts = (e.ibanBic as string).split("·");
+        if (parts[0]) base.entreprise.iban = parts[0].replace(/\s/g, "");
+        if (parts[1]) base.entreprise.bic = parts[1].trim();
+      }
+    }
+    if (o.assurance && typeof o.assurance === "object") {
+      Object.assign(base.assurance, o.assurance);
+    }
+    if (o.devis && typeof o.devis === "object") {
+      Object.assign(base.devis, o.devis);
+    }
+    if (o.factures && typeof o.factures === "object") {
+      Object.assign(base.factures, o.factures);
+    }
+    if (o.relances && typeof o.relances === "object") {
+      const r = o.relances as RelancesSettings;
+      base.relances = {
+        ...base.relances,
+        ...r,
+        devisDelayDays: [...(r.devisDelayDays ?? base.relances.devisDelayDays)],
+        impayesDelayDays: [
+          ...(r.impayesDelayDays ?? base.relances.impayesDelayDays),
+        ],
+      };
+    }
+    return base;
+  } catch {
+    return null;
+  }
+}
+
+export function readFacturationSettingsFromStorage(): FacturationSettings {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return cloneFacturationSettings(DEFAULT_FACTURATION_SETTINGS);
+    const parsed: unknown = JSON.parse(raw);
+    return migrateStored(parsed) ?? cloneFacturationSettings(DEFAULT_FACTURATION_SETTINGS);
+  } catch {
+    return cloneFacturationSettings(DEFAULT_FACTURATION_SETTINGS);
+  }
+}
+
+export function saveFacturationSettings(settings: FacturationSettings): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    /* quota / mode privé */
+  }
+}
+
 export function cloneFacturationSettings(
-  base: FacturationSettings = DEFAULT_FACTURATION_SETTINGS,
+  base: FacturationSettings = readFacturationSettingsFromStorage(),
 ): FacturationSettings {
   return {
     entreprise: { ...base.entreprise },
@@ -180,4 +323,13 @@ export function cloneFacturationSettings(
       impayesDelayDays: [...base.relances.impayesDelayDays],
     },
   };
+}
+
+export function applyFacturationSettings(
+  next: FacturationSettings,
+  persist = true,
+): FacturationSettings {
+  const cloned = cloneFacturationSettings(next);
+  if (persist) saveFacturationSettings(cloned);
+  return cloned;
 }
