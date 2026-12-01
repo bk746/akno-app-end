@@ -93,11 +93,42 @@ function syncCompanyFromSettings() {
   }
 }
 
-function parseDocNum(type: ApercuDocType): number {
+function formatFullDocNumber(type: ApercuDocType): string {
   const s = readFacturationSettingsFromStorage();
-  const next = type === "devis" ? s.devis.nextNumber : s.factures.nextNumber;
-  const digits = next.replace(/\D/g, "");
-  return digits ? Number.parseInt(digits, 10) : 0;
+  const bag = type === "devis" ? s.devis : s.factures;
+  const prefix = bag.prefix.trim();
+  const next = bag.nextNumber.trim();
+  if (!prefix && !next) return "Provisoire";
+  if (next && (next.includes("-") || /^\D*\d{4}/.test(next))) return next;
+  if (!prefix) return next;
+  if (!next) return prefix;
+  if (prefix.endsWith("-")) return `${prefix}${next}`;
+  return `${prefix}-${next}`;
+}
+
+/** Numéro affiché tel quel dans DevisPaper (champ typé number côté DDoc). */
+function docNumForPaper(type: ApercuDocType): DDoc["num"] {
+  return formatFullDocNumber(type) as unknown as DDoc["num"];
+}
+
+function stripPaymentMeansSentence(text: string): string {
+  return text
+    .replace(/\s*Moyens de paiement acceptés\s*:\s*[^.]+\.\s*/gi, " ")
+    .replace(/\s*Règlement par[^.]+\.\s*/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function paymentConditionsForPaper(
+  raw: string,
+  acomptePercent: number,
+  type: ApercuDocType,
+): string {
+  let cond = stripPaymentMeansSentence(raw);
+  if (type === "devis" && acomptePercent <= 0 && !/acompte/i.test(cond)) {
+    cond = cond ? `${cond} Pas d'acompte demandé.` : "Pas d'acompte demandé.";
+  }
+  return cond;
 }
 
 function buildDDocFromProps(props: ApercuDocProps): DDoc {
@@ -116,12 +147,21 @@ function buildDDocFromProps(props: ApercuDocProps): DDoc {
     validUntil = frDate(new Date(`${props.dueIso}T12:00:00`));
   }
 
-  const site =
-    props.chantierName && props.chantierAddress
+  const hasChantier = Boolean(
+    props.chantierName?.trim() || props.chantierAddress?.trim(),
+  );
+  const site = hasChantier
+    ? props.chantierName && props.chantierAddress
       ? `${props.chantierName} — ${props.chantierAddress}`
-      : props.chantierAddress ||
-        props.chantierName ||
-        "Adresse du chantier à préciser";
+      : (props.chantierAddress ?? props.chantierName ?? "").trim()
+    : props.clientName.trim();
+
+  const conditions = paymentConditionsForPaper(
+    props.paymentConditions,
+    props.acomptePercent,
+    props.type,
+  );
+  CO.conditions = conditions;
 
   const sectionList = props.sections.filter(
     (s) => s.id === DEFAULT_SECTION_ID || s.title.trim().length > 0,
@@ -180,8 +220,13 @@ function buildDDocFromProps(props: ApercuDocProps): DDoc {
     props.type === "facture" ? `Échéance de paiement : ${validUntil}` : "",
   ].filter(Boolean);
 
+  const acompte =
+    props.type === "devis" && props.acomptePercent > 0
+      ? props.acomptePercent
+      : 0;
+
   return {
-    num: parseDocNum(props.type),
+    num: docNumForPaper(props.type),
     date: issued,
     valid: validUntil,
     validite: props.type === "devis" ? validite : 0,
@@ -189,8 +234,8 @@ function buildDDocFromProps(props: ApercuDocProps): DDoc {
     site,
     objet: props.subject.trim() || "—",
     lines: dLines.length > 0 ? dLines : [{ l: "—", q: 0, pu: 0, u: "", tv: 0 }],
-    acompte: props.type === "devis" ? props.acomptePercent : 0,
-    conditions: props.paymentConditions.trim(),
+    acompte,
+    conditions,
     notes: notesParts.length > 0 ? notesParts.join("\n\n") : undefined,
   };
 }
@@ -203,11 +248,8 @@ export function ApercuDoc(props: ApercuDocProps) {
   const doc = useMemo(() => buildDDocFromProps(props), [props]);
 
   const fileName = useMemo(() => {
-    const s = readFacturationSettingsFromStorage();
-    const prefix =
-      props.type === "devis" ? s.devis.prefix : s.factures.prefix;
-    const n = props.type === "devis" ? s.devis.nextNumber : s.factures.nextNumber;
-    const base = `${prefix}${n}`.replace(/\s+/g, "") || "document";
+    const base =
+      formatFullDocNumber(props.type).replace(/\s+/g, "") || "document";
     return `${base}.pdf`;
   }, [props.type]);
 
