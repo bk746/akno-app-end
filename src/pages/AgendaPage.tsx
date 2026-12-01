@@ -100,7 +100,7 @@ function weekOffsetForDate(date: Date, today: Date): number {
   return Math.round((a - b) / (7 * 86_400_000));
 }
 
-export const AgendaTopBar = forwardRef<HTMLElement>(function AgendaTopBar(
+export const AgendaTopBar = forwardRef<HTMLDivElement>(function AgendaTopBar(
   _props,
   ref,
 ) {

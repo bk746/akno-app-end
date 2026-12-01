@@ -160,7 +160,7 @@ function geocodeAddress(address: string): Promise<{ lat: number; lng: number }> 
   });
 }
 
-export const ChantierTopBar = forwardRef<HTMLElement>(
+export const ChantierTopBar = forwardRef<HTMLDivElement>(
   function ChantierTopBar(_props, ref) {
     return (
       <header className="top-bar chantier-page__top-bar">

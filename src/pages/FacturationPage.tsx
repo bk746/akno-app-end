@@ -221,7 +221,7 @@ function FacturationBot({ size = 120 }: { size?: number }) {
   );
 }
 
-export const FacturationTopBar = forwardRef<HTMLElement>(
+export const FacturationTopBar = forwardRef<HTMLDivElement>(
   function FacturationTopBar(_props, ref) {
     return (
       <header className="top-bar facturation-page__top-bar">

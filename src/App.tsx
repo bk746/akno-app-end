@@ -18,10 +18,10 @@ import {
 import { setTopColor } from "./lib/statusBarColor";
 
 export function App() {
-  const topBarRef = useRef<HTMLElement>(null);
-  const agendaTopBarRef = useRef<HTMLElement>(null);
-  const chantierTopBarRef = useRef<HTMLElement>(null);
-  const facturationTopBarRef = useRef<HTMLElement>(null);
+  const topBarRef = useRef<HTMLDivElement>(null);
+  const agendaTopBarRef = useRef<HTMLDivElement>(null);
+  const chantierTopBarRef = useRef<HTMLDivElement>(null);
+  const facturationTopBarRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<TabId>("reception");
   const appleMapPreloadRef = useRef<HTMLDivElement>(null);

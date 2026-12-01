@@ -9,7 +9,7 @@ import EllipsisIcon from "./assets/icons/ellipsis.svg?react";
 import Person2Icon from "./assets/icons/person.2.svg?react";
 import PlusIcon from "./assets/icons/plus.svg?react";
 
-export const TopBar = forwardRef<HTMLElement>(function TopBar(_props, ref) {
+export const TopBar = forwardRef<HTMLDivElement>(function TopBar(_props, ref) {
   const [modalOpen, setModalOpen] = useState(false);
   const [isContactsOpen, setIsContactsOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
