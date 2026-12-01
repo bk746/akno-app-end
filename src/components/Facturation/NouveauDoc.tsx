@@ -374,7 +374,8 @@ const STYLES = `
   cursor: pointer;
 }
 
-.nouveau-doc__link--client {
+.nouveau-doc__link--client,
+.nouveau-doc__link--action {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -382,8 +383,14 @@ const STYLES = `
   -webkit-tap-highlight-color: transparent;
 }
 
-.nouveau-doc__link--client:active {
+.nouveau-doc__link--client:active,
+.nouveau-doc__link--action:active {
   background: rgba(60, 60, 67, 0.08);
+}
+
+.nouveau-doc__link-icon {
+  flex: none;
+  color: #007aff;
 }
 
 .nouveau-doc__section-head {
@@ -595,23 +602,20 @@ const STYLES = `
   background: rgba(60, 60, 67, 0.08);
 }
 
-.nouveau-doc__new-client-icon {
-  flex: none;
-  color: #007aff;
-}
 `;
 
-/** Pictogramme person.badge.plus (équivalent SF Symbol, asset non dispo dans le repo). */
+const SF_ICON_PROPS = {
+  width: 22,
+  height: 22,
+  viewBox: "0 0 22 22",
+  fill: "none" as const,
+  "aria-hidden": true as const,
+};
+
+/** Pictogrammes SF Symbols (assets non versionnés — rendu inline). */
 function PersonBadgePlusIcon({ className }: { className?: string }) {
   return (
-    <svg
-      className={className}
-      width="22"
-      height="22"
-      viewBox="0 0 22 22"
-      fill="none"
-      aria-hidden
-    >
+    <svg {...SF_ICON_PROPS} className={className}>
       <circle cx="9" cy="7.5" r="3.25" stroke="currentColor" strokeWidth="1.65" />
       <path
         d="M4.5 17.5c.8-2.8 2.8-4.5 5.5-4.5s4.7 1.7 5.5 4.5"
@@ -624,6 +628,87 @@ function PersonBadgePlusIcon({ className }: { className?: string }) {
         d="M16.25 14.25v4M14.25 16.25h4"
         stroke="#fff"
         strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function BooksVerticalIcon({ className }: { className?: string }) {
+  return (
+    <svg {...SF_ICON_PROPS} className={className}>
+      <path
+        d="M6.5 4.5v13M9.75 4.5v13M13 4.5v13"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+      />
+      <path
+        d="M5.5 4.5h9.25a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5.5a.75.75 0 0 1-.75-.75v-13.5c0-.414.336-.75.75-.75z"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinejoin="round"
+      />
+      <path d="M6.5 8h6.5M6.5 11h6.5M6.5 14h4.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" opacity="0.85" />
+    </svg>
+  );
+}
+
+function SquareAndPencilIcon({ className }: { className?: string }) {
+  return (
+    <svg {...SF_ICON_PROPS} className={className}>
+      <rect
+        x="4.25"
+        y="4.25"
+        width="10.5"
+        height="10.5"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.65"
+      />
+      <path
+        d="M12.5 12.5l4.75 4.75"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+      />
+      <path
+        d="M15 10l1.5 1.5-1.5 1.5L13.5 11.5 15 10z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
+function RectangleStackBadgePlusIcon({ className }: { className?: string }) {
+  return (
+    <svg {...SF_ICON_PROPS} className={className}>
+      <rect
+        x="4"
+        y="9"
+        width="11"
+        height="8.5"
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="1.65"
+      />
+      <path
+        d="M6.5 7.5h8.5a1 1 0 0 1 1 1v1"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+      />
+      <path
+        d="M8.5 5.5h6.5a1 1 0 0 1 1 1v1"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+      />
+      <circle cx="16.25" cy="6.25" r="4.25" fill="currentColor" />
+      <path
+        d="M16.25 4.35v3.8M14.35 6.25h3.8"
+        stroke="#fff"
+        strokeWidth="1.45"
         strokeLinecap="round"
       />
     </svg>
@@ -1328,7 +1413,7 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
               className="nouveau-doc__link nouveau-doc__link--client"
               onClick={() => setNewClientOpen(true)}
             >
-              <PersonBadgePlusIcon className="nouveau-doc__new-client-icon" />
+              <PersonBadgePlusIcon className="nouveau-doc__link-icon" />
               Nouveau client
             </button>
           </div>
@@ -1407,15 +1492,16 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
           <div className="nouveau-doc__card">
             <button
               type="button"
-              className="nouveau-doc__link"
+              className="nouveau-doc__link nouveau-doc__link--action"
               onClick={() => setPrixOpen(true)}
             >
+              <BooksVerticalIcon className="nouveau-doc__link-icon" />
               Depuis la bibliothèque
             </button>
             <div className="nouveau-doc__sep" />
             <button
               type="button"
-              className="nouveau-doc__link"
+              className="nouveau-doc__link nouveau-doc__link--action"
               onClick={() =>
                 setEditingLine({
                   id: newLineId(),
@@ -1429,14 +1515,16 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                 })
               }
             >
+              <SquareAndPencilIcon className="nouveau-doc__link-icon" />
               Ligne libre
             </button>
             <div className="nouveau-doc__sep" />
             <button
               type="button"
-              className="nouveau-doc__link"
+              className="nouveau-doc__link nouveau-doc__link--action"
               onClick={() => setSectionTitleOpen(true)}
             >
+              <RectangleStackBadgePlusIcon className="nouveau-doc__link-icon" />
               Ajouter une section
             </button>
             {sections.filter((s) => s.title).length > 0 ? (
@@ -1766,7 +1854,7 @@ function ContactsListSelectMode({
         className="nouveau-doc__new-client"
         onClick={onNewClient}
       >
-        <PersonBadgePlusIcon className="nouveau-doc__new-client-icon" />
+        <PersonBadgePlusIcon className="nouveau-doc__link-icon" />
         Nouveau client
       </button>
       <div onClickCapture={handleCapture}>
