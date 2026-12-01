@@ -4,7 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { formatDevisAmountTtc } from "../../store/devis";
 
@@ -18,48 +17,80 @@ export type SignatureSheetProps = {
 };
 
 const NAV_TOP = "env(safe-area-inset-top, 0px)";
+const CANVAS_HEIGHT_PX = 200;
+const STROKE_WIDTH = 2.5;
 
-function useSignaturePad(canvasRef: React.RefObject<HTMLCanvasElement | null>) {
+function applyCanvasContext(ctx: CanvasRenderingContext2D, dpr: number) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.scale(dpr, dpr);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = STROKE_WIDTH;
+  ctx.strokeStyle = "#000";
+  ctx.fillStyle = "#000";
+}
+
+function useSignaturePad(
+  canvasRef: React.RefObject<HTMLCanvasElement | null>,
+  enabled: boolean,
+) {
   const drawing = useRef(false);
   const last = useRef<{ x: number; y: number } | null>(null);
   const [hasInk, setHasInk] = useState(false);
 
-  const resize = useCallback(() => {
+  const syncCanvasSize = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const ratio = window.devicePixelRatio || 1;
-    canvas.width = Math.round(rect.width * ratio);
-    canvas.height = Math.round(rect.height * ratio);
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(rect.width * dpr));
+    const h = Math.max(1, Math.round(rect.height * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = canvas.getContext("2d");
+    if (ctx) applyCanvasContext(ctx, dpr);
+  }, [canvasRef]);
+
+  const clear = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.scale(ratio, ratio);
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = 2.25;
-    ctx.strokeStyle = "#000";
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    applyCanvasContext(ctx, dpr);
+    drawing.current = false;
+    last.current = null;
+    setHasInk(false);
+  }, [canvasRef]);
+
+  const exportPng = useCallback(() => {
+    const canvas = canvasRef.current;
+    return canvas ? canvas.toDataURL("image/png") : "";
   }, [canvasRef]);
 
   useEffect(() => {
-    if (!canvasRef.current) return;
-    resize();
-    const ro = new ResizeObserver(() => resize());
-    ro.observe(canvasRef.current);
-    return () => ro.disconnect();
-  }, [canvasRef, resize]);
-
-  const localPoint = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!enabled) return;
     const canvas = canvasRef.current;
-    if (!canvas) return { x: 0, y: 0 };
-    const r = canvas.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  };
+    if (!canvas) return;
 
-  const drawTo = useCallback(
-    (x: number, y: number) => {
-      const canvas = canvasRef.current;
-      const ctx = canvas?.getContext("2d");
+    syncCanvasSize();
+    const ro = new ResizeObserver(() => syncCanvasSize());
+    ro.observe(canvas);
+
+    const pointFromEvent = (e: PointerEvent) => {
+      const r = canvas.getBoundingClientRect();
+      return {
+        x: e.clientX - r.left,
+        y: e.clientY - r.top,
+      };
+    };
+
+    const strokeTo = (x: number, y: number) => {
+      const ctx = canvas.getContext("2d");
       const prev = last.current;
       if (!ctx || !prev) return;
       const midX = (prev.x + x) / 2;
@@ -70,70 +101,70 @@ function useSignaturePad(canvasRef: React.RefObject<HTMLCanvasElement | null>) {
       ctx.lineTo(x, y);
       ctx.stroke();
       last.current = { x, y };
-    },
-    [canvasRef],
-  );
+    };
 
-  const onPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    canvas.setPointerCapture(e.pointerId);
-    drawing.current = true;
-    const p = localPoint(e);
-    last.current = p;
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 1.1, 0, Math.PI * 2);
-      ctx.fillStyle = "#000";
-      ctx.fill();
-    }
-    setHasInk(true);
-  };
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      drawing.current = true;
+      const p = pointFromEvent(e);
+      last.current = p;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, STROKE_WIDTH / 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      setHasInk(true);
+    };
 
-  const onPointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!drawing.current) return;
-    const p = localPoint(e);
-    drawTo(p.x, p.y);
-  };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!drawing.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const p = pointFromEvent(e);
+      strokeTo(p.x, p.y);
+    };
 
-  const endStroke = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!drawing.current) return;
-    drawing.current = false;
-    last.current = null;
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      /* déjà relâché */
-    }
-  };
+    const endStroke = (e: PointerEvent) => {
+      if (!drawing.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      drawing.current = false;
+      last.current = null;
+      try {
+        if (canvas.hasPointerCapture(e.pointerId)) {
+          canvas.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        /* ignore */
+      }
+    };
 
-  const clear = useCallback(() => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
-    const ratio = window.devicePixelRatio || 1;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.scale(ratio, ratio);
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = 2.25;
-    ctx.strokeStyle = "#000";
-    setHasInk(false);
-  }, [canvasRef]);
+    const opts: AddEventListenerOptions = { passive: false };
+    canvas.addEventListener("pointerdown", onPointerDown, opts);
+    canvas.addEventListener("pointermove", onPointerMove, opts);
+    canvas.addEventListener("pointerup", endStroke, opts);
+    canvas.addEventListener("pointercancel", endStroke, opts);
+    canvas.addEventListener("pointerleave", endStroke, opts);
 
-  const exportPng = useCallback(() => {
-    const canvas = canvasRef.current;
-    return canvas ? canvas.toDataURL("image/png") : "";
-  }, [canvasRef]);
+    return () => {
+      ro.disconnect();
+      canvas.removeEventListener("pointerdown", onPointerDown);
+      canvas.removeEventListener("pointermove", onPointerMove);
+      canvas.removeEventListener("pointerup", endStroke);
+      canvas.removeEventListener("pointercancel", endStroke);
+      canvas.removeEventListener("pointerleave", endStroke);
+    };
+  }, [canvasRef, enabled, syncCanvasSize]);
 
-  return {
-    hasInk,
-    clear,
-    exportPng,
-    handlers: { onPointerDown, onPointerMove, onPointerUp: endStroke, onPointerCancel: endStroke },
-  };
+  return { hasInk, clear, exportPng, syncCanvasSize };
 }
 
 export function SignatureSheet({
@@ -145,7 +176,10 @@ export function SignatureSheet({
   onValidate,
 }: SignatureSheetProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const pad = useSignaturePad(canvasRef);
+  const { hasInk, clear, exportPng, syncCanvasSize } = useSignaturePad(
+    canvasRef,
+    open,
+  );
 
   const [approved, setApproved] = useState(false);
   const [signatoryName, setSignatoryName] = useState(clientName);
@@ -154,8 +188,11 @@ export function SignatureSheet({
     if (!open) return;
     setApproved(false);
     setSignatoryName(clientName);
-    requestAnimationFrame(() => pad.clear());
-  }, [open, clientName]);
+    requestAnimationFrame(() => {
+      syncCanvasSize();
+      clear();
+    });
+  }, [open, clientName, clear, syncCanvasSize]);
 
   useEffect(() => {
     if (!open) return;
@@ -167,9 +204,8 @@ export function SignatureSheet({
   }, [open]);
 
   const canValidate = useMemo(
-    () =>
-      approved && pad.hasInk && signatoryName.trim().length > 0,
-    [approved, pad.hasInk, signatoryName],
+    () => approved && hasInk,
+    [approved, hasInk],
   );
 
   if (!open) return null;
@@ -201,6 +237,8 @@ export function SignatureSheet({
           padding: `calc(${NAV_TOP} + 4px) 12px 6px`,
           borderBottom: "0.5px solid rgba(60, 60, 67, 0.16)",
           boxSizing: "border-box",
+          position: "relative",
+          zIndex: 1,
         }}
       >
         <button
@@ -238,7 +276,7 @@ export function SignatureSheet({
             if (!canValidate) return;
             onValidate({
               nom: signatoryName.trim(),
-              pngDataUrl: pad.exportPng(),
+              pngDataUrl: exportPng(),
             });
           }}
           style={{
@@ -266,6 +304,7 @@ export function SignatureSheet({
           WebkitOverflowScrolling: "touch",
           padding: "16px 16px calc(env(safe-area-inset-bottom, 0px) + 20px)",
           boxSizing: "border-box",
+          position: "relative",
         }}
       >
         <div
@@ -309,7 +348,7 @@ export function SignatureSheet({
           <span>Lu et approuvé, bon pour accord</span>
         </label>
 
-        <SignaturePadCanvas canvasRef={canvasRef} pad={pad} />
+        <SignaturePadCanvas canvasRef={canvasRef} onClear={clear} />
 
         <label
           style={{
@@ -350,13 +389,13 @@ export function SignatureSheet({
 
 function SignaturePadCanvas({
   canvasRef,
-  pad,
+  onClear,
 }: {
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
-  pad: ReturnType<typeof useSignaturePad>;
+  onClear: () => void;
 }) {
   return (
-    <div>
+    <div style={{ position: "relative", zIndex: 10, isolation: "isolate" }}>
       <div
         style={{
           display: "flex",
@@ -378,7 +417,7 @@ function SignaturePadCanvas({
         </span>
         <button
           type="button"
-          onClick={pad.clear}
+          onClick={onClear}
           style={{
             margin: 0,
             padding: "6px 10px",
@@ -395,23 +434,29 @@ function SignaturePadCanvas({
       </div>
       <div
         style={{
+          position: "relative",
+          zIndex: 11,
           borderRadius: 10,
           border: "1px solid rgba(60, 60, 67, 0.18)",
           background: "#fff",
           overflow: "hidden",
+          touchAction: "none",
         }}
       >
         <canvas
           ref={canvasRef}
           aria-label="Zone de signature"
           style={{
+            position: "relative",
+            zIndex: 12,
             display: "block",
             width: "100%",
-            height: 200,
+            height: CANVAS_HEIGHT_PX,
             touchAction: "none",
             cursor: "crosshair",
+            WebkitUserSelect: "none",
+            userSelect: "none",
           }}
-          {...pad.handlers}
         />
       </div>
     </div>
