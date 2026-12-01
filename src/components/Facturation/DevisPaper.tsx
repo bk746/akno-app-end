@@ -13,6 +13,7 @@ import {
   type DDoc,
 } from "../../lib/devisDoc";
 import type { DocPhoto } from "./ApercuDoc";
+import { resolveOnSiteSignForDDoc } from "../../store/devis";
 
 function docPhotos(d: DDoc): DocPhoto[] {
   const raw = (d as DDoc & { photos?: DocPhoto[] }).photos;
@@ -127,6 +128,13 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
   const ms = MENTIONS(d).filter(([head]) => head !== "Conditions de paiement");
   const legal = legalLine();
   const photos = docPhotos(d);
+  const onsite = !sig ? resolveOnSiteSignForDDoc(d) : null;
+  const sigResolved =
+    sig ??
+    (onsite
+      ? { nom: onsite.nom, at: onsite.at, png: onsite.png }
+      : undefined);
+  const sigElectronic = Boolean(sig);
 
   return (
     <>
@@ -370,20 +378,22 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
               </div>
               <div className="devis-paper-sign-box">
                 <div className="devis-paper-sign-title">Bon pour accord</div>
-                {sig ? (
+                {sigResolved ? (
                   <>
                     <div style={{ marginTop: 4, fontWeight: 600 }}>
-                      Signé électroniquement par {sig.nom}
+                      {sigElectronic
+                        ? `Signé électroniquement par ${sigResolved.nom}`
+                        : `Signé par ${sigResolved.nom}`}
                     </div>
                     <div className="devis-paper-mut">
                       le{" "}
-                      {new Date(sig.at).toLocaleString("fr-FR", {
+                      {new Date(sigResolved.at).toLocaleString("fr-FR", {
                         timeZone: "Europe/Paris",
                       })}
                     </div>
-                    {sig.png ? (
+                    {sigResolved.png ? (
                       <img
-                        src={sig.png}
+                        src={sigResolved.png}
                         alt="Signature du client"
                         className="devis-paper-sig-img"
                       />

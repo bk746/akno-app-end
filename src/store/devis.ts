@@ -28,6 +28,12 @@ export type DevisHistoryEntry = {
   date: string;
 };
 
+export type DevisOnSiteSignature = {
+  nom: string;
+  signedAt: string;
+  pngDataUrl: string;
+};
+
 export type DevisDetail = Devis & {
   issuedAt: string;
   validUntil: string;
@@ -36,6 +42,7 @@ export type DevisDetail = Devis & {
   totalHt: number;
   tva: number;
   history: readonly DevisHistoryEntry[];
+  onSiteSignature?: DevisOnSiteSignature;
 };
 
 export const DEVIS_STATUS_LABEL: Record<DevisStatus, string> = {
@@ -151,6 +158,7 @@ const DEVIS_EXTRA: Record<
     keyof Devis | "totalHt" | "tva" | "lines" | "amountTtc"
   > & {
     lines: readonly DevisLine[];
+    onSiteSignature?: DevisOnSiteSignature;
   }
 > = {
   "d-047": {
@@ -363,19 +371,114 @@ function sumLinesHt(lines: readonly DevisLine[]): number {
   return lines.reduce((acc, l) => acc + l.quantity * l.unitPriceHt, 0);
 }
 
+function formatDevisHistoryStamp(d: Date): string {
+  const date = d.toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const time = d.toLocaleTimeString("fr-FR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `${date} · ${time}`;
+}
+
+type DevisRuntimePatch = {
+  status?: DevisStatus;
+  onSiteSignature?: DevisOnSiteSignature;
+  history?: readonly DevisHistoryEntry[];
+};
+
+const DEVIS_RUNTIME: Record<string, DevisRuntimePatch> = {};
+
 export function getDevisDetail(id: string): DevisDetail | undefined {
   const base =
     DEMO_DEVIS.find((d) => d.id === id) ?? USER_DEVIS.find((d) => d.id === id);
   const extra = DEVIS_EXTRA[id] ?? USER_DEVIS_EXTRA[id];
   if (!base || !extra) return undefined;
+  const patch = DEVIS_RUNTIME[id];
   const totalHt = sumLinesHt(extra.lines);
   const tva = Math.max(0, base.amountTtc - totalHt);
+  const history = patch?.history ?? extra.history;
+  const status = patch?.status ?? base.status;
+  const onSiteSignature =
+    patch?.onSiteSignature ?? extra.onSiteSignature;
   return {
     ...base,
     ...extra,
+    status,
+    history,
+    onSiteSignature,
     totalHt,
     tva,
   };
+}
+
+export function signDevisOnSite(
+  id: string,
+  input: { nom: string; pngDataUrl: string },
+): boolean {
+  const base =
+    DEMO_DEVIS.find((d) => d.id === id) ?? USER_DEVIS.find((d) => d.id === id);
+  const extra = DEVIS_EXTRA[id] ?? USER_DEVIS_EXTRA[id];
+  if (!base || !extra) return false;
+
+  const signedAt = new Date().toISOString();
+  const onSiteSignature: DevisOnSiteSignature = {
+    nom: input.nom.trim(),
+    signedAt,
+    pngDataUrl: input.pngDataUrl,
+  };
+  const entry: DevisHistoryEntry = {
+    kind: "signe",
+    label: "Signé sur place",
+    date: formatDevisHistoryStamp(new Date(signedAt)),
+  };
+
+  const userIdx = USER_DEVIS.findIndex((d) => d.id === id);
+  if (userIdx >= 0) {
+    USER_DEVIS[userIdx] = { ...USER_DEVIS[userIdx]!, status: "signe" };
+    const prev = USER_DEVIS_EXTRA[id];
+    if (prev) {
+      USER_DEVIS_EXTRA[id] = {
+        ...prev,
+        onSiteSignature,
+        history: [...prev.history, entry],
+      };
+    }
+    return true;
+  }
+
+  DEVIS_RUNTIME[id] = {
+    status: "signe",
+    onSiteSignature,
+    history: [...extra.history, entry],
+  };
+  return true;
+}
+
+/** Résout la signature sur place pour l’aperçu / PDF à partir d’un DDoc. */
+export function resolveOnSiteSignForDDoc(d: {
+  num: number;
+  client: { name: string };
+}): { nom: string; at: string; png: string } | null {
+  const numStr = String(d.num);
+  const candidates = [...USER_DEVIS, ...DEMO_DEVIS].filter(
+    (dev) =>
+      dev.clientName === d.client.name &&
+      (dev.number === numStr ||
+        dev.number.endsWith(`-${numStr}`) ||
+        dev.number.endsWith(numStr)),
+  );
+  for (const c of candidates) {
+    const detail = getDevisDetail(c.id);
+    if (detail?.onSiteSignature) {
+      const s = detail.onSiteSignature;
+      return { nom: s.nom, at: s.signedAt, png: s.pngDataUrl };
+    }
+  }
+  return null;
 }
 
 export function formatDevisAmountTtc(amount: number): string {
@@ -402,6 +505,7 @@ const USER_DEVIS_EXTRA: Record<
   > & {
     lines: readonly DevisLine[];
     draftForm?: DevisDraftFormData;
+    onSiteSignature?: DevisOnSiteSignature;
   }
 > = {};
 

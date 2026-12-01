@@ -2,6 +2,7 @@ import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import { CO, MENTIONS, accentRgb, contactLine, devisGratuitLabel, e2, legalLine, legalName, pct, qty, totals, type DDoc } from "./devisDoc"
 import type { DocPhoto } from "../components/Facturation/ApercuDoc"
+import { resolveOnSiteSignForDDoc } from "../store/devis"
 
 function docPhotos(d: DDoc): DocPhoto[] {
   const raw = (d as DDoc & { photos?: DocPhoto[] }).photos
@@ -19,6 +20,12 @@ const EV: Record<string, string> = { envoi: "Devis envoyé", ouverture: "Devis c
    Une seule couleur d'accent, hauteurs calculées (aucun débordement), sauts de page propres sur plusieurs pages. */
 export const conditionsText = (d: DDoc) => (MENTIONS(d).find(([h]) => h === "Conditions de paiement") || ["", ""])[1]
 export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
+  const onsite = !sig ? resolveOnSiteSignForDDoc(d) : null
+  const sigInk: SignProof | undefined =
+    sig ??
+    (onsite
+      ? { nom: onsite.nom, at: onsite.at, png: onsite.png, hash: "" }
+      : undefined)
   const t = totals(d), pdf = new jsPDF({ unit: "mm", format: "a4" }), W = 210, M = 16, CW = W - 2 * M, BOT = 278
   const ACC: [number, number, number] = accentRgb(), INK: [number, number, number] = [22, 22, 26], MUT: [number, number, number] = [108, 108, 116], LINE: [number, number, number] = [228, 228, 233], SOFT: [number, number, number] = [247, 247, 249]
   const font = (sz: number, b = false, c: number[] = INK) => { pdf.setFont("helvetica", b ? "bold" : "normal"); pdf.setFontSize(sz); pdf.setTextColor(...(c as [number, number, number])) }
@@ -117,10 +124,13 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
   txt("Le client reconnaît avoir pris connaissance du présent devis et en accepte les conditions.", M, y + 10, { sz: 8, c: MUT, w: sx - M - 8 })
   pdf.setDrawColor(200, 200, 206); pdf.setLineWidth(.3); pdf.roundedRect(sx, y, 86, 30, 2, 2, "S")
   txt("Bon pour accord", sx + 5, y + 6.5, { sz: 9.5, b: true })
-  if (sig) {
-    txt(`Signé électroniquement par ${sig.nom}`, sx + 5, y + 12, { sz: 8, b: true, w: 76 })
-    txt(`le ${frDT(sig.at)}`, sx + 5, y + 16.2, { sz: 7, c: MUT, w: 76 })
-    if (sig.png) { try { pdf.addImage(sig.png, "PNG", sx + 48, y + 3, 34, 12, undefined, "FAST") } catch { /* image facultative */ } }
+  if (sigInk) {
+    const who = sig && sig.hash
+      ? `Signé électroniquement par ${sigInk.nom}`
+      : `Signé par ${sigInk.nom}`
+    txt(who, sx + 5, y + 12, { sz: 8, b: true, w: 76 })
+    txt(`le ${frDT(sigInk.at)}`, sx + 5, y + 16.2, { sz: 7, c: MUT, w: 76 })
+    if (sigInk.png) { try { pdf.addImage(sigInk.png, "PNG", sx + 48, y + 3, 34, 12, undefined, "FAST") } catch { /* image facultative */ } }
   } else {
     txt("Date :  ____ / ____ / ________", sx + 5, y + 13, { sz: 8, c: MUT })
     txt("Signature précédée de la mention « Devis reçu avant l'exécution des travaux, bon pour accord »", sx + 5, y + 23.5, { sz: 6.6, c: MUT, w: 76 })

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -10,11 +11,13 @@ import { Copy, FileText, Pencil, Send } from "lucide-react";
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
 import { MorphMenu } from "../MorphMenu/MorphMenu";
 import { DevisApercu } from "./DevisApercu";
+import { SignatureSheet } from "./SignatureSheet";
 import {
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
   formatDevisAmountTtc,
   getDevisDetail,
+  signDevisOnSite,
   type DevisDetail,
   type DevisLine,
 } from "../../store/devis";
@@ -441,8 +444,10 @@ function TotalRow({
 
 function FixedPrimaryAction({
   devis,
+  onSignInPerson,
 }: {
   devis: DevisDetail;
+  onSignInPerson: () => void;
 }) {
   const primary =
     devis.status === "en_attente"
@@ -477,7 +482,10 @@ function FixedPrimaryAction({
       >
         <button
           type="button"
-          onClick={() => logAction(primary.action, devis)}
+          onClick={() => {
+            if (primary.action === "Faire signer sur place") onSignInPerson();
+            else logAction(primary.action, devis);
+          }}
           style={{
             display: "flex",
             alignItems: "center",
@@ -514,8 +522,13 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
   const [scrollProgress, setScrollProgress] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [apercuOpen, setApercuOpen] = useState(false);
+  const [signatureOpen, setSignatureOpen] = useState(false);
+  const [detailTick, setDetailTick] = useState(0);
 
-  const devis = getDevisDetail(devisId);
+  const devis = useMemo(
+    () => getDevisDetail(devisId),
+    [devisId, detailTick],
+  );
 
   const getMenuAnchor = useCallback(
     () => menuBtnRef.current,
@@ -717,7 +730,24 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
         </section>
       </div>
 
-      <FixedPrimaryAction devis={devis} />
+      <FixedPrimaryAction
+        devis={devis}
+        onSignInPerson={() => setSignatureOpen(true)}
+      />
+
+      <SignatureSheet
+        open={signatureOpen}
+        clientName={devis.clientName}
+        devisNumber={devis.number}
+        amountTtc={devis.amountTtc}
+        onClose={() => setSignatureOpen(false)}
+        onValidate={({ nom, pngDataUrl }) => {
+          if (signDevisOnSite(devisId, { nom, pngDataUrl })) {
+            setSignatureOpen(false);
+            setDetailTick((t) => t + 1);
+          }
+        }}
+      />
 
       <DevisApercu
         devisId={devisId}
