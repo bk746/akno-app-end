@@ -1,9 +1,4 @@
-import {
-  useLayoutEffect,
-  useRef,
-  type CSSProperties,
-  type PointerEvent,
-} from "react";
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
 
 export type DocListItem = {
   id: string;
@@ -40,24 +35,33 @@ const LIST_ROOT: CSSProperties = {
   overflow: "visible",
   touchAction: "pan-y",
   overscrollBehavior: "contain",
+  willChange: "transform",
 };
 
 /**
- * Comme Réception : seul `.sheet-content` défile ; la liste ne crée pas de scroll imbriqué.
- * `overscroll-behavior: contain` évite le chaînage / rebond qui entraîne la feuille.
+ * Comme Réception : seul `.sheet-content` défile ; styles passifs, pas de listeners scroll en JS.
  */
 const DOC_LIST_SHEET_SCROLL_CSS = `
 .facturation-page-root .sheet-content.doc-list-scroll-host {
+  overflow-y: auto;
   overscroll-behavior: contain;
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
+  will-change: transform;
 }
 
 .facturation-page-root .sheet-content.doc-list-scroll-host .doc-list-root {
   overflow: visible;
   touch-action: pan-y;
   overscroll-behavior: contain;
+}
+
+.facturation-devis-row:active,
+.facturation-facture-row:active,
+.facturation-relance-row:active {
+  background: #e5e5ea;
+  transform: none;
 }
 `;
 
@@ -87,9 +91,6 @@ const LIST: CSSProperties = {
   listStyle: "none",
 };
 
-const TAP_SLOP_PX = 8;
-const TAP_MAX_MS = 300;
-
 const ROW: CSSProperties = {
   position: "relative",
   display: "flex",
@@ -109,6 +110,7 @@ const ROW: CSSProperties = {
   WebkitTapHighlightColor: "transparent",
   WebkitAppearance: "none",
   appearance: "none",
+  contain: "content",
 };
 
 const SEPARATOR: CSSProperties = {
@@ -190,6 +192,13 @@ const DATE: CSSProperties = {
   lineHeight: 1.2,
 };
 
+const ROW_WRAPPER: CSSProperties = {
+  margin: 0,
+  padding: 0,
+  listStyle: "none",
+  contain: "content",
+};
+
 function DocListRow({
   item,
   onOpen,
@@ -197,65 +206,18 @@ function DocListRow({
   item: DocListItem;
   onOpen: (id: string) => void;
 }) {
-  const tapRef = useRef<{
-    x: number;
-    y: number;
-    t: number;
-    pointerId: number;
-    cancelled: boolean;
-  } | null>(null);
-
-  const onPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
-    tapRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      t: performance.now(),
-      pointerId: e.pointerId,
-      cancelled: false,
-    };
-  };
-
-  const onPointerMove = (e: PointerEvent<HTMLButtonElement>) => {
-    const start = tapRef.current;
-    if (!start || start.cancelled || e.pointerId !== start.pointerId) return;
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    if (Math.hypot(dx, dy) >= TAP_SLOP_PX) {
-      start.cancelled = true;
-    }
-  };
-
-  const onPointerUp = (e: PointerEvent<HTMLButtonElement>) => {
-    const start = tapRef.current;
-    tapRef.current = null;
-    if (!start || e.pointerId !== start.pointerId) return;
-    if (start.cancelled) return;
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    const dt = performance.now() - start.t;
-    if (Math.hypot(dx, dy) < TAP_SLOP_PX && dt < TAP_MAX_MS) {
-      e.stopPropagation();
-      onOpen(item.id);
-    }
-  };
-
   const rightStyle: CSSProperties = item.rightAccentColor
     ? { ...DATE, color: item.rightAccentColor }
     : DATE;
 
   return (
-    <li style={{ margin: 0, padding: 0, listStyle: "none" }}>
+    <li style={ROW_WRAPPER}>
       <button
         type="button"
         className={item.rowClassName}
         style={ROW}
         aria-label={item.ariaLabel}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={() => {
-          tapRef.current = null;
-        }}
+        onClick={() => onOpen(item.id)}
       >
         <span
           style={{ ...AVATAR, background: item.avatarBackground }}
@@ -319,17 +281,9 @@ export function DocList({
     if (!scrollHost) return;
 
     scrollHost.classList.add("doc-list-scroll-host");
-    scrollHost.style.overscrollBehavior = "contain";
-    scrollHost.style.touchAction = "pan-y";
-    (scrollHost.style as CSSProperties & { webkitOverflowScrolling?: string })
-      .webkitOverflowScrolling = "touch";
 
     return () => {
       scrollHost.classList.remove("doc-list-scroll-host");
-      scrollHost.style.overscrollBehavior = "";
-      scrollHost.style.touchAction = "";
-      (scrollHost.style as CSSProperties & { webkitOverflowScrolling?: string })
-        .webkitOverflowScrolling = "";
     };
   }, []);
 
