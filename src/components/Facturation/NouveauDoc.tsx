@@ -80,6 +80,12 @@ function readChantiersForPicker(): Chantier[] {
 }
 
 const STYLES = `
+/* Feuille principale uniquement (pas les ModalSheet imbriquées contact / prix). */
+.modal-sheet:has(> .modal-sheet-content > .nouveau-doc) .modal-sheet-close {
+  display: none !important;
+  pointer-events: none;
+}
+
 .nouveau-doc {
   position: relative;
   display: flex;
