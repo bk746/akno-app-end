@@ -427,6 +427,12 @@ const STYLES = `
   font-size: 17px;
 }
 
+.nouveau-doc__row-label--single-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .nouveau-doc__row-value {
   flex: none;
   max-width: 55%;
@@ -699,13 +705,6 @@ const STYLES = `
   text-overflow: ellipsis;
 }
 
-.nouveau-doc__settings-preview {
-  margin: 8px 16px 0;
-  font-size: 13px;
-  line-height: 1.35;
-  color: #8e8e93;
-}
-
 .nouveau-doc__settings-field-inset {
   display: block;
   box-sizing: border-box;
@@ -887,24 +886,24 @@ function BooksVerticalIcon({ className }: { className?: string }) {
 function SquareAndPencilIcon({ className }: { className?: string }) {
   return (
     <svg {...SF_ICON_PROPS} className={className}>
-      <rect
-        x="4.25"
-        y="4.25"
-        width="10.5"
-        height="10.5"
-        rx="2"
+      <path
+        d="M4.75 4.25h7.75A1.75 1.75 0 0 1 14.25 6v8a1.75 1.75 0 0 1-1.75 1.75H4.75A1.75 1.75 0 0 1 3 14V6A1.75 1.75 0 0 1 4.75 4.25Z"
         stroke="currentColor"
         strokeWidth="1.65"
+        strokeLinejoin="round"
       />
       <path
-        d="M12.5 12.5l4.75 4.75"
+        d="M12.25 12.25 15.6 8.9a.85.85 0 0 1 1.2 0l.8.8a.85.85 0 0 1 0 1.2l-3.35 3.35-2.45-.25.25-2.45Z"
+        fill="currentColor"
+        stroke="currentColor"
+        strokeWidth="0.35"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M14.15 9.35 16.85 12.05"
         stroke="currentColor"
         strokeWidth="1.65"
         strokeLinecap="round"
-      />
-      <path
-        d="M15 10l1.5 1.5-1.5 1.5L13.5 11.5 15 10z"
-        fill="currentColor"
       />
     </svg>
   );
@@ -1084,14 +1083,6 @@ function buildPaymentConditionsText(form: PaymentConditionsForm): string {
   return sentences.join(" ");
 }
 
-function summarizePaymentConditions(form: PaymentConditionsForm): string {
-  const delay =
-    PAYMENT_DELAY_OPTIONS.find((o) => o.id === form.delayId)?.summary ?? "30 jours";
-  const means = PAYMENT_MEANS.filter((m) => form.means[m.id]).map((m) => m.label);
-  if (means.length === 0) return delay;
-  return `${delay} · ${means.join(", ")}`;
-}
-
 function buildDevisMentionsText(
   form: DevisMentionsForm,
   validityDays: number,
@@ -1122,15 +1113,6 @@ function buildDevisMentionsText(
   return parts.join(" ");
 }
 
-function summarizeDevisMentions(form: DevisMentionsForm): string {
-  const bits: string[] = [];
-  if (form.bonPourAccord) bits.push("Bon pour accord");
-  if (form.devisGratuit) bits.push("Devis gratuit");
-  if (form.validiteRappel) bits.push("Validité");
-  if (form.decennale) bits.push("Décennale");
-  return bits.length > 0 ? bits.join(", ") : "Aucune";
-}
-
 function buildPenaltiesText(form: PenaltiesForm): string {
   const parts: string[] = [];
   if (form.latePenalties) {
@@ -1140,24 +1122,6 @@ function buildPenaltiesText(form: PenaltiesForm): string {
     parts.push("Indemnité forfaitaire pour frais de recouvrement : 40 €.");
   }
   return parts.join(" ");
-}
-
-function summarizePenalties(form: PenaltiesForm): string {
-  const bits: string[] = [];
-  if (form.latePenalties) bits.push("Pénalités");
-  if (form.indemnity40) bits.push("40 €");
-  return bits.length > 0 ? bits.join(", ") : "Aucune";
-}
-
-function previewMentionOneLine(text: string): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  if (!flat) return "Vide";
-  return flat.length > 36 ? `${flat.slice(0, 36)}…` : flat;
-}
-
-/** Espace insécable avant les deux-points pour l’aperçu Réglages iOS. */
-function formatSettingsPreview(text: string): string {
-  return text.replace(/ (?=:)/g, "\u00A0");
 }
 
 function IoDocSwitch({
@@ -1187,7 +1151,6 @@ function PaymentConditionsPushBody({
   value: PaymentConditionsForm;
   onChange: (next: PaymentConditionsForm) => void;
 }) {
-  const preview = buildPaymentConditionsText(value);
   return (
     <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
       <div className="nouveau-doc__settings-group">
@@ -1250,8 +1213,6 @@ function PaymentConditionsPushBody({
           </div>
         </div>
       </div>
-
-      <p className="nouveau-doc__settings-preview">{formatSettingsPreview(preview)}</p>
     </div>
   );
 }
@@ -1259,13 +1220,10 @@ function PaymentConditionsPushBody({
 function DevisMentionsPushBody({
   value,
   onChange,
-  validityDays,
 }: {
   value: DevisMentionsForm;
   onChange: (next: DevisMentionsForm) => void;
-  validityDays: number;
 }) {
-  const preview = buildDevisMentionsText(value, validityDays);
   return (
     <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
       <div className="nouveau-doc__settings-group">
@@ -1343,12 +1301,6 @@ function DevisMentionsPushBody({
           ) : null}
         </div>
       </div>
-
-      {preview ? (
-        <p className="nouveau-doc__settings-preview">
-          {formatSettingsPreview(preview)}
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -1360,7 +1312,6 @@ function PenaltiesPushBody({
   value: PenaltiesForm;
   onChange: (next: PenaltiesForm) => void;
 }) {
-  const preview = buildPenaltiesText(value);
   return (
     <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
       <div className="nouveau-doc__settings-group">
@@ -1389,13 +1340,6 @@ function PenaltiesPushBody({
           </div>
         </div>
       </div>
-      {preview ? (
-        <p className="nouveau-doc__settings-preview">
-          {formatSettingsPreview(preview)}
-        </p>
-      ) : (
-        <p className="nouveau-doc__settings-preview">Aucune mention</p>
-      )}
     </div>
   );
 }
@@ -1906,17 +1850,6 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
         : buildPenaltiesText(penaltiesForm),
     [devisMentionsForm, penaltiesForm, type, validityDays],
   );
-  const paymentSummary = useMemo(
-    () => summarizePaymentConditions(paymentForm),
-    [paymentForm],
-  );
-  const secondarySummary = useMemo(
-    () =>
-      type === "devis"
-        ? summarizeDevisMentions(devisMentionsForm)
-        : summarizePenalties(penaltiesForm),
-    [devisMentionsForm, penaltiesForm, type],
-  );
   const totals = useMemo(
     () =>
       computeTotals(lines, remise, acomptePercent, type === "devis"),
@@ -2383,9 +2316,8 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                 })
               }
             >
-              <span className="nouveau-doc__row-label">Conditions de paiement</span>
-              <span className="nouveau-doc__row-value">
-                {paymentSummary}
+              <span className="nouveau-doc__row-label nouveau-doc__row-label--single-line">
+                Conditions de paiement
               </span>
               <ChevronRight size={20} className="nouveau-doc__row-chevron" />
             </button>
@@ -2403,11 +2335,8 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                 })
               }
             >
-              <span className="nouveau-doc__row-label">
+              <span className="nouveau-doc__row-label nouveau-doc__row-label--single-line">
                 {type === "devis" ? "Mentions" : "Pénalités de retard"}
-              </span>
-              <span className="nouveau-doc__row-value">
-                {secondarySummary}
               </span>
               <ChevronRight size={20} className="nouveau-doc__row-chevron" />
             </button>
@@ -2424,9 +2353,8 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                 })
               }
             >
-              <span className="nouveau-doc__row-label">Note au client</span>
-              <span className="nouveau-doc__row-value">
-                {previewMentionOneLine(clientNote)}
+              <span className="nouveau-doc__row-label nouveau-doc__row-label--single-line">
+                Note au client
               </span>
               <ChevronRight size={20} className="nouveau-doc__row-chevron" />
             </button>
@@ -2523,7 +2451,6 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                   type === "devis" ? (
                     <DevisMentionsPushBody
                       value={pushScreen.devisMentions}
-                      validityDays={validityDays}
                       onChange={(devisMentions) =>
                         setPushScreen({ ...pushScreen, devisMentions })
                       }
