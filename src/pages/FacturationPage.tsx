@@ -6,7 +6,10 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
 import { motion, useReducedMotion } from "motion/react";
+import { Bell, FileText, Receipt } from "lucide-react";
+import { MorphMenu } from "../components/MorphMenu/MorphMenu";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { AnimatedNumber } from "../components/Facturation/AnimatedNumber";
 import { SegmentedSwipe } from "../components/Facturation/SegmentedSwipe";
@@ -18,6 +21,9 @@ import { RelancesList } from "../components/Facturation/RelancesList";
 import { RelanceFiche } from "../components/Facturation/RelanceFiche";
 import { FacturationReglages } from "../components/Facturation/FacturationReglages";
 import { PushPage } from "../components/PushPage/PushPage";
+import { getDevisDetail } from "../store/devis";
+import { getFactureDetail } from "../store/factures";
+import { getRelanceDetail } from "../store/relances";
 import {
   cloneFacturationSettings,
   type FacturationSettings,
@@ -42,6 +48,138 @@ const DEMO_METRICS = [
 const METRIC_VALUE_STRINGS = DEMO_METRICS.map((m) => m.value);
 
 let openFacturationReglagesHandler: (() => void) | null = null;
+
+let facturationPlusOpenHandler: (() => void) | undefined;
+let facturationPlusButtonEl: HTMLButtonElement | null = null;
+
+function registerFacturationPlusOpenHandler(handler: () => void) {
+  facturationPlusOpenHandler = handler;
+  return () => {
+    if (facturationPlusOpenHandler === handler) facturationPlusOpenHandler = undefined;
+  };
+}
+
+function registerFacturationPlusButton(el: HTMLButtonElement | null) {
+  facturationPlusButtonEl = el;
+}
+
+const NEW_ENTITY_ID = "new";
+
+function useFacturationPlusMenuLabels(open: boolean) {
+  useEffect(() => {
+    if (!open) return;
+    let tries = 0;
+    let iconRoots: Root[] = [];
+    const apply = () => {
+      const panel = document.querySelector(".morph-menu__panel");
+      if (!panel) {
+        if (++tries < 24) requestAnimationFrame(apply);
+        return;
+      }
+      const labels = panel.querySelectorAll(".morph-menu__row-label");
+      if (labels.length < 2) {
+        if (++tries < 24) requestAnimationFrame(apply);
+        return;
+      }
+      labels[0].textContent = "Nouveau devis";
+      labels[1].textContent = "Nouvelle facture";
+      const icons = panel.querySelectorAll(".morph-menu__row-icon");
+      iconRoots.forEach((r) => r.unmount());
+      iconRoots = [];
+      if (icons[0]) {
+        const root = createRoot(icons[0]);
+        root.render(<FileText size={20} strokeWidth={2} />);
+        iconRoots.push(root);
+      }
+      if (icons[1]) {
+        const root = createRoot(icons[1]);
+        root.render(<Receipt size={20} strokeWidth={2} />);
+        iconRoots.push(root);
+      }
+    };
+    requestAnimationFrame(apply);
+    return () => {
+      iconRoots.forEach((r) => r.unmount());
+    };
+  }, [open]);
+}
+
+function useFacturationPlusThirdRowFrame(open: boolean) {
+  const [frame, setFrame] = useState<{
+    top: number;
+    right: number;
+    width: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setFrame(null);
+      return;
+    }
+    const sync = () => {
+      const panel = document.querySelector(".morph-menu__panel");
+      if (!panel) return;
+      const r = panel.getBoundingClientRect();
+      setFrame({
+        top: r.bottom,
+        right: window.innerWidth - r.right,
+        width: r.width,
+      });
+    };
+    sync();
+    const id = window.setInterval(sync, 32);
+    return () => window.clearInterval(id);
+  }, [open]);
+
+  return frame;
+}
+
+function FacturationPlusMenuThirdRow({
+  open,
+  onPick,
+}: {
+  open: boolean;
+  onPick: () => void;
+}) {
+  const frame = useFacturationPlusThirdRowFrame(open);
+  if (!open || !frame) return null;
+
+  return createPortal(
+    <div
+      style={{
+        position: "fixed",
+        top: frame.top,
+        right: frame.right,
+        width: frame.width,
+        zIndex: 40000,
+        boxSizing: "border-box",
+        overflow: "hidden",
+        background: "rgba(44, 44, 46, 0.78)",
+        border: "0.5px solid rgba(255, 255, 255, 0.12)",
+        borderTop: "none",
+        borderBottomLeftRadius: 22,
+        borderBottomRightRadius: 22,
+        WebkitBackdropFilter: "blur(40px) saturate(180%)",
+        backdropFilter: "blur(40px) saturate(180%)",
+      }}
+    >
+      <div className="morph-menu__sep" />
+      <button
+        type="button"
+        role="menuitem"
+        className="morph-menu__row"
+        style={{ width: "100%" }}
+        onClick={onPick}
+      >
+        <span className="morph-menu__row-label">Nouvelle relance</span>
+        <span className="morph-menu__row-icon" aria-hidden>
+          <Bell size={20} strokeWidth={2} />
+        </span>
+      </button>
+    </div>,
+    document.body,
+  );
+}
 
 const FACTURATION_PAGE_CSS = `
 .facturation-page-root {
@@ -228,7 +366,17 @@ export const FacturationTopBar = forwardRef<HTMLDivElement>(
         <h1 className="top-bar__title">Facturation</h1>
         <div ref={ref} className="top-bar__motion">
         <div className="top-bar__pill">
-          <button type="button" className="top-bar__btn" aria-label="Ajouter">
+          <button
+            ref={(node) => registerFacturationPlusButton(node)}
+            type="button"
+            className="top-bar__btn"
+            aria-label="Ajouter"
+            aria-haspopup="menu"
+            onClick={(e) => {
+              e.stopPropagation();
+              facturationPlusOpenHandler?.();
+            }}
+          >
             <PlusIcon
               className="top-bar__icon top-bar__icon--plus"
               aria-hidden
@@ -308,8 +456,16 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [relanceFicheOpen, setRelanceFicheOpen] = useState(false);
   const [relanceFicheId, setRelanceFicheId] = useState<string | null>(null);
   const [reglagesOpen, setReglagesOpen] = useState(false);
+  const [plusOpen, setPlusOpen] = useState(false);
   const facturationSettings = useFacturationSettings();
   const { value, caption } = DEMO_METRICS[segment];
+
+  useEffect(
+    () => registerFacturationPlusOpenHandler(() => setPlusOpen(true)),
+    [],
+  );
+
+  useFacturationPlusMenuLabels(plusOpen);
 
   useEffect(() => {
     openFacturationReglagesHandler = () => setReglagesOpen(true);
@@ -349,6 +505,24 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const closeRelanceFiche = () => {
     setRelanceFicheOpen(false);
     setRelanceFicheId(null);
+  };
+
+  const startNewDevis = () => {
+    setSegment(0);
+    setPlusOpen(false);
+    if (getDevisDetail(NEW_ENTITY_ID)) openDevisFiche(NEW_ENTITY_ID);
+  };
+
+  const startNewFacture = () => {
+    setSegment(1);
+    setPlusOpen(false);
+    if (getFactureDetail(NEW_ENTITY_ID)) openFactureFiche(NEW_ENTITY_ID);
+  };
+
+  const startNewRelance = () => {
+    setSegment(2);
+    setPlusOpen(false);
+    if (getRelanceDetail(NEW_ENTITY_ID)) openRelanceFiche(NEW_ENTITY_ID);
   };
 
   return (
@@ -426,6 +600,17 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         </PushPage>,
         document.body,
       )}
+      <MorphMenu
+        open={plusOpen}
+        onClose={() => setPlusOpen(false)}
+        getAnchor={() => facturationPlusButtonEl}
+        onNewAppointment={startNewDevis}
+        onNewTask={startNewFacture}
+      />
+      <FacturationPlusMenuThirdRow
+        open={plusOpen}
+        onPick={startNewRelance}
+      />
     </>
   );
 }
