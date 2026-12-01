@@ -749,6 +749,51 @@ const STYLES = `
   color: rgba(60, 60, 67, 0.3);
 }
 
+.nouveau-doc__line-detail-value-input {
+  flex: none;
+  box-sizing: border-box;
+  width: auto;
+  min-width: 40px;
+  max-width: 50%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.25;
+  color: #000;
+  text-align: right;
+}
+
+.nouveau-doc__line-detail-value-input::placeholder {
+  color: rgba(60, 60, 67, 0.3);
+}
+
+.nouveau-doc__line-detail-price-wrap {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  justify-content: flex-end;
+  max-width: 55%;
+  min-width: 0;
+  font-size: 17px;
+  color: #000;
+}
+
+.nouveau-doc__line-detail-value-input--price {
+  flex: 1 1 auto;
+  min-width: 32px;
+  max-width: none;
+}
+
+.nouveau-doc__line-detail-euro {
+  flex: none;
+  margin-left: 0;
+  white-space: nowrap;
+}
+
 .nouveau-doc__note-card {
   box-sizing: border-box;
   width: 100%;
@@ -1659,8 +1704,14 @@ function LineEditor({
   onEditorState?: (state: { save: () => void; canSubmit: boolean }) => void;
 }) {
   const [designation, setDesignation] = useState(initial.designation);
-  const [quantity, setQuantity] = useState(String(initial.quantity));
-  const [unitPriceHt, setUnitPriceHt] = useState(String(initial.unitPriceHt));
+  const [quantity, setQuantity] = useState(
+    () => String(initial.quantity > 0 ? initial.quantity : 1),
+  );
+  const [unitPriceHt, setUnitPriceHt] = useState(() =>
+    initial.unitPriceHt > 0
+      ? String(initial.unitPriceHt).replace(".", ",")
+      : "",
+  );
   const [unite, setUnite] = useState<ArticleUnite>(initial.unite);
   const [tva, setTva] = useState<ArticleTva>(initial.tva);
   const [uniteOpen, setUniteOpen] = useState(false);
@@ -1677,6 +1728,13 @@ function LineEditor({
       p > 0
     );
   }, [designation, quantity, unitPriceHt]);
+
+  const totalHt = useMemo(() => {
+    const q = Number.parseFloat(quantity.replace(",", "."));
+    const p = Number.parseFloat(unitPriceHt.replace(",", "."));
+    if (!Number.isFinite(q) || !Number.isFinite(p)) return 0;
+    return q * p;
+  }, [quantity, unitPriceHt]);
 
   const handleSave = useCallback(() => {
     if (!canSubmit) return;
@@ -1716,15 +1774,19 @@ function LineEditor({
         </div>
         <p className="nouveau-doc__section-label">Détails</p>
         <div className="nouveau-doc__card">
-          <input
-            id="line-qty"
-            type="text"
-            className="nouveau-doc__field"
-            inputMode="decimal"
-            value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
-            placeholder="Quantité"
-          />
+          <div className="nouveau-doc__settings-row nouveau-doc__settings-row--static">
+            <span className="nouveau-doc__settings-row-label">Quantité</span>
+            <input
+              id="line-qty"
+              type="text"
+              className="nouveau-doc__line-detail-value-input"
+              inputMode="decimal"
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
+              autoComplete="off"
+              aria-label="Quantité"
+            />
+          </div>
           <div className="nouveau-doc__sep" />
           <button
             type="button"
@@ -1738,15 +1800,25 @@ function LineEditor({
             <ChevronRight size={20} className="nouveau-doc__row-chevron" />
           </button>
           <div className="nouveau-doc__sep" />
-          <input
-            id="line-prix"
-            type="text"
-            className="nouveau-doc__field"
-            inputMode="decimal"
-            value={unitPriceHt}
-            onChange={(e) => setUnitPriceHt(e.target.value)}
-            placeholder="Prix HT"
-          />
+          <div className="nouveau-doc__settings-row nouveau-doc__settings-row--static">
+            <span className="nouveau-doc__settings-row-label">Prix unitaire HT</span>
+            <span className="nouveau-doc__line-detail-price-wrap">
+              <input
+                id="line-prix"
+                type="text"
+                className="nouveau-doc__line-detail-value-input nouveau-doc__line-detail-value-input--price"
+                inputMode="decimal"
+                value={unitPriceHt}
+                onChange={(e) => setUnitPriceHt(e.target.value)}
+                placeholder="0,00"
+                autoComplete="off"
+                aria-label="Prix unitaire HT"
+              />
+              <span className="nouveau-doc__line-detail-euro" aria-hidden>
+                €
+              </span>
+            </span>
+          </div>
           <div className="nouveau-doc__sep" />
           <button
             type="button"
@@ -1759,6 +1831,13 @@ function LineEditor({
             </span>
             <ChevronRight size={20} className="nouveau-doc__row-chevron" />
           </button>
+          <div className="nouveau-doc__sep" />
+          <div className="nouveau-doc__settings-row nouveau-doc__settings-row--static">
+            <span className="nouveau-doc__settings-row-label">Total HT</span>
+            <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
+              {formatMontantFr(totalHt)}
+            </span>
+          </div>
         </div>
       </div>
 
