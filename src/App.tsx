@@ -39,11 +39,14 @@ export function App() {
         ref={appleMapPreloadRef}
         style={{
           position: "fixed",
-          inset: 0,
-          visibility: "hidden",
+          left: 0,
+          top: 0,
+          width: 1,
+          height: 1,
+          overflow: "hidden",
+          opacity: 0,
           pointerEvents: "none",
           zIndex: -1,
-          overflow: "hidden",
         }}
         aria-hidden
       >
@@ -74,8 +77,7 @@ export function App() {
         {chantierVisitedRef.current && (
           <div
             style={{
-              visibility: tab === "chantier" ? "visible" : "hidden",
-              pointerEvents: tab === "chantier" ? undefined : "none",
+              display: tab === "chantier" ? undefined : "none",
             }}
             aria-hidden={tab === "chantier" ? undefined : true}
           >
