@@ -18,7 +18,10 @@ import { RelancesList } from "../components/Facturation/RelancesList";
 import { RelanceFiche } from "../components/Facturation/RelanceFiche";
 import { FacturationReglages } from "../components/Facturation/FacturationReglages";
 import { PushPage } from "../components/PushPage/PushPage";
-import { cloneFacturationSettings } from "../store/facturationSettings";
+import {
+  cloneFacturationSettings,
+  type FacturationSettings,
+} from "../store/facturationSettings";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/BotHeader/BotHeader.css";
@@ -46,6 +49,12 @@ const FACTURATION_PAGE_CSS = `
   flex-direction: column;
   overflow: hidden;
   min-height: 0;
+  /* Laisse les taps atteindre la top bar (sibling au-dessus dans le flex). */
+  pointer-events: none;
+}
+
+.facturation-page-root > * {
+  pointer-events: auto;
 }
 
 .facturation-sheet-list {
@@ -71,10 +80,27 @@ const FACTURATION_PAGE_CSS = `
 
 `;
 
-/** Ouvre les réglages depuis la top bar (composant sibling dans App). */
-const facturationReglagesOpener: { open: (() => void) | null } = {
-  open: null,
+/** État partagé top bar ↔ indicateur « Relance activée » (comme handlers Agenda/Chantier). */
+const facturationSettingsStore = {
+  settings: cloneFacturationSettings(),
+  listeners: new Set<() => void>(),
+  subscribe(listener: () => void) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  },
+  setSettings(next: FacturationSettings) {
+    this.settings = next;
+    this.listeners.forEach((l) => l());
+  },
 };
+
+function useFacturationSettings(): FacturationSettings {
+  const [, tick] = useState(0);
+  useEffect(() => facturationSettingsStore.subscribe(() => tick((n) => n + 1)), []);
+  return facturationSettingsStore.settings;
+}
 
 function FacturationBotEyes({ g = EYES }: { g?: EyeG }) {
   const reduce = useReducedMotion();
@@ -180,29 +206,52 @@ function FacturationBot({ size = 120 }: { size?: number }) {
 
 export const FacturationTopBar = forwardRef<HTMLElement>(
   function FacturationTopBar(_props, ref) {
+    const [reglagesOpen, setReglagesOpen] = useState(false);
+
     return (
-      <header ref={ref} className="top-bar">
-        <h1 className="top-bar__title">Facturation</h1>
-        <div className="top-bar__pill">
-          <button type="button" className="top-bar__btn" aria-label="Ajouter">
-            <PlusIcon
-              className="top-bar__icon top-bar__icon--plus"
-              aria-hidden
-            />
-          </button>
-          <button
-            type="button"
-            className="top-bar__btn"
-            aria-label="Réglages"
-            onClick={() => facturationReglagesOpener.open?.()}
+      <>
+        <header ref={ref} className="top-bar">
+          <h1 className="top-bar__title">Facturation</h1>
+          <div className="top-bar__pill">
+            <button type="button" className="top-bar__btn" aria-label="Ajouter">
+              <PlusIcon
+                className="top-bar__icon top-bar__icon--plus"
+                aria-hidden
+              />
+            </button>
+            <button
+              type="button"
+              className="top-bar__btn"
+              aria-label="Réglages"
+              onPointerUp={(e) => {
+                e.stopPropagation();
+                if (!reglagesOpen) setReglagesOpen(true);
+              }}
+            >
+              <EllipsisIcon
+                className="top-bar__icon top-bar__icon--ellipsis"
+                aria-hidden
+              />
+            </button>
+          </div>
+        </header>
+        {createPortal(
+          <PushPage
+            open={reglagesOpen}
+            onClose={() => setReglagesOpen(false)}
+            title=""
+            transparentHeader
           >
-            <EllipsisIcon
-              className="top-bar__icon top-bar__icon--ellipsis"
-              aria-hidden
+            <FacturationReglages
+              settings={facturationSettingsStore.settings}
+              onSettingsChange={(next) =>
+                facturationSettingsStore.setSettings(next)
+              }
             />
-          </button>
-        </div>
-      </header>
+          </PushPage>,
+          document.body,
+        )}
+      </>
     );
   },
 );
@@ -259,19 +308,8 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [factureFicheId, setFactureFicheId] = useState<string | null>(null);
   const [relanceFicheOpen, setRelanceFicheOpen] = useState(false);
   const [relanceFicheId, setRelanceFicheId] = useState<string | null>(null);
-  const [facturationReglagesOpen, setFacturationReglagesOpen] =
-    useState(false);
-  const [facturationSettings, setFacturationSettings] = useState(() =>
-    cloneFacturationSettings(),
-  );
+  const facturationSettings = useFacturationSettings();
   const { value, caption } = DEMO_METRICS[segment];
-
-  useEffect(() => {
-    facturationReglagesOpener.open = () => setFacturationReglagesOpen(true);
-    return () => {
-      facturationReglagesOpener.open = null;
-    };
-  }, []);
   /** Pas de titre feuille : alignement du 1er titre de section identique sur les 3 onglets. */
   const sheetTitle = "";
 
@@ -362,20 +400,6 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
           {relanceFicheId ? (
             <RelanceFiche relanceId={relanceFicheId} />
           ) : null}
-        </PushPage>,
-        document.body,
-      )}
-      {createPortal(
-        <PushPage
-          open={facturationReglagesOpen}
-          onClose={() => setFacturationReglagesOpen(false)}
-          title=""
-          transparentHeader
-        >
-          <FacturationReglages
-            settings={facturationSettings}
-            onSettingsChange={setFacturationSettings}
-          />
         </PushPage>,
         document.body,
       )}
