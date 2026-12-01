@@ -4,13 +4,9 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
   type TouchEvent as ReactTouchEvent,
 } from "react";
-import {
-  entrepriseInitials,
-  readFacturationSettingsFromStorage,
-} from "../../store/facturationSettings";
+import { readFacturationSettingsFromStorage } from "../../store/facturationSettings";
 import { UNIT_LABEL, type ArticleUnite } from "../../store/prix";
 
 export type ApercuDocType = "devis" | "facture";
@@ -57,8 +53,6 @@ export type ApercuDocProps = {
   showBonPourAccord: boolean;
 };
 
-const ACCENT = "#0a84ff";
-
 const STYLES = `
 .apercu-doc {
   display: flex;
@@ -86,380 +80,177 @@ const STYLES = `
 .apercu-doc__page {
   box-sizing: border-box;
   background: #fff;
-  color: #1c1c1e;
+  color: #111;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-  font-size: 10px;
-  line-height: 1.45;
+  font-size: 9px;
+  line-height: 1.35;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
-  padding: 7% 7% 6%;
+  padding: 28px 26px 32px;
 }
 
 .apercu-doc__head {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 16px;
-  margin-bottom: 12px;
+  gap: 12px;
+  margin-bottom: 18px;
 }
 
-.apercu-doc__brand-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
+.apercu-doc__brand {
   flex: 1;
-  max-width: 58%;
+  min-width: 0;
+  max-width: 55%;
 }
 
 .apercu-doc__logo {
   display: block;
-  width: 44px;
-  height: 44px;
+  max-width: 88px;
+  max-height: 40px;
+  margin-bottom: 6px;
   object-fit: contain;
-  object-position: center;
-  flex-shrink: 0;
-}
-
-.apercu-doc__logo-mark {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
-  background: ${ACCENT};
-  color: #fff;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  object-position: left center;
 }
 
 .apercu-doc__company-name {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.25;
-  color: #1c1c1e;
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
-.apercu-doc__meta-wrap {
+.apercu-doc__company-lines {
+  margin: 0;
+  font-size: 8.5px;
+  color: #333;
+  white-space: pre-line;
+}
+
+.apercu-doc__meta {
   flex: none;
-  text-align: right;
   max-width: 42%;
+  text-align: right;
+  font-size: 8.5px;
 }
 
 .apercu-doc__doc-kind {
-  margin: 0 0 8px;
-  font-size: 28px;
+  margin: 0 0 4px;
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: 0.12em;
-  line-height: 1;
-  color: #1c1c1e;
+  letter-spacing: 0.06em;
 }
 
-.apercu-doc__meta-grid {
-  display: grid;
-  grid-template-columns: auto auto;
-  gap: 3px 12px;
-  justify-content: end;
-  margin: 0;
-  font-size: 9px;
-  color: #8e8e93;
+.apercu-doc__block {
+  margin-bottom: 12px;
 }
 
-.apercu-doc__meta-grid dt {
-  margin: 0;
-  text-align: right;
-}
-
-.apercu-doc__meta-grid dd {
-  margin: 0;
-  text-align: left;
-  color: #3a3a3c;
-  font-variant-numeric: tabular-nums;
-}
-
-.apercu-doc__accent-rule {
-  height: 2px;
-  margin: 0 0 16px;
-  background: ${ACCENT};
-  border: none;
-}
-
-.apercu-doc__party-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-bottom: 14px;
-}
-
-.apercu-doc__party-card {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: #f7f7f9;
-}
-
-.apercu-doc__party-title {
-  margin: 0 0 8px;
-  font-size: 8px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #8e8e93;
-}
-
-.apercu-doc__party-rows {
-  margin: 0;
-  font-size: 9.5px;
-  color: #1c1c1e;
-  line-height: 1.4;
-}
-
-.apercu-doc__party-row {
-  display: grid;
-  grid-template-columns: 72px 1fr;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-
-.apercu-doc__party-row:last-child {
-  margin-bottom: 0;
-}
-
-.apercu-doc__party-label {
+.apercu-doc__block-title {
+  margin: 0 0 3px;
   font-size: 7.5px;
   font-weight: 600;
-  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #8e8e93;
+  letter-spacing: 0.04em;
+  color: #666;
 }
 
-.apercu-doc__party-value {
+.apercu-doc__block-text {
   margin: 0;
-  word-break: break-word;
-}
-
-.apercu-doc__object {
-  margin-bottom: 14px;
-}
-
-.apercu-doc__object-line {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 600;
-  color: #1c1c1e;
-}
-
-.apercu-doc__object-chantier {
-  margin: 4px 0 0;
   font-size: 9.5px;
-  color: #636366;
+  color: #111;
 }
 
 .apercu-doc__table {
   width: 100%;
   border-collapse: collapse;
-  margin-bottom: 16px;
-  font-size: 9px;
+  margin: 10px 0 14px;
+  font-size: 8.5px;
 }
 
-.apercu-doc__table thead th {
-  padding: 7px 6px;
-  background: #1c1c1e;
-  color: #fff;
-  font-size: 7.5px;
+.apercu-doc__table th {
+  padding: 5px 4px;
+  border-bottom: 0.5px solid #ccc;
   font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
   text-align: left;
+  color: #444;
 }
 
-.apercu-doc__table thead th.num {
-  text-align: right;
-}
-
-.apercu-doc__table td {
-  padding: 6px;
-  vertical-align: top;
-  border-bottom: 0.5px solid #e5e5ea;
-}
-
+.apercu-doc__table th.num,
 .apercu-doc__table td.num {
   text-align: right;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
-.apercu-doc__table tbody tr.apercu-doc__row--alt td {
-  background: #fafafa;
+.apercu-doc__table td {
+  padding: 5px 4px;
+  border-bottom: 0.5px solid #eee;
+  vertical-align: top;
 }
 
-.apercu-doc__table tbody tr.apercu-doc__row--alt td.apercu-doc__cell-designation {
-  background: #fafafa;
-}
-
-.apercu-doc__cell-designation {
-  width: 34%;
-  min-width: 0;
-}
-
-.apercu-doc__line-title {
-  margin: 0;
-  font-size: 9.5px;
-  font-weight: 500;
-  color: #1c1c1e;
-}
-
-.apercu-doc__section-band td {
-  padding: 8px 6px;
-  background: #efeff2 !important;
-  border-bottom: 0.5px solid #d8d8dc;
-}
-
-.apercu-doc__section-title {
-  font-size: 10px;
-  font-weight: 600;
-  color: #1c1c1e;
-}
-
-.apercu-doc__section-subtotal {
-  text-align: right;
+.apercu-doc__section-row td {
+  padding-top: 10px;
+  border-bottom: none;
+  font-weight: 700;
   font-size: 9px;
+}
+
+.apercu-doc__section-sub td {
+  border-bottom: 0.5px solid #ddd;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: #3a3a3c;
+  font-size: 8.5px;
 }
 
 .apercu-doc__totals {
   margin-left: auto;
-  width: 54%;
-  font-size: 9.5px;
-  margin-bottom: 16px;
+  width: 52%;
+  font-size: 8.5px;
 }
 
 .apercu-doc__total-line {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  padding: 4px 0;
-  border-bottom: 0.5px solid #e5e5ea;
+  gap: 8px;
+  padding: 2px 0;
   font-variant-numeric: tabular-nums;
-  color: #3a3a3c;
 }
 
-.apercu-doc__total-line:last-child {
-  border-bottom: none;
-}
-
-.apercu-doc__total-ttc {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 6px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: ${ACCENT};
-  color: #fff;
-  font-size: 11px;
+.apercu-doc__total-line--emph {
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  font-size: 9.5px;
+  padding-top: 4px;
 }
 
-.apercu-doc__total-net {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 0 0;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.apercu-doc__conditions {
-  margin-bottom: 14px;
-}
-
-.apercu-doc__conditions-title {
-  margin: 0 0 6px;
+.apercu-doc__legal {
+  margin-top: 14px;
   font-size: 8px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #8e8e93;
+  color: #333;
+  line-height: 1.4;
 }
 
-.apercu-doc__conditions-body {
-  font-size: 9px;
-  line-height: 1.45;
-  color: #48484a;
-}
-
-.apercu-doc__conditions-body p {
-  margin: 0 0 5px;
-}
-
-.apercu-doc__conditions-body p:last-child {
-  margin-bottom: 0;
+.apercu-doc__legal p {
+  margin: 0 0 6px;
 }
 
 .apercu-doc__bon {
-  margin-top: 14px;
-  margin-bottom: 18px;
-  border: 0.5px solid #c7c7cc;
-  border-radius: 6px;
-  overflow: hidden;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 0.5px solid #999;
+  border-radius: 4px;
+  font-size: 8.5px;
 }
 
 .apercu-doc__bon-title {
-  margin: 0;
-  padding: 8px 10px;
-  font-size: 8px;
+  margin: 0 0 8px;
   font-weight: 700;
-  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #1c1c1e;
-  border-bottom: 0.5px solid #e5e5ea;
-  background: #fafafa;
-}
-
-.apercu-doc__bon-cols {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  min-height: 52px;
-}
-
-.apercu-doc__bon-col {
-  padding: 10px;
   font-size: 9px;
-  color: #48484a;
+  letter-spacing: 0.03em;
 }
 
-.apercu-doc__bon-col + .apercu-doc__bon-col {
-  border-left: 0.5px solid #e5e5ea;
-}
-
-.apercu-doc__bon-col-label {
-  display: block;
-  margin-bottom: 20px;
+.apercu-doc__bon-lines {
+  display: flex;
+  gap: 24px;
+  margin-top: 28px;
   font-size: 8px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #8e8e93;
-}
-
-.apercu-doc__footer {
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 0.5px solid #e5e5ea;
-  text-align: center;
-  font-size: 7.5px;
-  line-height: 1.5;
-  color: #8e8e93;
-}
-
-.apercu-doc__footer-line {
-  margin: 0;
+  color: #444;
 }
 `;
 
@@ -507,17 +298,14 @@ function usePinchZoom(min = 1, max = 3) {
   const [scale, setScale] = useState(1);
   const pinchRef = useRef<{ startDist: number; startScale: number } | null>(null);
 
-  const onTouchStart = useCallback(
-    (e: ReactTouchEvent) => {
-      if (e.touches.length === 2) {
-        pinchRef.current = {
-          startDist: touchDistance(e.touches[0], e.touches[1]),
-          startScale: scale,
-        };
-      }
-    },
-    [scale],
-  );
+  const onTouchStart = useCallback((e: ReactTouchEvent) => {
+    if (e.touches.length === 2) {
+      pinchRef.current = {
+        startDist: touchDistance(e.touches[0], e.touches[1]),
+        startScale: scale,
+      };
+    }
+  }, [scale]);
 
   const onTouchMove = useCallback(
     (e: ReactTouchEvent) => {
@@ -539,16 +327,6 @@ function usePinchZoom(min = 1, max = 3) {
 
 const DEFAULT_SECTION_ID = "sec-default";
 
-function PartyField({ label, value }: { label: string; value: string }) {
-  if (!value.trim()) return null;
-  return (
-    <div className="apercu-doc__party-row">
-      <span className="apercu-doc__party-label">{label}</span>
-      <p className="apercu-doc__party-value">{value}</p>
-    </div>
-  );
-}
-
 export function ApercuDoc(props: ApercuDocProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [pageWidth, setPageWidth] = useState(0);
@@ -566,10 +344,8 @@ export function ApercuDoc(props: ApercuDocProps) {
 
   const settings = useMemo(() => readFacturationSettingsFromStorage(), []);
   const entreprise = settings.entreprise;
-  const assurance = settings.assurance;
   const companyName =
     entreprise.raisonSociale.trim() || "Mon entreprise";
-  const initials = entrepriseInitials(companyName);
 
   const docNumber = useMemo(() => {
     if (props.type === "devis") {
@@ -580,13 +356,17 @@ export function ApercuDoc(props: ApercuDocProps) {
     const p = settings.factures.prefix.trim();
     const n = settings.factures.nextNumber.trim();
     return [p, n].filter(Boolean).join("") || "Provisoire";
-  }, [
-    props.type,
-    settings.devis.nextNumber,
-    settings.devis.prefix,
-    settings.factures.nextNumber,
-    settings.factures.prefix,
-  ]);
+  }, [props.type, settings.devis.nextNumber, settings.devis.prefix, settings.factures.nextNumber, settings.factures.prefix]);
+
+  const companyLines = useMemo(() => {
+    const lines: string[] = [];
+    if (entreprise.adresse.trim()) lines.push(entreprise.adresse.trim());
+    if (entreprise.telephone.trim()) lines.push(`Tél. ${entreprise.telephone.trim()}`);
+    if (entreprise.email.trim()) lines.push(entreprise.email.trim());
+    if (entreprise.siret.trim()) lines.push(`SIRET ${entreprise.siret.trim()}`);
+    if (entreprise.tvaIntra.trim()) lines.push(`TVA ${entreprise.tvaIntra.trim()}`);
+    return lines.join("\n");
+  }, [entreprise]);
 
   const sectionBlocks = useMemo(() => {
     const ordered = props.sections.filter(
@@ -612,42 +392,9 @@ export function ApercuDoc(props: ApercuDocProps) {
         ? `${props.remise.value} % (${formatMontantFr(props.totals.remiseAmount)})`
         : formatMontantFr(props.remise.value);
 
-  const hasConditions =
-    props.paymentConditions.trim().length > 0 ||
-    props.secondaryMentions.trim().length > 0 ||
-    props.clientNote.trim().length > 0;
-
-  const decennaleFooter = useMemo(() => {
-    const insurer = assurance.assureur.trim();
-    const policy = assurance.numeroContrat.trim();
-    if (insurer && policy) {
-      return `Assurance décennale — ${insurer}, police n° ${policy}`;
-    }
-    if (insurer) return `Assurance décennale — ${insurer}`;
-    if (policy) return `Assurance décennale — police n° ${policy}`;
-    return "";
-  }, [assurance.assureur, assurance.numeroContrat]);
-
-  const footerParts = useMemo(() => {
-    const parts: string[] = [];
-    if (companyName) parts.push(companyName);
-    if (entreprise.siret.trim()) parts.push(`SIRET ${entreprise.siret.trim()}`);
-    if (entreprise.tvaIntra.trim()) parts.push(`TVA ${entreprise.tvaIntra.trim()}`);
-    if (decennaleFooter) parts.push(decennaleFooter);
-    parts.push("Page 1/1");
-    return parts;
-  }, [
-    companyName,
-    decennaleFooter,
-    entreprise.siret,
-    entreprise.tvaIntra,
-  ]);
-
   const pageHeight = pageWidth > 0 ? pageWidth * 1.414 : 0;
   const stageW = pageWidth * scale;
   const stageH = pageHeight * scale;
-
-  let zebra = 0;
 
   return (
     <>
@@ -673,94 +420,58 @@ export function ApercuDoc(props: ApercuDocProps) {
                   minHeight: pageHeight,
                   transform: `scale(${scale})`,
                   transformOrigin: "top left",
-                  display: "flex",
-                  flexDirection: "column",
                 }}
               >
                 <header className="apercu-doc__head">
-                  <div className="apercu-doc__brand-row">
+                  <div className="apercu-doc__brand">
                     {entreprise.logoDataUrl ? (
                       <img
                         src={entreprise.logoDataUrl}
                         alt=""
                         className="apercu-doc__logo"
                       />
-                    ) : (
-                      <div className="apercu-doc__logo-mark" aria-hidden>
-                        {initials}
-                      </div>
-                    )}
+                    ) : null}
                     <p className="apercu-doc__company-name">{companyName}</p>
+                    {companyLines ? (
+                      <p className="apercu-doc__company-lines">{companyLines}</p>
+                    ) : null}
                   </div>
-                  <div className="apercu-doc__meta-wrap">
+                  <div className="apercu-doc__meta">
                     <p className="apercu-doc__doc-kind">
                       {props.type === "devis" ? "DEVIS" : "FACTURE"}
                     </p>
-                    <dl className="apercu-doc__meta-grid">
-                      <dt>N°</dt>
-                      <dd>{docNumber}</dd>
-                      <dt>Date</dt>
-                      <dd>{formatDateFr()}</dd>
-                      {props.type === "devis" ? (
-                        <>
-                          <dt>Validité</dt>
-                          <dd>{props.validityDays} jours</dd>
-                        </>
-                      ) : (
-                        <>
-                          <dt>Échéance</dt>
-                          <dd>{formatDateFr(props.dueIso)}</dd>
-                          <dt>Type</dt>
-                          <dd>{props.factureKindLabel}</dd>
-                        </>
-                      )}
-                    </dl>
+                    <p style={{ margin: 0 }}>N° {docNumber}</p>
+                    <p style={{ margin: "4px 0 0" }}>
+                      Date : {formatDateFr()}
+                    </p>
+                    {props.type === "devis" ? (
+                      <p style={{ margin: "4px 0 0" }}>
+                        Validité : {props.validityDays} jours
+                      </p>
+                    ) : (
+                      <>
+                        <p style={{ margin: "4px 0 0" }}>
+                          Échéance : {formatDateFr(props.dueIso)}
+                        </p>
+                        <p style={{ margin: "4px 0 0" }}>
+                          Type : {props.factureKindLabel}
+                        </p>
+                      </>
+                    )}
                   </div>
                 </header>
 
-                <hr className="apercu-doc__accent-rule" />
-
-                <div className="apercu-doc__party-grid">
-                  <PartyCard title="Émetteur">
-                    <PartyField label="Adresse" value={entreprise.adresse} />
-                    <PartyField label="Téléphone" value={entreprise.telephone} />
-                    <PartyField label="E-mail" value={entreprise.email} />
-                    <PartyField
-                      label="SIRET"
-                      value={
-                        entreprise.siret.trim()
-                          ? entreprise.siret.trim()
-                          : ""
-                      }
-                    />
-                    <PartyField
-                      label="TVA"
-                      value={
-                        entreprise.tvaIntra.trim()
-                          ? entreprise.tvaIntra.trim()
-                          : ""
-                      }
-                    />
-                  </PartyCard>
-                  <PartyCard title="Client">
-                    <PartyField label="Nom" value={props.clientName} />
-                  </PartyCard>
-                </div>
-
-                {props.subject.trim() ||
-                props.chantierName ||
-                props.chantierAddress ? (
-                  <ObjectBlock
-                    subject={props.subject}
-                    chantierName={props.chantierName}
-                    chantierAddress={props.chantierAddress}
-                  />
-                ) : null}
+                <ClientSubjectBlocks
+                  clientName={props.clientName}
+                  subject={props.subject}
+                  chantierName={props.chantierName}
+                  chantierAddress={props.chantierAddress}
+                />
 
                 <table className="apercu-doc__table">
                   <thead>
                     <tr>
-                      <th className="apercu-doc__cell-designation">Désignation</th>
+                      <th>Désignation</th>
                       <th className="num">Qté</th>
                       <th>Unité</th>
                       <th className="num">P.U. HT</th>
@@ -769,66 +480,15 @@ export function ApercuDoc(props: ApercuDocProps) {
                     </tr>
                   </thead>
                   <tbody>
-                    {sectionBlocks.map(({ section, lines, subtotalHt }) => {
-                      const showSubtotal =
-                        sectionBlocks.length > 1 ||
-                        section.title.trim().length > 0;
-                      const rows: ReactNode[] = [];
-                      if (section.title.trim()) {
-                        rows.push(
-                          <tr key={`sec-${section.id}`} className="apercu-doc__section-band">
-                            <td colSpan={4} className="apercu-doc__section-title">
-                              {section.title}
-                            </td>
-                            <td colSpan={2} className="apercu-doc__section-subtotal">
-                              {showSubtotal && lines.length > 0
-                                ? `Sous-total HT ${formatMontantFr(subtotalHt)}`
-                                : ""}
-                            </td>
-                          </tr>,
-                        );
-                      }
-                      for (const line of lines) {
-                        const alt = zebra % 2 === 1;
-                        zebra += 1;
-                        rows.push(
-                          <tr
-                            key={line.id}
-                            className={alt ? "apercu-doc__row--alt" : undefined}
-                          >
-                            <td className="apercu-doc__cell-designation">
-                              <p className="apercu-doc__line-title">
-                                {line.designation}
-                              </p>
-                            </td>
-                            <td className="num">{formatQty(line.quantity)}</td>
-                            <td>{UNIT_LABEL[line.unite]}</td>
-                            <td className="num">
-                              {formatMontantFr(line.unitPriceHt)}
-                            </td>
-                            <td className="num">{line.tva} %</td>
-                            <td className="num">{formatMontantFr(lineHt(line))}</td>
-                          </tr>,
-                        );
-                      }
-                      if (
-                        showSubtotal &&
-                        lines.length > 0 &&
-                        !section.title.trim()
-                      ) {
-                        rows.push(
-                          <tr key={`sub-${section.id}`} className="apercu-doc__section-band">
-                            <td colSpan={4} className="apercu-doc__section-title">
-                              Sous-total
-                            </td>
-                            <td colSpan={2} className="apercu-doc__section-subtotal">
-                              {formatMontantFr(subtotalHt)}
-                            </td>
-                          </tr>,
-                        );
-                      }
-                      return rows;
-                    })}
+                    {sectionBlocks.map(({ section, lines, subtotalHt }) => (
+                      <SectionTableRows
+                        key={section.id}
+                        sectionTitle={section.title}
+                        lines={lines}
+                        subtotalHt={subtotalHt}
+                        showSubtotal={sectionBlocks.length > 1 || section.title.trim().length > 0}
+                      />
+                    ))}
                   </tbody>
                 </table>
 
@@ -836,34 +496,34 @@ export function ApercuDoc(props: ApercuDocProps) {
                   type={props.type}
                   totals={props.totals}
                   remiseLabel={remiseLabel}
-                  remiseValue={props.remise.value}
                   acomptePercent={props.acomptePercent}
                 />
 
-                {hasConditions ? (
-                  <div className="apercu-doc__conditions">
-                    <p className="apercu-doc__conditions-title">Conditions</p>
-                    <div className="apercu-doc__conditions-body">
-                      {props.paymentConditions.trim() ? (
-                        <p>{props.paymentConditions}</p>
-                      ) : null}
-                      {props.secondaryMentions.trim() ? (
-                        <p>{props.secondaryMentions}</p>
-                      ) : null}
-                      {props.clientNote.trim() ? (
-                        <p>{props.clientNote}</p>
-                      ) : null}
+                <div className="apercu-doc__legal">
+                  {props.paymentConditions.trim() ? (
+                    <p>{props.paymentConditions}</p>
+                  ) : null}
+                  {props.secondaryMentions.trim() ? (
+                    <p>{props.secondaryMentions}</p>
+                  ) : null}
+                  {props.clientNote.trim() ? (
+                    <p>{props.clientNote}</p>
+                  ) : null}
+                </div>
+
+                {props.type === "devis" && props.showBonPourAccord ? (
+                  <div className="apercu-doc__bon">
+                    <p className="apercu-doc__bon-title">Bon pour accord</p>
+                    <p style={{ margin: 0 }}>
+                      Je soussigné(e) accepte le présent devis et les conditions
+                      ci-dessus.
+                    </p>
+                    <div className="apercu-doc__bon-lines">
+                      <span>Date : ____________________</span>
+                      <span>Signature :</span>
                     </div>
                   </div>
                 ) : null}
-
-                {props.type === "devis" && props.showBonPourAccord ? (
-                  <BonPourAccordBlock />
-                ) : null}
-
-                <footer className="apercu-doc__footer">
-                  <p className="apercu-doc__footer-line">{footerParts.join(" · ")}</p>
-                </footer>
               </div>
             </div>
           ) : null}
@@ -873,62 +533,82 @@ export function ApercuDoc(props: ApercuDocProps) {
   );
 }
 
-function PartyCard({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="apercu-doc__party-card">
-      <p className="apercu-doc__party-title">{title}</p>
-      <div className="apercu-doc__party-rows">{children}</div>
-    </div>
-  );
-}
-
-function ObjectBlock({
+function ClientSubjectBlocks({
+  clientName,
   subject,
   chantierName,
   chantierAddress,
 }: {
+  clientName: string;
   subject: string;
   chantierName: string | null;
   chantierAddress: string | null;
 }) {
-  const addr = chantierAddress?.trim();
-  const chantierLine =
-    chantierName && addr
-      ? `${chantierName} — ${addr}`
-      : addr || chantierName || "";
   return (
-    <div className="apercu-doc__object">
+    <>
+      <div className="apercu-doc__block">
+        <p className="apercu-doc__block-title">Client</p>
+        <p className="apercu-doc__block-text">{clientName}</p>
+      </div>
       {subject.trim() ? (
-        <p className="apercu-doc__object-line">Objet : {subject.trim()}</p>
+        <div className="apercu-doc__block">
+          <p className="apercu-doc__block-title">Objet</p>
+          <p className="apercu-doc__block-text">{subject.trim()}</p>
+        </div>
       ) : null}
-      {chantierLine ? (
-        <p className="apercu-doc__object-chantier">{chantierLine}</p>
+      {chantierName ? (
+        <div className="apercu-doc__block">
+          <p className="apercu-doc__block-title">Chantier</p>
+          <p className="apercu-doc__block-text">
+            {chantierName}
+            {chantierAddress ? (
+              <>
+                <br />
+                {chantierAddress}
+              </>
+            ) : null}
+          </p>
+        </div>
       ) : null}
-    </div>
+    </>
   );
 }
 
-function BonPourAccordBlock() {
+function SectionTableRows({
+  sectionTitle,
+  lines,
+  subtotalHt,
+  showSubtotal,
+}: {
+  sectionTitle: string;
+  lines: ApercuLine[];
+  subtotalHt: number;
+  showSubtotal: boolean;
+}) {
   return (
-    <div className="apercu-doc__bon">
-      <p className="apercu-doc__bon-title">Bon pour accord</p>
-      <div className="apercu-doc__bon-cols">
-        <div className="apercu-doc__bon-col">
-          <span className="apercu-doc__bon-col-label">Date</span>
-        </div>
-        <div className="apercu-doc__bon-col">
-          <span className="apercu-doc__bon-col-label">
-            Lu et approuvé — Signature
-          </span>
-        </div>
-      </div>
-    </div>
+    <>
+      {sectionTitle.trim() ? (
+        <tr className="apercu-doc__section-row">
+          <td colSpan={6}>{sectionTitle}</td>
+        </tr>
+      ) : null}
+      {lines.map((line) => (
+        <tr key={line.id}>
+          <td>{line.designation}</td>
+          <td className="num">{formatQty(line.quantity)}</td>
+          <td>{UNIT_LABEL[line.unite]}</td>
+          <td className="num">{formatMontantFr(line.unitPriceHt)}</td>
+          <td className="num">{line.tva} %</td>
+          <td className="num">{formatMontantFr(lineHt(line))}</td>
+        </tr>
+      ))}
+      {showSubtotal && lines.length > 0 ? (
+        <tr className="apercu-doc__section-sub">
+          <td colSpan={5}>Sous-total HT</td>
+          <td className="num">{formatMontantFr(subtotalHt)}</td>
+        </tr>
+      ) : null}
+    </>
   );
 }
 
@@ -936,13 +616,11 @@ function TotalsBlock({
   type,
   totals,
   remiseLabel,
-  remiseValue,
   acomptePercent,
 }: {
   type: ApercuDocType;
   totals: ApercuTotals;
   remiseLabel: string;
-  remiseValue: number;
   acomptePercent: number;
 }) {
   return (
@@ -951,18 +629,14 @@ function TotalsBlock({
         <span>Total HT</span>
         <span>{formatMontantFr(totals.totalHtBrut)}</span>
       </div>
-      {remiseValue > 0 ? (
-        <>
-          <div className="apercu-doc__total-line">
-            <span>Remise</span>
-            <span>{remiseLabel}</span>
-          </div>
-          <div className="apercu-doc__total-line">
-            <span>HT après remise</span>
-            <span>{formatMontantFr(totals.totalHtNet)}</span>
-          </div>
-        </>
-      ) : null}
+      <div className="apercu-doc__total-line">
+        <span>Remise</span>
+        <span>{remiseLabel}</span>
+      </div>
+      <div className="apercu-doc__total-line">
+        <span>HT après remise</span>
+        <span>{formatMontantFr(totals.totalHtNet)}</span>
+      </div>
       {(["20", "10", "5.5"] as const).map((rate) => {
         const v = totals.tvaByRate[rate];
         if (v == null || v < 0.005) return null;
@@ -973,19 +647,17 @@ function TotalsBlock({
           </div>
         );
       })}
-      <div className="apercu-doc__total-ttc">
+      <div className="apercu-doc__total-line apercu-doc__total-line--emph">
         <span>Total TTC</span>
         <span>{formatMontantFr(totals.totalTtc)}</span>
       </div>
       {type === "devis" ? (
         <>
-          {acomptePercent > 0 ? (
-            <div className="apercu-doc__total-line">
-              <span>Acompte ({acomptePercent} %)</span>
-              <span>{formatMontantFr(totals.acompteAmount)}</span>
-            </div>
-          ) : null}
-          <div className="apercu-doc__total-net">
+          <div className="apercu-doc__total-line">
+            <span>Acompte ({acomptePercent} %)</span>
+            <span>{formatMontantFr(totals.acompteAmount)}</span>
+          </div>
+          <div className="apercu-doc__total-line apercu-doc__total-line--emph">
             <span>Net à payer</span>
             <span>{formatMontantFr(totals.netAPayer)}</span>
           </div>
