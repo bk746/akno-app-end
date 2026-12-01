@@ -7,17 +7,17 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
-import { createPortal } from "react-dom";
 import { Copy, FileText, Pencil, Send } from "lucide-react";
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
 import { MorphMenu } from "../MorphMenu/MorphMenu";
-import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { DevisApercu } from "./DevisApercu";
-import { NouveauDoc, type NouveauDocMode } from "./NouveauDoc";
+import type { DevisFactureConvertKind } from "../../store/factures";
+import type { NouveauDocLaunch } from "./NouveauDoc";
 import { SignatureSheet } from "./SignatureSheet";
 import {
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
+  deleteDevis,
   formatDevisAmountTtc,
   getDevisDetail,
   signDevisOnSite,
@@ -119,6 +119,10 @@ const GLASS_MORE_BTN: CSSProperties = {
   WebkitTapHighlightColor: "transparent",
 };
 
+function logAction(action: string, devis: DevisDetail) {
+  console.log(`[DevisFiche] ${action}`, devis.number);
+}
+
 const GLASS_MORE_ICON: CSSProperties = {
   display: "block",
   flex: "none",
@@ -128,8 +132,193 @@ const GLASS_MORE_ICON: CSSProperties = {
   pointerEvents: "none",
 };
 
-function logAction(action: string, devis: DevisDetail) {
-  console.log(`[DevisFiche] ${action}`, devis.number);
+function IosAlert({
+  open,
+  title,
+  message,
+  confirmLabel,
+  destructive,
+  onCancel,
+  onConfirm,
+}: {
+  open: boolean;
+  title: string;
+  message: string;
+  confirmLabel: string;
+  destructive?: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  if (!open) return null;
+  return (
+    <div
+      role="alertdialog"
+      aria-modal
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 3000,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+        background: "rgba(0, 0, 0, 0.4)",
+        boxSizing: "border-box",
+      }}
+      onClick={onCancel}
+    >
+      <div
+        style={{
+          width: "min(270px, 100%)",
+          borderRadius: 14,
+          background: "rgba(255, 255, 255, 0.92)",
+          WebkitBackdropFilter: "blur(20px) saturate(180%)",
+          backdropFilter: "blur(20px) saturate(180%)",
+          overflow: "hidden",
+          textAlign: "center",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div style={{ padding: "20px 16px 16px" }}>
+          <p
+            style={{
+              margin: "0 0 6px",
+              fontSize: 17,
+              fontWeight: 600,
+              lineHeight: 1.25,
+            }}
+          >
+            {title}
+          </p>
+          <p
+            style={{
+              margin: 0,
+              fontSize: 13,
+              lineHeight: 1.35,
+              color: "rgba(60, 60, 67, 0.85)",
+            }}
+          >
+            {message}
+          </p>
+        </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            borderTop: "0.5px solid rgba(60, 60, 67, 0.16)",
+          }}
+        >
+          <button
+            type="button"
+            onClick={onCancel}
+            style={{
+              margin: 0,
+              padding: "12px 8px",
+              border: "none",
+              borderRight: "0.5px solid rgba(60, 60, 67, 0.16)",
+              background: "transparent",
+              font: "inherit",
+              fontSize: 17,
+              color: "#007aff",
+              cursor: "pointer",
+            }}
+          >
+            Annuler
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            style={{
+              margin: 0,
+              padding: "12px 8px",
+              border: "none",
+              background: "transparent",
+              font: "inherit",
+              fontSize: 17,
+              fontWeight: destructive ? 600 : 400,
+              color: destructive ? "#ff3b30" : "#007aff",
+              cursor: "pointer",
+            }}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ConvertFactureActionSheet({
+  open,
+  onClose,
+  onPick,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onPick: (kind: DevisFactureConvertKind) => void;
+}) {
+  if (!open) return null;
+  const btn: CSSProperties = {
+    display: "block",
+    width: "100%",
+    margin: 0,
+    padding: "16px 12px",
+    border: "none",
+    background: "#fff",
+    font: "inherit",
+    fontSize: 20,
+    color: "#007aff",
+    cursor: "pointer",
+    WebkitTapHighlightColor: "transparent",
+  };
+  return (
+    <div
+      role="dialog"
+      aria-modal
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 3000,
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "flex-end",
+        padding: "0 8px calc(env(safe-area-inset-bottom, 0px) + 8px)",
+        background: "rgba(0, 0, 0, 0.4)",
+        boxSizing: "border-box",
+      }}
+      onClick={onClose}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ borderRadius: 14, overflow: "hidden" }}>
+          <button
+            type="button"
+            style={{ ...btn, borderBottom: "0.5px solid rgba(60, 60, 67, 0.16)" }}
+            onClick={() => {
+              onPick("acompte30");
+              onClose();
+            }}
+          >
+            Facture d&apos;acompte (30 %)
+          </button>
+          <button
+            type="button"
+            style={btn}
+            onClick={() => {
+              onPick("solde100");
+              onClose();
+            }}
+          >
+            Facture de solde (100 %)
+          </button>
+        </div>
+        <div style={{ borderRadius: 14, overflow: "hidden" }}>
+          <button type="button" style={{ ...btn, fontWeight: 600 }} onClick={onClose}>
+            Annuler
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function TopNav({
@@ -450,9 +639,11 @@ function TotalRow({
 function FixedPrimaryAction({
   devis,
   onSignInPerson,
+  onCreateInvoice,
 }: {
   devis: DevisDetail;
   onSignInPerson: () => void;
+  onCreateInvoice: () => void;
 }) {
   const primary =
     devis.status === "en_attente"
@@ -489,7 +680,7 @@ function FixedPrimaryAction({
           type="button"
           onClick={() => {
             if (primary.action === "Faire signer sur place") onSignInPerson();
-            else logAction(primary.action, devis);
+            else onCreateInvoice();
           }}
           style={{
             display: "flex",
@@ -519,18 +710,42 @@ function FixedPrimaryAction({
 
 type DevisFicheProps = {
   devisId: string;
+  onOpenNouveauDoc: (launch: NouveauDocLaunch) => void;
+  onDevisDeleted: () => void;
+  onDocumentsChanged?: () => void;
 };
 
-export function DevisFiche({ devisId }: DevisFicheProps) {
+export function DevisFiche({
+  devisId,
+  onOpenNouveauDoc,
+  onDevisDeleted,
+  onDocumentsChanged,
+}: DevisFicheProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const menuBtnRef = useRef<HTMLButtonElement>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [apercuOpen, setApercuOpen] = useState(false);
   const [signatureOpen, setSignatureOpen] = useState(false);
-  const [docEditorOpen, setDocEditorOpen] = useState(false);
-  const [docEditorMode, setDocEditorMode] = useState<NouveauDocMode>("edit");
+  const [convertSheetOpen, setConvertSheetOpen] = useState(false);
+  const [deleteAlertOpen, setDeleteAlertOpen] = useState(false);
   const [detailTick, setDetailTick] = useState(0);
+
+  const openConvertToFacture = useCallback(() => {
+    setConvertSheetOpen(true);
+  }, []);
+
+  const launchFactureFromDevis = useCallback(
+    (kind: DevisFactureConvertKind) => {
+      onOpenNouveauDoc({
+        type: "facture",
+        mode: "fromDevis",
+        fromDevisId: devisId,
+        convertKind: kind,
+      });
+    },
+    [devisId, onOpenNouveauDoc],
+  );
 
   const devis = useMemo(
     () => getDevisDetail(devisId),
@@ -588,17 +803,24 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
             label: "Dupliquer",
             icon: <Copy size={20} strokeWidth={2} />,
             onSelect: () => {
-              setDocEditorMode("duplicate");
-              setDocEditorOpen(true);
+              onOpenNouveauDoc({
+                type: "devis",
+                mode: "duplicate",
+                sourceId: devisId,
+              });
             },
           },
-          {
-            label: "Convertir en facture",
-            icon: <FileText size={20} strokeWidth={2} />,
-            onSelect: () => logAction("Convertir en facture", devis),
-          },
+          ...(devis.status === "signe"
+            ? [
+                {
+                  label: "Convertir en facture",
+                  icon: <FileText size={20} strokeWidth={2} />,
+                  onSelect: () => openConvertToFacture(),
+                },
+              ]
+            : []),
         ]}
-        onDangerSelect={() => logAction("Supprimer", devis)}
+        onDangerSelect={() => setDeleteAlertOpen(true)}
       />
 
       <div ref={scrollRef} style={SCROLL}>
@@ -655,8 +877,11 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
           signed={devis.status === "signe"}
           onPdf={() => setApercuOpen(true)}
           onEdit={() => {
-            setDocEditorMode("edit");
-            setDocEditorOpen(true);
+            onOpenNouveauDoc({
+              type: "devis",
+              mode: "edit",
+              sourceId: devisId,
+            });
           }}
           onEditBlocked={() => {
             window.alert(
@@ -753,6 +978,7 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
       <FixedPrimaryAction
         devis={devis}
         onSignInPerson={() => setSignatureOpen(true)}
+        onCreateInvoice={openConvertToFacture}
       />
 
       <SignatureSheet
@@ -775,32 +1001,27 @@ export function DevisFiche({ devisId }: DevisFicheProps) {
         onClose={() => setApercuOpen(false)}
       />
 
-      {createPortal(
-        <ModalSheet
-          open={docEditorOpen}
-          onClose={() => setDocEditorOpen(false)}
-          title=""
-          headerBackground="#F2F2F7"
-        >
-          {docEditorOpen ? (
-            <NouveauDoc
-              type="devis"
-              mode={docEditorMode}
-              sourceId={devisId}
-              onClose={() => setDocEditorOpen(false)}
-              onCreated={() => {
-                setDocEditorOpen(false);
-                setDetailTick((t) => t + 1);
-              }}
-              onSaved={() => {
-                setDocEditorOpen(false);
-                setDetailTick((t) => t + 1);
-              }}
-            />
-          ) : null}
-        </ModalSheet>,
-        document.body,
-      )}
+      <ConvertFactureActionSheet
+        open={convertSheetOpen}
+        onClose={() => setConvertSheetOpen(false)}
+        onPick={launchFactureFromDevis}
+      />
+
+      <IosAlert
+        open={deleteAlertOpen}
+        title="Supprimer ce devis ?"
+        message="Cette action est irréversible."
+        confirmLabel="Supprimer"
+        destructive
+        onCancel={() => setDeleteAlertOpen(false)}
+        onConfirm={() => {
+          setDeleteAlertOpen(false);
+          if (deleteDevis(devisId)) {
+            onDocumentsChanged?.();
+            onDevisDeleted();
+          }
+        }}
+      />
     </div>
   );
 }

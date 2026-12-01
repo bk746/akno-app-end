@@ -28,11 +28,15 @@ import {
   type DevisNouveauDocSeed,
   type DevisRemiseMode,
   listDevisNumbers,
+  recordDevisFactureCreated,
 } from "../../store/devis";
 import {
   addFactureDraft,
   getFactureNouveauDocSeed,
+  getFactureSeedFromDevis,
+  getFactureDetail,
   listFactureNumbers,
+  type DevisFactureConvertKind,
   type FactureDocKind,
   type FactureDraftLineInput,
   type FactureDraftMentions,
@@ -87,12 +91,22 @@ type LocalLine = {
 
 type RemiseState = { mode: "percent" | "euro"; value: number };
 
-export type NouveauDocMode = "create" | "edit" | "duplicate";
+export type NouveauDocMode = "create" | "edit" | "duplicate" | "fromDevis";
+
+export type NouveauDocLaunch = {
+  type: DocType;
+  mode?: NouveauDocMode;
+  sourceId?: string;
+  fromDevisId?: string;
+  convertKind?: DevisFactureConvertKind;
+};
 
 export type NouveauDocProps = {
   type: DocType;
   mode?: NouveauDocMode;
   sourceId?: string;
+  fromDevisId?: string;
+  convertKind?: DevisFactureConvertKind;
   onClose: () => void;
   onCreated?: (id: string) => void;
   onSaved?: (id: string) => void;
@@ -2194,6 +2208,8 @@ export function NouveauDoc({
   type,
   mode = "create",
   sourceId,
+  fromDevisId,
+  convertKind,
   onClose,
   onCreated,
   onSaved,
@@ -2206,6 +2222,10 @@ export function NouveauDoc({
   }, [mode, type]);
   const submitLabel = mode === "edit" ? "Enregistrer" : "Créer";
   const seedAppliedRef = useRef(false);
+  const factureSourceDevisRef = useRef<{
+    id?: string;
+    number?: string;
+  }>({});
 
   useEffect(() => {
     seedNumerotationFromExisting([
@@ -2314,11 +2334,23 @@ export function NouveauDoc({
     if (seed.penaltiesForm) setPenaltiesForm(seed.penaltiesForm);
     setClientNote(seed.clientNote);
     setDocPhotos(seed.docPhotos);
+    factureSourceDevisRef.current = {
+      id: seed.sourceDevisId,
+      number: seed.sourceDevisNumber,
+    };
   }, []);
 
   useEffect(() => {
-    if (!sourceId || mode === "create") return;
     if (seedAppliedRef.current) return;
+    if (mode === "fromDevis" && fromDevisId && convertKind && type === "facture") {
+      const seed = getFactureSeedFromDevis(fromDevisId, convertKind);
+      if (seed) {
+        applyFactureSeed(seed);
+        seedAppliedRef.current = true;
+      }
+      return;
+    }
+    if (!sourceId || mode === "create") return;
     if (type === "devis") {
       const seed = getDevisNouveauDocSeed(sourceId);
       if (seed) {
@@ -2332,7 +2364,15 @@ export function NouveauDoc({
         seedAppliedRef.current = true;
       }
     }
-  }, [applyDevisSeed, applyFactureSeed, mode, sourceId, type]);
+  }, [
+    applyDevisSeed,
+    applyFactureSeed,
+    convertKind,
+    fromDevisId,
+    mode,
+    sourceId,
+    type,
+  ]);
 
   const canCreate = clientName != null && clientName.length > 0 && lines.length > 0;
   const canPreview = canCreate;
@@ -2620,8 +2660,17 @@ export function NouveauDoc({
           photos: docPhotos,
         } as unknown as FactureDraftMentions,
         editorSnapshot: buildFactureEditorSnapshot(),
+        sourceDevisId: factureSourceDevisRef.current.id,
+        sourceDevisNumber: factureSourceDevisRef.current.number,
       };
       const id = addFactureDraft(base);
+      const srcDevisId = factureSourceDevisRef.current.id;
+      if (srcDevisId) {
+        const created = getFactureDetail(id);
+        if (created?.number) {
+          recordDevisFactureCreated(srcDevisId, created.number);
+        }
+      }
       onCreated?.(id);
     }
     onClose();

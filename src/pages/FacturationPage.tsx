@@ -1,6 +1,7 @@
 import {
   forwardRef,
   useEffect,
+  useMemo,
   useState,
   type CSSProperties,
   type RefObject,
@@ -12,16 +13,36 @@ import { MorphMenu } from "../components/MorphMenu/MorphMenu";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { AnimatedNumber } from "../components/Facturation/AnimatedNumber";
 import { SegmentedSwipe } from "../components/Facturation/SegmentedSwipe";
-import { DevisList } from "../components/Facturation/DevisList";
 import { DevisFiche } from "../components/Facturation/DevisFiche";
-import { FacturesList } from "../components/Facturation/FacturesList";
 import { FactureFiche } from "../components/Facturation/FactureFiche";
+import {
+  DocList,
+  type DocListItem,
+  type DocListSection,
+} from "../components/Facturation/DocList";
 import { RelancesList } from "../components/Facturation/RelancesList";
 import { RelanceFiche } from "../components/Facturation/RelanceFiche";
 import { FacturationReglages } from "../components/Facturation/FacturationReglages";
 import { PushPage } from "../components/PushPage/PushPage";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
-import { NouveauDoc } from "../components/Facturation/NouveauDoc";
+import {
+  NouveauDoc,
+  type NouveauDocLaunch,
+} from "../components/Facturation/NouveauDoc";
+import {
+  DEVIS_STATUS_COLOR,
+  DEVIS_STATUS_LABEL,
+  formatDevisAmountTtc,
+  getAllDevis,
+  type Devis,
+} from "../store/devis";
+import {
+  FACTURE_STATUS_COLOR,
+  formatFactureAmountTtc,
+  getAllFactures,
+  type Facture,
+  type FactureStatus,
+} from "../store/factures";
 import { getRelanceDetail } from "../store/relances";
 import {
   cloneFacturationSettings,
@@ -326,6 +347,213 @@ function FacturationBotHeader({
   );
 }
 
+function devisRecencyRank(devis: Devis): number {
+  const match = devis.number.match(/(\d+)\s*$/);
+  return match ? Number.parseInt(match[1]!, 10) : 0;
+}
+
+function sortDevisNewestFirst(items: readonly Devis[]): Devis[] {
+  return [...items].sort(
+    (a, b) => devisRecencyRank(b) - devisRecencyRank(a),
+  );
+}
+
+function devisToListItem(devis: Devis): DocListItem {
+  const statusLabel = DEVIS_STATUS_LABEL[devis.status];
+  const amount = formatDevisAmountTtc(devis.amountTtc);
+  return {
+    id: devis.id,
+    rowClassName: "facturation-devis-row",
+    avatarBackground: DEVIS_STATUS_COLOR[devis.status],
+    initials: devis.initials,
+    name: devis.clientName,
+    amount,
+    subtitle: devis.subject,
+    rightText: devis.dateShort,
+    ariaLabel: `${devis.clientName}, ${amount}, ${statusLabel}`,
+  };
+}
+
+function FacturationDevisList({
+  listTick,
+  onOpenDevis,
+}: {
+  listTick: number;
+  onOpenDevis: (id: string) => void;
+}) {
+  const sections = useMemo((): DocListSection[] => {
+    void listTick;
+    const all = getAllDevis();
+    const aValider = sortDevisNewestFirst(
+      all.filter((d) => d.status === "en_attente"),
+    );
+    const autres = sortDevisNewestFirst(
+      all.filter((d) => d.status !== "en_attente"),
+    );
+    const out: DocListSection[] = [];
+    if (aValider.length > 0) {
+      out.push({
+        title: `À valider (${aValider.length})`,
+        items: aValider.map(devisToListItem),
+      });
+    }
+    if (autres.length > 0) {
+      out.push({
+        title: "Récents",
+        items: autres.map(devisToListItem),
+      });
+    }
+    return out;
+  }, [listTick]);
+
+  return <DocList sections={sections} onOpenItem={onOpenDevis} />;
+}
+
+const FACTURE_SECTION_COLOR: Record<FactureStatus, string> = {
+  en_retard: "#FF3B30",
+  a_encaisser: "#FF9500",
+  payee: "#34C759",
+};
+
+const OVERDUE_RED = "#FF3B30";
+
+const MONTH_INDEX: Record<string, number> = {
+  janv: 0,
+  jan: 0,
+  "févr": 1,
+  fev: 1,
+  fév: 1,
+  mars: 2,
+  mar: 2,
+  avr: 3,
+  mai: 4,
+  juin: 5,
+  juil: 6,
+  août: 7,
+  aout: 7,
+  sept: 8,
+  oct: 9,
+  nov: 10,
+  déc: 11,
+  dec: 11,
+};
+
+function parseFrenchShortDate(line: string): Date | null {
+  const m = line
+    .trim()
+    .replace(/\.$/, "")
+    .match(/^(\d{1,2})\s+([a-zàâéèêëîïôùûüç]+)$/i);
+  if (!m) return null;
+  const day = Number.parseInt(m[1]!, 10);
+  const monthKey = m[2]!.toLowerCase().replace(/\./g, "");
+  const month = MONTH_INDEX[monthKey];
+  if (month === undefined) return null;
+  const year = new Date().getFullYear();
+  return new Date(year, month, day);
+}
+
+function overdueDaysFromDueLine(dueLine: string): number {
+  const due = parseFrenchShortDate(dueLine);
+  if (!due) return 0;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  due.setHours(0, 0, 0, 0);
+  const diffMs = today.getTime() - due.getTime();
+  return Math.max(0, Math.round(diffMs / 86_400_000));
+}
+
+function factureRecencyRank(facture: Facture): number {
+  const match = facture.number.match(/(\d+)\s*$/);
+  return match ? Number.parseInt(match[1]!, 10) : 0;
+}
+
+function sortFacturesNewestFirst(items: readonly Facture[]): Facture[] {
+  return [...items].sort(
+    (a, b) => factureRecencyRank(b) - factureRecencyRank(a),
+  );
+}
+
+function rightTextForFacture(facture: Facture): {
+  text: string;
+  accentColor?: string;
+} {
+  if (facture.status === "payee") {
+    return {
+      text: facture.dateLine.replace(/^payée le\s+/i, "").trim(),
+    };
+  }
+  if (facture.status === "en_retard") {
+    const days = overdueDaysFromDueLine(facture.dateLine);
+    return { text: `+${days} j`, accentColor: OVERDUE_RED };
+  }
+  return { text: facture.dateLine };
+}
+
+function factureToListItem(facture: Facture): DocListItem {
+  const amount = formatFactureAmountTtc(facture.amountTtc);
+  const subtitle = `${facture.typeLabel} · ${facture.devisNumber}`;
+  const right = rightTextForFacture(facture);
+  return {
+    id: facture.id,
+    rowClassName: "facturation-facture-row",
+    avatarBackground: FACTURE_STATUS_COLOR[facture.status],
+    initials: facture.initials,
+    name: facture.clientName,
+    amount,
+    subtitle,
+    rightText: right.text,
+    rightAccentColor: right.accentColor,
+    ariaLabel: `${facture.clientName}, ${amount}, ${subtitle}`,
+  };
+}
+
+function FacturationFacturesList({
+  listTick,
+  onOpenFacture,
+}: {
+  listTick: number;
+  onOpenFacture: (id: string) => void;
+}) {
+  const sections = useMemo((): DocListSection[] => {
+    void listTick;
+    const all = getAllFactures();
+    const enRetard = sortFacturesNewestFirst(
+      all.filter((f) => f.status === "en_retard"),
+    );
+    const aEncaisser = sortFacturesNewestFirst(
+      all.filter((f) => f.status === "a_encaisser"),
+    );
+    const payees = sortFacturesNewestFirst(
+      all.filter((f) => f.status === "payee"),
+    );
+    const out: DocListSection[] = [];
+    if (enRetard.length > 0) {
+      out.push({
+        title: `En retard (${enRetard.length})`,
+        titleColor: FACTURE_SECTION_COLOR.en_retard,
+        items: enRetard.map(factureToListItem),
+      });
+    }
+    if (aEncaisser.length > 0) {
+      out.push({
+        title: "À encaisser",
+        titleColor: FACTURE_SECTION_COLOR.a_encaisser,
+        items: aEncaisser.map(factureToListItem),
+      });
+    }
+    if (payees.length > 0) {
+      out.push({
+        title: "Payées",
+        titleColor: FACTURE_SECTION_COLOR.payee,
+        items: payees.map(factureToListItem),
+      });
+    }
+    return out;
+  }, [listTick]);
+
+  return <DocList sections={sections} onOpenItem={onOpenFacture} />;
+}
+
 type FacturationPageProps = {
   headerRef: RefObject<HTMLElement | null>;
 };
@@ -344,7 +572,18 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [nouveauDocType, setNouveauDocType] = useState<"devis" | "facture">(
     "devis",
   );
+  const [docLaunch, setDocLaunch] = useState<NouveauDocLaunch | null>(null);
+  const [listTick, setListTick] = useState(0);
+  const [devisFicheTick, setDevisFicheTick] = useState(0);
   const facturationSettings = useFacturationSettings();
+
+  const refreshLists = () => setListTick((t) => t + 1);
+
+  const openNouveauDoc = (launch: NouveauDocLaunch) => {
+    setDocLaunch(launch);
+    setNouveauDocType(launch.type);
+    setNouveauDocOpen(true);
+  };
   const { value, caption } = DEMO_METRICS[segment];
 
   useEffect(
@@ -395,15 +634,13 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const startNewDevis = () => {
     setSegment(0);
     setPlusOpen(false);
-    setNouveauDocType("devis");
-    setNouveauDocOpen(true);
+    openNouveauDoc({ type: "devis", mode: "create" });
   };
 
   const startNewFacture = () => {
     setSegment(1);
     setPlusOpen(false);
-    setNouveauDocType("facture");
-    setNouveauDocOpen(true);
+    openNouveauDoc({ type: "facture", mode: "create" });
   };
 
   const startNewRelance = () => {
@@ -425,9 +662,15 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         <AppleSheet title={sheetTitle} headerRef={headerRef}>
           <div className="facturation-sheet-list">
             {segment === 0 ? (
-              <DevisList onOpenDevis={openDevisFiche} />
+              <FacturationDevisList
+                listTick={listTick}
+                onOpenDevis={openDevisFiche}
+              />
             ) : segment === 1 ? (
-              <FacturesList onOpenFacture={openFactureFiche} />
+              <FacturationFacturesList
+                listTick={listTick}
+                onOpenFacture={openFactureFiche}
+              />
             ) : (
               <RelancesList onOpenRelance={openRelanceFiche} />
             )}
@@ -441,7 +684,18 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
           title=""
           transparentHeader
         >
-          {devisFicheId ? <DevisFiche devisId={devisFicheId} /> : null}
+          {devisFicheId ? (
+            <DevisFiche
+              key={`${devisFicheId}-${devisFicheTick}`}
+              devisId={devisFicheId}
+              onOpenNouveauDoc={openNouveauDoc}
+              onDevisDeleted={() => {
+                refreshLists();
+                closeDevisFiche();
+              }}
+              onDocumentsChanged={refreshLists}
+            />
+          ) : null}
         </PushPage>,
         document.body,
       )}
@@ -453,7 +707,15 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
           transparentHeader
         >
           {factureFicheId ? (
-            <FactureFiche factureId={factureFicheId} />
+            <FactureFiche
+              factureId={factureFicheId}
+              onOpenNouveauDoc={openNouveauDoc}
+              onFactureDeleted={() => {
+                refreshLists();
+                closeFactureFiche();
+              }}
+              onDocumentsChanged={refreshLists}
+            />
           ) : null}
         </PushPage>,
         document.body,
@@ -490,14 +752,46 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       {createPortal(
         <ModalSheet
           open={nouveauDocOpen}
-          onClose={() => setNouveauDocOpen(false)}
+          onClose={() => {
+            setNouveauDocOpen(false);
+            setDocLaunch(null);
+          }}
           title=""
           headerBackground="#F2F2F7"
         >
           {nouveauDocOpen ? (
             <NouveauDoc
-              type={nouveauDocType}
-              onClose={() => setNouveauDocOpen(false)}
+              key={JSON.stringify(
+                docLaunch ?? { type: nouveauDocType, mode: "create" },
+              )}
+              type={docLaunch?.type ?? nouveauDocType}
+              mode={docLaunch?.mode ?? "create"}
+              sourceId={docLaunch?.sourceId}
+              fromDevisId={docLaunch?.fromDevisId}
+              convertKind={docLaunch?.convertKind}
+              onClose={() => {
+                setNouveauDocOpen(false);
+                setDocLaunch(null);
+              }}
+              onCreated={() => {
+                refreshLists();
+                if ((docLaunch?.type ?? nouveauDocType) === "facture") {
+                  setSegment(1);
+                }
+                if (docLaunch?.fromDevisId && devisFicheOpen) {
+                  setDevisFicheTick((t) => t + 1);
+                }
+                setNouveauDocOpen(false);
+                setDocLaunch(null);
+              }}
+              onSaved={(id) => {
+                refreshLists();
+                if (devisFicheOpen && devisFicheId === id) {
+                  setDevisFicheTick((t) => t + 1);
+                }
+                setNouveauDocOpen(false);
+                setDocLaunch(null);
+              }}
             />
           ) : null}
         </ModalSheet>,

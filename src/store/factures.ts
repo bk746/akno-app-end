@@ -2,6 +2,7 @@ import {
   allocateNextDocumentNumber,
   seedNumerotationFromExisting,
 } from "../lib/numerotation";
+import { getDevisDetail, getDevisNouveauDocSeed } from "./devis";
 
 export type FactureStatus = "en_retard" | "a_encaisser" | "payee";
 
@@ -475,6 +476,8 @@ export type FactureEditorSnapshot = {
   clientNote?: string;
 };
 
+export type DevisFactureConvertKind = "acompte30" | "solde100";
+
 export type FactureNouveauDocSeed = {
   clientName: string;
   chantierName: string | null;
@@ -488,6 +491,8 @@ export type FactureNouveauDocSeed = {
   penaltiesForm?: FacturePenaltiesFormStored;
   clientNote: string;
   docPhotos: FactureDocPhotoStored[];
+  sourceDevisId?: string;
+  sourceDevisNumber?: string;
 };
 
 export type FactureDraftFormData = {
@@ -516,6 +521,8 @@ export type AddFactureDraftInput = {
   totals?: FactureDraftTotalsInput;
   mentions?: FactureDraftMentions;
   editorSnapshot?: FactureEditorSnapshot;
+  sourceDevisId?: string;
+  sourceDevisNumber?: string;
 };
 
 function factureTypeFromKind(kind: FactureDocKind): {
@@ -665,6 +672,88 @@ function defaultDueIsoFallback(): string {
   return d.toISOString().slice(0, 10);
 }
 
+export function getFactureSeedFromDevis(
+  devisId: string,
+  kind: DevisFactureConvertKind,
+): FactureNouveauDocSeed | undefined {
+  const devis = getDevisDetail(devisId);
+  const devisForm = getDevisNouveauDocSeed(devisId);
+  if (!devis || !devisForm) return undefined;
+
+  const base = {
+    clientName: devis.clientName,
+    chantierName: devis.chantierName,
+    subject: devis.subject,
+    dueAtIso: defaultDueIsoFallback(),
+    paymentForm: devisForm.paymentForm,
+    penaltiesForm: undefined as FacturePenaltiesFormStored | undefined,
+    clientNote: devisForm.clientNote,
+    docPhotos: devisForm.docPhotos,
+    sourceDevisId: devisId,
+    sourceDevisNumber: devis.number,
+  };
+
+  if (kind === "solde100") {
+    const sections =
+      devisForm.sections.length > 0
+        ? devisForm.sections
+        : [{ id: "sec-default", title: "" }];
+    return {
+      ...base,
+      docKind: "solde",
+      sections,
+      editorLines: devisForm.editorLines,
+      remise: devisForm.remise,
+    };
+  }
+
+  const acomptePct = devisForm.acomptePercent > 0 ? devisForm.acomptePercent : 30;
+  const targetTtc = Math.round((devis.amountTtc * acomptePct) / 100);
+  const unitPriceHt = Math.round((targetTtc / 1.2) * 100) / 100;
+  const designation = `Acompte ${acomptePct} % sur devis ${devis.number}`;
+
+  return {
+    ...base,
+    docKind: "acompte",
+    sections: [{ id: "sec-default", title: "" }],
+    editorLines: [
+      {
+        id: `line-invoice-${Date.now()}`,
+        sectionId: "sec-default",
+        articleId: null,
+        designation,
+        quantity: 1,
+        unitPriceHt,
+        tvaRate: 20,
+        unite: "u",
+      },
+    ],
+    remise: { mode: "percent", value: 0 },
+  };
+}
+
+export function factureDeletionBlockedReason(id: string): string | null {
+  const detail = getFactureDetail(id);
+  if (!detail) return null;
+  if (detail.statusHeader !== "Brouillon") {
+    return "Une facture émise ne peut pas être supprimée. Crée un avoir pour l'annuler.";
+  }
+  return null;
+}
+
+export function deleteFacture(id: string): boolean {
+  if (factureDeletionBlockedReason(id)) return false;
+  const userIdx = USER_FACTURES.findIndex((f) => f.id === id);
+  if (userIdx < 0) return false;
+  USER_FACTURES.splice(userIdx, 1);
+  delete USER_FACTURE_EXTRA[id];
+  return true;
+}
+
+export function getAllFactures(): Facture[] {
+  return [...DEMO_FACTURES, ...USER_FACTURES];
+}
+
 export function addFactureDraft(input: AddFactureDraftInput): string {
   const now = new Date();
   userFactureSeq += 1;
@@ -693,7 +782,7 @@ export function addFactureDraft(input: AddFactureDraftInput): string {
     status: "a_encaisser",
     factureType,
     typeLabel,
-    devisNumber: "—",
+    devisNumber: input.sourceDevisNumber?.trim() || "—",
     dateLine: formatFactureDateShort(now),
   });
 
@@ -719,7 +808,7 @@ export function getUserFactures(): readonly Facture[] {
 }
 
 export function listFactureNumbers(): string[] {
-  return [...DEMO_FACTURES, ...USER_FACTURES].map((f) => f.number);
+  return getAllFactures().map((f) => f.number);
 }
 
 seedNumerotationFromExisting([...DEMO_FACTURES].map((f) => f.number));

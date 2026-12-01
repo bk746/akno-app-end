@@ -25,7 +25,12 @@ export type DevisLine = {
   unitPriceHt: number;
 };
 
-export type DevisHistoryKind = "envoye" | "ouvert" | "relance" | "signe";
+export type DevisHistoryKind =
+  | "envoye"
+  | "ouvert"
+  | "relance"
+  | "signe"
+  | "facture";
 
 export type DevisHistoryEntry = {
   kind: DevisHistoryKind;
@@ -467,8 +472,10 @@ type DevisRuntimePatch = {
 };
 
 const DEVIS_RUNTIME: Record<string, DevisRuntimePatch> = {};
+const DEVIS_DELETED = new Set<string>();
 
 export function getDevisDetail(id: string): DevisDetail | undefined {
+  if (DEVIS_DELETED.has(id)) return undefined;
   const base =
     DEMO_DEVIS.find((d) => d.id === id) ?? USER_DEVIS.find((d) => d.id === id);
   const extra = DEVIS_EXTRA[id] ?? USER_DEVIS_EXTRA[id];
@@ -936,8 +943,74 @@ export function getUserDevis(): readonly Devis[] {
   return USER_DEVIS;
 }
 
+export function getAllDevis(): Devis[] {
+  const demo = DEMO_DEVIS.filter((d) => !DEVIS_DELETED.has(d.id)).map((d) => {
+    const patch = DEVIS_RUNTIME[d.id];
+    if (!patch) return d;
+    return {
+      ...d,
+      status: patch.status ?? d.status,
+      clientName: patch.clientName ?? d.clientName,
+      subject: patch.subject ?? d.subject,
+      amountTtc: patch.amountTtc ?? d.amountTtc,
+    };
+  });
+  return [...demo, ...USER_DEVIS];
+}
+
+export function deleteDevis(id: string): boolean {
+  const userIdx = USER_DEVIS.findIndex((d) => d.id === id);
+  if (userIdx >= 0) {
+    USER_DEVIS.splice(userIdx, 1);
+    delete USER_DEVIS_EXTRA[id];
+    delete DEVIS_RUNTIME[id];
+    return true;
+  }
+  if (DEMO_DEVIS.some((d) => d.id === id)) {
+    DEVIS_DELETED.add(id);
+    return true;
+  }
+  return false;
+}
+
+export function recordDevisFactureCreated(
+  devisId: string,
+  factureNumber: string,
+): boolean {
+  const base =
+    DEMO_DEVIS.find((d) => d.id === devisId) ??
+    USER_DEVIS.find((d) => d.id === devisId);
+  const extra = DEVIS_EXTRA[devisId] ?? USER_DEVIS_EXTRA[devisId];
+  if (!base || !extra) return false;
+
+  const entry: DevisHistoryEntry = {
+    kind: "facture",
+    label: `Facture ${factureNumber} créée`,
+    date: formatDevisHistoryStamp(new Date()),
+  };
+
+  const userIdx = USER_DEVIS.findIndex((d) => d.id === devisId);
+  if (userIdx >= 0) {
+    const prev = USER_DEVIS_EXTRA[devisId];
+    if (prev) {
+      USER_DEVIS_EXTRA[devisId] = {
+        ...prev,
+        history: [...prev.history, entry],
+      };
+    }
+    return true;
+  }
+
+  const prevHistory = DEVIS_RUNTIME[devisId]?.history ?? extra.history;
+  DEVIS_RUNTIME[devisId] = {
+    ...(DEVIS_RUNTIME[devisId] ?? {}),
+    history: [...prevHistory, entry],
+  };
+  return true;
+}
+
 export function listDevisNumbers(): string[] {
-  return [...DEMO_DEVIS, ...USER_DEVIS].map((d) => d.number);
+  return getAllDevis().map((d) => d.number);
 }
 
 seedNumerotationFromExisting([...DEMO_DEVIS].map((d) => d.number));

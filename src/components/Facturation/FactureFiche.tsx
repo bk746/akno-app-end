@@ -6,14 +6,14 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
-import { createPortal } from "react-dom";
 import { BellRing, Copy, FileText, Send, Undo2 } from "lucide-react";
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
 import { MorphMenu } from "../MorphMenu/MorphMenu";
-import { ModalSheet } from "../ModalSheet/ModalSheet";
-import { NouveauDoc } from "./NouveauDoc";
+import type { NouveauDocLaunch } from "./NouveauDoc";
 import {
   FACTURE_STATUS_COLOR,
+  deleteFacture,
+  factureDeletionBlockedReason,
   formatFactureAmountTtc,
   getFactureDetail,
   type FactureDetail,
@@ -122,6 +122,124 @@ const GLASS_MORE_ICON: CSSProperties = {
 
 function logAction(action: string, facture: FactureDetail) {
   console.log(`[FactureFiche] ${action}`, facture.number);
+}
+
+function IosAlert({
+  open,
+  title,
+  message,
+  confirmLabel,
+  destructive,
+  onCancel,
+  onConfirm,
+}: {
+  open: boolean;
+  title: string;
+  message: string;
+  confirmLabel: string;
+  destructive?: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  if (!open) return null;
+  return (
+    <div
+      role="alertdialog"
+      aria-modal
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 3000,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+        background: "rgba(0, 0, 0, 0.4)",
+        boxSizing: "border-box",
+      }}
+      onClick={onCancel}
+    >
+      <div
+        style={{
+          width: "min(270px, 100%)",
+          borderRadius: 14,
+          background: "rgba(255, 255, 255, 0.92)",
+          WebkitBackdropFilter: "blur(20px) saturate(180%)",
+          backdropFilter: "blur(20px) saturate(180%)",
+          overflow: "hidden",
+          textAlign: "center",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div style={{ padding: "20px 16px 16px" }}>
+          <p
+            style={{
+              margin: "0 0 6px",
+              fontSize: 17,
+              fontWeight: 600,
+              lineHeight: 1.25,
+            }}
+          >
+            {title}
+          </p>
+          <p
+            style={{
+              margin: 0,
+              fontSize: 13,
+              lineHeight: 1.35,
+              color: "rgba(60, 60, 67, 0.85)",
+            }}
+          >
+            {message}
+          </p>
+        </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: confirmLabel === "OK" ? "1fr" : "1fr 1fr",
+            borderTop: "0.5px solid rgba(60, 60, 67, 0.16)",
+          }}
+        >
+          {confirmLabel !== "OK" ? (
+            <button
+              type="button"
+              onClick={onCancel}
+              style={{
+                margin: 0,
+                padding: "12px 8px",
+                border: "none",
+                borderRight: "0.5px solid rgba(60, 60, 67, 0.16)",
+                background: "transparent",
+                font: "inherit",
+                fontSize: 17,
+                color: "#007aff",
+                cursor: "pointer",
+              }}
+            >
+              Annuler
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={onConfirm}
+            style={{
+              margin: 0,
+              padding: "12px 8px",
+              border: "none",
+              background: "transparent",
+              font: "inherit",
+              fontSize: 17,
+              fontWeight: destructive ? 600 : 600,
+              color: destructive ? "#ff3b30" : "#007aff",
+              cursor: "pointer",
+            }}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function statusDotColor(facture: FactureDetail): string {
@@ -499,14 +617,22 @@ function FixedPrimaryAction({ facture }: { facture: FactureDetail }) {
 
 type FactureFicheProps = {
   factureId: string;
+  onOpenNouveauDoc: (launch: NouveauDocLaunch) => void;
+  onFactureDeleted: () => void;
+  onDocumentsChanged?: () => void;
 };
 
-export function FactureFiche({ factureId }: FactureFicheProps) {
+export function FactureFiche({
+  factureId,
+  onOpenNouveauDoc,
+  onFactureDeleted,
+}: FactureFicheProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const menuBtnRef = useRef<HTMLButtonElement>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [docEditorOpen, setDocEditorOpen] = useState(false);
+  const [deleteAlertOpen, setDeleteAlertOpen] = useState(false);
+  const [blockedAlertOpen, setBlockedAlertOpen] = useState(false);
   const [detailTick, setDetailTick] = useState(0);
 
   const facture = getFactureDetail(factureId);
@@ -568,10 +694,21 @@ export function FactureFiche({ factureId }: FactureFicheProps) {
           {
             label: "Dupliquer",
             icon: <Copy size={20} strokeWidth={2} />,
-            onSelect: () => setDocEditorOpen(true),
+            onSelect: () =>
+              onOpenNouveauDoc({
+                type: "facture",
+                mode: "duplicate",
+                sourceId: factureId,
+              }),
           },
         ]}
-        onDangerSelect={() => logAction("Supprimer", facture)}
+        onDangerSelect={() => {
+          if (factureDeletionBlockedReason(factureId)) {
+            setBlockedAlertOpen(true);
+          } else {
+            setDeleteAlertOpen(true);
+          }
+        }}
       />
 
       <div ref={scrollRef} style={SCROLL}>
@@ -745,28 +882,29 @@ export function FactureFiche({ factureId }: FactureFicheProps) {
 
       <FixedPrimaryAction facture={facture} />
 
-      {createPortal(
-        <ModalSheet
-          open={docEditorOpen}
-          onClose={() => setDocEditorOpen(false)}
-          title=""
-          headerBackground="#F2F2F7"
-        >
-          {docEditorOpen ? (
-            <NouveauDoc
-              type="facture"
-              mode="duplicate"
-              sourceId={factureId}
-              onClose={() => setDocEditorOpen(false)}
-              onCreated={() => {
-                setDocEditorOpen(false);
-                setDetailTick((t) => t + 1);
-              }}
-            />
-          ) : null}
-        </ModalSheet>,
-        document.body,
-      )}
+      <IosAlert
+        open={blockedAlertOpen}
+        title="Suppression impossible"
+        message="Une facture émise ne peut pas être supprimée. Crée un avoir pour l'annuler."
+        confirmLabel="OK"
+        onCancel={() => setBlockedAlertOpen(false)}
+        onConfirm={() => setBlockedAlertOpen(false)}
+      />
+
+      <IosAlert
+        open={deleteAlertOpen}
+        title="Supprimer cette facture ?"
+        message="Cette action est irréversible."
+        confirmLabel="Supprimer"
+        destructive
+        onCancel={() => setDeleteAlertOpen(false)}
+        onConfirm={() => {
+          setDeleteAlertOpen(false);
+          if (deleteFacture(factureId)) {
+            onFactureDeleted();
+          }
+        }}
+      />
     </div>
   );
 }
