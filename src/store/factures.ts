@@ -476,6 +476,9 @@ export type FactureEditorSnapshot = {
   clientNote?: string;
 };
 
+export type DevisInvoiceMode = "acompte" | "solde";
+
+/** @deprecated utiliser DevisInvoiceMode */
 export type DevisFactureConvertKind = "acompte30" | "solde100";
 
 export type FactureNouveauDocSeed = {
@@ -672,13 +675,73 @@ function defaultDueIsoFallback(): string {
   return d.toISOString().slice(0, 10);
 }
 
+type FactureRemiseStored = { mode: FactureRemiseMode; value: number };
+
+function computeStoredLinesTtc(
+  lines: readonly FactureEditorLineStored[],
+  remise: FactureRemiseStored,
+): { totalHtNet: number; totalTva: number; totalTtc: number } {
+  const totalHtBrut = lines.reduce(
+    (acc, l) => acc + l.quantity * l.unitPriceHt,
+    0,
+  );
+  let remiseAmount = 0;
+  if (remise.mode === "percent") {
+    remiseAmount = (totalHtBrut * remise.value) / 100;
+  } else {
+    remiseAmount = remise.value;
+  }
+  remiseAmount = Math.min(Math.max(0, remiseAmount), totalHtBrut);
+  const totalHtNet = totalHtBrut - remiseAmount;
+
+  let totalTva = 0;
+  for (const line of lines) {
+    const ht = line.quantity * line.unitPriceHt;
+    const share = totalHtBrut > 0 ? ht / totalHtBrut : 0;
+    const htNet = ht - remiseAmount * share;
+    totalTva += htNet * (line.tvaRate / 100);
+  }
+
+  return { totalHtNet, totalTva, totalTtc: totalHtNet + totalTva };
+}
+
+function scaleEditorLines(
+  lines: readonly FactureEditorLineStored[],
+  factor: number,
+): FactureEditorLineStored[] {
+  if (factor === 1) return lines.map((l) => ({ ...l }));
+  return lines.map((l) => ({
+    ...l,
+    unitPriceHt: Math.round(l.unitPriceHt * factor * 100) / 100,
+  }));
+}
+
+export function sumAcompteFactureTtcForDevis(devisId: string): number {
+  const devis = getDevisDetail(devisId);
+  if (!devis) return 0;
+  return getAllFactures()
+    .filter(
+      (f) => f.devisNumber === devis.number && f.factureType === "acompte",
+    )
+    .reduce((sum, f) => sum + f.amountTtc, 0);
+}
+
 export function getFactureSeedFromDevis(
   devisId: string,
-  kind: DevisFactureConvertKind,
+  mode: DevisInvoiceMode,
+  acomptePercent = 30,
 ): FactureNouveauDocSeed | undefined {
   const devis = getDevisDetail(devisId);
   const devisForm = getDevisNouveauDocSeed(devisId);
   if (!devis || !devisForm) return undefined;
+
+  const sections =
+    devisForm.sections.length > 0
+      ? devisForm.sections
+      : [{ id: "sec-default", title: "" }];
+  const remise = devisForm.remise;
+  const baseLines = devisForm.editorLines;
+  const fullTotals = computeStoredLinesTtc(baseLines, remise);
 
   const base = {
     clientName: devis.clientName,
@@ -693,24 +756,35 @@ export function getFactureSeedFromDevis(
     sourceDevisNumber: devis.number,
   };
 
-  if (kind === "solde100") {
-    const sections =
-      devisForm.sections.length > 0
-        ? devisForm.sections
-        : [{ id: "sec-default", title: "" }];
+  if (mode === "solde") {
+    const acomptesSum = sumAcompteFactureTtcForDevis(devisId);
+    const targetTtc = Math.max(0, devis.amountTtc - acomptesSum);
+    const referenceTtc =
+      fullTotals.totalTtc > 0.004 ? fullTotals.totalTtc : devis.amountTtc;
+    const factor =
+      referenceTtc > 0.004 ? targetTtc / referenceTtc : 1;
+    const editorLines =
+      factor >= 0.999 && factor <= 1.001
+        ? baseLines.map((l) => ({ ...l }))
+        : scaleEditorLines(baseLines, factor);
+
     return {
       ...base,
       docKind: "solde",
       sections,
-      editorLines: devisForm.editorLines,
-      remise: devisForm.remise,
+      editorLines,
+      remise,
     };
   }
 
-  const acomptePct = devisForm.acomptePercent > 0 ? devisForm.acomptePercent : 30;
-  const targetTtc = Math.round((devis.amountTtc * acomptePct) / 100);
-  const unitPriceHt = Math.round((targetTtc / 1.2) * 100) / 100;
-  const designation = `Acompte ${acomptePct} % sur devis ${devis.number}`;
+  const pct = Math.min(100, Math.max(0, acomptePercent));
+  const targetTtc = Math.round((devis.amountTtc * pct) / 100);
+  const shareHt =
+    fullTotals.totalTtc > 0
+      ? (targetTtc * fullTotals.totalHtNet) / fullTotals.totalTtc
+      : targetTtc / 1.2;
+  const unitPriceHt = Math.round(shareHt * 100) / 100;
+  const designation = `Acompte ${pct} % sur devis ${devis.number}`;
 
   return {
     ...base,

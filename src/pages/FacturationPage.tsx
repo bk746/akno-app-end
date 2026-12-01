@@ -88,6 +88,7 @@ function registerFacturationPlusButton(el: HTMLButtonElement | null) {
 }
 
 const NEW_ENTITY_ID = "new";
+const DOC_SHEET_DISMISS_MS = 350;
 
 const FACTURATION_PAGE_CSS = `
 .facturation-page-root {
@@ -586,8 +587,6 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [successHud, setSuccessHud] = useState<{
     title: string;
     subtitle: string;
-    docType: "devis" | "facture";
-    docId: string;
   } | null>(null);
   const facturationSettings = useFacturationSettings();
 
@@ -674,38 +673,54 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
 
   const finishDocumentCreation = useCallback(
     (docType: "devis" | "facture", docId: string) => {
+      const launch = docLaunch;
       const detail =
         docType === "devis" ? getDevisDetail(docId) : getFactureDetail(docId);
       const number = detail?.number ?? "";
-      if (docLaunch?.fromDevisId && devisFicheOpen) {
+      const fromDevisFacture =
+        launch?.mode === "fromDevis" && docType === "facture";
+
+      refreshLists();
+
+      if (fromDevisFacture) {
+        setDevisFicheOpen(false);
+        setDevisFicheId(null);
+        setFactureFicheId(docId);
+        setFactureFicheOpen(true);
+      } else if (
+        docType === "devis" &&
+        devisFicheOpen &&
+        (launch?.mode === "duplicate" || launch?.mode === "edit")
+      ) {
+        setDevisFicheId(docId);
+      } else if (docType === "devis") {
+        setDevisFicheId(docId);
+        setDevisFicheOpen(true);
+      } else if (docType === "facture") {
+        setFactureFicheId(docId);
+        setFactureFicheOpen(true);
+      }
+
+      if (launch?.fromDevisId && devisFicheOpen && !fromDevisFacture) {
         setDevisFicheTick((t) => t + 1);
       }
+
       setNouveauDocOpen(false);
       setDocLaunch(null);
-      refreshLists();
-      setSegment(docType === "facture" ? 1 : 0);
-      setSuccessHud({
-        title: docType === "devis" ? "Devis créé" : "Facture créée",
-        subtitle: number,
-        docType,
-        docId,
-      });
+
+      window.setTimeout(() => {
+        setSegment(docType === "facture" ? 1 : 0);
+        setSuccessHud({
+          title: docType === "devis" ? "Devis créé" : "Facture créée",
+          subtitle: number,
+        });
+      }, DOC_SHEET_DISMISS_MS);
     },
-    [devisFicheOpen, docLaunch?.fromDevisId],
+    [devisFicheOpen, docLaunch],
   );
 
   const handleSuccessHudHidden = useCallback(() => {
-    setSuccessHud((hud) => {
-      if (!hud) return null;
-      if (hud.docType === "devis") {
-        setDevisFicheId(hud.docId);
-        setDevisFicheOpen(true);
-      } else {
-        setFactureFicheId(hud.docId);
-        setFactureFicheOpen(true);
-      }
-      return null;
-    });
+    setSuccessHud(null);
   }, []);
 
   return (
@@ -827,7 +842,6 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
               mode={docLaunch?.mode ?? "create"}
               sourceId={docLaunch?.sourceId}
               fromDevisId={docLaunch?.fromDevisId}
-              convertKind={docLaunch?.convertKind}
               onClose={() => {
                 setNouveauDocOpen(false);
                 setDocLaunch(null);

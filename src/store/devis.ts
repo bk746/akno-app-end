@@ -420,17 +420,17 @@ const DEVIS_EXTRA: Record<
       {
         designation: "WC suspendus Geberit",
         quantity: 6,
-        unitPriceHt: 420,
+        unitPriceHt: 474.15,
       },
       {
         designation: "Robinetterie et accessoires",
         quantity: 1,
-        unitPriceHt: 1_280,
+        unitPriceHt: 1_445.04,
       },
       {
         designation: "Plomberie et carrelage",
         quantity: 1,
-        unitPriceHt: 3_150,
+        unitPriceHt: 3_559.07,
       },
     ],
     history: [
@@ -801,9 +801,7 @@ export function getDevisNouveauDocSeed(id: string): DevisNouveauDocSeed | undefi
       designation: l.designation,
       quantity: l.quantity,
       unitPriceHt: l.unitPriceHt,
-      tvaRate: detail.totalHt > 0.004
-        ? Math.round((detail.tva / detail.totalHt) * 1000) / 10
-        : 20,
+      tvaRate: 20,
       unite: "u",
     }));
   }
