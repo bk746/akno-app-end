@@ -141,6 +141,10 @@ const FACTURATION_PAGE_CSS = `
   background: #8e8e93;
 }
 
+body[data-akno-facturation-nouveau-doc] > .modal-sheet-portal {
+  z-index: 27000 !important;
+}
+
 `;
 
 /** État partagé top bar ↔ indicateur « Relance activée » (comme handlers Agenda/Chantier). */
@@ -602,6 +606,15 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   );
 
   useEffect(() => {
+    if (nouveauDocOpen) {
+      document.body.setAttribute("data-akno-facturation-nouveau-doc", "");
+    } else {
+      document.body.removeAttribute("data-akno-facturation-nouveau-doc");
+    }
+    return () => document.body.removeAttribute("data-akno-facturation-nouveau-doc");
+  }, [nouveauDocOpen]);
+
+  useEffect(() => {
     openFacturationReglagesHandler = () => setReglagesOpen(true);
     return () => {
       openFacturationReglagesHandler = null;
@@ -796,53 +809,44 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         document.body,
       )}
       {createPortal(
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 26000,
-            pointerEvents: nouveauDocOpen ? "auto" : "none",
+        <ModalSheet
+          open={nouveauDocOpen}
+          onClose={() => {
+            setNouveauDocOpen(false);
+            setDocLaunch(null);
           }}
+          title=""
+          headerBackground="#F2F2F7"
         >
-          <ModalSheet
-            open={nouveauDocOpen}
-            onClose={() => {
-              setNouveauDocOpen(false);
-              setDocLaunch(null);
-            }}
-            title=""
-            headerBackground="#F2F2F7"
-          >
-            {nouveauDocOpen ? (
-              <NouveauDoc
-                key={JSON.stringify(
-                  docLaunch ?? { type: nouveauDocType, mode: "create" },
-                )}
-                type={docLaunch?.type ?? nouveauDocType}
-                mode={docLaunch?.mode ?? "create"}
-                sourceId={docLaunch?.sourceId}
-                fromDevisId={docLaunch?.fromDevisId}
-                convertKind={docLaunch?.convertKind}
-                onClose={() => {
-                  setNouveauDocOpen(false);
-                  setDocLaunch(null);
-                }}
-                onCreated={(id) => {
-                  const docType = docLaunch?.type ?? nouveauDocType;
-                  finishDocumentCreation(docType, id);
-                }}
-                onSaved={(id) => {
-                  refreshLists();
-                  if (devisFicheOpen && devisFicheId === id) {
-                    setDevisFicheTick((t) => t + 1);
-                  }
-                  setNouveauDocOpen(false);
-                  setDocLaunch(null);
-                }}
-              />
-            ) : null}
-          </ModalSheet>
-        </div>,
+          {nouveauDocOpen ? (
+            <NouveauDoc
+              key={JSON.stringify(
+                docLaunch ?? { type: nouveauDocType, mode: "create" },
+              )}
+              type={docLaunch?.type ?? nouveauDocType}
+              mode={docLaunch?.mode ?? "create"}
+              sourceId={docLaunch?.sourceId}
+              fromDevisId={docLaunch?.fromDevisId}
+              convertKind={docLaunch?.convertKind}
+              onClose={() => {
+                setNouveauDocOpen(false);
+                setDocLaunch(null);
+              }}
+              onCreated={(id) => {
+                const docType = docLaunch?.type ?? nouveauDocType;
+                finishDocumentCreation(docType, id);
+              }}
+              onSaved={(id) => {
+                refreshLists();
+                if (devisFicheOpen && devisFicheId === id) {
+                  setDevisFicheTick((t) => t + 1);
+                }
+                setNouveauDocOpen(false);
+                setDocLaunch(null);
+              }}
+            />
+          ) : null}
+        </ModalSheet>,
         document.body,
       )}
       <SuccessHud

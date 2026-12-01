@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Copy, FileText, Pencil, Send } from "lucide-react";
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
@@ -125,6 +126,7 @@ function logAction(action: string, devis: DevisDetail) {
 }
 
 const OVERLAY_OPEN_MS = 300;
+const CONVERT_ACTION_SHEET_Z = 26500;
 
 const GLASS_MORE_ICON: CSSProperties = {
   display: "block",
@@ -275,26 +277,28 @@ function ConvertFactureActionSheet({
     cursor: "pointer",
     WebkitTapHighlightColor: "transparent",
   };
-  return (
-    <AnimatePresence onExitComplete={onExitComplete}>
+  return createPortal(
+    <AnimatePresence mode="wait" onExitComplete={onExitComplete}>
       {open ? (
         <motion.div
+          key="convert-facture-sheet"
           role="dialog"
           aria-modal
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.25 }}
+          transition={{ duration: 0.28 }}
           style={{
             position: "fixed",
             inset: 0,
-            zIndex: 3000,
+            zIndex: CONVERT_ACTION_SHEET_Z,
             display: "flex",
             flexDirection: "column",
             justifyContent: "flex-end",
             padding: "0 8px calc(env(safe-area-inset-bottom, 0px) + 8px)",
             background: "rgba(0, 0, 0, 0.4)",
             boxSizing: "border-box",
+            pointerEvents: "auto",
           }}
           onClick={onClose}
         >
@@ -313,20 +317,14 @@ function ConvertFactureActionSheet({
                   ...btn,
                   borderBottom: "0.5px solid rgba(60, 60, 67, 0.16)",
                 }}
-                onClick={() => {
-                  onPick("acompte30");
-                  onClose();
-                }}
+                onClick={() => onPick("acompte30")}
               >
                 Facture d&apos;acompte (30 %)
               </button>
               <button
                 type="button"
                 style={btn}
-                onClick={() => {
-                  onPick("solde100");
-                  onClose();
-                }}
+                onClick={() => onPick("solde100")}
               >
                 Facture de solde (100 %)
               </button>
@@ -343,7 +341,8 @@ function ConvertFactureActionSheet({
           </motion.div>
         </motion.div>
       ) : null}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }
 
@@ -793,21 +792,23 @@ export function DevisFiche({
     const kind = pendingConvertKindRef.current;
     if (!kind) return;
     pendingConvertKindRef.current = null;
-    scheduleOpenNouveauDoc({
+    onOpenNouveauDoc({
       type: "facture",
       mode: "fromDevis",
       fromDevisId: devisId,
       convertKind: kind,
     });
-  }, [devisId, scheduleOpenNouveauDoc]);
+  }, [devisId, onOpenNouveauDoc]);
 
   const handleConvertPick = useCallback((kind: DevisFactureConvertKind) => {
     pendingConvertKindRef.current = kind;
     setConvertSheetOpen(false);
-    window.setTimeout(() => {
-      handleConvertSheetExit();
-    }, OVERLAY_OPEN_MS);
-  }, [handleConvertSheetExit]);
+  }, []);
+
+  const handleConvertDismiss = useCallback(() => {
+    pendingConvertKindRef.current = null;
+    setConvertSheetOpen(false);
+  }, []);
 
   const devis = useMemo(
     () => getDevisDetail(devisId),
@@ -942,7 +943,7 @@ export function DevisFiche({
           signed={devis.status === "signe"}
           onPdf={() => setApercuOpen(true)}
           onEdit={() => {
-            scheduleOpenNouveauDoc({
+            onOpenNouveauDoc({
               type: "devis",
               mode: "edit",
               sourceId: devisId,
@@ -1068,7 +1069,7 @@ export function DevisFiche({
 
       <ConvertFactureActionSheet
         open={convertSheetOpen}
-        onClose={() => setConvertSheetOpen(false)}
+        onClose={handleConvertDismiss}
         onPick={handleConvertPick}
         onExitComplete={handleConvertSheetExit}
       />

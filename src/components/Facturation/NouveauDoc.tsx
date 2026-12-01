@@ -2641,7 +2641,9 @@ export function NouveauDoc({
         return;
       }
       const id = addDevisDraft(base);
-      onCreated?.(id);
+      if (onCreated) onCreated(id);
+      else onClose();
+      return;
     } else {
       const base = {
         clientName,
@@ -2671,9 +2673,10 @@ export function NouveauDoc({
           recordDevisFactureCreated(srcDevisId, created.number);
         }
       }
-      onCreated?.(id);
+      if (onCreated) onCreated(id);
+      else onClose();
+      return;
     }
-    onClose();
   };
 
   const sectionBlocks = useMemo(() => {
