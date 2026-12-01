@@ -14,7 +14,7 @@ import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { ContactsList } from "../ContactsList/ContactsList";
 import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
 import { PushPage } from "../PushPage/PushPage";
-import { ApercuDoc } from "./ApercuDoc";
+import { ApercuDoc, type ApercuPaymentForm } from "./ApercuDoc";
 import {
   addDevisDraft,
   readMentionsDefaults,
@@ -275,6 +275,22 @@ const STYLES = `
 .nouveau-doc__nav-btn--ok:disabled {
   color: #c7c7cc;
   cursor: default;
+}
+
+.nouveau-doc__nav-btn--share {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 44px;
+  padding: 0 8px;
+  color: #007aff;
+  background: transparent;
+}
+
+.nouveau-doc__nav-share-icon {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
 }
 
 .nouveau-doc {
@@ -733,19 +749,34 @@ const STYLES = `
   color: rgba(60, 60, 67, 0.3);
 }
 
+.nouveau-doc__note-card {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 20px;
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+}
+
 .nouveau-doc__settings-note {
   display: block;
+  box-sizing: border-box;
   width: 100%;
   min-height: 120px;
   margin: 0;
-  padding: 12px 16px 24px;
+  padding: 11px 16px;
   border: none;
+  outline: none;
   background: transparent;
   resize: vertical;
   font: inherit;
   font-size: 17px;
   line-height: 1.35;
   color: #000;
+}
+
+.nouveau-doc__settings-note:focus {
+  outline: none;
 }
 
 .nouveau-doc__settings-note::placeholder {
@@ -889,6 +920,26 @@ function BooksVerticalIcon({ className }: { className?: string }) {
         strokeLinejoin="round"
       />
       <path d="M6.5 8h6.5M6.5 11h6.5M6.5 14h4.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" opacity="0.85" />
+    </svg>
+  );
+}
+
+function SquareAndArrowUpIcon({ className }: { className?: string }) {
+  return (
+    <svg {...SF_ICON_PROPS} className={className}>
+      <path
+        d="M16.25 4.25v10M13 7.5 16.25 4.25 19.5 7.5"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M7 5.5h4.25A1.25 1.25 0 0 1 12.5 6.75V16A1.25 1.25 0 0 1 11.25 17.25H5.75A1.25 1.25 0 0 1 4.5 16V6.75A1.25 1.25 0 0 1 5.75 5.5H6"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
@@ -1399,14 +1450,16 @@ function ClientNotePushBody({
   usePushFieldFocus(true, focusRef);
   return (
     <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
-      <textarea
-        ref={focusRef}
-        className="nouveau-doc__settings-note"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="Message affiché en bas du document"
-        rows={6}
-      />
+      <div className="nouveau-doc__note-card">
+        <textarea
+          ref={focusRef}
+          className="nouveau-doc__settings-note"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Message affiché en bas du document"
+          rows={6}
+        />
+      </div>
     </div>
   );
 }
@@ -1874,6 +1927,7 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
   const sectionFocusRef = useRef<HTMLInputElement>(null);
   const lineDesignationRef = useRef<HTMLInputElement>(null);
   const lineEditorApi = useRef({ save: () => {}, canSubmit: false });
+  const apercuShareRef = useRef<(() => void) | null>(null);
 
   const [paymentForm, setPaymentForm] = useState(defaultPaymentConditionsForm);
   const [devisMentionsForm, setDevisMentionsForm] = useState(defaultDevisMentionsForm);
@@ -1954,7 +2008,12 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
 
   const popPush = useCallback(() => {
     blurActiveElement();
+    apercuShareRef.current = null;
     requestAnimationFrame(() => setPushScreen(null));
+  }, []);
+
+  const registerApercuShare = useCallback((share: (() => void) | null) => {
+    apercuShareRef.current = share;
   }, []);
 
   const handleLineEditorState = useCallback(
@@ -2132,13 +2191,14 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
               </button>
               <h1 className="nouveau-doc__nav-title">{pushNavTitle}</h1>
               {pushScreen.kind === "preview" ? (
-                <span
-                  className="nouveau-doc__nav-btn nouveau-doc__nav-btn--ok"
-                  style={{ visibility: "hidden" }}
-                  aria-hidden
+                <button
+                  type="button"
+                  className="nouveau-doc__nav-btn nouveau-doc__nav-btn--share"
+                  aria-label="Partager"
+                  onClick={() => void apercuShareRef.current?.()}
                 >
-                  OK
-                </span>
+                  <SquareAndArrowUpIcon className="nouveau-doc__nav-share-icon" />
+                </button>
               ) : (
                 <button
                   type="button"
@@ -2582,10 +2642,11 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                     remise={remise}
                     acomptePercent={acomptePercent}
                     totals={totals}
-                    paymentConditions={paymentConditionsText}
+                    paymentForm={paymentForm as ApercuPaymentForm}
                     secondaryMentions={secondaryMentionsText}
                     clientNote={clientNote}
                     showBonPourAccord={devisMentionsForm.bonPourAccord}
+                    onRegisterShare={registerApercuShare}
                   />
                 ) : null}
               </motion.div>

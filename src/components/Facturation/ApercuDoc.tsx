@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo } from "react";
-import { Share } from "lucide-react";
 import { DevisPaper } from "./DevisPaper";
 import {
   CO,
@@ -12,6 +11,17 @@ import { readFacturationSettingsFromStorage } from "../../store/facturationSetti
 import { UNIT_LABEL, type ArticleUnite } from "../../store/prix";
 
 export type ApercuDocType = "devis" | "facture";
+
+export type ApercuPaymentForm = {
+  delayId: "reception" | "15" | "30" | "45fm" | "60";
+  means: {
+    virement: boolean;
+    cheque: boolean;
+    especes: boolean;
+    carte: boolean;
+  };
+  earlyDiscount: boolean;
+};
 
 export type ApercuLineSection = { id: string; title: string };
 
@@ -49,14 +59,22 @@ export type ApercuDocProps = {
   remise: { mode: "percent" | "euro"; value: number };
   acomptePercent: number;
   totals: ApercuTotals;
-  paymentConditions: string;
+  paymentForm: ApercuPaymentForm;
   secondaryMentions: string;
   clientNote: string;
   showBonPourAccord: boolean;
+  onRegisterShare?: (share: (() => void) | null) => void;
 };
 
-const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
 const DEFAULT_SECTION_ID = "sec-default";
+
+const DELAY_PHRASE: Record<ApercuPaymentForm["delayId"], string> = {
+  reception: "Paiement à réception.",
+  "15": "Paiement à 15 jours.",
+  "30": "Paiement à 30 jours.",
+  "45fm": "Paiement à 45 jours fin de mois.",
+  "60": "Paiement à 60 jours.",
+};
 
 function frDate(d: Date): string {
   return d.toLocaleDateString("fr-FR", {
@@ -106,27 +124,35 @@ function formatFullDocNumber(type: ApercuDocType): string {
   return `${prefix}-${next}`;
 }
 
-/** Numéro affiché tel quel dans DevisPaper (champ typé number côté DDoc). */
 function docNumForPaper(type: ApercuDocType): DDoc["num"] {
   return formatFullDocNumber(type) as unknown as DDoc["num"];
 }
 
-function stripPaymentMeansSentence(text: string): string {
-  return text
-    .replace(/\s*Moyens de paiement acceptés\s*:\s*[^.]+\.\s*/gi, " ")
-    .replace(/\s*Règlement par[^.]+\.\s*/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function paymentConditionsForPaper(
-  raw: string,
+/** Champs bruts transmis à DevisPaper (sans phrases complètes en double). */
+function buildMinimalPaymentConditions(
+  form: ApercuPaymentForm,
   acomptePercent: number,
   type: ApercuDocType,
 ): string {
-  let cond = stripPaymentMeansSentence(raw);
+  const chunks: string[] = [DELAY_PHRASE[form.delayId] ?? DELAY_PHRASE["30"]];
+
+  const means = [
+    form.means.virement && "virement",
+    form.means.cheque && "chèque",
+    form.means.especes && "espèces",
+    form.means.carte && "carte bancaire",
+  ].filter(Boolean) as string[];
+  if (means.length > 0) {
+    chunks.push(means.join(", "));
+  }
+
+  if (form.earlyDiscount) {
+    chunks.push("Escompte pour paiement anticipé selon accord.");
+  }
+
+  let cond = chunks.join(" ").trim();
   if (type === "devis" && acomptePercent <= 0 && !/acompte/i.test(cond)) {
-    cond = cond ? `${cond} Pas d'acompte demandé.` : "Pas d'acompte demandé.";
+    cond = `${cond} Pas d'acompte demandé.`.trim();
   }
   return cond;
 }
@@ -156,8 +182,8 @@ function buildDDocFromProps(props: ApercuDocProps): DDoc {
       : (props.chantierAddress ?? props.chantierName ?? "").trim()
     : props.clientName.trim();
 
-  const conditions = paymentConditionsForPaper(
-    props.paymentConditions,
+  const conditions = buildMinimalPaymentConditions(
+    props.paymentForm,
     props.acomptePercent,
     props.type,
   );
@@ -278,78 +304,32 @@ export function ApercuDoc(props: ApercuDocProps) {
     URL.revokeObjectURL(url);
   }, [doc, fileName]);
 
+  const { onRegisterShare } = props;
+  useEffect(() => {
+    if (!onRegisterShare) return;
+    const run = () => {
+      void sharePdf();
+    };
+    onRegisterShare(run);
+    return () => onRegisterShare(null);
+  }, [onRegisterShare, sharePdf]);
+
   return (
     <div
       style={{
-        display: "flex",
-        flexDirection: "column",
         flex: 1,
         minHeight: 0,
-        height: "100%",
+        overflowY: "auto",
+        WebkitOverflowScrolling: "touch",
+        overscrollBehavior: "contain",
+        touchAction: "pan-y",
         background: "#e8e8ed",
-        position: "relative",
+        padding: "16px",
+        paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)",
+        boxSizing: "border-box",
       }}
     >
-      <header
-        style={{
-          position: "absolute",
-          insetInline: 0,
-          top: 0,
-          zIndex: 10,
-          paddingTop: NAV_TOP,
-          paddingInline: 8,
-          pointerEvents: "none",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "flex-end",
-            height: 44,
-            pointerEvents: "auto",
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => void sharePdf()}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              margin: 0,
-              padding: "8px 14px",
-              border: "none",
-              borderRadius: 999,
-              background: "#007aff",
-              color: "#fff",
-              fontSize: 15,
-              fontWeight: 600,
-              cursor: "pointer",
-              WebkitTapHighlightColor: "transparent",
-            }}
-          >
-            <Share size={17} strokeWidth={2.2} aria-hidden />
-            Partager
-          </button>
-        </div>
-      </header>
-
-      <div
-        style={{
-          flex: 1,
-          minHeight: 0,
-          overflowY: "auto",
-          WebkitOverflowScrolling: "touch",
-          overscrollBehavior: "contain",
-          touchAction: "pan-y",
-          padding: `16px 16px calc(env(safe-area-inset-bottom, 0px) + 16px)`,
-          paddingTop: 52,
-          boxSizing: "border-box",
-        }}
-      >
-        <DevisPaper d={doc} />
-      </div>
+      <DevisPaper d={doc} />
     </div>
   );
 }
