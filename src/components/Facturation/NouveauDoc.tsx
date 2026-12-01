@@ -231,8 +231,27 @@ const STYLES = `
   display: flex;
   flex-direction: column;
   min-height: 0;
+  padding-top: 44px;
+  box-sizing: border-box;
   background: #f2f2f7;
   will-change: transform;
+}
+
+.nouveau-doc__nav--push {
+  top: 0;
+  right: 0;
+  left: 0;
+  background: #f2f2f7;
+}
+
+.nouveau-doc__scroll--in-push {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 12px 16px 24px;
+  background: #f2f2f7;
 }
 
 .nouveau-doc__nav-btn--back {
@@ -589,10 +608,13 @@ const STYLES = `
 .nouveau-doc__switch {
   position: relative;
   flex: none;
+  flex-shrink: 0;
   appearance: none;
   width: 51px;
   height: 31px;
-  margin: 0;
+  min-width: 51px;
+  min-height: 31px;
+  margin: 0 16px 0 0;
   border: none;
   border-radius: 16px;
   background: rgba(120, 120, 128, 0.16);
@@ -635,6 +657,7 @@ const STYLES = `
 
 .nouveau-doc__settings-group .nouveau-doc__card {
   margin-bottom: 0;
+  overflow: visible;
 }
 
 .nouveau-doc__settings-row {
@@ -658,6 +681,7 @@ const STYLES = `
 
 .nouveau-doc__settings-row--static {
   cursor: default;
+  padding-right: 0;
 }
 
 .nouveau-doc__settings-row-label {
@@ -1151,7 +1175,7 @@ function PaymentConditionsPushBody({
 }) {
   const preview = buildPaymentConditionsText(value);
   return (
-    <div className="nouveau-doc__scroll">
+    <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
       <div className="nouveau-doc__settings-group">
         <p className="nouveau-doc__settings-group-title">Délai</p>
         <div className="nouveau-doc__card">
@@ -1211,9 +1235,6 @@ function PaymentConditionsPushBody({
             />
           </div>
         </div>
-        {!value.earlyDiscount ? (
-          <p className="nouveau-doc__settings-preview">Pas d&apos;escompte</p>
-        ) : null}
       </div>
 
       <p className="nouveau-doc__settings-preview">{preview}</p>
@@ -1232,7 +1253,7 @@ function DevisMentionsPushBody({
 }) {
   const preview = buildDevisMentionsText(value, validityDays);
   return (
-    <div className="nouveau-doc__scroll">
+    <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
       <div className="nouveau-doc__settings-group">
         <p className="nouveau-doc__settings-group-title">Mentions</p>
         <div className="nouveau-doc__card">
@@ -1325,7 +1346,7 @@ function PenaltiesPushBody({
 }) {
   const preview = buildPenaltiesText(value);
   return (
-    <div className="nouveau-doc__scroll">
+    <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
       <div className="nouveau-doc__settings-group">
         <p className="nouveau-doc__settings-group-title">Pénalités</p>
         <div className="nouveau-doc__card">
@@ -1372,7 +1393,7 @@ function ClientNotePushBody({
 }) {
   usePushFieldFocus(true, focusRef);
   return (
-    <div className="nouveau-doc__scroll">
+    <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
       <textarea
         ref={focusRef}
         className="nouveau-doc__settings-note"
@@ -1396,7 +1417,7 @@ function SectionPushBody({
 }) {
   usePushFieldFocus(true, focusRef);
   return (
-    <div className="nouveau-doc__scroll">
+    <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
       <p className="nouveau-doc__section-label">Titre de section</p>
       <div className="nouveau-doc__card">
         <input
@@ -1621,7 +1642,7 @@ function LineEditor({
 
   return (
     <>
-      <div className="nouveau-doc__scroll">
+      <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
         <p className="nouveau-doc__section-label">Désignation</p>
         <div className="nouveau-doc__card">
           <input
@@ -2094,7 +2115,7 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
       <style>{STYLES}</style>
       <div className="nouveau-doc">
         <header
-          className="nouveau-doc__nav"
+          className={`nouveau-doc__nav${pushScreen ? " nouveau-doc__nav--push" : ""}`}
           aria-label={pushScreen ? pushNavTitle : title}
         >
           {pushScreen ? (
