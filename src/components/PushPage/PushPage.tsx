@@ -9,6 +9,7 @@ import {
 import { createPortal } from "react-dom";
 
 import ChevronLeftIcon from "./chevron.left.svg?react";
+import { setTopColor } from "../../lib/statusBarColor";
 import "./PushPage.css";
 
 const PUSH_MS = 500;
@@ -167,6 +168,10 @@ export function PushPage({
 
   useEffect(() => {
     if (!open) return;
+
+    const previousTopColor =
+      document.documentElement.style.background || "#000";
+    setTopColor("#f2f2f7");
 
     closingRef.current = false;
     finishedRef.current = false;
@@ -330,6 +335,7 @@ export function PushPage({
       page.removeEventListener("pointercancel", onPointerUp);
       page.removeEventListener("transitionend", onTransitionEnd);
       cleanupBackdrop();
+      setTopColor(previousTopColor);
     };
   }, [
     applyClosedMotion,

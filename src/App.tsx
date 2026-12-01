@@ -15,6 +15,7 @@ import {
   TabBar,
   type TabId,
 } from "./components/TabBar/TabBar";
+import { setTopColor } from "./lib/statusBarColor";
 
 export function App() {
   const topBarRef = useRef<HTMLElement>(null);
@@ -32,6 +33,10 @@ export function App() {
     setAppleMapPreloadMount(appleMapPreloadRef.current);
     return () => setAppleMapPreloadMount(null);
   }, []);
+
+  useLayoutEffect(() => {
+    setTopColor("#000");
+  }, [tab]);
 
   return (
     <div ref={rootRef} className="root">
