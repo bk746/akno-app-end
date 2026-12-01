@@ -18,6 +18,12 @@ export type TauxHoraires = {
   compagnons: Compagnon[];
 };
 
+export type OuvrageComposant = {
+  id: string;
+  articleId: string;
+  quantite: number;
+};
+
 export type ArticlePrix = {
   id: string;
   nom: string;
@@ -27,6 +33,7 @@ export type ArticlePrix = {
   coefficient: number;
   prixVenteHt: number;
   tva: ArticleTva;
+  composants?: OuvrageComposant[];
 };
 
 export type PrixCatalog = {
@@ -73,7 +80,64 @@ export function coefficientFromAchatVente(
 
 export function margePercent(achatHt: number, prixVenteHt: number): number {
   if (prixVenteHt <= 0) return 0;
-  return Math.round(((prixVenteHt - achatHt) / prixVenteHt) * 1000) / 10;
+  return Math.round(((prixVenteHt - achatHt) / prixVenteHt) * 100);
+}
+
+export function margeEuro(achatHt: number, prixVenteHt: number): number {
+  return Math.round((prixVenteHt - achatHt) * 100) / 100;
+}
+
+export function formatMargePercent(achatHt: number, prixVenteHt: number): string {
+  return `${margePercent(achatHt, prixVenteHt)} %`;
+}
+
+export function isOuvrageCompose(article: ArticlePrix): boolean {
+  return (
+    article.categorie === "ouvrages" &&
+    Array.isArray(article.composants) &&
+    article.composants.length > 0
+  );
+}
+
+function roundMoney(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+export function computeOuvrageTotals(
+  ouvrage: ArticlePrix,
+  articlesById: Map<string, ArticlePrix>,
+): Pick<ArticlePrix, "prixAchatHt" | "prixVenteHt" | "coefficient"> {
+  if (!ouvrage.composants?.length) {
+    return {
+      prixAchatHt: ouvrage.prixAchatHt,
+      prixVenteHt: ouvrage.prixVenteHt,
+      coefficient: ouvrage.coefficient,
+    };
+  }
+  let prixAchatHt = 0;
+  let prixVenteHt = 0;
+  for (const line of ouvrage.composants) {
+    const ref = articlesById.get(line.articleId);
+    if (!ref) continue;
+    prixAchatHt += ref.prixAchatHt * line.quantite;
+    prixVenteHt += ref.prixVenteHt * line.quantite;
+  }
+  prixAchatHt = roundMoney(prixAchatHt);
+  prixVenteHt = roundMoney(prixVenteHt);
+  return {
+    prixAchatHt,
+    prixVenteHt,
+    coefficient: coefficientFromAchatVente(prixAchatHt, prixVenteHt),
+  };
+}
+
+export function syncOuvragesInCatalog(catalog: PrixCatalog): PrixCatalog {
+  const byId = new Map(catalog.articles.map((a) => [a.id, a]));
+  for (const article of catalog.articles) {
+    if (!isOuvrageCompose(article)) continue;
+    Object.assign(article, computeOuvrageTotals(article, byId));
+  }
+  return catalog;
 }
 
 export function formatPrixHt(amount: number): string {
@@ -154,23 +218,31 @@ export const DEFAULT_PRIX_CATALOG: PrixCatalog = {
     },
     {
       id: "p-005",
-      nom: "Pose prises RJ45 encastrées",
+      nom: "Pose prise électrique",
       categorie: "ouvrages",
       unite: "u",
-      prixAchatHt: 18,
-      coefficient: 1.45,
-      prixVenteHt: 26.1,
+      prixAchatHt: 0,
+      coefficient: 1,
+      prixVenteHt: 0,
       tva: 10,
+      composants: [
+        { id: "oc-01", articleId: "p-001", quantite: 0.5 },
+        { id: "oc-02", articleId: "p-003", quantite: 4 },
+      ],
     },
     {
       id: "p-006",
-      nom: "Réfection plancher chauffant",
+      nom: "Pose carrelage m²",
       categorie: "ouvrages",
       unite: "m²",
-      prixAchatHt: 42,
-      coefficient: 1.35,
-      prixVenteHt: 56.7,
+      prixAchatHt: 0,
+      coefficient: 1,
+      prixVenteHt: 0,
       tva: 10,
+      composants: [
+        { id: "oc-03", articleId: "p-001", quantite: 0.85 },
+        { id: "oc-04", articleId: "p-003", quantite: 0.5 },
+      ],
     },
   ],
 };
@@ -181,8 +253,23 @@ function clonePrixCatalog(base: PrixCatalog): PrixCatalog {
       ...base.taux,
       compagnons: base.taux.compagnons.map((c) => ({ ...c })),
     },
-    articles: base.articles.map((a) => ({ ...a })),
+    articles: base.articles.map((a) => ({
+      ...a,
+      composants: a.composants?.map((c) => ({ ...c })),
+    })),
   };
+}
+
+function mergeDefaultOuvrageComposants(catalog: PrixCatalog): void {
+  for (const def of DEFAULT_PRIX_CATALOG.articles) {
+    if (!def.composants?.length) continue;
+    const idx = catalog.articles.findIndex((a) => a.id === def.id);
+    if (idx < 0) continue;
+    if (!catalog.articles[idx].composants?.length) {
+      catalog.articles[idx].composants = def.composants.map((c) => ({ ...c }));
+      if (def.nom) catalog.articles[idx].nom = def.nom;
+    }
+  }
 }
 
 function migratePrix(raw: unknown): PrixCatalog | null {
@@ -198,29 +285,43 @@ function migratePrix(raw: unknown): PrixCatalog | null {
       }
     }
     if (Array.isArray(o.articles)) {
-      base.articles = (o.articles as ArticlePrix[]).map((a) => ({ ...a }));
+      base.articles = (o.articles as ArticlePrix[]).map((a) => ({
+        ...a,
+        composants: Array.isArray(a.composants)
+          ? a.composants.map((c) => ({ ...c }))
+          : undefined,
+      }));
     }
+    mergeDefaultOuvrageComposants(base);
     for (const article of base.articles) {
+      if (isOuvrageCompose(article)) continue;
       if (article.coefficient <= 0) article.coefficient = 1.3;
       article.prixVenteHt = venteFromAchatCoefficient(
         article.prixAchatHt,
         article.coefficient,
       );
     }
+    syncOuvragesInCatalog(base);
     return base;
   } catch {
     return null;
   }
 }
 
+function defaultCatalogReady(): PrixCatalog {
+  const base = clonePrixCatalog(DEFAULT_PRIX_CATALOG);
+  syncOuvragesInCatalog(base);
+  return base;
+}
+
 export function readPrixCatalog(): PrixCatalog {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_PRIX);
-    if (!raw) return clonePrixCatalog(DEFAULT_PRIX_CATALOG);
+    if (!raw) return defaultCatalogReady();
     const parsed: unknown = JSON.parse(raw);
-    return migratePrix(parsed) ?? clonePrixCatalog(DEFAULT_PRIX_CATALOG);
+    return migratePrix(parsed) ?? defaultCatalogReady();
   } catch {
-    return clonePrixCatalog(DEFAULT_PRIX_CATALOG);
+    return defaultCatalogReady();
   }
 }
 
@@ -234,8 +335,13 @@ export function savePrixCatalog(catalog: PrixCatalog): void {
 
 export function applyPrixCatalog(next: PrixCatalog): PrixCatalog {
   const cloned = clonePrixCatalog(next);
+  syncOuvragesInCatalog(cloned);
   savePrixCatalog(cloned);
   return cloned;
+}
+
+export function newComposantId(): string {
+  return `oc-${Date.now().toString(36)}`;
 }
 
 export function prixHomeSummary(catalog: PrixCatalog): string {

@@ -1,15 +1,26 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight, Plus, Search } from "lucide-react";
+import { ChevronRight, Plus, Search, Trash2 } from "lucide-react";
 import {
   CATEGORIE_LABEL,
   CATEGORIE_ORDER,
   UNIT_LABEL,
   applyPrixCatalog,
+  computeOuvrageTotals,
+  formatMargePercent,
   formatPrixHt,
-  margePercent,
+  margeEuro,
   newArticleId,
   newCompagnonId,
+  newComposantId,
   readPrixCatalog,
   venteFromAchatCoefficient,
   coefficientFromAchatVente,
@@ -18,6 +29,7 @@ import {
   type ArticleTva,
   type ArticleUnite,
   type Compagnon,
+  type OuvrageComposant,
   type PrixCatalog,
 } from "../../store/prix";
 import { PushPage } from "../PushPage/PushPage";
@@ -48,8 +60,330 @@ function formatTauxH(amount: number): string {
 
 function articleSubtitle(article: ArticlePrix): string {
   const prix = `${formatPrixHt(article.prixVenteHt)}/${UNIT_LABEL[article.unite]}`;
-  const marge = margePercent(article.prixAchatHt, article.prixVenteHt);
-  return `${prix} · marge ${marge} %`;
+  return `${prix} · marge ${formatMargePercent(article.prixAchatHt, article.prixVenteHt)}`;
+}
+
+function formatQty(q: number): string {
+  return new Intl.NumberFormat("fr-FR", {
+    maximumFractionDigits: 2,
+  }).format(q);
+}
+
+function composantUnitLabel(ref: ArticlePrix): string {
+  return `${formatPrixHt(ref.prixVenteHt)}/${UNIT_LABEL[ref.unite]}`;
+}
+
+function OuvrageRecapCard({
+  achatHt,
+  venteHt,
+}: {
+  achatHt: number;
+  venteHt: number;
+}) {
+  const marge = margeEuro(achatHt, venteHt);
+  return (
+    <section style={{ ...CARD, marginTop: 8, marginBottom: 20 }}>
+      <ReglageChamp
+        label="Coût de revient"
+        value=""
+        displayValue={formatPrixHt(achatHt)}
+        editing={false}
+      />
+      <ReglageChamp
+        label="Prix de vente"
+        value=""
+        displayValue={formatPrixHt(venteHt)}
+        editing={false}
+      />
+      <ReglageChamp
+        label="Marge"
+        value=""
+        displayValue={`${formatPrixHt(marge)} · ${formatMargePercent(achatHt, venteHt)}`}
+        editing={false}
+        last
+      />
+    </section>
+  );
+}
+
+function ComposantPicker({
+  articles,
+  excludeId,
+  onPick,
+  onClose,
+}: {
+  articles: ArticlePrix[];
+  excludeId: string;
+  onPick: (articleId: string) => void;
+  onClose: () => void;
+}) {
+  const [q, setQ] = useState("");
+  const { scrollRef, scrollProgress } = useReglagesScroll();
+  const pool = useMemo(() => {
+    const list = articles.filter(
+      (a) =>
+        a.id !== excludeId &&
+        (a.categorie === "main_oeuvre" || a.categorie === "materiaux"),
+    );
+    const s = q.trim().toLowerCase();
+    if (!s) return list;
+    return list.filter(
+      (a) =>
+        a.nom.toLowerCase().includes(s) ||
+        CATEGORIE_LABEL[a.categorie].toLowerCase().includes(s),
+    );
+  }, [articles, excludeId, q]);
+
+  return (
+    <PickerChrome
+      title="Composant"
+      scrollProgress={scrollProgress}
+      onClose={onClose}
+      scrollRef={scrollRef}
+      largeTitle="Choisir un article"
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          margin: "0 16px 12px",
+          padding: "8px 12px",
+          borderRadius: 10,
+          background: "rgba(120,120,128,0.16)",
+        }}
+      >
+        <Search size={18} color="#8e8e93" aria-hidden />
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Rechercher"
+          style={{
+            flex: 1,
+            border: "none",
+            background: "transparent",
+            fontSize: 17,
+            outline: "none",
+          }}
+        />
+      </div>
+      <section style={{ ...CARD, marginBottom: 24 }}>
+        {pool.map((a, i) => (
+          <button
+            key={a.id}
+            type="button"
+            onClick={() => {
+              onPick(a.id);
+              onClose();
+            }}
+            style={{ ...ROW_BTN, minHeight: 58 }}
+          >
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span
+                style={{
+                  display: "block",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  fontSize: 17,
+                }}
+              >
+                {a.nom}
+              </span>
+              <span
+                style={{
+                  display: "block",
+                  marginTop: 2,
+                  fontSize: 15,
+                  color: "rgba(60,60,67,0.6)",
+                }}
+              >
+                {CATEGORIE_LABEL[a.categorie]} · {composantUnitLabel(a)}
+              </span>
+            </span>
+            {i < pool.length - 1 ? (
+              <span aria-hidden style={{ ...SEP, left: 16 }} />
+            ) : null}
+          </button>
+        ))}
+      </section>
+    </PickerChrome>
+  );
+}
+
+function PickerChrome({
+  title,
+  scrollProgress,
+  onClose,
+  scrollRef,
+  largeTitle,
+  children,
+}: {
+  title: string;
+  scrollProgress: number;
+  onClose: () => void;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  largeTitle: string;
+  children: ReactNode;
+}) {
+  return (
+    <div style={SHELL}>
+      <ReglagesSwitchStyles />
+      <ReglagesSubNav
+        title={title}
+        scrollProgress={scrollProgress}
+        editing={false}
+        showEditControls={false}
+        onEdit={() => {}}
+        onCancel={onClose}
+        onSave={onClose}
+      />
+      <div ref={scrollRef} style={SCROLL}>
+        <ReglagesLargeTitle opacity={Math.max(0, 1 - scrollProgress)}>
+          {largeTitle}
+        </ReglagesLargeTitle>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function ComposantLigne({
+  line,
+  refArticle,
+  editing,
+  onQtyChange,
+  onDelete,
+  last,
+}: {
+  line: OuvrageComposant;
+  refArticle: ArticlePrix | undefined;
+  editing: boolean;
+  onQtyChange: (q: number) => void;
+  onDelete: () => void;
+  last: boolean;
+}) {
+  const startX = useRef(0);
+  const [offset, setOffset] = useState(0);
+  const nom = refArticle?.nom ?? "Article introuvable";
+  const vente = refArticle?.prixVenteHt ?? 0;
+  const total = vente * line.quantite;
+  const subtitle = refArticle
+    ? `${formatQty(line.quantite)} × ${composantUnitLabel(refArticle)}`
+    : `${formatQty(line.quantite)} × —`;
+
+  const onTouchStart = (e: React.TouchEvent) => {
+    if (!editing) return;
+    startX.current = e.touches[0]?.clientX ?? 0;
+  };
+  const onTouchEnd = (e: React.TouchEvent) => {
+    if (!editing) return;
+    const dx = (e.changedTouches[0]?.clientX ?? 0) - startX.current;
+    if (dx < -60) setOffset(-72);
+    else setOffset(0);
+  };
+
+  return (
+    <div style={{ position: "relative", overflow: "hidden" }}>
+      {editing ? (
+        <button
+          type="button"
+          onClick={onDelete}
+          style={{
+            position: "absolute",
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: 72,
+            border: "none",
+            background: "#ff3b30",
+            color: "#fff",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+          aria-label="Supprimer"
+        >
+          <Trash2 size={18} aria-hidden />
+        </button>
+      ) : null}
+      <div
+        style={{
+          transform: `translateX(${offset}px)`,
+          transition: "transform 0.2s ease",
+          background: "#fff",
+        }}
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+      >
+        <div style={{ ...ROW_BTN, alignItems: "center", minHeight: 58 }}>
+          <span style={{ flex: 1, minWidth: 0, paddingRight: 4 }}>
+            <span
+              style={{
+                display: "block",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                fontSize: 17,
+              }}
+            >
+              {nom}
+            </span>
+            {editing ? (
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  marginTop: 4,
+                  fontSize: 15,
+                  color: "rgba(60,60,67,0.6)",
+                }}
+              >
+                Qté
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={String(line.quantite)}
+                  onChange={(e) => onQtyChange(parseNum(e.target.value))}
+                  style={{
+                    width: 72,
+                    padding: "4px 8px",
+                    borderRadius: 8,
+                    border: "1px solid rgba(120,120,128,0.3)",
+                    fontSize: 15,
+                  }}
+                />
+                <span>× {refArticle ? formatPrixHt(vente) : "—"}</span>
+              </label>
+            ) : (
+              <span
+                style={{
+                  display: "block",
+                  marginTop: 2,
+                  fontSize: 15,
+                  color: "rgba(60,60,67,0.6)",
+                }}
+              >
+                {subtitle}
+              </span>
+            )}
+          </span>
+          <span
+            style={{
+              flexShrink: 0,
+              fontSize: 17,
+              color: "#000",
+            }}
+          >
+            {formatPrixHt(total)}
+          </span>
+          {!last ? <span aria-hidden style={{ ...SEP, left: 16 }} /> : null}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 const ROW_BTN: CSSProperties = {
@@ -70,11 +404,13 @@ const ROW_BTN: CSSProperties = {
 function ArticleFiche({
   initial,
   isNew,
+  allArticles,
   onSave,
   onClose,
 }: {
   initial: ArticlePrix;
   isNew: boolean;
+  allArticles: ArticlePrix[];
   onSave: (a: ArticlePrix) => void;
   onClose: () => void;
 }) {
@@ -82,18 +418,60 @@ function ArticleFiche({
   const { editing, draft, setDraft, startEdit, cancelEdit, endEdit } =
     useReglagesEditDraft(initial);
   const article = draft;
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const articlesById = useMemo(
+    () => new Map(allArticles.map((a) => [a.id, a])),
+    [allArticles],
+  );
+  const hasComposants = (draft.composants?.length ?? 0) > 0;
 
   useEffect(() => {
     if (isNew) startEdit();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mode édition uniquement à l'ouverture
   }, []);
 
-  const patch = (partial: Partial<ArticlePrix>) =>
-    setDraft({ ...article, ...partial });
+  const applyComposants = (composants: OuvrageComposant[] | undefined) => {
+    const base = { ...draft, composants };
+    const totals = computeOuvrageTotals(base, articlesById);
+    setDraft({ ...base, ...totals });
+  };
+
+  useEffect(() => {
+    if (draft.categorie !== "ouvrages" || !draft.composants?.length) return;
+    const totals = computeOuvrageTotals(draft, articlesById);
+    setDraft((prev) => {
+      if (
+        prev.prixAchatHt === totals.prixAchatHt &&
+        prev.prixVenteHt === totals.prixVenteHt &&
+        prev.coefficient === totals.coefficient
+      ) {
+        return prev;
+      }
+      return { ...prev, ...totals };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- recalcul si prix composants changent
+  }, [allArticles]);
+
+  const patch = (partial: Partial<ArticlePrix>) => {
+    const next = { ...article, ...partial };
+    if (partial.categorie && partial.categorie !== "ouvrages") {
+      next.composants = undefined;
+    }
+    if (next.composants?.length) {
+      const totals = computeOuvrageTotals(next, articlesById);
+      setDraft({ ...next, ...totals });
+    } else {
+      setDraft(next);
+    }
+  };
 
   const saveArticle = () => {
     if (!draft.nom.trim()) return;
-    onSave(draft);
+    const toSave =
+      draft.composants?.length && draft.categorie === "ouvrages"
+        ? { ...draft, ...computeOuvrageTotals(draft, articlesById) }
+        : draft;
+    onSave(toSave);
     endEdit();
   };
 
@@ -188,29 +566,33 @@ function ArticleFiche({
               </button>
             ))}
           </div>
-          <ReglageChamp
-            label="Prix achat HT"
-            value={String(article.prixAchatHt)}
-            displayValue={formatPrixHt(article.prixAchatHt)}
-            editing={editing}
-            inputMode="numeric"
-            onChange={setAchat}
-          />
-          <ReglageChamp
-            label="Coefficient"
-            value={String(article.coefficient)}
-            editing={editing}
-            inputMode="numeric"
-            onChange={setCoef}
-          />
-          <ReglageChamp
-            label="Prix vente HT"
-            value={String(article.prixVenteHt)}
-            displayValue={formatPrixHt(article.prixVenteHt)}
-            editing={editing}
-            inputMode="numeric"
-            onChange={setVente}
-          />
+          {!hasComposants ? (
+            <>
+              <ReglageChamp
+                label="Prix achat HT"
+                value={String(article.prixAchatHt)}
+                displayValue={formatPrixHt(article.prixAchatHt)}
+                editing={editing}
+                inputMode="numeric"
+                onChange={setAchat}
+              />
+              <ReglageChamp
+                label="Coefficient"
+                value={String(article.coefficient)}
+                editing={editing}
+                inputMode="numeric"
+                onChange={setCoef}
+              />
+              <ReglageChamp
+                label="Prix vente HT"
+                value={String(article.prixVenteHt)}
+                displayValue={formatPrixHt(article.prixVenteHt)}
+                editing={editing}
+                inputMode="numeric"
+                onChange={setVente}
+              />
+            </>
+          ) : null}
           <div style={{ padding: "0 16px 8px", fontSize: 17 }}>TVA</div>
           <div
             style={{
@@ -231,15 +613,109 @@ function ArticleFiche({
               </button>
             ))}
           </div>
-          <ReglageChamp
-            label="Marge"
-            value=""
-            displayValue={`${margePercent(article.prixAchatHt, article.prixVenteHt)} %`}
-            editing={false}
-            last
-          />
+          {!hasComposants ? (
+            <ReglageChamp
+              label="Marge"
+              value=""
+              displayValue={formatMargePercent(
+                article.prixAchatHt,
+                article.prixVenteHt,
+              )}
+              editing={false}
+              last
+            />
+          ) : null}
         </section>
+
+        {article.categorie === "ouvrages" ? (
+          <>
+            <p style={SECTION_TITLE}>Composants</p>
+            <section style={CARD}>
+              {(article.composants ?? []).map((line, i, arr) => (
+                <ComposantLigne
+                  key={line.id}
+                  line={line}
+                  refArticle={articlesById.get(line.articleId)}
+                  editing={editing}
+                  onQtyChange={(quantite) => {
+                    const composants = (article.composants ?? []).map((c) =>
+                      c.id === line.id ? { ...c, quantite } : c,
+                    );
+                    applyComposants(composants);
+                  }}
+                  onDelete={() => {
+                    const composants = (article.composants ?? []).filter(
+                      (c) => c.id !== line.id,
+                    );
+                    applyComposants(
+                      composants.length > 0 ? composants : undefined,
+                    );
+                  }}
+                  last={i === arr.length - 1}
+                />
+              ))}
+              {editing ? (
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(true)}
+                  style={{
+                    position: "relative",
+                    width: "100%",
+                    margin: 0,
+                    padding: "14px 16px",
+                    border: "none",
+                    background: "transparent",
+                    color: "#007aff",
+                    fontSize: 17,
+                    textAlign: "left",
+                    cursor: "pointer",
+                  }}
+                >
+                  {(article.composants?.length ?? 0) > 0 ? (
+                    <span aria-hidden style={{ ...SEP, left: 16 }} />
+                  ) : null}
+                  Ajouter un composant
+                </button>
+              ) : null}
+            </section>
+            {hasComposants ? (
+              <OuvrageRecapCard
+                achatHt={article.prixAchatHt}
+                venteHt={article.prixVenteHt}
+              />
+            ) : null}
+          </>
+        ) : null}
       </div>
+
+      {pickerOpen
+        ? createPortal(
+            <PushPage
+              open
+              onClose={() => setPickerOpen(false)}
+              title=""
+              transparentHeader
+            >
+              <ComposantPicker
+                articles={allArticles}
+                excludeId={article.id}
+                onPick={(articleId) => {
+                  const composants = [
+                    ...(article.composants ?? []),
+                    {
+                      id: newComposantId(),
+                      articleId,
+                      quantite: 1,
+                    },
+                  ];
+                  applyComposants(composants);
+                }}
+                onClose={() => setPickerOpen(false)}
+              />
+            </PushPage>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
@@ -673,6 +1149,7 @@ export function ReglagesPrix() {
                 key={articleOpen.article.id}
                 initial={articleOpen.article}
                 isNew={articleOpen.isNew}
+                allArticles={draft.articles}
                 onSave={saveArticle}
                 onClose={() => setArticleOpen(null)}
               />
