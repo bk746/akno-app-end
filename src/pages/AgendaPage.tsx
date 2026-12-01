@@ -105,8 +105,9 @@ export const AgendaTopBar = forwardRef<HTMLElement>(function AgendaTopBar(
   ref,
 ) {
   return (
-    <header ref={ref} className="top-bar">
+    <header className="top-bar">
       <h1 className="top-bar__title">Agenda</h1>
+      <div ref={ref} className="top-bar__motion">
       <div className="top-bar__pill">
         <button
           ref={(node) => registerAgendaPlusButton(node)}
@@ -146,6 +147,7 @@ export const AgendaTopBar = forwardRef<HTMLElement>(function AgendaTopBar(
             aria-hidden
           />
         </button>
+      </div>
       </div>
     </header>
   );

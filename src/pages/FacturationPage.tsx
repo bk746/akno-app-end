@@ -224,8 +224,9 @@ function FacturationBot({ size = 120 }: { size?: number }) {
 export const FacturationTopBar = forwardRef<HTMLElement>(
   function FacturationTopBar(_props, ref) {
     return (
-      <header ref={ref} className="top-bar facturation-page__top-bar">
+      <header className="top-bar facturation-page__top-bar">
         <h1 className="top-bar__title">Facturation</h1>
+        <div ref={ref} className="top-bar__motion">
         <div className="top-bar__pill">
           <button type="button" className="top-bar__btn" aria-label="Ajouter">
             <PlusIcon
@@ -247,6 +248,7 @@ export const FacturationTopBar = forwardRef<HTMLElement>(
               aria-hidden
             />
           </button>
+        </div>
         </div>
       </header>
     );

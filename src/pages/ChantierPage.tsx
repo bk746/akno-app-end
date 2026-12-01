@@ -163,8 +163,9 @@ function geocodeAddress(address: string): Promise<{ lat: number; lng: number }> 
 export const ChantierTopBar = forwardRef<HTMLElement>(
   function ChantierTopBar(_props, ref) {
     return (
-      <header ref={ref} className="top-bar chantier-page__top-bar">
+      <header className="top-bar chantier-page__top-bar">
         <h1 className="top-bar__title">Chantier</h1>
+        <div ref={ref} className="top-bar__motion">
         <div className="top-bar__pill">
           <button
             type="button"
@@ -202,6 +203,7 @@ export const ChantierTopBar = forwardRef<HTMLElement>(
               aria-hidden
             />
           </button>
+        </div>
         </div>
       </header>
     );
@@ -702,9 +704,9 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   useLayoutEffect(() => {
     if (!active) return;
-    const title = headerRef.current?.querySelector(
-      ".top-bar__title",
-    ) as HTMLElement | null;
+    const title = headerRef.current
+      ?.closest(".top-bar")
+      ?.querySelector(".top-bar__title") as HTMLElement | null;
     if (!title) return;
     title.style.transition = "color .25s ease, text-shadow .25s ease";
     title.style.color = "#ffffff";
