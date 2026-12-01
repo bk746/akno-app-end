@@ -7,7 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { ChevronRight, Search, Trash2, UserRoundPlus } from "lucide-react";
+import { ChevronRight, Search, Trash2 } from "lucide-react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { ContactsList } from "../ContactsList/ContactsList";
 import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
@@ -374,6 +374,18 @@ const STYLES = `
   cursor: pointer;
 }
 
+.nouveau-doc__link--client {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 400;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__link--client:active {
+  background: rgba(60, 60, 67, 0.08);
+}
+
 .nouveau-doc__section-head {
   display: flex;
   align-items: center;
@@ -588,6 +600,35 @@ const STYLES = `
   color: #007aff;
 }
 `;
+
+/** Pictogramme person.badge.plus (équivalent SF Symbol, asset non dispo dans le repo). */
+function PersonBadgePlusIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      width="22"
+      height="22"
+      viewBox="0 0 22 22"
+      fill="none"
+      aria-hidden
+    >
+      <circle cx="9" cy="7.5" r="3.25" stroke="currentColor" strokeWidth="1.65" />
+      <path
+        d="M4.5 17.5c.8-2.8 2.8-4.5 5.5-4.5s4.7 1.7 5.5 4.5"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+      />
+      <circle cx="16.25" cy="16.25" r="4.25" fill="currentColor" />
+      <path
+        d="M16.25 14.25v4M14.25 16.25h4"
+        stroke="#fff"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 function DocSubSheet({
   title,
@@ -1110,6 +1151,13 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
   const factureTypeLabel =
     FACTURE_KIND_OPTIONS.find((o) => o.id === factureKind)?.label ?? "Acompte";
 
+  const handleNewClientSaved = useCallback((draft: NewClientDraft) => {
+    const name = `${draft.firstName} ${draft.lastName}`.trim();
+    setClientName(name);
+    setNewClientOpen(false);
+    setContactsOpen(false);
+  }, []);
+
   const remiseLabel =
     remise.value <= 0
       ? "Aucune"
@@ -1273,6 +1321,15 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
                 </span>
               ) : null}
               <ChevronRight size={20} strokeWidth={2.2} className="nouveau-doc__row-chevron" />
+            </button>
+            <div className="nouveau-doc__sep" />
+            <button
+              type="button"
+              className="nouveau-doc__link nouveau-doc__link--client"
+              onClick={() => setNewClientOpen(true)}
+            >
+              <PersonBadgePlusIcon className="nouveau-doc__new-client-icon" />
+              Nouveau client
             </button>
           </div>
 
@@ -1508,12 +1565,7 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
         {newClientOpen ? (
           <NewClient
             onClose={() => setNewClientOpen(false)}
-            onSave={(draft: NewClientDraft) => {
-              const name = `${draft.firstName} ${draft.lastName}`.trim();
-              setClientName(name);
-              setNewClientOpen(false);
-              setContactsOpen(false);
-            }}
+            onSave={handleNewClientSaved}
           />
         ) : null}
       </PushPage>
@@ -1714,12 +1766,7 @@ function ContactsListSelectMode({
         className="nouveau-doc__new-client"
         onClick={onNewClient}
       >
-        <UserRoundPlus
-          className="nouveau-doc__new-client-icon"
-          size={22}
-          strokeWidth={2.2}
-          aria-hidden
-        />
+        <PersonBadgePlusIcon className="nouveau-doc__new-client-icon" />
         Nouveau client
       </button>
       <div onClickCapture={handleCapture}>
