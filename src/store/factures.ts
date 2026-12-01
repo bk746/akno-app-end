@@ -418,11 +418,18 @@ export type FactureDraftTotalsInput = {
   totalTtc: number;
 };
 
+export type FactureDraftMentions = {
+  paymentConditions: string;
+  latePenalties: string;
+  clientNote: string;
+};
+
 export type FactureDraftFormData = {
   subject: string;
   sections: FactureLineSectionInput[];
   remise: { mode: FactureRemiseMode; value: number };
   totals: FactureDraftTotalsInput;
+  mentions: FactureDraftMentions;
 };
 
 export type AddFactureDraftInput = {
@@ -435,6 +442,7 @@ export type AddFactureDraftInput = {
   sections?: FactureLineSectionInput[];
   remise?: { mode: FactureRemiseMode; value: number };
   totals?: FactureDraftTotalsInput;
+  mentions?: FactureDraftMentions;
 };
 
 function factureTypeFromKind(kind: FactureDocKind): {
@@ -503,12 +511,18 @@ export function addFactureDraft(input: AddFactureDraftInput): string {
     input.lines[0]?.designation.trim() ||
     "Nouvelle facture";
 
+  const emptyMentions: FactureDraftMentions = {
+    paymentConditions: "",
+    latePenalties: "",
+    clientNote: "",
+  };
   const draftForm: FactureDraftFormData | undefined = input.totals
     ? {
         subject,
         sections: input.sections ?? [],
         remise: input.remise ?? { mode: "percent", value: 0 },
         totals: input.totals,
+        mentions: input.mentions ?? emptyMentions,
       }
     : undefined;
   const storeLines: FactureLine[] = input.lines.map((l) => ({

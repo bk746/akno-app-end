@@ -455,6 +455,62 @@ export type DevisDraftTotalsInput = {
   netAPayer: number;
 };
 
+export type DocumentMentionsDefaults = {
+  paymentConditions: string;
+  latePenalties: string;
+  devisMentions: string;
+  clientNote: string;
+};
+
+export const MENTIONS_DEFAULTS_STORAGE_KEY = "akno.facturation.defaultMentions.v1";
+
+export const DEFAULT_MENTIONS_DEFAULTS: DocumentMentionsDefaults = {
+  paymentConditions: "Paiement à 30 jours à réception de facture.",
+  latePenalties:
+    "Pénalités de retard : 3 fois le taux d'intérêt légal. Indemnité forfaitaire pour frais de recouvrement : 40 €.",
+  devisMentions:
+    "Devis reçu avant l'exécution des travaux. Bon pour accord, date et signature.",
+  clientNote: "",
+};
+
+export type DevisDraftMentions = {
+  paymentConditions: string;
+  devisMentions: string;
+  clientNote: string;
+};
+
+export function readMentionsDefaults(): DocumentMentionsDefaults {
+  try {
+    const raw = localStorage.getItem(MENTIONS_DEFAULTS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_MENTIONS_DEFAULTS };
+    const parsed = JSON.parse(raw) as Partial<DocumentMentionsDefaults>;
+    return {
+      paymentConditions:
+        typeof parsed.paymentConditions === "string"
+          ? parsed.paymentConditions
+          : DEFAULT_MENTIONS_DEFAULTS.paymentConditions,
+      latePenalties:
+        typeof parsed.latePenalties === "string"
+          ? parsed.latePenalties
+          : DEFAULT_MENTIONS_DEFAULTS.latePenalties,
+      devisMentions:
+        typeof parsed.devisMentions === "string"
+          ? parsed.devisMentions
+          : DEFAULT_MENTIONS_DEFAULTS.devisMentions,
+      clientNote:
+        typeof parsed.clientNote === "string"
+          ? parsed.clientNote
+          : DEFAULT_MENTIONS_DEFAULTS.clientNote,
+    };
+  } catch {
+    return { ...DEFAULT_MENTIONS_DEFAULTS };
+  }
+}
+
+export function writeMentionsDefaults(next: DocumentMentionsDefaults): void {
+  localStorage.setItem(MENTIONS_DEFAULTS_STORAGE_KEY, JSON.stringify(next));
+}
+
 export type DevisDraftFormData = {
   subject: string;
   validityDays: number;
@@ -462,6 +518,7 @@ export type DevisDraftFormData = {
   remise: { mode: DevisRemiseMode; value: number };
   acomptePercent: number;
   totals: DevisDraftTotalsInput;
+  mentions: DevisDraftMentions;
 };
 
 export type AddDevisDraftInput = {
@@ -474,6 +531,7 @@ export type AddDevisDraftInput = {
   remise?: { mode: DevisRemiseMode; value: number };
   acomptePercent?: number;
   totals?: DevisDraftTotalsInput;
+  mentions?: DevisDraftMentions;
 };
 
 function amountTtcFromDraftLines(lines: DevisDraftLineInput[]): number {
@@ -504,6 +562,11 @@ export function addDevisDraft(input: AddDevisDraftInput): string {
   const validUntil = new Date(now);
   validUntil.setDate(validUntil.getDate() + (input.validityDays ?? 30));
 
+  const emptyMentions: DevisDraftMentions = {
+    paymentConditions: "",
+    devisMentions: "",
+    clientNote: "",
+  };
   const draftForm: DevisDraftFormData | undefined = input.totals
     ? {
         subject,
@@ -512,6 +575,7 @@ export function addDevisDraft(input: AddDevisDraftInput): string {
         remise: input.remise ?? { mode: "percent", value: 0 },
         acomptePercent: input.acomptePercent ?? 0,
         totals: input.totals,
+        mentions: input.mentions ?? emptyMentions,
       }
     : undefined;
 

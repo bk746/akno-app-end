@@ -14,7 +14,9 @@ import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
 import { PushPage } from "../PushPage/PushPage";
 import {
   addDevisDraft,
+  readMentionsDefaults,
   type DevisDraftLineInput,
+  type DevisDraftMentions,
   type DevisDraftTotalsInput,
   type DevisLineSectionInput,
   type DevisRemiseMode,
@@ -23,6 +25,7 @@ import {
   addFactureDraft,
   type FactureDocKind,
   type FactureDraftLineInput,
+  type FactureDraftMentions,
   type FactureDraftTotalsInput,
   type FactureLineSectionInput,
   type FactureRemiseMode,
@@ -310,6 +313,22 @@ const STYLES = `
 
 .nouveau-doc__field::placeholder {
   color: rgba(60, 60, 67, 0.35);
+}
+
+.nouveau-doc__textarea {
+  display: block;
+  width: 100%;
+  min-height: 140px;
+  margin: 0;
+  padding: 12px 16px;
+  border: none;
+  background: #fff;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.35;
+  color: #000;
+  resize: vertical;
+  box-sizing: border-box;
 }
 
 .nouveau-doc__row {
@@ -752,6 +771,49 @@ function DocSubSheet({
       </header>
       <div className="nouveau-doc__scroll">{children}</div>
     </div>
+  );
+}
+
+function previewMentionOneLine(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  if (!flat) return "Vide";
+  return flat.length > 36 ? `${flat.slice(0, 36)}…` : flat;
+}
+
+type MentionFieldKey = "payment" | "secondary" | "note";
+
+function MentionsEditSheet({
+  title,
+  value,
+  onChange,
+  onCancel,
+  onConfirm,
+}: {
+  title: string;
+  value: string;
+  onChange: (v: string) => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <DocSubSheet
+      title={title}
+      submitLabel="OK"
+      canSubmit
+      onCancel={onCancel}
+      onSubmit={onConfirm}
+    >
+      <p className="nouveau-doc__section-label">Texte</p>
+      <div className="nouveau-doc__card">
+        <textarea
+          className="nouveau-doc__textarea"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          rows={6}
+          autoFocus
+        />
+      </div>
+    </DocSubSheet>
   );
 }
 
@@ -1225,6 +1287,22 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
   const [newSectionTitle, setNewSectionTitle] = useState("");
   const [editingLine, setEditingLine] = useState<LocalLine | null>(null);
 
+  const [paymentConditions, setPaymentConditions] = useState(
+    () => readMentionsDefaults().paymentConditions,
+  );
+  const [secondaryMentions, setSecondaryMentions] = useState(() => {
+    const d = readMentionsDefaults();
+    return type === "devis" ? d.devisMentions : d.latePenalties;
+  });
+  const [clientNote, setClientNote] = useState(
+    () => readMentionsDefaults().clientNote,
+  );
+  const [mentionEdit, setMentionEdit] = useState<{
+    field: MentionFieldKey;
+    title: string;
+    draft: string;
+  } | null>(null);
+
   const totals = useMemo(
     () =>
       computeTotals(lines, remise, acomptePercent, type === "devis"),
@@ -1332,6 +1410,11 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
         remise: remise as { mode: DevisRemiseMode; value: number },
         acomptePercent,
         totals: toDevisTotalsInput(),
+        mentions: {
+          paymentConditions,
+          devisMentions: secondaryMentions,
+          clientNote,
+        } satisfies DevisDraftMentions,
       });
       onCreated?.(id);
     } else {
@@ -1345,6 +1428,11 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
         sections: storeSections,
         remise: remise as { mode: FactureRemiseMode; value: number },
         totals: toFactureTotalsInput(),
+        mentions: {
+          paymentConditions,
+          latePenalties: secondaryMentions,
+          clientNote,
+        } satisfies FactureDraftMentions,
       });
       onCreated?.(id);
     }
@@ -1571,6 +1659,65 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
             </div>
           ))}
 
+          <p className="nouveau-doc__section-label">Conditions et notes</p>
+          <div className="nouveau-doc__card">
+            <button
+              type="button"
+              className="nouveau-doc__row"
+              onClick={() =>
+                setMentionEdit({
+                  field: "payment",
+                  title: "Conditions de paiement",
+                  draft: paymentConditions,
+                })
+              }
+            >
+              <span className="nouveau-doc__row-label">Conditions de paiement</span>
+              <span className="nouveau-doc__row-value">
+                {previewMentionOneLine(paymentConditions)}
+              </span>
+              <ChevronRight size={20} className="nouveau-doc__row-chevron" />
+            </button>
+            <div className="nouveau-doc__sep" />
+            <button
+              type="button"
+              className="nouveau-doc__row"
+              onClick={() =>
+                setMentionEdit({
+                  field: "secondary",
+                  title: type === "devis" ? "Mentions" : "Pénalités de retard",
+                  draft: secondaryMentions,
+                })
+              }
+            >
+              <span className="nouveau-doc__row-label">
+                {type === "devis" ? "Mentions" : "Pénalités de retard"}
+              </span>
+              <span className="nouveau-doc__row-value">
+                {previewMentionOneLine(secondaryMentions)}
+              </span>
+              <ChevronRight size={20} className="nouveau-doc__row-chevron" />
+            </button>
+            <div className="nouveau-doc__sep" />
+            <button
+              type="button"
+              className="nouveau-doc__row"
+              onClick={() =>
+                setMentionEdit({
+                  field: "note",
+                  title: "Note au client",
+                  draft: clientNote,
+                })
+              }
+            >
+              <span className="nouveau-doc__row-label">Note au client</span>
+              <span className="nouveau-doc__row-value">
+                {previewMentionOneLine(clientNote)}
+              </span>
+              <ChevronRight size={20} className="nouveau-doc__row-chevron" />
+            </button>
+          </div>
+
           <p className="nouveau-doc__section-label">Totaux</p>
           <div className="nouveau-doc__card">
             <div className="nouveau-doc__totals">
@@ -1793,6 +1940,32 @@ export function NouveauDoc({ type, onClose, onCreated }: NouveauDocProps) {
             onChange={setNewSectionTitle}
             onCancel={() => setSectionTitleOpen(false)}
             onSubmit={confirmNewSection}
+          />
+        ) : null}
+      </ModalSheet>
+
+      <ModalSheet
+        open={mentionEdit != null}
+        onClose={() => setMentionEdit(null)}
+        title=""
+        headerBackground="#F2F2F7"
+      >
+        {mentionEdit ? (
+          <MentionsEditSheet
+            title={mentionEdit.title}
+            value={mentionEdit.draft}
+            onChange={(draft) => setMentionEdit({ ...mentionEdit, draft })}
+            onCancel={() => setMentionEdit(null)}
+            onConfirm={() => {
+              if (mentionEdit.field === "payment") {
+                setPaymentConditions(mentionEdit.draft);
+              } else if (mentionEdit.field === "secondary") {
+                setSecondaryMentions(mentionEdit.draft);
+              } else {
+                setClientNote(mentionEdit.draft);
+              }
+              setMentionEdit(null);
+            }}
           />
         ) : null}
       </ModalSheet>

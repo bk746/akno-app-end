@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import {
   applyFacturationSettings,
@@ -26,7 +26,94 @@ import {
 } from "./ReglageChamp";
 import { Bell, CircleDollarSign, FileText, Receipt, Shield, ChevronRight } from "lucide-react";
 import { prixHomeSummary, readPrixCatalog } from "../../store/prix";
+import {
+  readMentionsDefaults,
+  writeMentionsDefaults,
+  type DocumentMentionsDefaults,
+} from "../../store/devis";
 import { ReglagesPrix } from "./ReglagesPrix";
+
+const MENTION_SECTION_LABEL: CSSProperties = {
+  margin: "24px 0 8px 28px",
+  fontSize: 13,
+  fontWeight: 400,
+  textTransform: "uppercase",
+  letterSpacing: "0.02em",
+  color: "#6c6c70",
+};
+
+const MENTION_FIELD_LABEL: CSSProperties = {
+  display: "block",
+  padding: "10px 16px 4px",
+  fontSize: 13,
+  color: "#6c6c70",
+};
+
+const MENTION_TEXTAREA: CSSProperties = {
+  display: "block",
+  width: "100%",
+  boxSizing: "border-box",
+  margin: 0,
+  padding: "4px 16px 12px",
+  border: "none",
+  background: "transparent",
+  fontFamily: "inherit",
+  fontSize: 17,
+  lineHeight: 1.35,
+  color: "#000",
+  resize: "vertical",
+  minHeight: 72,
+};
+
+const MENTION_SEP: CSSProperties = {
+  height: 0.5,
+  marginLeft: 16,
+  background: "rgba(60, 60, 67, 0.18)",
+};
+
+function MentionsParDefautSection() {
+  const [mentions, setMentions] = useState(() => readMentionsDefaults());
+
+  const update = (key: keyof DocumentMentionsDefaults, value: string) => {
+    const next = { ...mentions, [key]: value };
+    setMentions(next);
+    writeMentionsDefaults(next);
+  };
+
+  const fields: {
+    key: keyof DocumentMentionsDefaults;
+    label: string;
+    rows: number;
+  }[] = [
+    { key: "paymentConditions", label: "Conditions de paiement", rows: 2 },
+    { key: "latePenalties", label: "Pénalités de retard", rows: 3 },
+    { key: "devisMentions", label: "Mentions du devis", rows: 2 },
+    { key: "clientNote", label: "Note au client", rows: 2 },
+  ];
+
+  return (
+    <>
+      <p style={MENTION_SECTION_LABEL}>Mentions par défaut</p>
+      <section style={{ ...CARD, marginBottom: 20 }} aria-label="Mentions par défaut">
+        {fields.map((field, index) => (
+          <div key={field.key}>
+            {index > 0 ? <div style={MENTION_SEP} aria-hidden /> : null}
+            <label style={MENTION_FIELD_LABEL} htmlFor={`mention-${field.key}`}>
+              {field.label}
+            </label>
+            <textarea
+              id={`mention-${field.key}`}
+              rows={field.rows}
+              value={mentions[field.key]}
+              onChange={(e) => update(field.key, e.target.value)}
+              style={MENTION_TEXTAREA}
+            />
+          </div>
+        ))}
+      </section>
+    </>
+  );
+}
 
 type SubPage =
   | "entreprise"
@@ -253,6 +340,8 @@ export function FacturationReglages({
             last
           />
         </section>
+
+        <MentionsParDefautSection />
       </div>
 
       {subPage
