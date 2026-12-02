@@ -1,4 +1,5 @@
-import { useMemo, type ReactElement } from "react";
+import { useMemo, type ReactElement, type ReactNode } from "react";
+import { readMentionsDefaults } from "../../store/devis";
 import {
   assuranceShortName,
   entrepriseInitials,
@@ -17,6 +18,7 @@ import {
   ReglagesSwitchStyles,
   SCROLL,
   SECTION_TITLE,
+  SEP,
   SHELL,
   SettingsNavRow,
   useReglagesScroll,
@@ -34,6 +36,7 @@ import {
   Euro,
   FileDigit,
   FileText,
+  MessageSquare,
   Shield,
   TriangleAlert,
 } from "lucide-react";
@@ -42,9 +45,10 @@ import { ReglagesPrix } from "./ReglagesPrix";
 import { ReglagesNumerotation } from "./ReglagesNumerotation";
 import {
   ReglagesConditionsPaiement,
-  ReglagesMentionsHub,
+  ReglagesMentionsDevis,
+  ReglagesNoteClient,
   ReglagesPenalitesRetard,
-  countMentionsSummary,
+  reglagesTextFilledSummary,
 } from "./ReglagesDocumentsExtra";
 import { ReglagesAssuranceScreen } from "./ReglagesAssuranceScreen";
 
@@ -52,6 +56,87 @@ export type FacturationReglagesProps = {
   settings: FacturationSettings;
   onSettingsChange: (next: FacturationSettings) => void;
 };
+
+/** Ligne Documents : le libellé peut être ellipsé, la valeur courte reste entièrement visible. */
+function DocumentsValueNavRow({
+  label,
+  summary,
+  icon,
+  iconBg,
+  onPress,
+  last,
+}: {
+  label: string;
+  summary: string;
+  icon: ReactNode;
+  iconBg: string;
+  onPress: () => void;
+  last?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onPress}
+      style={{
+        position: "relative",
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        width: "100%",
+        minHeight: 44,
+        margin: 0,
+        padding: "7px 16px",
+        border: "none",
+        background: "transparent",
+        textAlign: "left",
+        cursor: "pointer",
+      }}
+    >
+      <span
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: 29,
+          height: 29,
+          borderRadius: 7,
+          background: iconBg,
+          color: "#fff",
+          flexShrink: 0,
+        }}
+      >
+        {icon}
+      </span>
+      <span
+        style={{
+          flex: "1 1 0",
+          minWidth: 0,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+          fontSize: 17,
+          lineHeight: 1.25,
+          color: "#000",
+        }}
+      >
+        {label}
+      </span>
+      <span
+        style={{
+          flex: "0 0 auto",
+          whiteSpace: "nowrap",
+          fontSize: 17,
+          lineHeight: 1.25,
+          color: "rgba(60,60,67,0.6)",
+        }}
+      >
+        {summary}
+      </span>
+      <ChevronRight size={18} strokeWidth={2} color="rgba(60,60,67,0.3)" aria-hidden />
+      {!last ? <span aria-hidden style={SEP} /> : null}
+    </button>
+  );
+}
 
 function ReglagesHome({
   settings,
@@ -62,6 +147,10 @@ function ReglagesHome({
 
   const { entreprise, factures, relances, assurance, devis } = settings;
   const catalog = useMemo(() => readPrixCatalog(), [nav.depth, settings]);
+  const mentionsDefaults = useMemo(
+    () => readMentionsDefaults(),
+    [nav.depth, settings],
+  );
   const tauxLabel = `${formatPrixHt(catalog.taux.tauxHoraireVente)}/h`;
   const biblioLabel = `${catalog.articles.length} articles`;
   const devisSummary = `${devis.validityDays} jours`;
@@ -71,7 +160,9 @@ function ReglagesHome({
       : `TVA ${formatVatRate(devis.defaultVat)}`;
   const numeroLabel = `${devis.prefix}${devis.nextNumber} · ${factures.prefix}${factures.nextNumber}`;
   const condLabel = `${factures.paymentDelayDays} jours`;
-  const mentionsLabel = String(countMentionsSummary(settings));
+  const penalitesLabel = reglagesTextFilledSummary(mentionsDefaults.latePenalties);
+  const mentionsLabel = reglagesTextFilledSummary(mentionsDefaults.devisMentions);
+  const clientNoteLabel = reglagesTextFilledSummary(mentionsDefaults.clientNote);
   const relanceSummary = relances.automaticEnabled ? "Activées" : "Désactivées";
 
   const initials = entrepriseInitials(entreprise.raisonSociale);
@@ -197,7 +288,7 @@ function ReglagesHome({
 
         <p style={{ ...SECTION_TITLE, marginTop: 24 }}>Documents</p>
         <section style={CARD} aria-label="Documents">
-          <SettingsNavRow
+          <DocumentsValueNavRow
             label="Devis"
             summary={devisSummary}
             icon={<FileText size={17} strokeWidth={2.2} />}
@@ -212,7 +303,7 @@ function ReglagesHome({
               )
             }
           />
-          <SettingsNavRow
+          <DocumentsValueNavRow
             label="Factures"
             summary={facturesSummary}
             icon={<Euro size={17} strokeWidth={2.2} />}
@@ -259,7 +350,7 @@ function ReglagesHome({
           />
           <SettingsNavRow
             label="Pénalités de retard"
-            summary="Légales"
+            summary={penalitesLabel}
             icon={<TriangleAlert size={17} strokeWidth={2.2} />}
             iconBg="#ff3b30"
             onPress={() =>
@@ -272,14 +363,15 @@ function ReglagesHome({
             icon={<FileText size={17} strokeWidth={2.2} />}
             iconBg="#007aff"
             onPress={() =>
-              open(
-                "mentions",
-                <ReglagesMentionsHub
-                  settings={settings}
-                  onSettingsChange={onSettingsChange}
-                />,
-              )
+              open("mentions", <ReglagesMentionsDevis />)
             }
+          />
+          <SettingsNavRow
+            label="Note au client"
+            summary={clientNoteLabel}
+            icon={<MessageSquare size={17} strokeWidth={2.2} />}
+            iconBg="#5856d6"
+            onPress={() => open("note-client", <ReglagesNoteClient />)}
             last
           />
         </section>

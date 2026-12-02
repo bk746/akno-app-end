@@ -1,13 +1,9 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   applyFacturationSettings,
   type FacturationSettings,
 } from "../../store/facturationSettings";
-import {
-  readMentionsDefaults,
-  writeMentionsDefaults,
-  type DocumentMentionsDefaults,
-} from "../../store/devis";
+import { readMentionsDefaults, writeMentionsDefaults } from "../../store/devis";
 import {
   CARD,
   FOOTNOTE,
@@ -15,13 +11,14 @@ import {
   ReglagesSwitchStyles,
   ReglagesTextEditorScreen,
   SCROLL,
-  SECTION_TITLE,
   SHELL,
-  SettingsNavRow,
   useReglagesScroll,
 } from "./ReglageChamp";
 import { ReglagesPushNav, useReglagesNav } from "./ReglagesInternalNav";
-import { FileText, MessageSquare, StickyNote } from "lucide-react";
+
+export function reglagesTextFilledSummary(text: string): string {
+  return text.trim() ? "Réglé" : "Vide";
+}
 
 export function ReglagesConditionsPaiement({
   settings,
@@ -31,22 +28,21 @@ export function ReglagesConditionsPaiement({
   onSettingsChange: (next: FacturationSettings) => void;
 }) {
   const nav = useReglagesNav();
-  const [editing, setEditing] = useState(false);
-  const [delayDays, setDelayDays] = useState(settings.factures.paymentDelayDays);
-  const [mentions, setMentions] = useState(() => readMentionsDefaults());
-  const [textDraft, setTextDraft] = useState(mentions.paymentConditions);
   const { scrollRef } = useReglagesScroll();
+  const [delayDays, setDelayDays] = useState(settings.factures.paymentDelayDays);
+  const [value, setValue] = useState(
+    () => readMentionsDefaults().paymentConditions,
+  );
 
-  const saveAll = () => {
-    const nextSettings = applyFacturationSettings({
-      ...settings,
-      factures: { ...settings.factures, paymentDelayDays: delayDays },
-    });
-    onSettingsChange(nextSettings);
-    const nextMentions = { ...mentions, paymentConditions: textDraft };
-    setMentions(nextMentions);
-    writeMentionsDefaults(nextMentions);
-    setEditing(false);
+  const save = () => {
+    onSettingsChange(
+      applyFacturationSettings({
+        ...settings,
+        factures: { ...settings.factures, paymentDelayDays: delayDays },
+      }),
+    );
+    const current = readMentionsDefaults();
+    writeMentionsDefaults({ ...current, paymentConditions: value });
     nav.pop();
   };
 
@@ -56,8 +52,7 @@ export function ReglagesConditionsPaiement({
       <ReglagesPushNav
         title="Conditions de paiement"
         onBack={() => nav.pop()}
-        onOk={editing ? saveAll : () => setEditing(true)}
-        okLabel={editing ? "OK" : "Modifier"}
+        onOk={save}
       />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
         <section style={CARD}>
@@ -65,45 +60,39 @@ export function ReglagesConditionsPaiement({
             label="Délai"
             value={String(delayDays)}
             displayValue={`${delayDays} jours`}
-            editing={editing}
+            editing
             inputMode="numeric"
             onChange={(v) =>
-              setDelayDays(Number.parseInt(v, 10) || settings.factures.paymentDelayDays)
+              setDelayDays(
+                Number.parseInt(v, 10) || settings.factures.paymentDelayDays,
+              )
             }
+            last
           />
-          <button
-            type="button"
+        </section>
+        <section style={{ ...CARD, marginTop: 16 }}>
+          <textarea
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            rows={12}
+            aria-label="Texte des conditions de paiement"
             style={{
-              position: "relative",
-              display: "flex",
-              alignItems: "center",
+              display: "block",
               width: "100%",
-              minHeight: 44,
+              minHeight: 220,
               margin: 0,
-              padding: "11px 16px",
+              padding: "12px 16px",
               border: "none",
-              background: "transparent",
-              textAlign: "left",
-              cursor: "pointer",
+              resize: "vertical",
+              fontSize: 17,
+              lineHeight: 1.35,
+              fontFamily: "inherit",
+              boxSizing: "border-box",
+              background: "#fff",
+              color: "#000",
+              outline: "none",
             }}
-            onClick={() => {
-              if (!editing) return;
-              nav.push(
-                `cond-text-${Date.now()}`,
-                <ReglagesTextDraftPushed
-                  title="Texte des conditions"
-                  footnote="Ce texte est ajouté automatiquement sur vos devis et factures."
-                  initial={textDraft}
-                  onCommit={setTextDraft}
-                />,
-              );
-            }}
-          >
-            <span style={{ flex: 1, fontSize: 17, color: "#000" }}>Texte</span>
-            <span style={{ fontSize: 17, color: "rgba(60,60,67,0.6)" }}>
-              {textDraft.trim() ? "Réglé" : "Vide"}
-            </span>
-          </button>
+          />
         </section>
         <p style={FOOTNOTE}>
           Le délai raccourcit l’affichage sur les listes ; le texte complet figure sur les documents.
@@ -135,154 +124,44 @@ export function ReglagesPenalitesRetard() {
   );
 }
 
-export function ReglagesMentionsHub({
-  settings,
-  onSettingsChange,
-}: {
-  settings: FacturationSettings;
-  onSettingsChange: (next: FacturationSettings) => void;
-}) {
+export function ReglagesMentionsDevis() {
   const nav = useReglagesNav();
-  const { scrollRef } = useReglagesScroll();
-  const [mentions, setMentions] = useState(() => readMentionsDefaults());
-
-  const rows = useMemo(
-    () => [
-      {
-        key: "devisMentions" as const,
-        label: "Mentions du devis",
-        footnote:
-          "Bon pour accord, validité et autres mentions affichées sur le devis.",
-        icon: <FileText size={17} strokeWidth={2.2} />,
-        iconBg: "#007aff",
-        summary: mentions.devisMentions.trim() ? "Réglé" : "Vide",
-      },
-      {
-        key: "clientNote" as const,
-        label: "Note au client",
-        footnote: "Message affiché sur le devis ou la facture.",
-        icon: <MessageSquare size={17} strokeWidth={2.2} />,
-        iconBg: "#5856d6",
-        summary: mentions.clientNote.trim() ? "Réglé" : "Vide",
-      },
-      {
-        key: "footerText" as const,
-        label: "Texte de bas de page",
-        footnote: "Pied de page des devis.",
-        icon: <StickyNote size={17} strokeWidth={2.2} />,
-        iconBg: "#ff9500",
-        summary: settings.devis.footerText.trim() ? "Réglé" : "Vide",
-      },
-    ],
-    [mentions, settings.devis.footerText],
+  const [value, setValue] = useState(
+    () => readMentionsDefaults().devisMentions,
   );
 
-  const openEditor = (
-    key: "devisMentions" | "clientNote" | "footerText",
-    title: string,
-    footnote: string,
-    initial: string,
-    onCommit: (v: string) => void,
-  ) => {
-    nav.push(
-      `mention-${key}-${Date.now()}`,
-      <ReglagesTextDraftPushed
-        title={title}
-        footnote={footnote}
-        initial={initial}
-        onCommit={onCommit}
-      />,
-    );
-  };
-
-  return (
-    <div style={SHELL}>
-      <ReglagesPushNav title="Mentions" onBack={() => nav.pop()} />
-      <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
-        <section style={CARD}>
-          {rows.map((row, index) => (
-            <SettingsNavRow
-              key={row.key}
-              label={row.label}
-              summary={row.summary}
-              icon={row.icon}
-              iconBg={row.iconBg}
-              onPress={() => {
-                if (row.key === "footerText") {
-                  openEditor(
-                    row.key,
-                    row.label,
-                    row.footnote,
-                    settings.devis.footerText,
-                    (footerText) => {
-                      const next = applyFacturationSettings({
-                        ...settings,
-                        devis: { ...settings.devis, footerText },
-                      });
-                      onSettingsChange(next);
-                    },
-                  );
-                  return;
-                }
-                openEditor(
-                  row.key,
-                  row.label,
-                  row.footnote,
-                  mentions[row.key],
-                  (v) => {
-                    const next = { ...mentions, [row.key]: v };
-                    setMentions(next);
-                    writeMentionsDefaults(next);
-                  },
-                );
-              }}
-              last={index === rows.length - 1}
-            />
-          ))}
-        </section>
-        <p style={FOOTNOTE}>
-          Trois blocs de texte distincts, injectés automatiquement sur vos devis.
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function ReglagesTextDraftPushed({
-  title,
-  footnote,
-  initial,
-  onCommit,
-}: {
-  title: string;
-  footnote: string;
-  initial: string;
-  onCommit: (v: string) => void;
-}) {
-  const nav = useReglagesNav();
-  const [value, setValue] = useState(initial);
   return (
     <ReglagesTextEditorScreen
-      title={title}
-      footnote={footnote}
+      title="Mentions du devis"
+      footnote="Bon pour accord, validité et autres mentions affichées sur le devis."
       value={value}
       onChange={setValue}
       onBack={() => nav.pop()}
       onOk={() => {
-        onCommit(value);
+        const current = readMentionsDefaults();
+        writeMentionsDefaults({ ...current, devisMentions: value });
         nav.pop();
       }}
     />
   );
 }
 
-export function countMentionsSummary(
-  settings: FacturationSettings,
-): number {
-  const m = readMentionsDefaults();
-  let n = 0;
-  if (m.devisMentions.trim()) n += 1;
-  if (m.clientNote.trim()) n += 1;
-  if (settings.devis.footerText.trim()) n += 1;
-  return n;
+export function ReglagesNoteClient() {
+  const nav = useReglagesNav();
+  const [value, setValue] = useState(() => readMentionsDefaults().clientNote);
+
+  return (
+    <ReglagesTextEditorScreen
+      title="Note au client"
+      footnote="Message affiché sur le devis ou la facture."
+      value={value}
+      onChange={setValue}
+      onBack={() => nav.pop()}
+      onOk={() => {
+        const current = readMentionsDefaults();
+        writeMentionsDefaults({ ...current, clientNote: value });
+        nav.pop();
+      }}
+    />
+  );
 }

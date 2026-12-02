@@ -271,24 +271,6 @@ export function ReglagesDevis({
     setVatPick({ top: rect.top, left: rect.left, width: rect.width });
   };
 
-  const openLongText = (
-    key: string,
-    title: string,
-    footnote: string,
-    value: string,
-    onCommit: (v: string) => void,
-  ) => {
-    nav.push(
-      `devis-text-${key}-${Date.now()}`,
-      <TextDraftPushed
-        title={title}
-        footnote={footnote}
-        initial={value}
-        onCommit={onCommit}
-      />,
-    );
-  };
-
   return (
     <div style={SHELL}>
       <ReglagesSwitchStyles />
@@ -343,26 +325,6 @@ export function ReglagesDevis({
             disabled={!editing}
           />
           <ReglageChamp
-            label="Conditions de paiement"
-            value={draft.paymentConditions}
-            displayValue={draft.paymentConditions.trim() ? "Réglé" : "Vide"}
-            editing={editing}
-            multiline
-            onOpenLongText={
-              editing
-                ? () =>
-                    openLongText(
-                      "payment",
-                      "Conditions de paiement",
-                      "Texte ajouté sur le devis lorsque les conditions sont personnalisées.",
-                      draft.paymentConditions,
-                      (v) => patch({ paymentConditions: v }),
-                    )
-                : undefined
-            }
-            onChange={(v) => patch({ paymentConditions: v })}
-          />
-          <ReglageChamp
             label="Texte de bas de page"
             value={draft.footerText}
             displayValue={draft.footerText.trim() ? "Réglé" : "Vide"}
@@ -371,12 +333,14 @@ export function ReglagesDevis({
             onOpenLongText={
               editing
                 ? () =>
-                    openLongText(
-                      "footer",
-                      "Texte de bas de page",
-                      "Pied de page des devis générés.",
-                      draft.footerText,
-                      (v) => patch({ footerText: v }),
+                    nav.push(
+                      `devis-footer-${Date.now()}`,
+                      <TextDraftPushed
+                        title="Texte de bas de page"
+                        footnote="Pied de page des devis générés."
+                        initial={draft.footerText}
+                        onCommit={(footerText) => patch({ footerText })}
+                      />,
                     )
                 : undefined
             }
@@ -385,7 +349,7 @@ export function ReglagesDevis({
           />
         </section>
         <p style={FOOTNOTE}>
-          Options et textes propres au document devis.
+          Les mentions communes se règlent dans le groupe Documents de l’accueil.
         </p>
       </div>
 
