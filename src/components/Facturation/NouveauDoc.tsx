@@ -24,6 +24,7 @@ import {
   motionHudEnter,
   motionHudExit,
   motionHudVisible,
+  motionPopoverPhase,
   motionPushPanelPhase,
   motionPushUnderTarget,
   motionTransitionStandard,
@@ -1033,6 +1034,7 @@ const STYLES = `
   cursor: pointer;
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 .nouveau-doc__add-line:active {
@@ -1066,12 +1068,13 @@ const STYLES = `
 .nouveau-doc__lines-menu-veil {
   position: fixed;
   inset: 0;
-  z-index: 1200;
+  z-index: 28100;
+  background: transparent;
 }
 
 .nouveau-doc__lines-menu-popover {
   position: fixed;
-  z-index: 1201;
+  z-index: 28101;
   min-width: 260px;
   max-width: calc(100vw - 24px);
   border-radius: 14px;
@@ -1119,6 +1122,25 @@ const STYLES = `
   width: 22px;
   height: 22px;
   color: #007aff;
+}
+
+.nouveau-doc__lines-action-portal {
+  position: fixed;
+  inset: 0;
+  z-index: 28100;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 8px 8px calc(env(safe-area-inset-bottom, 0px) + 8px);
+  background: rgba(0, 0, 0, 0.4);
+  box-sizing: border-box;
+}
+
+.nouveau-doc__lines-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
 }
 
 .nouveau-doc__swipe {
@@ -2926,98 +2948,176 @@ type LinesAddMenuAnchor = {
   width: number;
 };
 
-const LinesAddAnchorMenu = memo(function LinesAddAnchorMenu({
-  anchor,
+type LinesAddMenuState =
+  | { mode: "popover"; anchor: LinesAddMenuAnchor }
+  | { mode: "sheet" };
+
+const LINES_ADD_MENU_ITEMS = [
+  {
+    id: "library" as const,
+    label: "Depuis la bibliothèque",
+    icon: Library,
+  },
+  { id: "free" as const, label: "Ligne libre", icon: SquarePen },
+  { id: "section" as const, label: "Section", icon: AlignLeft },
+];
+
+const LinesAddMenuPortal = memo(function LinesAddMenuPortal({
+  menu,
   onClose,
   onLibrary,
   onFreeLine,
   onAddSection,
 }: {
-  anchor: LinesAddMenuAnchor;
+  menu: LinesAddMenuState;
   onClose: () => void;
   onLibrary: () => void;
   onFreeLine: () => void;
   onAddSection: () => void;
 }) {
+  const reduceMotion = useReducedMotion() ?? false;
+  const popoverTransition = motionTransitionStandard(reduceMotion);
   const popoverRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ top: anchor.top + 8, left: anchor.left });
+  const anchor = menu.mode === "popover" ? menu.anchor : null;
+  const [pos, setPos] = useState({
+    top: (anchor?.top ?? 0) + 8,
+    left: anchor?.left ?? 0,
+    originY: 0,
+  });
 
   useLayoutEffect(() => {
+    if (menu.mode !== "popover" || !anchor) return;
     const el = popoverRef.current;
     if (!el) return;
     const h = el.offsetHeight;
     const w = el.offsetWidth;
     const margin = 12;
     let top = anchor.top + 8;
-    let left = Math.min(
-      anchor.left,
-      window.innerWidth - w - margin,
-    );
+    let originY = 0;
+    let left = Math.min(anchor.left, window.innerWidth - w - margin);
     left = Math.max(margin, left);
     if (top + h > window.innerHeight - margin) {
       top = Math.max(margin, anchor.top - h - 8);
+      originY = 1;
     }
-    setPos({ top, left });
-  }, [anchor.left, anchor.top]);
+    setPos({ top, left, originY });
+  }, [anchor, menu.mode]);
+
+  const pick = useCallback(
+    (id: (typeof LINES_ADD_MENU_ITEMS)[number]["id"]) => {
+      onClose();
+      if (id === "library") onLibrary();
+      else if (id === "free") onFreeLine();
+      else onAddSection();
+    },
+    [onAddSection, onClose, onFreeLine, onLibrary],
+  );
+
+  const menuButtons = LINES_ADD_MENU_ITEMS.map((item) => {
+    const Icon = item.icon;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        className="nouveau-doc__lines-menu-item"
+        role="menuitem"
+        onClick={() => pick(item.id)}
+      >
+        <span className="nouveau-doc__lines-menu-item-icon" aria-hidden>
+          <Icon size={20} strokeWidth={2} />
+        </span>
+        {item.label}
+      </button>
+    );
+  });
+
+  if (menu.mode === "sheet") {
+    return createPortal(
+      <AnimatePresence>
+        <motion.div
+          key="lines-add-sheet"
+          className="nouveau-doc__lines-action-portal"
+          role="presentation"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={popoverTransition}
+          onClick={onClose}
+        >
+          <motion.div
+            className="nouveau-doc__action-group"
+            role="group"
+            initial={motionPopoverPhase(reduceMotion, "initial")}
+            animate={motionPopoverPhase(reduceMotion, "animate")}
+            exit={motionPopoverPhase(reduceMotion, "exit")}
+            transition={popoverTransition}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {LINES_ADD_MENU_ITEMS.map((item, index) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={
+                    index === 0
+                      ? "nouveau-doc__action-btn"
+                      : "nouveau-doc__action-btn"
+                  }
+                  onClick={() => pick(item.id)}
+                >
+                  <span className="nouveau-doc__lines-action-row">
+                    <Icon size={20} strokeWidth={2} aria-hidden />
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
+          </motion.div>
+          <button
+            type="button"
+            className="nouveau-doc__action-cancel"
+            onClick={onClose}
+          >
+            Annuler
+          </button>
+        </motion.div>
+      </AnimatePresence>,
+      document.body,
+    );
+  }
 
   return createPortal(
-    <>
-      <div
+    <AnimatePresence>
+      <motion.div
+        key="lines-add-veil"
         className="nouveau-doc__lines-menu-veil"
         role="presentation"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={popoverTransition}
         onClick={onClose}
       />
-      <div
+      <motion.div
         ref={popoverRef}
+        key="lines-add-popover"
         className="nouveau-doc__lines-menu-popover"
-        style={{ top: pos.top, left: pos.left }}
         role="menu"
+        style={{
+          top: pos.top,
+          left: pos.left,
+          transformOrigin: `${pos.originY === 1 ? "bottom" : "top"} left`,
+        }}
+        initial={motionPopoverPhase(reduceMotion, "initial")}
+        animate={motionPopoverPhase(reduceMotion, "animate")}
+        exit={motionPopoverPhase(reduceMotion, "exit")}
+        transition={popoverTransition}
         onClick={(e) => e.stopPropagation()}
       >
-        <button
-          type="button"
-          className="nouveau-doc__lines-menu-item"
-          role="menuitem"
-          onClick={() => {
-            onClose();
-            onLibrary();
-          }}
-        >
-          <span className="nouveau-doc__lines-menu-item-icon" aria-hidden>
-            <Library size={20} strokeWidth={2} />
-          </span>
-          Depuis la bibliothèque
-        </button>
-        <button
-          type="button"
-          className="nouveau-doc__lines-menu-item"
-          role="menuitem"
-          onClick={() => {
-            onClose();
-            onFreeLine();
-          }}
-        >
-          <span className="nouveau-doc__lines-menu-item-icon" aria-hidden>
-            <SquarePen size={20} strokeWidth={2} />
-          </span>
-          Ligne libre
-        </button>
-        <button
-          type="button"
-          className="nouveau-doc__lines-menu-item"
-          role="menuitem"
-          onClick={() => {
-            onClose();
-            onAddSection();
-          }}
-        >
-          <span className="nouveau-doc__lines-menu-item-icon" aria-hidden>
-            <AlignLeft size={20} strokeWidth={2} />
-          </span>
-          Section
-        </button>
-      </div>
-    </>,
+        {menuButtons}
+      </motion.div>
+    </AnimatePresence>,
     document.body,
   );
 });
@@ -4150,8 +4250,9 @@ export function NouveauDoc({
 
   const [docPhotos, setDocPhotos] = useState<DocPhoto[]>([]);
   const [photoMenuId, setPhotoMenuId] = useState<string | null>(null);
-  const [linesAddMenuAnchor, setLinesAddMenuAnchor] =
-    useState<LinesAddMenuAnchor | null>(null);
+  const [linesAddMenu, setLinesAddMenu] = useState<LinesAddMenuState | null>(
+    null,
+  );
   const addLineRowRef = useRef<HTMLButtonElement>(null);
   const [photoCaptionId, setPhotoCaptionId] = useState<string | null>(null);
   const [photoCaptionDraft, setPhotoCaptionDraft] = useState("");
@@ -4416,12 +4517,22 @@ export function NouveauDoc({
   const openLinesAddMenu = useCallback(() => {
     blurActiveElement();
     const el = addLineRowRef.current;
-    if (!el) return;
+    if (!el) {
+      setLinesAddMenu({ mode: "sheet" });
+      return;
+    }
     const rect = el.getBoundingClientRect();
-    setLinesAddMenuAnchor({
-      top: rect.top,
-      left: rect.left,
-      width: rect.width,
+    if (rect.width < 1 || rect.height < 1) {
+      setLinesAddMenu({ mode: "sheet" });
+      return;
+    }
+    setLinesAddMenu({
+      mode: "popover",
+      anchor: {
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+      },
     });
   }, []);
 
@@ -5123,7 +5234,10 @@ export function NouveauDoc({
               ref={addLineRowRef}
               type="button"
               className="nouveau-doc__add-line"
-              onClick={openLinesAddMenu}
+              onClick={(event) => {
+                event.stopPropagation();
+                openLinesAddMenu();
+              }}
             >
               <span className="nouveau-doc__add-line-plus" aria-hidden>
                 <Plus size={14} strokeWidth={3} />
@@ -5670,10 +5784,10 @@ export function NouveauDoc({
       </ModalSheet>
       </NouveauDocBodyPortal>
 
-      {linesAddMenuAnchor ? (
-        <LinesAddAnchorMenu
-          anchor={linesAddMenuAnchor}
-          onClose={() => setLinesAddMenuAnchor(null)}
+      {linesAddMenu ? (
+        <LinesAddMenuPortal
+          menu={linesAddMenu}
+          onClose={() => setLinesAddMenu(null)}
           onLibrary={openLinesFromLibrary}
           onFreeLine={openNewFreeLine}
           onAddSection={openNewSectionEditor}

@@ -139,6 +139,21 @@ export function motionHudExit(reduceMotion: boolean): TargetAndTransition {
   return { opacity: 0 };
 }
 
+/** Menu ancré / popover iOS (NouveauDoc lignes). */
+export function motionPopoverPhase(
+  reduceMotion: boolean,
+  phase: "initial" | "animate" | "exit",
+): TargetAndTransition {
+  if (reduceMotion) {
+    if (phase === "initial") return { opacity: 0 };
+    if (phase === "exit") return { opacity: 0 };
+    return { opacity: 1 };
+  }
+  if (phase === "initial") return { opacity: 0, scale: 0.95 };
+  if (phase === "exit") return { opacity: 0, scale: 0.95 };
+  return { opacity: 1, scale: 1 };
+}
+
 /** Pile Facturation (Historique / fiches) — seuils alignés sur PushPage. */
 export const MOTION_NAV_DISMISS_FRACTION = 0.35;
 export const MOTION_NAV_DISMISS_VELOCITY_PX_S = 0.5;
