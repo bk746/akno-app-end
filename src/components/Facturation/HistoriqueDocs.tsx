@@ -332,17 +332,12 @@ const STYLES = `
   overflow: hidden;
 }
 
-.hist-docs__lists-host {
-  display: grid;
-}
-
-.hist-docs__list-layer {
-  grid-area: 1 / 1;
-  min-width: 0;
-}
-
 .hist-docs__list-layer .hist-docs__group-title:first-child {
   margin-top: 0;
+}
+
+.hist-docs__list-layer[hidden] {
+  display: none !important;
 }
 
 .hist-docs__row {
@@ -551,6 +546,14 @@ export function HistoriqueDocs({
     progressMV.set(scrollProgress);
   }, [progressMV, scrollProgress]);
 
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTop = 0;
+    setScrollProgress(0);
+    progressMV.set(0);
+  }, [progressMV, segment]);
+
   const devisSections = useMemo((): MonthSection[] => {
     void listTick;
     const rows: HistoryRow[] = getAllDevis()
@@ -678,37 +681,27 @@ export function HistoriqueDocs({
             </button>
           </div>
 
-          <div className="hist-docs__lists-host">
-            <motion.div
-              className="hist-docs__list-layer"
-              animate={{ opacity: segment === "devis" ? 1 : 0 }}
-              transition={APPLE_SPRING}
-              style={{
-                pointerEvents: segment === "devis" ? "auto" : "none",
-              }}
-              aria-hidden={segment !== "devis"}
-            >
-              <MonthList
-                sections={devisSections}
-                emptyLabel="Aucun devis"
-                onOpen={openDevisRow}
-              />
-            </motion.div>
-            <motion.div
-              className="hist-docs__list-layer"
-              animate={{ opacity: segment === "factures" ? 1 : 0 }}
-              transition={APPLE_SPRING}
-              style={{
-                pointerEvents: segment === "factures" ? "auto" : "none",
-              }}
-              aria-hidden={segment !== "factures"}
-            >
-              <MonthList
-                sections={factureSections}
-                emptyLabel="Aucune facture"
-                onOpen={openFactureRow}
-              />
-            </motion.div>
+          <div
+            className="hist-docs__list-layer"
+            hidden={segment !== "devis"}
+            aria-hidden={segment !== "devis"}
+          >
+            <MonthList
+              sections={devisSections}
+              emptyLabel="Aucun devis"
+              onOpen={openDevisRow}
+            />
+          </div>
+          <div
+            className="hist-docs__list-layer"
+            hidden={segment !== "factures"}
+            aria-hidden={segment !== "factures"}
+          >
+            <MonthList
+              sections={factureSections}
+              emptyLabel="Aucune facture"
+              onOpen={openFactureRow}
+            />
           </div>
         </div>
       </div>
