@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type FocusEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
@@ -70,6 +69,16 @@ import {
 } from "../../store/factures";
 import { seedNumerotationFromExisting } from "../../lib/numerotation";
 import { setTopColor } from "../../lib/statusBarColor";
+import {
+  NOUVEAU_DOC_FOCUS_DELAY_MS,
+  NOUVEAU_DOC_KEYBOARD_SCROLL,
+  NouveauDocKeyboardHeightContext,
+  nouveauDocKeyboardScrollStyle,
+  onNouveauDocFieldFocusCapture,
+  scrollFieldInNouveauDocContainer,
+  useKeyboardInset,
+  useNouveauDocKeyboardHeight,
+} from "../../hooks/useKeyboardInset";
 import { DEMO_CHANTIERS, type Chantier } from "../../store/chantiers";
 import {
   CATEGORIE_LABEL,
@@ -418,7 +427,7 @@ const STYLES = `
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  padding: 20px 16px calc(320px + var(--nouveau-doc-kb-inset, 0px));
+  padding: 20px 16px 16px;
   background: #f2f2f7;
   transition: none;
 }
@@ -600,8 +609,9 @@ const STYLES = `
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  padding: 20px 16px 24px;
+  padding: 20px 16px 16px;
   background: #f2f2f7;
+  transition: none;
 }
 
 .nouveau-doc__section-label {
@@ -1891,88 +1901,9 @@ function RectangleStackBadgePlusIcon({ className }: { className?: string }) {
   );
 }
 
-const PUSH_FOCUS_DELAY_MS = 360;
-
-function resetWindowScrollTop() {
-  const offsetTop = window.visualViewport?.offsetTop ?? 0;
-  if (window.scrollY !== 0 || offsetTop !== 0) {
-    window.scrollTo(0, 0);
-  }
-}
-
-function keyboardInsetPx(): number {
-  const vv = window.visualViewport;
-  if (!vv) return 0;
-  return Math.max(0, Math.round(window.innerHeight - vv.height));
-}
-
-function updateNouveauDocKeyboardInset(root: HTMLElement | null) {
-  if (!root) return;
-  root.style.setProperty("--nouveau-doc-kb-inset", `${keyboardInsetPx()}px`);
-}
-
-function scrollPushFieldInContainer(field: HTMLElement) {
-  const scrollEl = field.closest(".nouveau-doc__scroll--in-push");
-  if (!(scrollEl instanceof HTMLElement)) return;
-
-  const align = () => {
-    resetWindowScrollTop();
-    const vv = window.visualViewport;
-    const visibleTop = vv?.offsetTop ?? 0;
-    const visibleBottom =
-      visibleTop + (vv?.height ?? window.innerHeight);
-    const fieldRect = field.getBoundingClientRect();
-    const scrollRect = scrollEl.getBoundingClientRect();
-
-    const clipTop = Math.max(scrollRect.top, visibleTop);
-    const clipBottom = Math.min(scrollRect.bottom, visibleBottom);
-
-    const overflowBottom = fieldRect.bottom - clipBottom;
-    if (overflowBottom > 0) {
-      scrollEl.scrollTop += overflowBottom;
-    } else {
-      const overflowTop = clipTop - fieldRect.top;
-      if (overflowTop > 0) {
-        scrollEl.scrollTop -= overflowTop;
-      }
-    }
-    resetWindowScrollTop();
-  };
-
-  align();
-  requestAnimationFrame(align);
-  window.setTimeout(align, 50);
-  window.setTimeout(align, 150);
-  window.setTimeout(align, PUSH_FOCUS_DELAY_MS);
-}
-
-function handlePushScrollFocusCapture(event: FocusEvent<HTMLDivElement>) {
-  const target = event.target;
-  if (
-    !(target instanceof HTMLInputElement) &&
-    !(target instanceof HTMLTextAreaElement)
-  ) {
-    return;
-  }
-  resetWindowScrollTop();
-  scrollPushFieldInContainer(target);
-
-  const vv = window.visualViewport;
-  const onViewportChange = () => {
-    resetWindowScrollTop();
-    scrollPushFieldInContainer(target);
-  };
-  vv?.addEventListener("resize", onViewportChange);
-  vv?.addEventListener("scroll", onViewportChange);
-
-  target.addEventListener(
-    "blur",
-    () => {
-      vv?.removeEventListener("resize", onViewportChange);
-      vv?.removeEventListener("scroll", onViewportChange);
-    },
-    { once: true },
-  );
+function useNouveauDocScrollPadding() {
+  const keyboardHeight = useNouveauDocKeyboardHeight();
+  return nouveauDocKeyboardScrollStyle(keyboardHeight);
 }
 
 function blurActiveElement() {
@@ -1989,8 +1920,14 @@ function usePushFieldFocus(enabled: boolean, ref: RefObject<HTMLElement | null>)
       const el = ref.current;
       if (!el) return;
       el.focus({ preventScroll: true });
-      scrollPushFieldInContainer(el);
-    }, PUSH_FOCUS_DELAY_MS);
+      scrollFieldInNouveauDocContainer(el);
+      requestAnimationFrame(() => scrollFieldInNouveauDocContainer(el));
+      window.setTimeout(() => scrollFieldInNouveauDocContainer(el), 50);
+      window.setTimeout(
+        () => scrollFieldInNouveauDocContainer(el),
+        NOUVEAU_DOC_FOCUS_DELAY_MS,
+      );
+    }, NOUVEAU_DOC_FOCUS_DELAY_MS);
     return () => window.clearTimeout(id);
   }, [enabled, ref]);
 }
@@ -2363,10 +2300,12 @@ function PaymentConditionsPushBody({
   value: PaymentConditionsForm;
   onChange: (next: PaymentConditionsForm) => void;
 }) {
+  const scrollPad = useNouveauDocScrollPadding();
   return (
     <div
-      className="nouveau-doc__scroll nouveau-doc__scroll--in-push"
-      onFocusCapture={handlePushScrollFocusCapture}
+      className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
+      style={scrollPad}
+      onFocusCapture={onNouveauDocFieldFocusCapture}
     >
       <div className="nouveau-doc__settings-group">
         <p className="nouveau-doc__settings-group-title">Délai</p>
@@ -2439,10 +2378,12 @@ function DevisMentionsPushBody({
   value: DevisMentionsForm;
   onChange: (next: DevisMentionsForm) => void;
 }) {
+  const scrollPad = useNouveauDocScrollPadding();
   return (
     <div
-      className="nouveau-doc__scroll nouveau-doc__scroll--in-push"
-      onFocusCapture={handlePushScrollFocusCapture}
+      className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
+      style={scrollPad}
+      onFocusCapture={onNouveauDocFieldFocusCapture}
     >
       <div className="nouveau-doc__settings-group">
         <p className="nouveau-doc__settings-group-title">Mentions</p>
@@ -2530,10 +2471,12 @@ function PenaltiesPushBody({
   value: PenaltiesForm;
   onChange: (next: PenaltiesForm) => void;
 }) {
+  const scrollPad = useNouveauDocScrollPadding();
   return (
     <div
-      className="nouveau-doc__scroll nouveau-doc__scroll--in-push"
-      onFocusCapture={handlePushScrollFocusCapture}
+      className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
+      style={scrollPad}
+      onFocusCapture={onNouveauDocFieldFocusCapture}
     >
       <div className="nouveau-doc__settings-group">
         <p className="nouveau-doc__settings-group-title">Pénalités</p>
@@ -2574,11 +2517,13 @@ function ClientNotePushBody({
   onChange: (v: string) => void;
   focusRef: RefObject<HTMLTextAreaElement | null>;
 }) {
+  const scrollPad = useNouveauDocScrollPadding();
   usePushFieldFocus(true, focusRef);
   return (
     <div
-      className="nouveau-doc__scroll nouveau-doc__scroll--in-push"
-      onFocusCapture={handlePushScrollFocusCapture}
+      className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
+      style={scrollPad}
+      onFocusCapture={onNouveauDocFieldFocusCapture}
     >
       <div className="nouveau-doc__note-card">
         <textarea
@@ -2603,11 +2548,13 @@ function SectionPushBody({
   onChange: (v: string) => void;
   focusRef: RefObject<HTMLInputElement | null>;
 }) {
+  const scrollPad = useNouveauDocScrollPadding();
   usePushFieldFocus(true, focusRef);
   return (
     <div
-      className="nouveau-doc__scroll nouveau-doc__scroll--in-push"
-      onFocusCapture={handlePushScrollFocusCapture}
+      className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
+      style={scrollPad}
+      onFocusCapture={onNouveauDocFieldFocusCapture}
     >
       <p className="nouveau-doc__section-label">Titre de section</p>
       <div className="nouveau-doc__card">
@@ -2636,6 +2583,7 @@ function NewClientPushBody({
   identityFocusRef: RefObject<HTMLInputElement | null>;
   companyFocusRef: RefObject<HTMLInputElement | null>;
 }) {
+  const scrollPad = useNouveauDocScrollPadding();
   usePushFieldFocus(
     true,
     value.kind === "professionnel" ? companyFocusRef : identityFocusRef,
@@ -2643,8 +2591,9 @@ function NewClientPushBody({
 
   return (
     <div
-      className="nouveau-doc__scroll nouveau-doc__scroll--in-push"
-      onFocusCapture={handlePushScrollFocusCapture}
+      className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
+      style={scrollPad}
+      onFocusCapture={onNouveauDocFieldFocusCapture}
     >
       <div className="nouveau-doc__settings-group">
         <p className="nouveau-doc__settings-group-title">Identité</p>
@@ -2952,6 +2901,7 @@ function ClientsPickerPushBody({
   selectedContactId: string | null;
   onSelect: (contactId: string) => void;
 }) {
+  const scrollPad = useNouveauDocScrollPadding();
   const scrollRef = useRef<HTMLDivElement>(null);
   const indexRef = useRef<HTMLDivElement>(null);
   const indexLetterRef = useRef<string | null>(null);
@@ -3033,7 +2983,7 @@ function ClientsPickerPushBody({
   return (
     <div
       className="nouveau-doc__clients-push"
-      onFocusCapture={handlePushScrollFocusCapture}
+      onFocusCapture={onNouveauDocFieldFocusCapture}
     >
       <label className="nouveau-doc__clients-search">
         <Search
@@ -3054,7 +3004,11 @@ function ClientsPickerPushBody({
         />
       </label>
       <div className="nouveau-doc__clients-main">
-        <div ref={scrollRef} className="nouveau-doc__clients-scroll">
+        <div
+          ref={scrollRef}
+          className={`nouveau-doc__clients-scroll ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
+          style={scrollPad}
+        >
           {noResults ? (
             <p className="nouveau-doc__clients-empty">Aucun résultat</p>
           ) : (
@@ -3179,10 +3133,12 @@ function PrixLibraryPushBody({
     })).filter((g) => g.items.length > 0);
   }, [filtered]);
 
+  const scrollPad = useNouveauDocScrollPadding();
+
   return (
     <div
       className="nouveau-doc__library-push"
-      onFocusCapture={handlePushScrollFocusCapture}
+      onFocusCapture={onNouveauDocFieldFocusCapture}
     >
       <div className="nouveau-doc-prix__search">
         <Search size={18} strokeWidth={2.2} aria-hidden />
@@ -3194,7 +3150,10 @@ function PrixLibraryPushBody({
           autoComplete="off"
         />
       </div>
-      <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
+      <div
+        className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
+        style={scrollPad}
+      >
         {byCategory.map(({ cat, items }) => (
           <section key={cat}>
             <p className="nouveau-doc__section-label">
@@ -3321,13 +3280,15 @@ function LineEditor({
     onEditorState?.({ save: handleSave, canSubmit });
   }, [canSubmit, handleSave, onEditorState]);
 
+  const scrollPad = useNouveauDocScrollPadding();
   usePushFieldFocus(true, designationFocusRef);
 
   return (
     <>
       <div
-        className="nouveau-doc__scroll nouveau-doc__scroll--in-push"
-        onFocusCapture={handlePushScrollFocusCapture}
+        className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
+        style={scrollPad}
+        onFocusCapture={onNouveauDocFieldFocusCapture}
       >
         <p className="nouveau-doc__section-label">Désignation</p>
         <div className="nouveau-doc__card">
@@ -3507,12 +3468,19 @@ function RemiseEditor({
   remise: RemiseState;
   onChange: (next: RemiseState) => void;
 }) {
+  const scrollPad = useNouveauDocScrollPadding();
   const [mode, setMode] = useState(remise.mode);
   const [value, setValue] = useState(String(remise.value));
 
   return (
-    <div className="nouveau-doc-subsheet nouveau-doc-subsheet--plain">
-      <div className="nouveau-doc__scroll">
+    <div
+      className="nouveau-doc-subsheet nouveau-doc-subsheet--plain"
+      onFocusCapture={onNouveauDocFieldFocusCapture}
+    >
+      <div
+        className={`nouveau-doc__scroll ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
+        style={scrollPad}
+      >
         <p className="nouveau-doc__section-label">Type de remise</p>
         <div className="nouveau-doc__card">
           <button type="button" className="nouveau-doc__row" onClick={() => setMode("percent")}>
@@ -3563,10 +3531,6 @@ type PageChromeSnapshot = {
   bodyBackground: string;
   htmlTransition: string;
   bodyTransition: string;
-  htmlOverflow: string;
-  bodyOverflow: string;
-  htmlOverscrollBehavior: string;
-  bodyOverscrollBehavior: string;
   themeMeta: HTMLMetaElement | null;
   themeMetaContent: string | null;
 };
@@ -3601,10 +3565,6 @@ function snapshotPageChrome(): PageChromeSnapshot {
     bodyBackground: body.style.background,
     htmlTransition: html.style.transition,
     bodyTransition: body.style.transition,
-    htmlOverflow: html.style.overflow,
-    bodyOverflow: body.style.overflow,
-    htmlOverscrollBehavior: html.style.overscrollBehavior,
-    bodyOverscrollBehavior: body.style.overscrollBehavior,
     themeMeta,
     themeMetaContent: themeMeta?.getAttribute("content") ?? null,
   };
@@ -3620,10 +3580,6 @@ function restorePageChrome(
   body.style.background = snapshot.bodyBackground;
   html.style.transition = snapshot.htmlTransition;
   body.style.transition = snapshot.bodyTransition;
-  html.style.overflow = snapshot.htmlOverflow;
-  body.style.overflow = snapshot.bodyOverflow;
-  html.style.overscrollBehavior = snapshot.htmlOverscrollBehavior;
-  body.style.overscrollBehavior = snapshot.bodyOverscrollBehavior;
 
   if (themeMetaCreated.current) {
     document.querySelector('meta[name="theme-color"]')?.remove();
@@ -3670,6 +3626,8 @@ export function NouveauDoc({
     return type === "devis" ? "Nouveau devis" : "Nouvelle facture";
   }, [mode, type]);
   const submitLabel = mode === "edit" ? "Enregistrer" : "Créer";
+  const keyboardHeight = useKeyboardInset(true);
+  const mainScrollPad = nouveauDocKeyboardScrollStyle(keyboardHeight);
   const reduceMotion = useReducedMotion() ?? false;
   const pushTransition = motionTransitionStandard(reduceMotion);
   const seedAppliedRef = useRef(false);
@@ -3689,7 +3647,6 @@ export function NouveauDoc({
   const themeMetaCreatedRef = useRef(false);
   const keyboardChromeActiveRef = useRef(false);
   const closeChromeRestoredRef = useRef(false);
-  const nouveauDocRootRef = useRef<HTMLDivElement>(null);
 
   const beginCloseChromeRestore = useCallback(() => {
     if (closeChromeRestoredRef.current) return;
@@ -3707,22 +3664,6 @@ export function NouveauDoc({
   useEffect(() => {
     const snapshot = snapshotPageChrome();
     pageChromeRef.current = snapshot;
-
-    const html = document.documentElement;
-    const body = document.body;
-    html.style.overflow = "hidden";
-    body.style.overflow = "hidden";
-    html.style.overscrollBehavior = "none";
-    body.style.overscrollBehavior = "none";
-
-    const pinWindowScroll = () => {
-      resetWindowScrollTop();
-    };
-    pinWindowScroll();
-    window.addEventListener("scroll", pinWindowScroll, { passive: true });
-    const vv = window.visualViewport;
-    vv?.addEventListener("resize", pinWindowScroll);
-    vv?.addEventListener("scroll", pinWindowScroll);
 
     const onFocusIn = (event: globalThis.FocusEvent) => {
       if (closeChromeRestoredRef.current) return;
@@ -3767,9 +3708,6 @@ export function NouveauDoc({
 
     return () => {
       cancelAnimationFrame(dismissRaf);
-      window.removeEventListener("scroll", pinWindowScroll);
-      vv?.removeEventListener("resize", pinWindowScroll);
-      vv?.removeEventListener("scroll", pinWindowScroll);
       document.removeEventListener("focusin", onFocusIn);
       document.removeEventListener("focusout", onFocusOut);
       if (!closeChromeRestoredRef.current) {
@@ -3777,27 +3715,6 @@ export function NouveauDoc({
       }
     };
   }, [beginCloseChromeRestore]);
-
-  useEffect(() => {
-    const root = nouveauDocRootRef.current;
-    if (!root) return;
-
-    const syncKeyboardInset = () => {
-      updateNouveauDocKeyboardInset(root);
-      resetWindowScrollTop();
-    };
-
-    syncKeyboardInset();
-    const vv = window.visualViewport;
-    vv?.addEventListener("resize", syncKeyboardInset);
-    vv?.addEventListener("scroll", syncKeyboardInset);
-
-    return () => {
-      vv?.removeEventListener("resize", syncKeyboardInset);
-      vv?.removeEventListener("scroll", syncKeyboardInset);
-      root.style.removeProperty("--nouveau-doc-kb-inset");
-    };
-  }, []);
 
   const [clientName, setClientName] = useState<string | null>(null);
   const [clientSnapshot, setClientSnapshot] =
@@ -4425,9 +4342,10 @@ export function NouveauDoc({
   }, [sections, lines]);
 
   return (
+    <NouveauDocKeyboardHeightContext.Provider value={keyboardHeight}>
     <>
       <style>{STYLES}</style>
-      <div className="nouveau-doc" ref={nouveauDocRootRef}>
+      <div className="nouveau-doc">
         <header
           className={`nouveau-doc__nav${pushScreen ? " nouveau-doc__nav--push" : ""}${pushScreen?.kind === "clients" ? " nouveau-doc__nav--push-clients" : ""}`}
           aria-label={pushScreen ? pushNavTitle : title}
@@ -4522,7 +4440,11 @@ export function NouveauDoc({
               willChange: pushScreen ? "transform, opacity" : undefined,
             }}
           >
-            <div className="nouveau-doc__scroll">
+            <div
+              className={`nouveau-doc__scroll ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
+              style={mainScrollPad}
+              onFocusCapture={onNouveauDocFieldFocusCapture}
+            >
           <p className="nouveau-doc__section-label">Client</p>
           {selectedClientDisplay ? (
             <motion.div
@@ -5346,38 +5268,11 @@ export function NouveauDoc({
           headerBackground="#F2F2F7"
         >
           {photoCaptionId ? (
-            <div
-      className="nouveau-doc__scroll nouveau-doc__scroll--in-push"
-      onFocusCapture={handlePushScrollFocusCapture}
-    >
-              <div className="nouveau-doc__card">
-                <input
-                  type="text"
-                  className="nouveau-doc__field"
-                  value={photoCaptionDraft}
-                  onChange={(e) => setPhotoCaptionDraft(e.target.value)}
-                  placeholder="Description de la photo"
-                  autoComplete="off"
-                  autoFocus
-                />
-              </div>
-              <button
-                type="button"
-                className="nouveau-doc__nav-btn nouveau-doc__nav-btn--ok"
-                style={{
-                  display: "block",
-                  width: "100%",
-                  marginTop: 20,
-                  padding: "12px 16px",
-                  borderRadius: 10,
-                  background: "#fff",
-                  textAlign: "center",
-                }}
-                onClick={savePhotoCaption}
-              >
-                Enregistrer
-              </button>
-            </div>
+            <PhotoCaptionPushBody
+              value={photoCaptionDraft}
+              onChange={setPhotoCaptionDraft}
+              onSave={savePhotoCaption}
+            />
           ) : null}
         </ModalSheet>
       </NouveauDocBodyPortal>
@@ -5388,10 +5283,68 @@ export function NouveauDoc({
         onHidden={() => setSuccessHud(null)}
       />
     </>
+    </NouveauDocKeyboardHeightContext.Provider>
+  );
+}
+
+function PhotoCaptionPushBody({
+  value,
+  onChange,
+  onSave,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  onSave: () => void;
+}) {
+  const scrollPad = useNouveauDocScrollPadding();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      inputRef.current?.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  return (
+    <div
+      className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
+      style={scrollPad}
+      onFocusCapture={onNouveauDocFieldFocusCapture}
+    >
+      <div className="nouveau-doc__card">
+        <input
+          ref={inputRef}
+          type="text"
+          className="nouveau-doc__field"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Description de la photo"
+          autoComplete="off"
+        />
+      </div>
+      <button
+        type="button"
+        className="nouveau-doc__nav-btn nouveau-doc__nav-btn--ok"
+        style={{
+          display: "block",
+          width: "100%",
+          marginTop: 20,
+          padding: "12px 16px",
+          borderRadius: 10,
+          background: "#fff",
+          textAlign: "center",
+        }}
+        onClick={onSave}
+      >
+        Enregistrer
+      </button>
+    </div>
   );
 }
 
 function ChantierPicker({ onPick }: { onPick: (label: string) => void }) {
+  const scrollPad = useNouveauDocScrollPadding();
   const [query, setQuery] = useState("");
   const chantiers = useMemo(() => readChantiersForPicker(), []);
 
@@ -5406,7 +5359,10 @@ function ChantierPicker({ onPick }: { onPick: (label: string) => void }) {
   const noResults = query.trim().length > 0 && filtered.length === 0;
 
   return (
-    <div className="nouveau-doc-subsheet nouveau-doc-subsheet--plain nouveau-doc__chantier-picker">
+    <div
+      className="nouveau-doc-subsheet nouveau-doc-subsheet--plain nouveau-doc__chantier-picker"
+      onFocusCapture={onNouveauDocFieldFocusCapture}
+    >
       <label className="nouveau-doc__clients-search">
         <Search
           className="nouveau-doc__clients-search-icon"
@@ -5437,7 +5393,8 @@ function ChantierPicker({ onPick }: { onPick: (label: string) => void }) {
         ) : null}
       </label>
       <div
-        className="nouveau-doc__scroll nouveau-doc__chantier-scroll"
+        className={`nouveau-doc__scroll nouveau-doc__chantier-scroll ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
+        style={scrollPad}
         onScroll={() => blurActiveElement()}
       >
         {noResults ? (
