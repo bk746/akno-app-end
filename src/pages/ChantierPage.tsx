@@ -10,7 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { History, Navigation, Search, X } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion, useSpring } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { MOTION_FADE, MOTION_SPRING_STANDARD } from "../lib/motion";
 import { ChantierCard } from "../components/ChantierCard";
@@ -84,6 +84,67 @@ const LIST_SHEET_TITLE: Record<ListSheetSegment, string> = {
   Tous: "Tous les chantiers",
 };
 
+/** Aligné sur `AgendaPage.css` / `AgendaSegmented` (lecture seule). */
+const CHANTIER_MAP_SEG_SPRING = { stiffness: 400, damping: 32 } as const;
+
+const CHANTIER_MAP_SEG_CSS = `
+.agenda-seg {
+  position: absolute;
+  z-index: 1;
+  left: 20px;
+  right: 20px;
+  bottom: calc(35% + 10px);
+  box-sizing: border-box;
+  height: 36px;
+  padding: 3px;
+  border-radius: 18px;
+  border: 0.5px solid rgba(255, 255, 255, 0.1);
+  background: #1c1c1e;
+  touch-action: manipulation;
+}
+.agenda-seg__track {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+}
+.agenda-seg__capsule {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-radius: 15px;
+  background: #fff;
+  pointer-events: none;
+}
+.agenda-seg__btn {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  font-family: inherit;
+}
+.agenda-seg__btn--active {
+  color: #000;
+  font-weight: 600;
+}
+`;
+
 const LIST_SHEET_TOOLBAR_CSS = `
 .chantier-list-sheet__search {
   display: flex;
@@ -131,48 +192,6 @@ const LIST_SHEET_TOOLBAR_CSS = `
   color: rgba(60, 60, 67, 0.75);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-}
-.chantier-list-sheet__segmented {
-  position: relative;
-  display: flex;
-  gap: 0;
-  height: 32px;
-  margin: 0 16px 8px;
-  padding: 2px;
-  box-sizing: border-box;
-  border-radius: 9px;
-  background: rgba(118, 118, 128, 0.12);
-}
-.chantier-list-sheet__segmented-btn {
-  position: relative;
-  z-index: 1;
-  flex: 1;
-  margin: 0;
-  padding: 0 4px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: #000;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.2;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  font-family: inherit;
-}
-.chantier-list-sheet__segmented-thumb {
-  position: absolute;
-  z-index: 0;
-  left: 2px;
-  top: 2px;
-  bottom: 2px;
-  width: calc(25% - 1.5px);
-  border-radius: 7px;
-  background: #fff;
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.12),
-    0 0.5px 1px rgba(0, 0, 0, 0.08);
-  pointer-events: none;
 }
 `;
 
@@ -290,22 +309,74 @@ function filterChantiersSearch(list: Chantier[], query: string): Chantier[] {
   return list.filter((c) => chantierMatchesSearch(c, query));
 }
 
-function ChantierListSheetToolbar({
+function ChantierMapSegmented({
+  active,
+  onChange,
+}: {
+  active: number;
+  onChange: (index: number) => void;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const segmentRef = useRef(0);
+  const x = useSpring(0, CHANTIER_MAP_SEG_SPRING);
+  const count = LIST_SHEET_SEGMENTS.length;
+
+  const measure = useCallback(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    segmentRef.current = track.clientWidth / count;
+    x.set(active * segmentRef.current);
+  }, [active, count, x]);
+
+  useLayoutEffect(() => {
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measure]);
+
+  useLayoutEffect(() => {
+    x.set(active * segmentRef.current);
+  }, [active, x]);
+
+  const seg = segmentRef.current;
+
+  return (
+    <div className="agenda-seg" role="tablist" aria-label="Filtrer les chantiers">
+      <div ref={trackRef} className="agenda-seg__track">
+        <motion.div
+          className="agenda-seg__capsule"
+          style={{
+            width: seg || `${100 / count}%`,
+            x,
+          }}
+        />
+        {LIST_SHEET_SEGMENTS.map((id, index) => {
+          const isActive = index === active;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              className={`agenda-seg__btn${isActive ? " agenda-seg__btn--active" : ""}`}
+              onClick={() => onChange(index)}
+            >
+              {LIST_SHEET_SEGMENT_LABELS[id]}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function ChantierListSheetSearch({
   query,
   onQueryChange,
-  segment,
-  onSegmentChange,
-  reduceMotion,
 }: {
   query: string;
   onQueryChange: (q: string) => void;
-  segment: ListSheetSegment;
-  onSegmentChange: (s: ListSheetSegment) => void;
-  reduceMotion: boolean;
 }) {
-  const segmentIndex = LIST_SHEET_SEGMENTS.indexOf(segment);
-  const thumbTransition = reduceMotion ? MOTION_FADE : MOTION_SPRING_STANDARD;
-
   return (
     <>
       <style>{LIST_SHEET_TOOLBAR_CSS}</style>
@@ -337,35 +408,6 @@ function ChantierListSheetToolbar({
           </button>
         ) : null}
       </label>
-      <div
-        className="chantier-list-sheet__segmented"
-        role="tablist"
-        aria-label="Filtrer les chantiers"
-      >
-        <motion.div
-          className="chantier-list-sheet__segmented-thumb"
-          initial={false}
-          animate={{
-            x:
-              segmentIndex <= 0
-                ? 0
-                : `calc(${segmentIndex * 100}% + ${segmentIndex}px)`,
-          }}
-          transition={thumbTransition}
-        />
-        {LIST_SHEET_SEGMENTS.map((id) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={segment === id}
-            className="chantier-list-sheet__segmented-btn"
-            onClick={() => onSegmentChange(id)}
-          >
-            {LIST_SHEET_SEGMENT_LABELS[id]}
-          </button>
-        ))}
-      </div>
     </>
   );
 }
@@ -1050,6 +1092,43 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           <p>{attributionText}</p>
         </div>
       ) : null}
+      <motion.div
+        initial={false}
+        animate={
+          ficheChantier && !closing
+            ? { opacity: 0, y: 8 }
+            : { opacity: 1, y: 0 }
+        }
+        transition={CAROUSEL_FADE}
+        style={{
+          position: "fixed",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: "calc(96px + env(safe-area-inset-bottom, 0px))",
+          zIndex: 5,
+          pointerEvents: "none",
+        }}
+        aria-hidden={ficheChantier && !closing ? true : undefined}
+      >
+        <style>{CHANTIER_MAP_SEG_CSS}</style>
+        <div
+          style={{
+            position: "relative",
+            width: "100%",
+            height: "100%",
+            pointerEvents: ficheChantier && !closing ? "none" : "auto",
+          }}
+        >
+          <ChantierMapSegmented
+            active={Math.max(0, LIST_SHEET_SEGMENTS.indexOf(listSegment))}
+            onChange={(index) => {
+              const next = LIST_SHEET_SEGMENTS[index];
+              if (next) handleListSegmentChange(next);
+            }}
+          />
+        </div>
+      </motion.div>
       {!mapkitFailed ? (
         <motion.div
           initial={false}
@@ -1127,12 +1206,9 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           title={LIST_SHEET_TITLE[listSegment]}
           headerRef={headerRef}
         >
-          <ChantierListSheetToolbar
+          <ChantierListSheetSearch
             query={listSearch}
             onQueryChange={handleListSearchChange}
-            segment={listSegment}
-            onSegmentChange={handleListSegmentChange}
-            reduceMotion={reduceMotion}
           />
           <ChantierInsetList
             chantiers={listChantiers}
