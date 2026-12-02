@@ -356,6 +356,11 @@ const STYLES = `
   background: #f2f2f7;
 }
 
+.nouveau-doc__scroll--in-push .nouveau-doc__settings-group-title {
+  margin-right: 0;
+  margin-left: 0;
+}
+
 .nouveau-doc__nav-btn--back {
   min-width: 0;
   max-width: 46%;
@@ -897,11 +902,6 @@ const STYLES = `
   margin-bottom: 20px;
 }
 
-.nouveau-doc__settings-group .nouveau-doc__card {
-  margin-bottom: 0;
-  overflow: visible;
-}
-
 .nouveau-doc__settings-row {
   display: flex;
   align-items: center;
@@ -1126,19 +1126,38 @@ body[data-akno-facturation-nouveau-doc] > .modal-sheet-portal ~ .modal-sheet-por
   z-index: 28100 !important;
 }
 
+.nouveau-doc__settings-group .nouveau-doc__card {
+  margin-bottom: 0;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.nouveau-doc__settings-group .nouveau-doc__settings-field-inset {
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+  border: none;
+  box-shadow: none;
+}
+
 .nouveau-doc__segmented {
+  position: relative;
   display: flex;
   gap: 0;
-  margin: 0 16px 12px;
+  height: 32px;
+  margin: 0 0 12px;
   padding: 2px;
+  box-sizing: border-box;
   border-radius: 9px;
-  background: rgba(120, 120, 128, 0.16);
+  background: rgba(118, 118, 128, 0.12);
 }
 
 .nouveau-doc__segmented-btn {
+  position: relative;
+  z-index: 1;
   flex: 1;
   margin: 0;
-  padding: 7px 8px;
+  padding: 0 8px;
   border: none;
   border-radius: 7px;
   background: transparent;
@@ -1151,7 +1170,10 @@ body[data-akno-facturation-nouveau-doc] > .modal-sheet-portal ~ .modal-sheet-por
   -webkit-tap-highlight-color: transparent;
 }
 
-.nouveau-doc__segmented-btn--active {
+.nouveau-doc__segmented-thumb {
+  position: absolute;
+  z-index: 0;
+  border-radius: 7px;
   background: #fff;
   box-shadow:
     0 1px 2px rgba(0, 0, 0, 0.12),
@@ -1917,15 +1939,24 @@ function NewClientPushBody({
           role="tablist"
           aria-label="Type de client"
         >
+          <motion.div
+            className="nouveau-doc__segmented-thumb"
+            initial={false}
+            animate={{
+              left: value.kind === "particulier" ? 2 : "calc(50% + 1px)",
+            }}
+            transition={PUSH_TRANSITION}
+            style={{
+              top: 2,
+              bottom: 2,
+              width: "calc(50% - 3px)",
+            }}
+          />
           <button
             type="button"
             role="tab"
             aria-selected={value.kind === "particulier"}
-            className={`nouveau-doc__segmented-btn${
-              value.kind === "particulier"
-                ? " nouveau-doc__segmented-btn--active"
-                : ""
-            }`}
+            className="nouveau-doc__segmented-btn"
             onClick={() => onChange({ ...value, kind: "particulier" })}
           >
             Particulier
@@ -1934,11 +1965,7 @@ function NewClientPushBody({
             type="button"
             role="tab"
             aria-selected={value.kind === "professionnel"}
-            className={`nouveau-doc__segmented-btn${
-              value.kind === "professionnel"
-                ? " nouveau-doc__segmented-btn--active"
-                : ""
-            }`}
+            className="nouveau-doc__segmented-btn"
             onClick={() => onChange({ ...value, kind: "professionnel" })}
           >
             Professionnel
@@ -1950,7 +1977,7 @@ function NewClientPushBody({
               <input
                 ref={identityFocusRef}
                 type="text"
-                className="nouveau-doc__field"
+                className="nouveau-doc__settings-field-inset"
                 value={value.firstName}
                 onChange={(e) =>
                   onChange({ ...value, firstName: e.target.value })
@@ -1962,7 +1989,7 @@ function NewClientPushBody({
               <div className="nouveau-doc__sep" />
               <input
                 type="text"
-                className="nouveau-doc__field"
+                className="nouveau-doc__settings-field-inset"
                 value={value.lastName}
                 onChange={(e) =>
                   onChange({ ...value, lastName: e.target.value })
@@ -1976,7 +2003,7 @@ function NewClientPushBody({
             <input
               ref={companyFocusRef}
               type="text"
-              className="nouveau-doc__field"
+              className="nouveau-doc__settings-field-inset"
               value={value.companyName}
               onChange={(e) =>
                 onChange({ ...value, companyName: e.target.value })
@@ -1994,7 +2021,7 @@ function NewClientPushBody({
         <div className="nouveau-doc__card">
           <input
             type="tel"
-            className="nouveau-doc__field"
+            className="nouveau-doc__settings-field-inset"
             value={value.phone}
             onChange={(e) => onChange({ ...value, phone: e.target.value })}
             placeholder="Téléphone"
@@ -2004,7 +2031,7 @@ function NewClientPushBody({
           <div className="nouveau-doc__sep" />
           <input
             type="email"
-            className="nouveau-doc__field"
+            className="nouveau-doc__settings-field-inset"
             value={value.email}
             onChange={(e) => onChange({ ...value, email: e.target.value })}
             placeholder="E-mail"
@@ -2019,7 +2046,7 @@ function NewClientPushBody({
         <div className="nouveau-doc__card">
           <input
             type="text"
-            className="nouveau-doc__field"
+            className="nouveau-doc__settings-field-inset"
             value={value.address}
             onChange={(e) => onChange({ ...value, address: e.target.value })}
             placeholder="Adresse"
@@ -2029,7 +2056,7 @@ function NewClientPushBody({
           <div className="nouveau-doc__sep" />
           <input
             type="text"
-            className="nouveau-doc__field"
+            className="nouveau-doc__settings-field-inset"
             value={value.postalCode}
             onChange={(e) => onChange({ ...value, postalCode: e.target.value })}
             placeholder="Code postal"
@@ -2040,7 +2067,7 @@ function NewClientPushBody({
           <div className="nouveau-doc__sep" />
           <input
             type="text"
-            className="nouveau-doc__field"
+            className="nouveau-doc__settings-field-inset"
             value={value.city}
             onChange={(e) => onChange({ ...value, city: e.target.value })}
             placeholder="Ville"
