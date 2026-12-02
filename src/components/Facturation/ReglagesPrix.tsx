@@ -7,13 +7,13 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { createPortal } from "react-dom";
 import { ChevronRight, Plus, Search, Trash2 } from "lucide-react";
 import {
   CATEGORIE_LABEL,
   CATEGORIE_ORDER,
   UNIT_LABEL,
   applyPrixCatalog,
+  upsertArticleInCatalog,
   computeOuvrageTotals,
   formatMargePercent,
   formatPrixHt,
@@ -32,7 +32,7 @@ import {
   type OuvrageComposant,
   type PrixCatalog,
 } from "../../store/prix";
-import { PushPage } from "../PushPage/PushPage";
+import { ReglagesPushNav, useReglagesNav } from "./ReglagesInternalNav";
 import {
   CARD,
   ReglageChamp,
@@ -568,7 +568,7 @@ function ArticleFiche({
   const { editing, draft, setDraft, startEdit, cancelEdit, endEdit } =
     useReglagesEditDraft(initial);
   const article = draft;
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const nav = useReglagesNav();
   const articlesById = useMemo(
     () => new Map(allArticles.map((a) => [a.id, a])),
     [allArticles],
@@ -776,7 +776,28 @@ function ArticleFiche({
               {editing ? (
                 <button
                   type="button"
-                  onClick={() => setPickerOpen(true)}
+                  onClick={() =>
+                    nav.push(
+                      `composant-picker-${article.id}`,
+                      <ComposantPicker
+                        articles={allArticles}
+                        excludeId={article.id}
+                        onPick={(articleId) => {
+                          const composants = [
+                            ...(article.composants ?? []),
+                            {
+                              id: newComposantId(),
+                              articleId,
+                              quantite: 1,
+                            },
+                          ];
+                          applyComposants(composants);
+                          nav.pop();
+                        }}
+                        onClose={() => nav.pop()}
+                      />,
+                    )
+                  }
                   style={{
                     position: "relative",
                     width: "100%",
@@ -807,34 +828,6 @@ function ArticleFiche({
         ) : null}
       </div>
 
-      {pickerOpen
-        ? createPortal(
-            <PushPage
-              open
-              onClose={() => setPickerOpen(false)}
-              title=""
-              transparentHeader
-            >
-              <ComposantPicker
-                articles={allArticles}
-                excludeId={article.id}
-                onPick={(articleId) => {
-                  const composants = [
-                    ...(article.composants ?? []),
-                    {
-                      id: newComposantId(),
-                      articleId,
-                      quantite: 1,
-                    },
-                  ];
-                  applyComposants(composants);
-                }}
-                onClose={() => setPickerOpen(false)}
-              />
-            </PushPage>,
-            document.body,
-          )
-        : null}
     </div>
   );
 }
@@ -915,18 +908,11 @@ function CompagnonFiche({
 }
 
 export function ReglagesPrix() {
+  const nav = useReglagesNav();
   const [catalog, setCatalog] = useState(() => readPrixCatalog());
   const [query, setQuery] = useState("");
-  const [articleOpen, setArticleOpen] = useState<{
-    article: ArticlePrix;
-    isNew: boolean;
-  } | null>(null);
-  const [compagnonOpen, setCompagnonOpen] = useState<{
-    compagnon: Compagnon;
-    isNew: boolean;
-  } | null>(null);
 
-  const { scrollRef, scrollProgress } = useReglagesScroll();
+  const { scrollRef } = useReglagesScroll();
   const { editing, draft, setDraft, startEdit, cancelEdit, endEdit } =
     useReglagesEditDraft(catalog);
 
@@ -965,22 +951,6 @@ export function ReglagesPrix() {
     })).filter((g) => g.items.length > 0);
   }, [filteredArticles]);
 
-  const openNewArticle = () => {
-    setArticleOpen({
-      isNew: true,
-      article: {
-        id: newArticleId(),
-        nom: "",
-        categorie: "materiaux",
-        unite: "u",
-        prixAchatHt: 0,
-        coefficient: 1.3,
-        prixVenteHt: 0,
-        tva: 20,
-      },
-    });
-  };
-
   const persistDraft = (nextDraft: PrixCatalog) => {
     setDraft(nextDraft);
     const saved = applyPrixCatalog(nextDraft);
@@ -995,45 +965,86 @@ export function ReglagesPrix() {
         )
       : [...draft.taux.compagnons, compagnon];
     persistDraft({ ...draft, taux: { ...draft.taux, compagnons } });
-    setCompagnonOpen(null);
+  };
+
+  const saveArticle = (article: ArticlePrix) => {
+    persistDraft(upsertArticleInCatalog(draft, article));
+  };
+
+  const openArticleFiche = (article: ArticlePrix, isNew: boolean) => {
+    nav.push(
+      `article-${article.id}`,
+      <ArticleFiche
+        key={article.id}
+        initial={article}
+        isNew={isNew}
+        allArticles={draft.articles}
+        onSave={(a) => {
+          saveArticle(a);
+          nav.pop();
+        }}
+        onClose={() => nav.pop()}
+      />,
+    );
+  };
+
+  const openNewArticle = () => {
+    openArticleFiche(
+      {
+        id: newArticleId(),
+        nom: "",
+        categorie: "materiaux",
+        unite: "u",
+        prixAchatHt: 0,
+        coefficient: 1.3,
+        prixVenteHt: 0,
+        tva: 20,
+      },
+      true,
+    );
   };
 
   const openNewCompagnon = () => {
-    setCompagnonOpen({
-      isNew: true,
-      compagnon: {
+    openCompagnonFiche(
+      {
         id: newCompagnonId(),
         nom: "",
         tauxVente: draft.taux.tauxHoraireVente,
         coutRevient: draft.taux.coutHoraireRevient,
       },
-    });
+      true,
+    );
   };
 
-  const saveArticle = (article: ArticlePrix) => {
-    const exists = draft.articles.some((a) => a.id === article.id);
-    const articles = exists
-      ? draft.articles.map((a) => (a.id === article.id ? article : a))
-      : [...draft.articles, article];
-    persistDraft({ ...draft, articles });
-    setArticleOpen(null);
+  const openCompagnonFiche = (compagnon: Compagnon, isNew: boolean) => {
+    nav.push(
+      `compagnon-${compagnon.id}`,
+      <CompagnonFiche
+        key={compagnon.id}
+        initial={compagnon}
+        isNew={isNew}
+        onSave={(c) => {
+          saveCompagnon(c);
+          nav.pop();
+        }}
+        onClose={() => nav.pop()}
+      />,
+    );
   };
 
   return (
     <div style={SHELL}>
       <ReglagesSwitchStyles />
-      <ReglagesSubNav
+      <ReglagesPushNav
         title="Prix"
-        scrollProgress={scrollProgress}
-        editing={editing}
-        onEdit={startEdit}
-        onCancel={cancelEdit}
-        onSave={save}
+        onBack={() => {
+          cancelEdit();
+          nav.pop();
+        }}
+        onOk={editing ? save : startEdit}
+        okLabel={editing ? "OK" : "Modifier"}
       />
-      <div ref={scrollRef} style={SCROLL}>
-        <ReglagesLargeTitle opacity={Math.max(0, 1 - scrollProgress)}>
-          Prix et taux horaires
-        </ReglagesLargeTitle>
+      <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
 
         <p style={SECTION_TITLE}>Taux horaires</p>
         <section style={CARD}>
@@ -1077,7 +1088,7 @@ export function ReglagesPrix() {
               key={c.id}
               type="button"
               onClick={() =>
-                setCompagnonOpen({ compagnon: c, isNew: false })
+                openCompagnonFiche(c, false)
               }
               style={{ ...ROW_BTN, minHeight: 44 }}
             >
@@ -1173,7 +1184,7 @@ export function ReglagesPrix() {
                   key={article.id}
                   type="button"
                   onClick={() =>
-                    setArticleOpen({ article, isNew: false })
+                    openArticleFiche(article, false)
                   }
                   style={{ ...ROW_BTN, alignItems: "center", minHeight: 58 }}
                 >
@@ -1241,46 +1252,6 @@ export function ReglagesPrix() {
         </button>
       </div>
 
-      {articleOpen
-        ? createPortal(
-            <PushPage
-              open
-              onClose={() => setArticleOpen(null)}
-              title=""
-              transparentHeader
-            >
-              <ArticleFiche
-                key={articleOpen.article.id}
-                initial={articleOpen.article}
-                isNew={articleOpen.isNew}
-                allArticles={draft.articles}
-                onSave={saveArticle}
-                onClose={() => setArticleOpen(null)}
-              />
-            </PushPage>,
-            document.body,
-          )
-        : null}
-
-      {compagnonOpen
-        ? createPortal(
-            <PushPage
-              open
-              onClose={() => setCompagnonOpen(null)}
-              title=""
-              transparentHeader
-            >
-              <CompagnonFiche
-                key={compagnonOpen.compagnon.id}
-                initial={compagnonOpen.compagnon}
-                isNew={compagnonOpen.isNew}
-                onSave={saveCompagnon}
-                onClose={() => setCompagnonOpen(null)}
-              />
-            </PushPage>,
-            document.body,
-          )
-        : null}
     </div>
   );
 }

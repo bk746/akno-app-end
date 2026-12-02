@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { ChevronRight } from "lucide-react";
+import { ReglagesPushNav } from "./ReglagesInternalNav";
 
 export const BG = "#f2f2f7";
 export const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
@@ -51,7 +52,7 @@ export const SCROLL: CSSProperties = {
 export const SECTION_TITLE: CSSProperties = {
   margin: "0 0 6px 16px",
   padding: 0,
-  color: "#6d6d72",
+  color: "#8e8e93",
   fontSize: 13,
   fontWeight: 400,
   lineHeight: 1.2,
@@ -545,7 +546,7 @@ export function SettingsNavRow({
         width: "100%",
         minHeight: 44,
         margin: 0,
-        padding: "10px 12px 10px 16px",
+        padding: "7px 16px",
         border: "none",
         background: "transparent",
         textAlign: "left",
@@ -557,8 +558,8 @@ export function SettingsNavRow({
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          width: 30,
-          height: 30,
+          width: 29,
+          height: 29,
           borderRadius: 7,
           background: iconBg,
           color: "#fff",
@@ -567,15 +568,23 @@ export function SettingsNavRow({
       >
         {icon}
       </span>
-      <span style={{ flex: 1, minWidth: 0, fontSize: 17, color: "#000" }}>{label}</span>
+      <span
+        style={{
+          flex: 1,
+          minWidth: 0,
+          fontSize: 17,
+          lineHeight: 1.25,
+          color: "#000",
+        }}
+      >
+        {label}
+      </span>
       <span
         style={{
           flexShrink: 0,
-          maxWidth: "40%",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
           whiteSpace: "nowrap",
           fontSize: 17,
+          lineHeight: 1.25,
           color: "rgba(60,60,67,0.6)",
         }}
       >
@@ -584,6 +593,69 @@ export function SettingsNavRow({
       <ChevronRight size={18} strokeWidth={2} color="rgba(60,60,67,0.3)" aria-hidden />
       {!last ? <span aria-hidden style={SEP} /> : null}
     </button>
+  );
+}
+
+export function ReglagesTextEditorScreen({
+  title,
+  footnote,
+  value,
+  onChange,
+  onOk,
+  onBack,
+}: {
+  title: string;
+  footnote: string;
+  value: string;
+  onChange: (v: string) => void;
+  onOk: () => void;
+  onBack: () => void;
+}) {
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const t = window.setTimeout(() => inputRef.current?.focus(), 120);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  return (
+    <div style={{ ...SHELL, height: "100%" }}>
+      <ReglagesPushNav title={title} onBack={onBack} onOk={onOk} />
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: "auto",
+          padding: "8px 0 24px",
+          boxSizing: "border-box",
+        }}
+      >
+        <section style={{ ...CARD, marginTop: 8 }}>
+          <textarea
+            ref={inputRef}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            rows={12}
+            style={{
+              display: "block",
+              width: "100%",
+              minHeight: 220,
+              margin: 0,
+              padding: "12px 16px",
+              border: "none",
+              resize: "vertical",
+              fontSize: 17,
+              lineHeight: 1.35,
+              fontFamily: "inherit",
+              boxSizing: "border-box",
+              background: "#fff",
+              color: "#000",
+              outline: "none",
+            }}
+          />
+        </section>
+        <p style={{ ...FOOTNOTE, marginTop: 8 }}>{footnote}</p>
+      </div>
+    </div>
   );
 }
 

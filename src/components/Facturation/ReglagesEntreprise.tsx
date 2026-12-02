@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   applyFacturationSettings,
   maskIban,
@@ -9,14 +8,11 @@ import {
   validateSiret,
   validateTvaIntra,
 } from "../../store/facturationSettings";
-import { PushPage } from "../PushPage/PushPage";
 import {
   CARD,
-  ReglagesLargeTitle,
-  ReglagesLongTextPage,
   ReglageChamp,
-  ReglagesSubNav,
   ReglagesSwitchStyles,
+  ReglagesTextEditorScreen,
   SCROLL,
   SECTION_TITLE,
   SHELL,
@@ -24,6 +20,31 @@ import {
   useReglagesEditDraft,
   useReglagesScroll,
 } from "./ReglageChamp";
+import { ReglagesPushNav, useReglagesNav } from "./ReglagesInternalNav";
+
+function EntrepriseAdresseEditor({
+  initial,
+  onCommit,
+}: {
+  initial: string;
+  onCommit: (v: string) => void;
+}) {
+  const nav = useReglagesNav();
+  const [value, setValue] = useState(initial);
+  return (
+    <ReglagesTextEditorScreen
+      title="Adresse"
+      footnote="Adresse affichée sur vos devis et factures."
+      value={value}
+      onChange={setValue}
+      onBack={() => nav.pop()}
+      onOk={() => {
+        onCommit(value);
+        nav.pop();
+      }}
+    />
+  );
+}
 
 export type ReglagesEntrepriseProps = {
   settings: FacturationSettings;
@@ -34,9 +55,9 @@ export function ReglagesEntreprise({
   settings,
   onSettingsChange,
 }: ReglagesEntrepriseProps) {
-  const { scrollRef, scrollProgress } = useReglagesScroll();
+  const nav = useReglagesNav();
+  const { scrollRef } = useReglagesScroll();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [longTextField, setLongTextField] = useState<"adresse" | null>(null);
 
   const { editing, draft, setDraft, errors, setErrors, startEdit, cancelEdit, endEdit } =
     useReglagesEditDraft(settings.entreprise);
@@ -62,6 +83,7 @@ export function ReglagesEntreprise({
     });
     onSettingsChange(next);
     endEdit();
+    nav.pop();
   };
 
   const onLogoPick = (file: File | undefined) => {
@@ -78,13 +100,14 @@ export function ReglagesEntreprise({
   return (
     <div style={SHELL}>
       <ReglagesSwitchStyles />
-      <ReglagesSubNav
+      <ReglagesPushNav
         title="Entreprise"
-        scrollProgress={scrollProgress}
-        editing={editing}
-        onEdit={startEdit}
-        onCancel={cancelEdit}
-        onSave={save}
+        onBack={() => {
+          cancelEdit();
+          nav.pop();
+        }}
+        onOk={editing ? save : startEdit}
+        okLabel={editing ? "OK" : "Modifier"}
       />
       <input
         ref={fileRef}
@@ -93,11 +116,7 @@ export function ReglagesEntreprise({
         style={{ display: "none" }}
         onChange={(e) => onLogoPick(e.target.files?.[0])}
       />
-      <div ref={scrollRef} style={SCROLL}>
-        <ReglagesLargeTitle opacity={Math.max(0, 1 - scrollProgress)}>
-          Entreprise
-        </ReglagesLargeTitle>
-
+      <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
         <section style={{ ...CARD, marginBottom: 12 }}>
           <button
             type="button"
@@ -202,7 +221,17 @@ export function ReglagesEntreprise({
             editing={editing}
             multiline
             onOpenLongText={
-              editing ? () => setLongTextField("adresse") : undefined
+              editing
+                ? () => {
+                    nav.push(
+                      `entreprise-adresse-${Date.now()}`,
+                      <EntrepriseAdresseEditor
+                        initial={draft.adresse}
+                        onCommit={(adresse) => patch({ adresse })}
+                      />,
+                    );
+                  }
+                : undefined
             }
             onChange={(v) => patch({ adresse: v })}
           />
@@ -250,20 +279,6 @@ export function ReglagesEntreprise({
         </section>
       </div>
 
-      {longTextField === "adresse"
-        ? createPortal(
-            <PushPage open onClose={() => setLongTextField(null)} title="" transparentHeader>
-              <ReglagesLongTextPage
-                title="Adresse"
-                value={draft.adresse}
-                editing={editing}
-                onChange={(v) => patch({ adresse: v })}
-                onClose={() => setLongTextField(null)}
-              />
-            </PushPage>,
-            document.body,
-          )
-        : null}
     </div>
   );
 }

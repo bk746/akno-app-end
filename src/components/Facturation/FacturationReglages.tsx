@@ -1,213 +1,73 @@
-import { useMemo, useState, type CSSProperties } from "react";
-import { createPortal } from "react-dom";
+import { useMemo, type ReactElement } from "react";
 import {
-  applyFacturationSettings,
   assuranceShortName,
   entrepriseInitials,
   type FacturationSettings,
 } from "../../store/facturationSettings";
-import { PushPage } from "../PushPage/PushPage";
-import { ReglagesDevis } from "./ReglagesDevis";
 import { ReglagesEntreprise } from "./ReglagesEntreprise";
-import { ReglagesFactures } from "./ReglagesFactures";
 import { ReglagesRelances } from "./ReglagesRelances";
 import {
   CARD,
-  ReglageChamp,
+  FOOTNOTE,
   ReglagesLargeTitle,
   ReglagesSubNav,
   ReglagesSwitchStyles,
   SCROLL,
-  SettingsNavRow,
+  SECTION_TITLE,
   SHELL,
-  ValidationErrors,
-  useReglagesEditDraft,
+  SettingsNavRow,
   useReglagesScroll,
 } from "./ReglageChamp";
-import { Bell, CircleDollarSign, FileText, Receipt, Shield, ChevronRight } from "lucide-react";
-import { prixHomeSummary, readPrixCatalog } from "../../store/prix";
 import {
-  readMentionsDefaults,
-  writeMentionsDefaults,
-  type DocumentMentionsDefaults,
-} from "../../store/devis";
+  ReglagesInternalNavHost,
+  useReglagesNav,
+} from "./ReglagesInternalNav";
+import {
+  Bell,
+  BookMarked,
+  Calculator,
+  ChevronRight,
+  Clock,
+  FileDigit,
+  FileText,
+  Shield,
+  TriangleAlert,
+} from "lucide-react";
+import { formatPrixHt, readPrixCatalog } from "../../store/prix";
 import { ReglagesPrix } from "./ReglagesPrix";
-
-const MENTION_SECTION_LABEL: CSSProperties = {
-  margin: "24px 0 8px 28px",
-  fontSize: 13,
-  fontWeight: 400,
-  textTransform: "uppercase",
-  letterSpacing: "0.02em",
-  color: "#6c6c70",
-};
-
-const MENTION_FIELD_LABEL: CSSProperties = {
-  display: "block",
-  padding: "10px 16px 4px",
-  fontSize: 13,
-  color: "#6c6c70",
-};
-
-const MENTION_TEXTAREA: CSSProperties = {
-  display: "block",
-  width: "100%",
-  boxSizing: "border-box",
-  margin: 0,
-  padding: "4px 16px 12px",
-  border: "none",
-  background: "transparent",
-  fontFamily: "inherit",
-  fontSize: 17,
-  lineHeight: 1.35,
-  color: "#000",
-  resize: "vertical",
-  minHeight: 72,
-};
-
-const MENTION_SEP: CSSProperties = {
-  height: 0.5,
-  marginLeft: 16,
-  background: "rgba(60, 60, 67, 0.18)",
-};
-
-function MentionsParDefautSection() {
-  const [mentions, setMentions] = useState(() => readMentionsDefaults());
-
-  const update = (key: keyof DocumentMentionsDefaults, value: string) => {
-    const next = { ...mentions, [key]: value };
-    setMentions(next);
-    writeMentionsDefaults(next);
-  };
-
-  const fields: {
-    key: keyof DocumentMentionsDefaults;
-    label: string;
-    rows: number;
-  }[] = [
-    { key: "paymentConditions", label: "Conditions de paiement", rows: 2 },
-    { key: "latePenalties", label: "Pénalités de retard", rows: 3 },
-    { key: "devisMentions", label: "Mentions du devis", rows: 2 },
-    { key: "clientNote", label: "Note au client", rows: 2 },
-  ];
-
-  return (
-    <>
-      <p style={MENTION_SECTION_LABEL}>Mentions par défaut</p>
-      <section style={{ ...CARD, marginBottom: 20 }} aria-label="Mentions par défaut">
-        {fields.map((field, index) => (
-          <div key={field.key}>
-            {index > 0 ? <div style={MENTION_SEP} aria-hidden /> : null}
-            <label style={MENTION_FIELD_LABEL} htmlFor={`mention-${field.key}`}>
-              {field.label}
-            </label>
-            <textarea
-              id={`mention-${field.key}`}
-              rows={field.rows}
-              value={mentions[field.key]}
-              onChange={(e) => update(field.key, e.target.value)}
-              style={MENTION_TEXTAREA}
-            />
-          </div>
-        ))}
-      </section>
-    </>
-  );
-}
-
-type SubPage =
-  | "entreprise"
-  | "prix"
-  | "devis"
-  | "factures"
-  | "relances"
-  | "assurance";
+import { ReglagesNumerotation } from "./ReglagesNumerotation";
+import {
+  ReglagesConditionsPaiement,
+  ReglagesMentionsHub,
+  ReglagesPenalitesRetard,
+  countMentionsSummary,
+} from "./ReglagesDocumentsExtra";
+import { ReglagesAssuranceScreen } from "./ReglagesAssuranceScreen";
 
 export type FacturationReglagesProps = {
   settings: FacturationSettings;
   onSettingsChange: (next: FacturationSettings) => void;
 };
 
-function ReglagesAssurance({
+function ReglagesHome({
   settings,
   onSettingsChange,
 }: FacturationReglagesProps) {
+  const nav = useReglagesNav();
   const { scrollRef, scrollProgress } = useReglagesScroll();
-  const { editing, draft, setDraft, errors, setErrors, startEdit, cancelEdit, endEdit } =
-    useReglagesEditDraft(settings.assurance);
 
-  const save = () => {
-    if (!draft.assureur.trim()) {
-      setErrors(["Indiquez le nom de l'assureur."]);
-      return;
-    }
-    setErrors([]);
-    const next = applyFacturationSettings({
-      ...settings,
-      assurance: { ...draft },
-    });
-    onSettingsChange(next);
-    endEdit();
-  };
-
-  return (
-    <div style={SHELL}>
-      <ReglagesSwitchStyles />
-      <ReglagesSubNav
-        title="Assurance"
-        scrollProgress={scrollProgress}
-        editing={editing}
-        onEdit={startEdit}
-        onCancel={cancelEdit}
-        onSave={save}
-      />
-      <div ref={scrollRef} style={SCROLL}>
-        <ReglagesLargeTitle opacity={Math.max(0, 1 - scrollProgress)}>
-          Assurance décennale
-        </ReglagesLargeTitle>
-        <ValidationErrors messages={errors} />
-        <section style={CARD}>
-          <ReglageChamp
-            label="Assureur"
-            value={draft.assureur}
-            editing={editing}
-            onChange={(v) => setDraft({ ...draft, assureur: v })}
-          />
-          <ReglageChamp
-            label="N° de contrat"
-            value={draft.numeroContrat}
-            editing={editing}
-            onChange={(v) => setDraft({ ...draft, numeroContrat: v })}
-          />
-          <ReglageChamp
-            label="Zone couverte"
-            value={draft.zoneCouverte}
-            editing={editing}
-            multiline
-            onChange={(v) => setDraft({ ...draft, zoneCouverte: v })}
-            last
-          />
-        </section>
-      </div>
-    </div>
-  );
-}
-
-export function FacturationReglages({
-  settings,
-  onSettingsChange,
-}: FacturationReglagesProps) {
-  const { scrollRef, scrollProgress } = useReglagesScroll();
-  const [subPage, setSubPage] = useState<SubPage | null>(null);
-
-  const { entreprise, devis, factures, relances, assurance } = settings;
+  const { entreprise, factures, relances, assurance, devis } = settings;
+  const catalog = useMemo(() => readPrixCatalog(), [nav.depth, settings]);
+  const tauxLabel = `${formatPrixHt(catalog.taux.tauxHoraireVente)}/h`;
+  const biblioLabel = `${catalog.articles.length} articles`;
+  const numeroLabel = `${devis.prefix}${devis.nextNumber} · ${factures.prefix}${factures.nextNumber}`;
+  const condLabel = `${factures.paymentDelayDays} jours`;
+  const mentionsLabel = String(countMentionsSummary(settings));
   const relanceSummary = relances.automaticEnabled ? "Activées" : "Désactivées";
-  const prixSummary = useMemo(
-    () => prixHomeSummary(readPrixCatalog()),
-    [subPage],
-  );
 
   const initials = entrepriseInitials(entreprise.raisonSociale);
+
+  const open = (key: string, screen: ReactElement) => nav.push(key, screen);
 
   return (
     <div style={SHELL}>
@@ -228,26 +88,35 @@ export function FacturationReglages({
 
         <button
           type="button"
-          onClick={() => setSubPage("entreprise")}
+          onClick={() =>
+            open(
+              "entreprise",
+              <ReglagesEntreprise
+                settings={settings}
+                onSettingsChange={onSettingsChange}
+              />,
+            )
+          }
           style={{
             display: "flex",
             alignItems: "center",
             gap: 12,
             width: "calc(100% - 32px)",
-            margin: "0 16px 20px",
-            padding: "14px 16px",
+            margin: "0 16px 28px",
+            padding: "12px 16px",
             border: "none",
-            borderRadius: 12,
+            borderRadius: 10,
             background: "#fff",
             textAlign: "left",
             cursor: "pointer",
             boxSizing: "border-box",
+            minHeight: 76,
           }}
         >
           <span
             style={{
-              width: 48,
-              height: 48,
+              width: 60,
+              height: 60,
               borderRadius: "50%",
               overflow: "hidden",
               background: "#007aff",
@@ -256,7 +125,7 @@ export function FacturationReglages({
               alignItems: "center",
               justifyContent: "center",
               fontWeight: 600,
-              fontSize: 18,
+              fontSize: 22,
               flexShrink: 0,
             }}
           >
@@ -274,12 +143,10 @@ export function FacturationReglages({
             <span
               style={{
                 display: "block",
-                fontSize: 17,
+                fontSize: 20,
                 fontWeight: 600,
                 color: "#000",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
+                lineHeight: 1.2,
               }}
             >
               {entreprise.raisonSociale}
@@ -287,9 +154,10 @@ export function FacturationReglages({
             <span
               style={{
                 display: "block",
-                marginTop: 2,
+                marginTop: 4,
                 fontSize: 15,
-                color: "rgba(60,60,67,0.6)",
+                color: "#8e8e93",
+                lineHeight: 1.2,
               }}
             >
               SIRET {entreprise.siret}
@@ -298,93 +166,132 @@ export function FacturationReglages({
           <ChevronRight size={20} color="rgba(60,60,67,0.3)" aria-hidden />
         </button>
 
-        <section style={{ ...CARD, marginBottom: 20 }} aria-label="Prix et taux horaires">
+        <p style={SECTION_TITLE}>Tarifs</p>
+        <section style={CARD} aria-label="Tarifs">
           <SettingsNavRow
-            label="Prix et taux horaires"
-            summary={prixSummary}
-            icon={<CircleDollarSign size={18} strokeWidth={2.2} />}
+            label="Taux horaire"
+            summary={tauxLabel}
+            icon={<Clock size={17} strokeWidth={2.2} />}
             iconBg="#5856d6"
-            onPress={() => setSubPage("prix")}
+            onPress={() => open("prix", <ReglagesPrix />)}
+          />
+          <SettingsNavRow
+            label="Bibliothèque"
+            summary={biblioLabel}
+            icon={<BookMarked size={17} strokeWidth={2.2} />}
+            iconBg="#5856d6"
+            onPress={() => open("prix", <ReglagesPrix />)}
             last
           />
         </section>
+        <p style={FOOTNOTE}>Utilisés pour préremplir vos devis.</p>
 
-        <section style={CARD} aria-label="Réglages documents">
+        <p style={{ ...SECTION_TITLE, marginTop: 24 }}>Documents</p>
+        <section style={CARD} aria-label="Documents">
           <SettingsNavRow
-            label="Devis"
-            summary={`${devis.nextNumber} · ${devis.validityDays} j`}
-            icon={<FileText size={18} strokeWidth={2.2} />}
+            label="Numérotation"
+            summary={numeroLabel}
+            icon={<FileDigit size={17} strokeWidth={2.2} />}
             iconBg="#007aff"
-            onPress={() => setSubPage("devis")}
+            onPress={() =>
+              open(
+                "numerotation",
+                <ReglagesNumerotation
+                  settings={settings}
+                  onSettingsChange={onSettingsChange}
+                />,
+              )
+            }
           />
           <SettingsNavRow
-            label="Factures"
-            summary={`${factures.nextNumber} · ${factures.paymentDelayDays} j`}
-            icon={<Receipt size={18} strokeWidth={2.2} />}
+            label="Conditions de paiement"
+            summary={condLabel}
+            icon={<Calculator size={17} strokeWidth={2.2} />}
             iconBg="#34c759"
-            onPress={() => setSubPage("factures")}
+            onPress={() =>
+              open(
+                "conditions",
+                <ReglagesConditionsPaiement
+                  settings={settings}
+                  onSettingsChange={onSettingsChange}
+                />,
+              )
+            }
           />
+          <SettingsNavRow
+            label="Pénalités de retard"
+            summary="Légales"
+            icon={<TriangleAlert size={17} strokeWidth={2.2} />}
+            iconBg="#ff3b30"
+            onPress={() =>
+              open("penalites", <ReglagesPenalitesRetard />)
+            }
+          />
+          <SettingsNavRow
+            label="Mentions"
+            summary={mentionsLabel}
+            icon={<FileText size={17} strokeWidth={2.2} />}
+            iconBg="#007aff"
+            onPress={() =>
+              open(
+                "mentions",
+                <ReglagesMentionsHub
+                  settings={settings}
+                  onSettingsChange={onSettingsChange}
+                />,
+              )
+            }
+            last
+          />
+        </section>
+        <p style={FOOTNOTE}>
+          Ajoutés automatiquement sur vos devis et factures.
+        </p>
+
+        <p style={{ ...SECTION_TITLE, marginTop: 24 }}>Suivi</p>
+        <section style={CARD} aria-label="Suivi">
           <SettingsNavRow
             label="Relances"
             summary={relanceSummary}
-            icon={<Bell size={18} strokeWidth={2.2} />}
+            icon={<Bell size={17} strokeWidth={2.2} />}
             iconBg="#ff9500"
-            onPress={() => setSubPage("relances")}
+            onPress={() =>
+              open(
+                "relances",
+                <ReglagesRelances
+                  settings={settings}
+                  onSettingsChange={onSettingsChange}
+                />,
+              )
+            }
           />
           <SettingsNavRow
             label="Assurance décennale"
             summary={assuranceShortName(assurance.assureur)}
-            icon={<Shield size={18} strokeWidth={2.2} />}
+            icon={<Shield size={17} strokeWidth={2.2} />}
             iconBg="#8e8e93"
-            onPress={() => setSubPage("assurance")}
+            onPress={() =>
+              open(
+                "assurance",
+                <ReglagesAssuranceScreen
+                  settings={settings}
+                  onSettingsChange={onSettingsChange}
+                />,
+              )
+            }
             last
           />
         </section>
-
-        <MentionsParDefautSection />
       </div>
-
-      {subPage
-        ? createPortal(
-            <PushPage
-              open
-              onClose={() => setSubPage(null)}
-              title=""
-              transparentHeader
-            >
-              {subPage === "entreprise" ? (
-                <ReglagesEntreprise
-                  settings={settings}
-                  onSettingsChange={onSettingsChange}
-                />
-              ) : subPage === "prix" ? (
-                <ReglagesPrix />
-              ) : subPage === "devis" ? (
-                <ReglagesDevis
-                  settings={settings}
-                  onSettingsChange={onSettingsChange}
-                />
-              ) : subPage === "factures" ? (
-                <ReglagesFactures
-                  settings={settings}
-                  onSettingsChange={onSettingsChange}
-                />
-              ) : subPage === "relances" ? (
-                <ReglagesRelances
-                  settings={settings}
-                  onSettingsChange={onSettingsChange}
-                />
-              ) : (
-                <ReglagesAssurance
-                  settings={settings}
-                  onSettingsChange={onSettingsChange}
-                />
-              )}
-            </PushPage>,
-            document.body,
-          )
-        : null}
     </div>
+  );
+}
+
+export function FacturationReglages(props: FacturationReglagesProps) {
+  return (
+    <ReglagesInternalNavHost>
+      <ReglagesHome {...props} />
+    </ReglagesInternalNavHost>
   );
 }
 

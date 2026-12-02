@@ -15,8 +15,6 @@ import {
 import {
   CARD,
   FOOTNOTE,
-  ReglagesLargeTitle,
-  ReglagesSubNav,
   ReglagesSwitchStyles,
   RowShell,
   SCROLL,
@@ -27,6 +25,7 @@ import {
   useReglagesEditDraft,
   useReglagesScroll,
 } from "./ReglageChamp";
+import { ReglagesPushNav, useReglagesNav } from "./ReglagesInternalNav";
 
 function DelayPills({
   days,
@@ -196,7 +195,8 @@ export function ReglagesRelances({
   settings,
   onSettingsChange,
 }: ReglagesRelancesProps) {
-  const { scrollRef, scrollProgress } = useReglagesScroll();
+  const nav = useReglagesNav();
+  const { scrollRef } = useReglagesScroll();
   const [previewTone, setPreviewTone] = useState<MessageTone | null>(null);
   const { editing, draft, setDraft, startEdit, cancelEdit, endEdit } =
     useReglagesEditDraft(settings.relances);
@@ -216,6 +216,7 @@ export function ReglagesRelances({
     });
     onSettingsChange(next);
     endEdit();
+    nav.pop();
   };
 
   const sectionWrap = (children: ReactNode) => (
@@ -232,18 +233,16 @@ export function ReglagesRelances({
   return (
     <div style={SHELL}>
       <ReglagesSwitchStyles />
-      <ReglagesSubNav
+      <ReglagesPushNav
         title="Relances"
-        scrollProgress={scrollProgress}
-        editing={editing}
-        onEdit={startEdit}
-        onCancel={cancelEdit}
-        onSave={save}
+        onBack={() => {
+          cancelEdit();
+          nav.pop();
+        }}
+        onOk={editing ? save : startEdit}
+        okLabel={editing ? "OK" : "Modifier"}
       />
-      <div ref={scrollRef} style={SCROLL}>
-        <ReglagesLargeTitle opacity={Math.max(0, 1 - scrollProgress)}>
-          Relances
-        </ReglagesLargeTitle>
+      <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
         <section style={CARD}>
           <SwitchRow
             label="Relances automatiques"

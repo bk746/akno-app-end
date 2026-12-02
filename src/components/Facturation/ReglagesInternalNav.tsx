@@ -1,0 +1,300 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import { AnimatePresence, motion, useMotionValue, useReducedMotion } from "motion/react";
+import {
+  MOTION_NAV_GESTURE_SLOP,
+  MOTION_NAV_HORIZONTAL_BIAS,
+  MOTION_NAV_VELOCITY_WINDOW_MS,
+  motionPushPanelPhase,
+  motionTransitionStandard,
+  shouldCompleteNavPop,
+} from "../../lib/motion";
+import ChevronLeftIcon from "../PushPage/chevron.left.svg?react";
+
+export type ReglagesNavApi = {
+  push: (key: string, screen: ReactElement) => void;
+  pop: () => void;
+  depth: number;
+};
+
+const ReglagesNavContext = createContext<ReglagesNavApi | null>(null);
+
+export function useReglagesNav(): ReglagesNavApi {
+  const ctx = useContext(ReglagesNavContext);
+  if (!ctx) {
+    throw new Error("useReglagesNav doit être utilisé dans ReglagesInternalNavHost");
+  }
+  return ctx;
+}
+
+type Frame = { key: string; screen: ReactElement };
+
+function ReglagesSlidePanel({
+  children,
+  isTop,
+  onPop,
+  zIndex,
+}: {
+  children: ReactNode;
+  isTop: boolean;
+  onPop: () => void;
+  zIndex: number;
+}) {
+  const reduceMotion = useReducedMotion() ?? false;
+  const transition = motionTransitionStandard(reduceMotion);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const dragX = useMotionValue(0);
+  const viewportRef = useRef(
+    typeof window !== "undefined" ? window.innerWidth : 390,
+  );
+  const dragRef = useRef({
+    active: false,
+    pointerId: -1,
+    startX: 0,
+    startY: 0,
+    samples: [] as { x: number; t: number }[],
+  });
+
+  const onPointerDown = useCallback(
+    (e: React.PointerEvent) => {
+      if (!isTop || reduceMotion) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      const panel = panelRef.current;
+      if (!panel) return;
+      dragRef.current = {
+        active: true,
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        samples: [{ x: e.clientX, t: e.timeStamp }],
+      };
+      panel.setPointerCapture(e.pointerId);
+    },
+    [isTop, reduceMotion],
+  );
+
+  const onPointerMove = useCallback(
+    (e: React.PointerEvent) => {
+      if (!dragRef.current.active || e.pointerId !== dragRef.current.pointerId) {
+        return;
+      }
+      const dx = e.clientX - dragRef.current.startX;
+      const dy = e.clientY - dragRef.current.startY;
+      if (dx < MOTION_NAV_GESTURE_SLOP && Math.abs(dy) > Math.abs(dx)) {
+        return;
+      }
+      if (dx <= 0) {
+        dragX.set(0);
+        return;
+      }
+      const biased = dx * MOTION_NAV_HORIZONTAL_BIAS;
+      dragX.set(biased);
+      const samples = dragRef.current.samples;
+      samples.push({ x: e.clientX, t: e.timeStamp });
+      const cutoff = e.timeStamp - MOTION_NAV_VELOCITY_WINDOW_MS;
+      dragRef.current.samples = samples.filter((s) => s.t >= cutoff);
+    },
+    [dragX],
+  );
+
+  const onPointerUp = useCallback(
+    (e: React.PointerEvent) => {
+      if (!dragRef.current.active || e.pointerId !== dragRef.current.pointerId) {
+        return;
+      }
+      dragRef.current.active = false;
+      panelRef.current?.releasePointerCapture(e.pointerId);
+      const dx = dragX.get();
+      const samples = dragRef.current.samples;
+      const v =
+        samples.length >= 2
+          ? (samples[samples.length - 1]!.x - samples[0]!.x) /
+            Math.max(1, samples[samples.length - 1]!.t - samples[0]!.t)
+          : 0;
+      if (shouldCompleteNavPop(dx, viewportRef.current, v)) {
+        onPop();
+      }
+      dragX.set(0);
+    },
+    [dragX, onPop],
+  );
+
+  return (
+    <motion.div
+      ref={panelRef}
+      className="reglages-internal-panel"
+      style={{
+        position: "absolute",
+        inset: 0,
+        zIndex,
+        display: "flex",
+        flexDirection: "column",
+        minHeight: 0,
+        background: "#f2f2f7",
+        x: isTop ? dragX : 0,
+        touchAction: isTop ? "pan-y pinch-zoom" : "none",
+        pointerEvents: isTop ? "auto" : "none",
+      }}
+      initial={motionPushPanelPhase(reduceMotion, "initial")}
+      animate={motionPushPanelPhase(reduceMotion, "animate")}
+      exit={motionPushPanelPhase(reduceMotion, "exit")}
+      transition={transition}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+export function ReglagesPushNav({
+  title,
+  onBack,
+  onOk,
+  okDisabled,
+  okLabel = "OK",
+}: {
+  title: string;
+  onBack: () => void;
+  onOk?: () => void;
+  okDisabled?: boolean;
+  okLabel?: string;
+}) {
+  return (
+    <header
+      style={{
+        flex: "none",
+        paddingTop: "calc(env(safe-area-inset-top, 0px) + 6px)",
+        background: "#f2f2f7",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          height: 44,
+          padding: "0 8px",
+          boxSizing: "border-box",
+        }}
+      >
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Retour"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            width: 44,
+            height: 44,
+            margin: 0,
+            padding: 0,
+            border: "none",
+            background: "transparent",
+            cursor: "pointer",
+            WebkitTapHighlightColor: "transparent",
+          }}
+        >
+          <ChevronLeftIcon width={22} height={22} aria-hidden />
+        </button>
+        <h1
+          style={{
+            flex: 1,
+            minWidth: 0,
+            margin: 0,
+            padding: "0 4px",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+            fontSize: 17,
+            fontWeight: 600,
+            textAlign: "center",
+            color: "#000",
+          }}
+        >
+          {title}
+        </h1>
+        {onOk ? (
+          <button
+            type="button"
+            disabled={okDisabled}
+            onClick={onOk}
+            style={{
+              minWidth: 52,
+              margin: 0,
+              padding: "0 4px",
+              border: "none",
+              background: "transparent",
+              color: okDisabled ? "#c7c7cc" : "#007aff",
+              fontSize: 17,
+              fontWeight: 600,
+              textAlign: "right",
+              cursor: okDisabled ? "default" : "pointer",
+            }}
+          >
+            {okLabel}
+          </button>
+        ) : (
+          <span style={{ width: 52, flexShrink: 0 }} aria-hidden />
+        )}
+      </div>
+    </header>
+  );
+}
+
+export function ReglagesInternalNavHost({ children }: { children: ReactNode }) {
+  const [frames, setFrames] = useState<Frame[]>([]);
+
+  const push = useCallback((key: string, screen: ReactElement) => {
+    setFrames((prev) => [...prev, { key, screen }]);
+  }, []);
+
+  const pop = useCallback(() => {
+    setFrames((prev) => (prev.length > 0 ? prev.slice(0, -1) : prev));
+  }, []);
+
+  const api: ReglagesNavApi = {
+    push,
+    pop,
+    depth: frames.length,
+  };
+
+  return (
+    <ReglagesNavContext.Provider value={api}>
+      <div
+        style={{
+          position: "relative",
+          display: "flex",
+          flexDirection: "column",
+          flex: 1,
+          minHeight: 0,
+          height: "100%",
+          overflow: "hidden",
+        }}
+      >
+        {children}
+        <AnimatePresence initial={false}>
+          {frames.map((frame, index) => (
+            <ReglagesSlidePanel
+              key={frame.key}
+              isTop={index === frames.length - 1}
+              onPop={pop}
+              zIndex={20 + index}
+            >
+              {frame.screen}
+            </ReglagesSlidePanel>
+          ))}
+        </AnimatePresence>
+      </div>
+    </ReglagesNavContext.Provider>
+  );
+}
