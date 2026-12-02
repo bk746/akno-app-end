@@ -46,6 +46,7 @@ import {
   type FactureRemiseMode,
 } from "../../store/factures";
 import { seedNumerotationFromExisting } from "../../lib/numerotation";
+import { setTopColor } from "../../lib/statusBarColor";
 import { DEMO_CHANTIERS, type Chantier } from "../../store/chantiers";
 import {
   CATEGORIE_LABEL,
@@ -2759,6 +2760,93 @@ function RemiseEditor({
   );
 }
 
+const KEYBOARD_PAGE_BG = "#f2f2f7";
+
+type PageChromeSnapshot = {
+  htmlBackground: string;
+  bodyBackground: string;
+  htmlTransition: string;
+  bodyTransition: string;
+  themeMeta: HTMLMetaElement | null;
+  themeMetaContent: string | null;
+};
+
+function isEditableField(el: Element | null): el is HTMLElement {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag === "INPUT") {
+    const type = (el as HTMLInputElement).type;
+    return (
+      type !== "button" &&
+      type !== "submit" &&
+      type !== "checkbox" &&
+      type !== "radio" &&
+      type !== "file" &&
+      type !== "hidden"
+    );
+  }
+  return false;
+}
+
+function snapshotPageChrome(): PageChromeSnapshot {
+  const html = document.documentElement;
+  const body = document.body;
+  const themeMeta = document.querySelector<HTMLMetaElement>(
+    'meta[name="theme-color"]',
+  );
+  return {
+    htmlBackground: html.style.background,
+    bodyBackground: body.style.background,
+    htmlTransition: html.style.transition,
+    bodyTransition: body.style.transition,
+    themeMeta,
+    themeMetaContent: themeMeta?.getAttribute("content") ?? null,
+  };
+}
+
+function restorePageChrome(
+  snapshot: PageChromeSnapshot,
+  themeMetaCreated: { current: boolean },
+): void {
+  const html = document.documentElement;
+  const body = document.body;
+  html.style.background = snapshot.htmlBackground;
+  body.style.background = snapshot.bodyBackground;
+  html.style.transition = snapshot.htmlTransition;
+  body.style.transition = snapshot.bodyTransition;
+
+  if (themeMetaCreated.current) {
+    document.querySelector('meta[name="theme-color"]')?.remove();
+    themeMetaCreated.current = false;
+    return;
+  }
+
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (snapshot.themeMeta) {
+    if (snapshot.themeMetaContent != null) {
+      snapshot.themeMeta.setAttribute("content", snapshot.themeMetaContent);
+    } else {
+      snapshot.themeMeta.removeAttribute("content");
+    }
+    return;
+  }
+  meta?.remove();
+}
+
+function applyKeyboardPageChrome(themeMetaCreated: { current: boolean }): void {
+  setTopColor(KEYBOARD_PAGE_BG, 0);
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.name = "theme-color";
+    document.head.appendChild(meta);
+    themeMetaCreated.current = true;
+  }
+  meta.setAttribute("content", KEYBOARD_PAGE_BG);
+}
+
 export function NouveauDoc({
   type,
   mode = "create",
@@ -2787,18 +2875,78 @@ export function NouveauDoc({
     ]);
   }, []);
 
-  useEffect(() => {
-    const html = document.documentElement;
-    const body = document.body;
-    const prevHtmlBg = html.style.background;
-    const prevBodyBg = body.style.background;
-    html.style.background = "#f2f2f7";
-    body.style.background = "#f2f2f7";
-    return () => {
-      html.style.background = prevHtmlBg;
-      body.style.background = prevBodyBg;
-    };
+  const pageChromeRef = useRef<PageChromeSnapshot | null>(null);
+  const themeMetaCreatedRef = useRef(false);
+  const keyboardChromeActiveRef = useRef(false);
+  const closeChromeRestoredRef = useRef(false);
+
+  const beginCloseChromeRestore = useCallback(() => {
+    if (closeChromeRestoredRef.current) return;
+    closeChromeRestoredRef.current = true;
+    keyboardChromeActiveRef.current = false;
+    const snapshot = pageChromeRef.current;
+    if (snapshot) restorePageChrome(snapshot, themeMetaCreatedRef);
   }, []);
+
+  const requestClose = useCallback(() => {
+    beginCloseChromeRestore();
+    onClose();
+  }, [beginCloseChromeRestore, onClose]);
+
+  useEffect(() => {
+    const snapshot = snapshotPageChrome();
+    pageChromeRef.current = snapshot;
+
+    const onFocusIn = (event: globalThis.FocusEvent) => {
+      if (closeChromeRestoredRef.current) return;
+      if (!isEditableField(event.target as Element)) return;
+      if (keyboardChromeActiveRef.current) return;
+      keyboardChromeActiveRef.current = true;
+      applyKeyboardPageChrome(themeMetaCreatedRef);
+    };
+
+    const maybeRestoreFromBlur = () => {
+      if (closeChromeRestoredRef.current) return;
+      if (!keyboardChromeActiveRef.current) return;
+      if (isEditableField(document.activeElement)) return;
+      keyboardChromeActiveRef.current = false;
+      restorePageChrome(snapshot, themeMetaCreatedRef);
+    };
+
+    const onFocusOut = () => {
+      requestAnimationFrame(maybeRestoreFromBlur);
+    };
+
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
+
+    const sheet = document.querySelector<HTMLElement>(".modal-sheet");
+    let dismissRaf = 0;
+    let dismissRestored = false;
+    const watchSheetDismiss = () => {
+      if (dismissRestored || !sheet) return;
+      const transform = sheet.style.transform;
+      const closing = transform.includes("100%");
+      const match = transform.match(/translate3d\(0,\s*([\d.]+)px/);
+      const offsetY = match ? Number.parseFloat(match[1]) : 0;
+      if (closing || offsetY >= 28) {
+        dismissRestored = true;
+        beginCloseChromeRestore();
+        return;
+      }
+      dismissRaf = requestAnimationFrame(watchSheetDismiss);
+    };
+    dismissRaf = requestAnimationFrame(watchSheetDismiss);
+
+    return () => {
+      cancelAnimationFrame(dismissRaf);
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
+      if (!closeChromeRestoredRef.current) {
+        restorePageChrome(snapshot, themeMetaCreatedRef);
+      }
+    };
+  }, [beginCloseChromeRestore]);
 
   const [clientName, setClientName] = useState<string | null>(null);
   const [chantierName, setChantierName] = useState<string | null>(null);
@@ -3236,6 +3384,7 @@ export function NouveauDoc({
 
   const handleCreate = () => {
     if (!canCreate || !clientName) return;
+    beginCloseChromeRestore();
     const draftLines = toDraftLines();
     const storeSections = toStoreSections();
     if (type === "devis") {
@@ -3260,13 +3409,13 @@ export function NouveauDoc({
       if (mode === "edit" && sourceId) {
         if (updateDevisFromDraft(sourceId, base)) {
           onSaved?.(sourceId);
-          onClose();
+          requestClose();
         }
         return;
       }
       const id = addDevisDraft(base);
       if (onCreated) onCreated(id);
-      else onClose();
+      else requestClose();
       return;
     } else {
       const base = {
@@ -3291,7 +3440,7 @@ export function NouveauDoc({
       };
       const id = addFactureDraft(base);
       if (onCreated) onCreated(id);
-      else onClose();
+      else requestClose();
       return;
     }
   };
@@ -3366,7 +3515,7 @@ export function NouveauDoc({
               <button
                 type="button"
                 className="nouveau-doc__nav-btn nouveau-doc__nav-btn--cancel"
-                onClick={onClose}
+                onClick={requestClose}
               >
                 Annuler
               </button>
