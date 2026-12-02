@@ -176,6 +176,97 @@ const LIST_SHEET_TOOLBAR_CSS = `
 }
 `;
 
+/** Échelle du pin quand la fiche chantier est ouverte (carte MapKit). */
+const MAP_PIN_FICHE_SCALE = 1.2;
+
+function mapPinTransformTransition(reduceMotion: boolean): string {
+  if (reduceMotion) {
+    const d =
+      typeof MOTION_FADE.duration === "number" ? MOTION_FADE.duration : 0.22;
+    return `transform ${d}s ease`;
+  }
+  return "transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)";
+}
+
+function syncMapFichePinScale(
+  ficheOpen: boolean,
+  reduceMotion: boolean,
+  boostedRef: { current: HTMLElement | null },
+) {
+  const transition = mapPinTransformTransition(reduceMotion);
+  const release = () => {
+    const el = boostedRef.current;
+    if (!el) return;
+    el.style.transition = transition;
+    el.style.transform = "";
+    boostedRef.current = null;
+  };
+  if (!ficheOpen) {
+    release();
+    return;
+  }
+  const root = document.querySelector(".chantier-map-root");
+  if (!root) return;
+  const pins = root.querySelectorAll<HTMLElement>(
+    'div[style*="will-change: transform"]',
+  );
+  for (const pin of pins) {
+    const tr = pin.style.transform.replace(/\s/g, "");
+    if (tr === "scale(1)" || tr === "scale(1.2)") {
+      if (boostedRef.current && boostedRef.current !== pin) release();
+      pin.style.transition = transition;
+      pin.style.transform = `scale(${MAP_PIN_FICHE_SCALE})`;
+      boostedRef.current = pin;
+      return;
+    }
+  }
+}
+
+function useMapFichePinScale(
+  ficheId: string | null,
+  closing: boolean,
+  reduceMotion: boolean,
+  mapkitFailed: boolean,
+  mapItemsLength: number,
+) {
+  const boostedPinRef = useRef<HTMLElement | null>(null);
+  const ficheOpen = Boolean(ficheId && !closing && !mapkitFailed);
+
+  useLayoutEffect(() => {
+    let cancelled = false;
+    const run = () => {
+      if (!cancelled) syncMapFichePinScale(ficheOpen, reduceMotion, boostedPinRef);
+    };
+    run();
+    const id = requestAnimationFrame(() => {
+      run();
+      requestAnimationFrame(run);
+    });
+    const t = window.setTimeout(run, 100);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(id);
+      window.clearTimeout(t);
+      syncMapFichePinScale(false, reduceMotion, boostedPinRef);
+    };
+  }, [ficheOpen, ficheId, reduceMotion, mapItemsLength]);
+
+  useEffect(() => {
+    if (!ficheOpen) return undefined;
+    const root = document.querySelector(".chantier-map-root");
+    if (!root) return undefined;
+    const obs = new MutationObserver(() => {
+      syncMapFichePinScale(true, reduceMotion, boostedPinRef);
+    });
+    obs.observe(root, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style"],
+    });
+    return () => obs.disconnect();
+  }, [ficheOpen, reduceMotion]);
+}
+
 function chantiersForListSegment(
   list: Chantier[],
   segment: ListSheetSegment,
@@ -656,7 +747,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   );
   const mapRef = useRef<MapApi>(null);
   const appleMapRef = useRef<AppleMapApi>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [attribOpen, setAttribOpen] = useState(false);
   const [mapkitFailed, setMapkitFailed] = useState(false);
   const fittedRef = useRef(false);
@@ -665,6 +755,8 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const reduceMotion = useReducedMotion() ?? false;
   const listSheetPushed = Boolean(ficheChantier && !closing);
   const listSheetTransition = reduceMotion ? MOTION_FADE : MOTION_SPRING_STANDARD;
+  const mapPinSelectedId =
+    ficheChantier && !closing ? ficheChantier.id : null;
 
   const handleSheetDismissed = useCallback(() => {
     closeFiche();
@@ -714,6 +806,14 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     [listChantiers],
   );
 
+  useMapFichePinScale(
+    ficheChantier?.id ?? null,
+    closing,
+    reduceMotion,
+    mapkitFailed,
+    mapItems.length,
+  );
+
   const fitVisible = useCallback(
     (list: Chantier[]) => {
       if (list.length === 0) return;
@@ -735,7 +835,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       }
       setLocDenied(false);
       setUserLoc(r);
-      setSelectedId(null);
       setListResetKey((k) => k + 1);
     });
   }, []);
@@ -750,7 +849,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const handleListSegmentChange = useCallback(
     (next: ListSheetSegment) => {
       setListSegment(next);
-      setSelectedId(null);
       setListResetKey((k) => k + 1);
       fitVisible(chantiersForListSegment(chantiers, next));
     },
@@ -786,7 +884,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     if (!first) return;
     initialPlacedRef.current = true;
     placedIdRef.current = first.id;
-    setSelectedId(first.id);
     appleMapRef.current?.flyToChantier(first.lat, first.lng, getMapAnchors(), {
       instant: true,
     });
@@ -810,7 +907,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const flyToChantier = useCallback((c: Chantier) => {
     placedIdRef.current = c.id;
-    setSelectedId(c.id);
     const offsetY = carouselFlyOffsetY();
     if (!mapkitFailed) {
       appleMapRef.current?.flyToChantier(c.lat, c.lng, getMapAnchors());
@@ -842,7 +938,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const openChantier = useCallback(
     (c: Chantier) => {
       placedIdRef.current = c.id;
-      setSelectedId(c.id);
       setScrollToId(c.id);
       const offsetY = detailOffsetY();
       if (!mapkitFailed) {
@@ -881,10 +976,10 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const onMapSelect = useCallback(
     (id: string) => {
-      const c = chantiers.find((x) => x.id === id);
+      const c = listChantiers.find((x) => x.id === id);
       if (c) openChantier(c);
     },
-    [chantiers, openChantier],
+    [listChantiers, openChantier],
   );
 
   const attributionText = TILES.sat.attr;
@@ -917,7 +1012,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           <ChMap
             ref={mapRef}
             items={mapItems}
-            selected={selectedId}
+            selected={mapPinSelectedId}
             layer="sat"
             me={null}
             initial={{ lat: 45.8992, lng: 6.1294, zoom: 12 }}
@@ -927,7 +1022,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           <AppleMap
             ref={appleMapRef}
             items={mapItems}
-            selected={selectedId}
+            selected={mapPinSelectedId}
             layer="sat"
             me={null}
             initial={{ lat: 45.8992, lng: 6.1294, zoom: 12 }}
