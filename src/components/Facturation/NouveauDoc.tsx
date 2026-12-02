@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
   type FocusEvent,
-  type MouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
@@ -16,7 +15,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { ChevronRight, Search, Trash2 } from "lucide-react";
 import ChevronLeftIcon from "../PushPage/chevron.left.svg?react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
-import { ContactsList } from "../ContactsList/ContactsList";
 import { clientFromRow } from "../ClientFiche/demo";
 import { formatPhonePairs } from "../ClientFiche/phone";
 import type { NewClientDraft } from "../NewClient/NewClient";
@@ -43,6 +41,7 @@ import {
   type DevisLineSectionInput,
   type DevisNouveauDocSeed,
   type DevisRemiseMode,
+  listAllContactRows,
   listDevisNumbers,
 } from "../../store/devis";
 import {
@@ -1341,33 +1340,79 @@ const STYLES = `
   line-height: 1;
 }
 
-.nouveau-doc-contacts-wrap {
+.nouveau-doc__clients-push {
   display: flex;
   flex-direction: column;
-  min-height: 100%;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
 }
 
-.nouveau-doc__new-client {
+.nouveau-doc__clients-push .nouveau-doc-prix__search {
   flex: none;
-  display: flex;
+  margin-top: 12px;
+  margin-bottom: 8px;
+}
+
+.nouveau-doc__clients-push .nouveau-doc__scroll--in-push {
+  padding-top: 4px;
+}
+
+.nouveau-doc__clients-row {
   align-items: center;
-  gap: 10px;
-  width: 100%;
-  margin: 0;
-  padding: 13px 20px;
-  border: none;
-  border-bottom: 0.5px solid rgba(60, 60, 67, 0.18);
-  background: #fff;
-  color: #007aff;
+  gap: 12px;
+}
+
+.nouveau-doc__clients-row-avatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(120, 120, 128, 0.16);
+  color: #636366;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.nouveau-doc__clients-row-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nouveau-doc__clients-row-name {
+  max-width: 100%;
+  overflow: hidden;
   font-size: 17px;
   font-weight: 400;
-  text-align: left;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+  color: #000;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.nouveau-doc__new-client:active {
-  background: rgba(60, 60, 67, 0.08);
+.nouveau-doc__clients-row-phone {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 400;
+  color: #8e8e93;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nouveau-doc__clients-empty {
+  margin: 32px 16px;
+  font-size: 17px;
+  color: #8e8e93;
+  text-align: center;
 }
 
 /* Sous-feuilles ModalSheet sur body : au-dessus de la feuille NouveauDoc (27000). */
@@ -1733,6 +1778,7 @@ type PushScreen =
   | { kind: "section"; draft: string }
   | { kind: "line"; line: LocalLine; isNew: boolean }
   | { kind: "newClient"; form: NewClientPushForm }
+  | { kind: "clients" }
   | { kind: "library"; selectedIds: string[] }
   | { kind: "preview" };
 
@@ -1789,6 +1835,53 @@ function clientInitialsFromName(name: string): string {
     return `${parts[0].charAt(0)}${parts[parts.length - 1].charAt(0)}`.toUpperCase();
   }
   return name.slice(0, 2).toUpperCase();
+}
+
+function stripAccentsForSearch(s: string): string {
+  return s.normalize("NFD").replace(/\p{M}/gu, "");
+}
+
+function normalizeClientSearch(s: string): string {
+  return stripAccentsForSearch(s).toLowerCase();
+}
+
+function clientPickerSectionLetter(name: string): string {
+  const base = stripAccentsForSearch(name).trim();
+  const c = base.charAt(0).toUpperCase();
+  return /[A-Z]/.test(c) ? c : "#";
+}
+
+function clientPickerSearchHaystack(
+  contactId: string,
+  fallbackName: string,
+): string {
+  const snap = getClientSnapshotByContactId(contactId);
+  if (!snap) return fallbackName;
+  return [snap.name, snap.phone ?? "", snap.email ?? ""].filter(Boolean).join(" ");
+}
+
+function groupClientPickerRows(
+  rows: { id: string; name: string }[],
+): { letter: string; items: { id: string; name: string }[] }[] {
+  const sorted = [...rows].sort((a, b) =>
+    a.name.localeCompare(b.name, "fr", { sensitivity: "base" }),
+  );
+  const map = new Map<string, { id: string; name: string }[]>();
+  for (const row of sorted) {
+    const letter = clientPickerSectionLetter(row.name);
+    const list = map.get(letter) ?? [];
+    list.push(row);
+    map.set(letter, list);
+  }
+  return [...map.keys()]
+    .sort((a, b) => a.localeCompare(b, "fr", { sensitivity: "base" }))
+    .map((letter) => ({ letter, items: map.get(letter)! }));
+}
+
+function formatClientPickerPhone(phoneRaw: string | undefined): string {
+  const trimmed = (phoneRaw ?? "").trim();
+  if (!trimmed) return "";
+  return formatPhonePairs(trimmed) || trimmed;
 }
 
 function resolveSelectedClientDisplay(
@@ -2608,6 +2701,139 @@ const NouveauDocLineItem = memo(function NouveauDocLineItem({
   );
 });
 
+function ClientsPickerPushBody({
+  selectedContactId,
+  onSelect,
+  onNewClient,
+}: {
+  selectedContactId: string | null;
+  onSelect: (contactId: string) => void;
+  onNewClient: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const allRows = useMemo(() => listAllContactRows(), []);
+
+  const filtered = useMemo(() => {
+    const q = normalizeClientSearch(query.trim());
+    if (!q) return allRows;
+    return allRows.filter((row) =>
+      normalizeClientSearch(
+        clientPickerSearchHaystack(row.id, row.name),
+      ).includes(q),
+    );
+  }, [allRows, query]);
+
+  const sections = useMemo(() => groupClientPickerRows(filtered), [filtered]);
+  const noResults = query.trim().length > 0 && filtered.length === 0;
+
+  return (
+    <div
+      className="nouveau-doc__clients-push"
+      onFocusCapture={handlePushScrollFocusCapture}
+    >
+      <div className="nouveau-doc-prix__search">
+        <Search size={18} strokeWidth={2.2} aria-hidden />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Nom, téléphone ou e-mail"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+        />
+      </div>
+      <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
+        <SessionNavButton
+          label="Nouveau client"
+          onClick={onNewClient}
+        />
+        {noResults ? (
+          <p className="nouveau-doc__clients-empty">Aucun résultat</p>
+        ) : (
+          sections.map(({ letter, items }) => (
+            <section key={letter}>
+              <p className="nouveau-doc__section-label">{letter}</p>
+              <div className="nouveau-doc__card" style={{ marginBottom: 20 }}>
+                {items.map((row, index) => {
+                  const snap = getClientSnapshotByContactId(row.id);
+                  const phone = formatClientPickerPhone(snap?.phone);
+                  const checked = selectedContactId === row.id;
+                  return (
+                    <div key={row.id}>
+                      {index > 0 ? <div className="nouveau-doc__sep" /> : null}
+                      <button
+                        type="button"
+                        className="nouveau-doc__row nouveau-doc__clients-row"
+                        aria-pressed={checked}
+                        onClick={() => onSelect(row.id)}
+                      >
+                        <span
+                          className="nouveau-doc__clients-row-avatar"
+                          aria-hidden
+                        >
+                          {clientInitialsFromName(row.name)}
+                        </span>
+                        <span className="nouveau-doc__clients-row-main">
+                          <span className="nouveau-doc__clients-row-name">
+                            {row.name}
+                          </span>
+                          {phone ? (
+                            <span className="nouveau-doc__clients-row-phone">
+                              {phone}
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="nouveau-doc__library-check-slot">
+                          <AnimatePresence initial={false}>
+                            {checked ? (
+                              <motion.span
+                                key="check"
+                                className="nouveau-doc__library-check"
+                                initial={{ scale: 0.35, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                exit={{ scale: 0.45, opacity: 0 }}
+                                transition={APPLE_SPRING}
+                                aria-hidden
+                              >
+                                ✓
+                              </motion.span>
+                            ) : null}
+                          </AnimatePresence>
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SessionNavButton({
+  label,
+  onClick,
+}: {
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <div className="nouveau-doc__card" style={{ marginBottom: 12 }}>
+      <button
+        type="button"
+        className="nouveau-doc__link nouveau-doc__link--client"
+        onClick={onClick}
+      >
+        {label}
+      </button>
+    </div>
+  );
+}
+
 function PrixLibraryPushBody({
   selectedIds,
   onToggle,
@@ -3228,7 +3454,6 @@ export function NouveauDoc({
   const [remise, setRemise] = useState<RemiseState>({ mode: "percent", value: 0 });
   const [acomptePercent, setAcomptePercent] = useState(0);
 
-  const [contactsOpen, setContactsOpen] = useState(false);
   const [enteringLineIds, setEnteringLineIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -3419,13 +3644,33 @@ export function NouveauDoc({
 
   const openContacts = useCallback(() => {
     blurActiveElement();
-    setContactsOpen(true);
+    setPushScreen({ kind: "clients" });
   }, []);
 
   const openNewClient = useCallback(() => {
     blurActiveElement();
-    setContactsOpen(false);
     setPushScreen({ kind: "newClient", form: emptyNewClientPushForm() });
+  }, []);
+
+  const selectedPickerContactId = useMemo(() => {
+    if (clientSnapshot?.contactId) return clientSnapshot.contactId;
+    if (clientName) return resolveContactIdByName(clientName) ?? null;
+    return null;
+  }, [clientName, clientSnapshot]);
+
+  const selectClientFromPicker = useCallback((contactId: string) => {
+    const snap = getClientSnapshotByContactId(contactId);
+    if (snap) {
+      setClientSnapshot(snap);
+      setClientName(snap.name);
+    } else {
+      const row = listAllContactRows().find((r) => r.id === contactId);
+      if (row) {
+        setClientName(row.name);
+        setClientSnapshot(null);
+      }
+    }
+    requestAnimationFrame(() => setPushScreen(null));
   }, []);
 
   const remiseLabel =
@@ -3579,6 +3824,7 @@ export function NouveauDoc({
     if (pushScreen.kind === "mention") return pushScreen.title;
     if (pushScreen.kind === "section") return "Nouvelle section";
     if (pushScreen.kind === "newClient") return "Nouveau client";
+    if (pushScreen.kind === "clients") return "Clients";
     if (pushScreen.kind === "library") return "Bibliothèque";
     if (pushScreen.kind === "line") {
       return lines.some((l) => l.id === pushScreen.line.id)
@@ -3591,6 +3837,7 @@ export function NouveauDoc({
   const pushOkDisabled = useMemo(() => {
     if (!pushScreen) return true;
     if (pushScreen.kind === "preview") return true;
+    if (pushScreen.kind === "clients") return true;
     if (pushScreen.kind === "section") return pushScreen.draft.trim().length === 0;
     if (pushScreen.kind === "line") return !lineCanSubmit;
     if (pushScreen.kind === "newClient") {
@@ -3645,7 +3892,6 @@ export function NouveauDoc({
       }));
       setClientSnapshot(snapshot);
       setClientName(name);
-      setContactsOpen(false);
     } else if (pushScreen.kind === "library") {
       const catalog = readPrixCatalog();
       const byId = new Map(catalog.articles.map((a) => [a.id, a]));
@@ -3856,6 +4102,11 @@ export function NouveauDoc({
                 >
                   <SquareAndArrowUpIcon className="nouveau-doc__nav-share-icon" />
                 </button>
+              ) : pushScreen.kind === "clients" ? (
+                <span
+                  style={{ minWidth: 76, flex: "none" }}
+                  aria-hidden
+                />
               ) : (
                 <button
                   type="button"
@@ -4458,9 +4709,11 @@ export function NouveauDoc({
                         ? `mention-${pushScreen.field}`
                         : pushScreen.kind === "newClient"
                           ? "new-client"
-                          : pushScreen.kind === "library"
-                            ? "library"
-                            : "section"
+                          : pushScreen.kind === "clients"
+                            ? "clients"
+                            : pushScreen.kind === "library"
+                              ? "library"
+                              : "section"
                 }
                 className="nouveau-doc__push-panel"
                 initial={{ x: "100%" }}
@@ -4531,6 +4784,13 @@ export function NouveauDoc({
                     companyFocusRef={newClientCompanyFocusRef}
                   />
                 ) : null}
+                {pushScreen.kind === "clients" ? (
+                  <ClientsPickerPushBody
+                    selectedContactId={selectedPickerContactId}
+                    onSelect={selectClientFromPicker}
+                    onNewClient={openNewClient}
+                  />
+                ) : null}
                 {pushScreen.kind === "library" ? (
                   <PrixLibraryPushBody
                     selectedIds={pushScreen.selectedIds}
@@ -4566,30 +4826,6 @@ export function NouveauDoc({
           </AnimatePresence>
         </div>
       </div>
-
-      <NouveauDocBodyPortal>
-        <ModalSheet
-          open={contactsOpen}
-          onClose={() => setContactsOpen(false)}
-          title="Contacts"
-          blurHeader
-        >
-          {contactsOpen ? (
-            <ContactsListSelectMode
-              onNewClient={openNewClient}
-              onSelect={(name) => {
-                const contactId = resolveContactIdByName(name);
-                const snap = contactId
-                  ? getClientSnapshotByContactId(contactId)
-                  : clientSnapshotForName(name);
-                setClientSnapshot(snap ?? null);
-                setClientName(name);
-                setContactsOpen(false);
-              }}
-            />
-          ) : null}
-        </ModalSheet>
-      </NouveauDocBodyPortal>
 
       <NouveauDocBodyPortal>
       <ModalSheet open={chantierOpen} onClose={() => setChantierOpen(false)} title="Chantiers" headerBackground="#F2F2F7">
@@ -4799,42 +5035,6 @@ function ChantierPicker({ onPick }: { onPick: (label: string) => void }) {
             </div>
           ))}
         </div>
-      </div>
-    </div>
-  );
-}
-
-function ContactsListSelectMode({
-  onSelect,
-  onNewClient,
-}: {
-  onSelect: (name: string) => void;
-  onNewClient: () => void;
-}) {
-  const handleCapture = (e: MouseEvent) => {
-    const target = e.target as HTMLElement;
-    const row = target.closest<HTMLButtonElement>(".contacts-list__row");
-    if (!row) return;
-    const nameEl = row.querySelector(".contacts-list__name");
-    const name = nameEl?.textContent?.trim();
-    if (!name) return;
-    e.preventDefault();
-    e.stopPropagation();
-    onSelect(name);
-  };
-
-  return (
-    <div className="nouveau-doc-contacts-wrap">
-      <button
-        type="button"
-        className="nouveau-doc__new-client"
-        onClick={onNewClient}
-      >
-        <PersonBadgePlusIcon className="nouveau-doc__link-icon" />
-        Nouveau client
-      </button>
-      <div onClickCapture={handleCapture}>
-        <ContactsList />
       </div>
     </div>
   );
