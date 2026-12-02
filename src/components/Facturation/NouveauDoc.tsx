@@ -418,8 +418,9 @@ const STYLES = `
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  padding: 20px 16px 320px;
+  padding: 20px 16px calc(320px + var(--nouveau-doc-kb-inset, 0px));
   background: #f2f2f7;
+  transition: none;
 }
 
 .nouveau-doc__scroll--in-push .nouveau-doc__settings-group-title {
@@ -1891,15 +1892,26 @@ function RectangleStackBadgePlusIcon({ className }: { className?: string }) {
 }
 
 const PUSH_FOCUS_DELAY_MS = 360;
-const PUSH_FIELD_ABOVE_KEYBOARD_PX = 120;
 
 function resetWindowScrollTop() {
-  if (window.scrollY !== 0) {
+  const offsetTop = window.visualViewport?.offsetTop ?? 0;
+  if (window.scrollY !== 0 || offsetTop !== 0) {
     window.scrollTo(0, 0);
   }
 }
 
-function scrollPushFieldAboveKeyboard(field: HTMLElement) {
+function keyboardInsetPx(): number {
+  const vv = window.visualViewport;
+  if (!vv) return 0;
+  return Math.max(0, Math.round(window.innerHeight - vv.height));
+}
+
+function updateNouveauDocKeyboardInset(root: HTMLElement | null) {
+  if (!root) return;
+  root.style.setProperty("--nouveau-doc-kb-inset", `${keyboardInsetPx()}px`);
+}
+
+function scrollPushFieldInContainer(field: HTMLElement) {
   const scrollEl = field.closest(".nouveau-doc__scroll--in-push");
   if (!(scrollEl instanceof HTMLElement)) return;
 
@@ -1907,11 +1919,22 @@ function scrollPushFieldAboveKeyboard(field: HTMLElement) {
     resetWindowScrollTop();
     const vv = window.visualViewport;
     const visibleTop = vv?.offsetTop ?? 0;
-    const visibleHeight = vv?.height ?? window.innerHeight;
-    const targetBottom = visibleTop + visibleHeight - PUSH_FIELD_ABOVE_KEYBOARD_PX;
-    const overflow = field.getBoundingClientRect().bottom - targetBottom;
-    if (overflow > 0) {
-      scrollEl.scrollTop += overflow;
+    const visibleBottom =
+      visibleTop + (vv?.height ?? window.innerHeight);
+    const fieldRect = field.getBoundingClientRect();
+    const scrollRect = scrollEl.getBoundingClientRect();
+
+    const clipTop = Math.max(scrollRect.top, visibleTop);
+    const clipBottom = Math.min(scrollRect.bottom, visibleBottom);
+
+    const overflowBottom = fieldRect.bottom - clipBottom;
+    if (overflowBottom > 0) {
+      scrollEl.scrollTop += overflowBottom;
+    } else {
+      const overflowTop = clipTop - fieldRect.top;
+      if (overflowTop > 0) {
+        scrollEl.scrollTop -= overflowTop;
+      }
     }
     resetWindowScrollTop();
   };
@@ -1932,23 +1955,21 @@ function handlePushScrollFocusCapture(event: FocusEvent<HTMLDivElement>) {
     return;
   }
   resetWindowScrollTop();
-  scrollPushFieldAboveKeyboard(target);
+  scrollPushFieldInContainer(target);
 
   const vv = window.visualViewport;
   const onViewportChange = () => {
     resetWindowScrollTop();
-    scrollPushFieldAboveKeyboard(target);
+    scrollPushFieldInContainer(target);
   };
   vv?.addEventListener("resize", onViewportChange);
   vv?.addEventListener("scroll", onViewportChange);
 
-  const scrollGuard = window.setInterval(resetWindowScrollTop, 48);
   target.addEventListener(
     "blur",
     () => {
       vv?.removeEventListener("resize", onViewportChange);
       vv?.removeEventListener("scroll", onViewportChange);
-      window.clearInterval(scrollGuard);
     },
     { once: true },
   );
@@ -1968,7 +1989,7 @@ function usePushFieldFocus(enabled: boolean, ref: RefObject<HTMLElement | null>)
       const el = ref.current;
       if (!el) return;
       el.focus({ preventScroll: true });
-      scrollPushFieldAboveKeyboard(el);
+      scrollPushFieldInContainer(el);
     }, PUSH_FOCUS_DELAY_MS);
     return () => window.clearTimeout(id);
   }, [enabled, ref]);
@@ -3542,6 +3563,10 @@ type PageChromeSnapshot = {
   bodyBackground: string;
   htmlTransition: string;
   bodyTransition: string;
+  htmlOverflow: string;
+  bodyOverflow: string;
+  htmlOverscrollBehavior: string;
+  bodyOverscrollBehavior: string;
   themeMeta: HTMLMetaElement | null;
   themeMetaContent: string | null;
 };
@@ -3576,6 +3601,10 @@ function snapshotPageChrome(): PageChromeSnapshot {
     bodyBackground: body.style.background,
     htmlTransition: html.style.transition,
     bodyTransition: body.style.transition,
+    htmlOverflow: html.style.overflow,
+    bodyOverflow: body.style.overflow,
+    htmlOverscrollBehavior: html.style.overscrollBehavior,
+    bodyOverscrollBehavior: body.style.overscrollBehavior,
     themeMeta,
     themeMetaContent: themeMeta?.getAttribute("content") ?? null,
   };
@@ -3591,6 +3620,10 @@ function restorePageChrome(
   body.style.background = snapshot.bodyBackground;
   html.style.transition = snapshot.htmlTransition;
   body.style.transition = snapshot.bodyTransition;
+  html.style.overflow = snapshot.htmlOverflow;
+  body.style.overflow = snapshot.bodyOverflow;
+  html.style.overscrollBehavior = snapshot.htmlOverscrollBehavior;
+  body.style.overscrollBehavior = snapshot.bodyOverscrollBehavior;
 
   if (themeMetaCreated.current) {
     document.querySelector('meta[name="theme-color"]')?.remove();
@@ -3656,6 +3689,7 @@ export function NouveauDoc({
   const themeMetaCreatedRef = useRef(false);
   const keyboardChromeActiveRef = useRef(false);
   const closeChromeRestoredRef = useRef(false);
+  const nouveauDocRootRef = useRef<HTMLDivElement>(null);
 
   const beginCloseChromeRestore = useCallback(() => {
     if (closeChromeRestoredRef.current) return;
@@ -3673,6 +3707,22 @@ export function NouveauDoc({
   useEffect(() => {
     const snapshot = snapshotPageChrome();
     pageChromeRef.current = snapshot;
+
+    const html = document.documentElement;
+    const body = document.body;
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    html.style.overscrollBehavior = "none";
+    body.style.overscrollBehavior = "none";
+
+    const pinWindowScroll = () => {
+      resetWindowScrollTop();
+    };
+    pinWindowScroll();
+    window.addEventListener("scroll", pinWindowScroll, { passive: true });
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", pinWindowScroll);
+    vv?.addEventListener("scroll", pinWindowScroll);
 
     const onFocusIn = (event: globalThis.FocusEvent) => {
       if (closeChromeRestoredRef.current) return;
@@ -3717,6 +3767,9 @@ export function NouveauDoc({
 
     return () => {
       cancelAnimationFrame(dismissRaf);
+      window.removeEventListener("scroll", pinWindowScroll);
+      vv?.removeEventListener("resize", pinWindowScroll);
+      vv?.removeEventListener("scroll", pinWindowScroll);
       document.removeEventListener("focusin", onFocusIn);
       document.removeEventListener("focusout", onFocusOut);
       if (!closeChromeRestoredRef.current) {
@@ -3724,6 +3777,27 @@ export function NouveauDoc({
       }
     };
   }, [beginCloseChromeRestore]);
+
+  useEffect(() => {
+    const root = nouveauDocRootRef.current;
+    if (!root) return;
+
+    const syncKeyboardInset = () => {
+      updateNouveauDocKeyboardInset(root);
+      resetWindowScrollTop();
+    };
+
+    syncKeyboardInset();
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", syncKeyboardInset);
+    vv?.addEventListener("scroll", syncKeyboardInset);
+
+    return () => {
+      vv?.removeEventListener("resize", syncKeyboardInset);
+      vv?.removeEventListener("scroll", syncKeyboardInset);
+      root.style.removeProperty("--nouveau-doc-kb-inset");
+    };
+  }, []);
 
   const [clientName, setClientName] = useState<string | null>(null);
   const [clientSnapshot, setClientSnapshot] =
@@ -3756,18 +3830,6 @@ export function NouveauDoc({
   const [acompteOpen, setAcompteOpen] = useState(false);
   const [pushScreen, setPushScreen] = useState<PushScreen | null>(null);
   const [successHud, setSuccessHud] = useState<{ title: string } | null>(null);
-
-  useEffect(() => {
-    if (!pushScreen) return;
-    const guard = () => resetWindowScrollTop();
-    guard();
-    window.visualViewport?.addEventListener("resize", guard);
-    window.visualViewport?.addEventListener("scroll", guard);
-    return () => {
-      window.visualViewport?.removeEventListener("resize", guard);
-      window.visualViewport?.removeEventListener("scroll", guard);
-    };
-  }, [pushScreen]);
 
   const [lineCanSubmit, setLineCanSubmit] = useState(false);
   const mentionFocusRef = useRef<HTMLTextAreaElement>(null);
@@ -4365,7 +4427,7 @@ export function NouveauDoc({
   return (
     <>
       <style>{STYLES}</style>
-      <div className="nouveau-doc">
+      <div className="nouveau-doc" ref={nouveauDocRootRef}>
         <header
           className={`nouveau-doc__nav${pushScreen ? " nouveau-doc__nav--push" : ""}${pushScreen?.kind === "clients" ? " nouveau-doc__nav--push-clients" : ""}`}
           aria-label={pushScreen ? pushNavTitle : title}
