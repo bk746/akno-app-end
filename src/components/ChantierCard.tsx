@@ -49,6 +49,54 @@ function teamOnSiteLabel(firstNames: string[]) {
   return `${head} et ${firstNames[firstNames.length - 1]} sur place`;
 }
 
+function ChantierRowTeamAvatars({
+  memberIds,
+  members,
+}: {
+  memberIds: string[];
+  members: ReturnType<typeof useTeam>["members"];
+}) {
+  const team = useMemo(
+    () =>
+      memberIds
+        .map((id) => members.find((m) => m.id === id))
+        .filter((m): m is NonNullable<typeof m> => Boolean(m)),
+    [memberIds, members],
+  );
+  if (team.length === 0) return null;
+
+  const shown = team.slice(0, 3);
+  const extra = team.length - shown.length;
+  const voiceLabel = `Équipe : ${team.map((m) => m.firstName.trim()).join(", ")}`;
+
+  return (
+    <span
+      className="chantier-sheet-line__team"
+      aria-label={voiceLabel}
+    >
+      {shown.map((m, i) => (
+        <span
+          key={m.id}
+          className="chantier-sheet-line__avatar"
+          style={{ zIndex: shown.length - i }}
+          aria-hidden
+        >
+          {memberInitials(m)}
+        </span>
+      ))}
+      {extra > 0 ? (
+        <span
+          className="chantier-sheet-line__avatar chantier-sheet-line__avatar--more"
+          style={{ zIndex: 0 }}
+          aria-hidden
+        >
+          +{extra}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 function ChantierRecallRow({
   chantier,
   distanceLabel,
@@ -60,6 +108,7 @@ function ChantierRecallRow({
   onClick: () => void;
   rowRef?: Ref<HTMLButtonElement>;
 }) {
+  const { members } = useTeam();
   const [barPct, setBarPct] = useState(0);
   const status = getStatus(chantier);
   const accent = statusAccentColor(status);
@@ -67,6 +116,7 @@ function ChantierRecallRow({
     ? `${chantier.client} · ${distanceLabel}`
     : chantier.client;
   const dateLine = formatCardDates(chantier.startDate, chantier.endDate);
+  const memberIds = chantier.equipe.length ? chantier.equipe : chantier.employeeIds;
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setBarPct(chantier.progress));
@@ -88,8 +138,11 @@ function ChantierRecallRow({
               {chantier.status}
             </span>
           </span>
-          <span className="chantier-sheet-line__meta">
-            {clientLine} · {dateLine}
+          <span className="chantier-sheet-line__meta-row">
+            <span className="chantier-sheet-line__meta">
+              {clientLine} · {dateLine}
+            </span>
+            <ChantierRowTeamAvatars memberIds={memberIds} members={members} />
           </span>
           <span className="chantier-sheet-line__progress">
             <span className="chantier-sheet-line__track" aria-hidden>
