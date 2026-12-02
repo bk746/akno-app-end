@@ -53,7 +53,39 @@ import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/ChantierMap/ChantierMap.css";
 import "./ChantierPage.css";
 
-const LIST_SHEET_HOST = "chantier-list-sheet-host";
+/** Monte la liste dans `.app-pages` : même parent que Réception pour AppleSheet. */
+const APP_PAGES_LIST_SHEET_MOUNT = "chantier-page-list-sheet-mount";
+
+const APP_PAGES_LIST_SHEET_CSS = `
+.${APP_PAGES_LIST_SHEET_MOUNT} {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.${APP_PAGES_LIST_SHEET_MOUNT} .sheet {
+  pointer-events: auto;
+}
+.${APP_PAGES_LIST_SHEET_MOUNT}--pushed {
+  pointer-events: none;
+}
+.${APP_PAGES_LIST_SHEET_MOUNT}--pushed .sheet,
+.${APP_PAGES_LIST_SHEET_MOUNT}--pushed .sheet-veil {
+  pointer-events: none;
+}
+.${APP_PAGES_LIST_SHEET_MOUNT}--pushed .sheet-veil {
+  opacity: 0 !important;
+}
+`;
+
+function useAppPagesMount() {
+  const [node, setNode] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const el = document.querySelector(".app-pages");
+    setNode(el instanceof HTMLElement ? el : null);
+  }, []);
+  return node;
+}
 
 /** Bord haut de la feuille détail à l'ouverture (fraction de l'écran). */
 const DETAIL_HALF_RATIO = 0.5;
@@ -682,6 +714,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const reduceMotion = useReducedMotion() ?? false;
   const listSheetPushed = Boolean(ficheChantier && !closing);
   const listSheetTransition = reduceMotion ? MOTION_FADE : MOTION_SPRING_STANDARD;
+  const appPagesMount = useAppPagesMount();
   const mapPinSelectedId =
     ficheChantier && !closing ? ficheChantier.id : null;
 
@@ -906,6 +939,39 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const attributionText = TILES.sat.attr;
 
+  const listAppleSheet =
+    active && appPagesMount ? (
+      <motion.div
+        ref={listSheetHostRef}
+        className={`${APP_PAGES_LIST_SHEET_MOUNT}${
+          listSheetPushed ? ` ${APP_PAGES_LIST_SHEET_MOUNT}--pushed` : ""
+        }`}
+        initial={false}
+        animate={{
+          y: listSheetPushed ? "100%" : 0,
+          opacity: listSheetPushed ? 0 : 1,
+        }}
+        transition={listSheetTransition}
+        aria-hidden={listSheetPushed || undefined}
+      >
+        <style>{APP_PAGES_LIST_SHEET_CSS}</style>
+        <AppleSheet
+          title={LIST_SHEET_TITLE[listSegment]}
+          headerRef={headerRef}
+        >
+          <ChantierInsetList
+            chantiers={listChantiers}
+            resetKey={listResetKey}
+            userLoc={userLoc}
+            onSelect={openChantier}
+            onCentered={onCarouselCentered}
+            interactive={!ficheChantier}
+            scrollToId={scrollToId}
+          />
+        </AppleSheet>
+      </motion.div>
+    ) : null;
+
   const reglagesButton =
     topBarPill &&
     createPortal(
@@ -929,6 +995,9 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   return (
     <>
       {reglagesButton}
+      {listAppleSheet && appPagesMount
+        ? createPortal(listAppleSheet, appPagesMount)
+        : null}
       <div className="chantier-map-root" style={{ background: "#E5E5EA" }}>
         {mapkitFailed ? (
           <ChMap
@@ -1071,32 +1140,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           </button>
         </motion.div>
       ) : null}
-      <motion.div
-        ref={listSheetHostRef}
-        className={`${LIST_SHEET_HOST}${listSheetPushed ? ` ${LIST_SHEET_HOST}--pushed` : ""}`}
-        initial={false}
-        animate={{
-          y: listSheetPushed ? "100%" : 0,
-          opacity: listSheetPushed ? 0 : 1,
-        }}
-        transition={listSheetTransition}
-        aria-hidden={listSheetPushed || undefined}
-      >
-        <AppleSheet
-          title={LIST_SHEET_TITLE[listSegment]}
-          headerRef={headerRef}
-        >
-          <ChantierInsetList
-            chantiers={listChantiers}
-            resetKey={listResetKey}
-            userLoc={userLoc}
-            onSelect={openChantier}
-            onCentered={onCarouselCentered}
-            interactive={!ficheChantier}
-            scrollToId={scrollToId}
-          />
-        </AppleSheet>
-      </motion.div>
       {ficheChantier ? (
         <div
           className={SHEET_HOST}
