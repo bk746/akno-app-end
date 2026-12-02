@@ -1,11 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  AnimatePresence,
-  motion,
-  useMotionValue,
-  useSpring,
-  useTransform,
-} from "motion/react";
+import { motion, useMotionValue, useSpring, useTransform } from "motion/react";
 import { ChevronRight, Search } from "lucide-react";
 import { hapticTap } from "../ClientFiche/haptics";
 import {
@@ -13,7 +7,6 @@ import {
   DEVIS_STATUS_LABEL,
   formatDevisAmountTtc,
   getAllDevis,
-  getDevisDetail,
   type Devis,
 } from "../../store/devis";
 import {
@@ -21,7 +14,6 @@ import {
   FACTURE_STATUS_LABEL,
   formatFactureAmountTtc,
   getAllFactures,
-  getFactureDetail,
   type Facture,
 } from "../../store/factures";
 
@@ -118,18 +110,8 @@ function monthGroupKey(date: Date): { key: string; title: string; sort: number }
   };
 }
 
-function devisSortDate(devis: Devis): Date {
-  const detail = getDevisDetail(devis.id);
-  const parsed = parseFrenchDocDate(detail?.issuedAt ?? devis.dateShort);
-  return parsed ?? new Date(0);
-}
-
-function factureSortDate(facture: Facture): Date {
-  const detail = getFactureDetail(facture.id);
-  const parsed = parseFrenchDocDate(
-    detail?.issuedAt ?? facture.dateLine.replace(/^payée le\s+/i, ""),
-  );
-  return parsed ?? new Date(0);
+function emissionDateFromLabel(dateLabel: string): Date {
+  return parseFrenchDocDate(dateLabel) ?? new Date(0);
 }
 
 function factureDateLabel(facture: Facture): string {
@@ -249,7 +231,7 @@ const STYLES = `
 }
 
 .hist-docs__large-title {
-  margin: 2px 20px 12px;
+  margin: 2px 20px 8px;
   padding: 0;
   font-size: 34px;
   font-weight: 700;
@@ -295,7 +277,7 @@ const STYLES = `
   display: flex;
   gap: 0;
   height: 32px;
-  margin: 0 16px 16px;
+  margin: 0 16px 24px;
   padding: 2px;
   box-sizing: border-box;
   border-radius: 9px;
@@ -350,6 +332,19 @@ const STYLES = `
   overflow: hidden;
 }
 
+.hist-docs__lists-host {
+  display: grid;
+}
+
+.hist-docs__list-layer {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.hist-docs__list-layer .hist-docs__group-title:first-child {
+  margin-top: 0;
+}
+
 .hist-docs__row {
   display: flex;
   align-items: center;
@@ -357,7 +352,7 @@ const STYLES = `
   width: 100%;
   min-height: 60px;
   margin: 0;
-  padding: 8px 12px 8px 16px;
+  padding: 12px 12px 12px 16px;
   border: none;
   background: transparent;
   text-align: left;
@@ -404,7 +399,7 @@ const STYLES = `
   font-size: 17px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
-  color: #8e8e93;
+  color: #000;
   white-space: nowrap;
 }
 
@@ -430,7 +425,9 @@ const STYLES = `
 
 .hist-docs__chevron {
   flex: none;
-  color: rgba(60, 60, 67, 0.3);
+  width: 13px;
+  height: 13px;
+  color: #c4c4c6;
 }
 
 .hist-docs__sep {
@@ -452,10 +449,70 @@ const STYLES = `
   text-align: center;
 }
 
-.hist-docs__list-panel {
-  display: block;
-}
 `;
+
+function MonthList({
+  sections,
+  emptyLabel,
+  onOpen,
+}: {
+  sections: MonthSection[];
+  emptyLabel: string;
+  onOpen: (id: string) => void;
+}) {
+  if (sections.length === 0) {
+    return <p className="hist-docs__empty">{emptyLabel}</p>;
+  }
+  return (
+    <>
+      {sections.map((section) => (
+        <section key={section.key}>
+          <h2 className="hist-docs__group-title">{section.title}</h2>
+          <div className="hist-docs__card">
+            {section.items.map((item, index) => (
+              <div key={item.id}>
+                {index > 0 ? <div className="hist-docs__sep" /> : null}
+                <button
+                  type="button"
+                  className="hist-docs__row"
+                  onClick={() => onOpen(item.id)}
+                >
+                  <span className="hist-docs__row-body">
+                    <span className="hist-docs__row-line1">
+                      <span className="hist-docs__row-name">
+                        {item.clientName}
+                      </span>
+                      <span className="hist-docs__row-amount">
+                        {item.amountLabel}
+                      </span>
+                    </span>
+                    <span className="hist-docs__row-line2">
+                      <span className="hist-docs__row-meta">
+                        {item.number} · {item.dateLabel}
+                      </span>
+                      <span
+                        className="hist-docs__row-status"
+                        style={{ color: item.statusColor }}
+                      >
+                        {item.statusLabel}
+                      </span>
+                    </span>
+                  </span>
+                  <ChevronRight
+                    size={13}
+                    strokeWidth={2.4}
+                    className="hist-docs__chevron"
+                    aria-hidden
+                  />
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+    </>
+  );
+}
 
 export type HistoriqueDocsProps = {
   listTick: number;
@@ -483,7 +540,7 @@ export function HistoriqueDocs({
     update();
     el.addEventListener("scroll", update, { passive: true });
     return () => el.removeEventListener("scroll", update);
-  }, [segment]);
+  }, []);
 
   const progressMV = useMotionValue(0);
   const compactOpacity = useSpring(progressMV, APPLE_SPRING);
@@ -508,7 +565,7 @@ export function HistoriqueDocs({
         amountLabel: formatDevisAmountTtc(d.amountTtc),
         statusLabel: DEVIS_STATUS_LABEL[d.status],
         statusColor: DEVIS_STATUS_COLOR[d.status],
-        sortDate: devisSortDate(d),
+        sortDate: emissionDateFromLabel(d.dateShort),
       }));
     return groupByMonth(rows);
   }, [listTick, query]);
@@ -527,19 +584,19 @@ export function HistoriqueDocs({
         amountLabel: formatFactureAmountTtc(f.amountTtc),
         statusLabel: FACTURE_STATUS_LABEL[f.status],
         statusColor: FACTURE_STATUS_COLOR[f.status],
-        sortDate: factureSortDate(f),
+        sortDate: emissionDateFromLabel(factureDateLabel(f)),
       }));
     return groupByMonth(rows);
   }, [listTick, query]);
 
-  const activeSections = segment === "devis" ? devisSections : factureSections;
-  const emptyLabel =
-    segment === "devis" ? "Aucun devis" : "Aucune facture";
-
-  const openRow = (id: string) => {
+  const openDevisRow = (id: string) => {
     void hapticTap("light");
-    if (segment === "devis") onOpenDevis(id);
-    else onOpenFacture(id);
+    onOpenDevis(id);
+  };
+
+  const openFactureRow = (id: string) => {
+    void hapticTap("light");
+    onOpenFacture(id);
   };
 
   return (
@@ -621,66 +678,38 @@ export function HistoriqueDocs({
             </button>
           </div>
 
-          <AnimatePresence mode="wait" initial={false}>
+          <div className="hist-docs__lists-host">
             <motion.div
-              key={segment}
-              className="hist-docs__list-panel"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
+              className="hist-docs__list-layer"
+              animate={{ opacity: segment === "devis" ? 1 : 0 }}
               transition={APPLE_SPRING}
+              style={{
+                pointerEvents: segment === "devis" ? "auto" : "none",
+              }}
+              aria-hidden={segment !== "devis"}
             >
-              {activeSections.length === 0 ? (
-                <p className="hist-docs__empty">{emptyLabel}</p>
-              ) : (
-                activeSections.map((section) => (
-                  <section key={section.key}>
-                    <h2 className="hist-docs__group-title">{section.title}</h2>
-                    <div className="hist-docs__card">
-                      {section.items.map((item, index) => (
-                        <div key={item.id}>
-                          {index > 0 ? <div className="hist-docs__sep" /> : null}
-                          <button
-                            type="button"
-                            className="hist-docs__row"
-                            onClick={() => openRow(item.id)}
-                          >
-                            <span className="hist-docs__row-body">
-                              <span className="hist-docs__row-line1">
-                                <span className="hist-docs__row-name">
-                                  {item.clientName}
-                                </span>
-                                <span className="hist-docs__row-amount">
-                                  {item.amountLabel}
-                                </span>
-                              </span>
-                              <span className="hist-docs__row-line2">
-                                <span className="hist-docs__row-meta">
-                                  {item.number} · {item.dateLabel}
-                                </span>
-                                <span
-                                  className="hist-docs__row-status"
-                                  style={{ color: item.statusColor }}
-                                >
-                                  {item.statusLabel}
-                                </span>
-                              </span>
-                            </span>
-                            <ChevronRight
-                              size={20}
-                              strokeWidth={2.2}
-                              className="hist-docs__chevron"
-                              aria-hidden
-                            />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                ))
-              )}
+              <MonthList
+                sections={devisSections}
+                emptyLabel="Aucun devis"
+                onOpen={openDevisRow}
+              />
             </motion.div>
-          </AnimatePresence>
+            <motion.div
+              className="hist-docs__list-layer"
+              animate={{ opacity: segment === "factures" ? 1 : 0 }}
+              transition={APPLE_SPRING}
+              style={{
+                pointerEvents: segment === "factures" ? "auto" : "none",
+              }}
+              aria-hidden={segment !== "factures"}
+            >
+              <MonthList
+                sections={factureSections}
+                emptyLabel="Aucune facture"
+                onOpen={openFactureRow}
+              />
+            </motion.div>
+          </div>
         </div>
       </div>
     </>

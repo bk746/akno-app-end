@@ -860,12 +860,9 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
           <HistoriqueDocs
             listTick={listTick}
             onOpenDevis={(id) => {
-              setHistoriqueOpen(false);
               openDevisFiche(id);
             }}
             onOpenFacture={(id) => {
-              setHistoriqueOpen(false);
-              setSegment(1);
               openFactureFiche(id);
             }}
           />
