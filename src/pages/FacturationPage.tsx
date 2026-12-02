@@ -76,7 +76,6 @@ import {
   getAllFactures,
   getFactureDetail,
   getRecentFacturesAndAvoirs,
-  isFactureUnread,
   type Facture,
   type FactureStatus,
 } from "../store/factures";
@@ -239,14 +238,11 @@ body[data-akno-facturation-nouveau-doc] > .modal-sheet-portal {
   z-index: 27000 !important;
 }
 
-.facturation-factures-composite > .doc-list-root {
-  padding-bottom: 0;
-}
-
-.facturation-factures-composite__tail {
-  margin: 0;
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 120px);
-  background: #fff;
+.facturation-factures-composite .doc-list-root {
+  flex: none;
+  flex-grow: 0;
+  height: auto;
+  min-height: 0;
 }
 
 .facturation-section-see-all {
@@ -586,6 +582,159 @@ function devisToListItem(
 }
 
 const DEVIS_LIST_TOP_PAD = 24;
+const FACTURATION_LIST_SECTION_GAP = 28;
+const FACTURATION_LIST_BOTTOM_PAD =
+  "calc(env(safe-area-inset-bottom, 0px) + 120px)";
+
+const FACTURATION_FACTURE_ROW: CSSProperties = {
+  position: "relative",
+  display: "flex",
+  alignItems: "center",
+  gap: 12,
+  boxSizing: "border-box",
+  width: "100%",
+  height: 68,
+  margin: 0,
+  padding: "12px 20px",
+  border: "none",
+  background: "#fff",
+  textAlign: "left",
+  font: "inherit",
+  color: "inherit",
+  cursor: "pointer",
+  WebkitTapHighlightColor: "transparent",
+};
+
+const FacturationFactureListRow = memo(function FacturationFactureListRow({
+  item,
+  onOpen,
+}: {
+  item: DocListItem;
+  onOpen: (id: string) => void;
+}) {
+  const rightStyle: CSSProperties = item.rightAccentColor
+    ? { color: item.rightAccentColor, fontSize: 15, fontWeight: 400, lineHeight: 1.2, flexShrink: 0 }
+    : {
+        flexShrink: 0,
+        color: "#8e8e93",
+        fontSize: 15,
+        fontWeight: 400,
+        lineHeight: 1.2,
+      };
+
+  return (
+    <button
+      type="button"
+      className={item.rowClassName}
+      style={FACTURATION_FACTURE_ROW}
+      aria-label={item.ariaLabel}
+      onClick={() => onOpen(item.id)}
+    >
+        <span
+          style={{
+            display: "flex",
+            flexShrink: 0,
+            alignItems: "center",
+            justifyContent: "center",
+            width: 40,
+            height: 40,
+            borderRadius: "50%",
+            color: "#fff",
+            fontSize: 15,
+            fontWeight: 600,
+            background: item.avatarBackground,
+          }}
+          aria-hidden
+        >
+          {item.initials}
+        </span>
+        <span
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+          }}
+        >
+          <span
+            style={{
+              display: "flex",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              gap: 12,
+              minWidth: 0,
+            }}
+          >
+            <span
+              style={{
+                margin: 0,
+                overflow: "hidden",
+                color: "#000",
+                fontSize: 17,
+                fontWeight: 600,
+                lineHeight: 1.2,
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {item.name}
+            </span>
+            <span
+              style={{
+                flexShrink: 0,
+                color: "#000",
+                fontSize: 17,
+                fontWeight: 600,
+                fontVariantNumeric: "tabular-nums",
+                lineHeight: 1.2,
+              }}
+            >
+              {item.amount}
+            </span>
+          </span>
+          <span
+            style={{
+              display: "flex",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              gap: 12,
+              minWidth: 0,
+            }}
+          >
+            <span
+              style={{
+                margin: 0,
+                flex: 1,
+                minWidth: 0,
+                overflow: "hidden",
+                color: "#8e8e93",
+                fontSize: 15,
+                fontWeight: 400,
+                lineHeight: 1.2,
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {item.subtitle}
+            </span>
+            <span style={rightStyle}>{item.rightText}</span>
+          </span>
+        </span>
+      <span
+        style={{
+          position: "absolute",
+          right: 20,
+          bottom: 0,
+          left: 72,
+          height: 0.5,
+          background: "#e5e5ea",
+        }}
+        aria-hidden
+      />
+    </button>
+  );
+});
 
 const DevisHomeListRow = memo(function DevisHomeListRow({
   item,
@@ -800,7 +949,7 @@ const DevisHomeDocList = memo(function DevisHomeDocList({
       style={{
         margin: 0,
         paddingTop: DEVIS_LIST_TOP_PAD,
-        paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 120px)",
+        paddingBottom: FACTURATION_LIST_BOTTOM_PAD,
         background: "#fff",
         overflow: "visible",
         overscrollBehavior: "contain",
@@ -812,7 +961,7 @@ const DevisHomeDocList = memo(function DevisHomeDocList({
             <h3
               style={{
                 margin: 0,
-                marginTop: index === 0 ? 0 : 36,
+                marginTop: index === 0 ? 0 : FACTURATION_LIST_SECTION_GAP,
                 padding: "0 20px 10px",
                 color: section.titleColor ?? "#000",
                 fontSize: 20,
@@ -1011,7 +1160,7 @@ function factureToRecentHomeItem(facture: Facture): DevisHomeListItem {
   const amount = formatFactureAmountTtc(facture.amountTtc);
   return {
     id: facture.id,
-    rowClassName: "facturation-devis-row",
+    rowClassName: "facturation-facture-row",
     avatarBackground: statusColor,
     initials: facture.initials,
     name: facture.clientName,
@@ -1020,73 +1169,223 @@ function factureToRecentHomeItem(facture: Facture): DevisHomeListItem {
     rightText: statusLabel,
     rightAccentColor: statusColor,
     ariaLabel: `${facture.clientName}, ${amount}, ${subtitle}, ${statusLabel}`,
-    showUnreadDot: isFactureUnread(facture.id),
+    showUnreadDot: false,
+  };
+}
+
+function factureRecentToListItem(facture: Facture): DocListItem {
+  const home = factureToRecentHomeItem(facture);
+  return {
+    id: home.id,
+    rowClassName: home.rowClassName,
+    avatarBackground: home.avatarBackground,
+    initials: home.initials,
+    name: home.name,
+    amount: home.amount,
+    subtitle: home.subtitle,
+    rightText: home.rightText,
+    rightAccentColor: home.rightAccentColor,
+    ariaLabel: home.ariaLabel,
   };
 }
 
 const FactureRecentesSection = memo(function FactureRecentesSection({
   items,
   enteringFactureId,
-  statusSectionCount,
+  hasStatusAbove,
   onOpenFacture,
   onSeeAll,
   onEnteringAnimationDone,
 }: {
   items: readonly Facture[];
   enteringFactureId: string | null;
-  statusSectionCount: number;
+  hasStatusAbove: boolean;
   onOpenFacture: (id: string) => void;
   onSeeAll: () => void;
   onEnteringAnimationDone: () => void;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
-  const homeItems = items.map(factureToRecentHomeItem);
+  const listItems = items.map(factureRecentToListItem);
 
   return (
-    <div className="facturation-factures-composite__tail">
-      <LayoutGroup>
-        <div
+    <section>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "baseline",
+          justifyContent: "space-between",
+          gap: 12,
+          marginTop: hasStatusAbove ? FACTURATION_LIST_SECTION_GAP : 0,
+          padding: "0 20px 10px",
+        }}
+      >
+        <h3
           style={{
-            display: "flex",
-            alignItems: "baseline",
-            justifyContent: "space-between",
-            gap: 12,
-            marginTop: statusSectionCount > 0 ? 36 : 0,
-            padding: "0 20px 10px",
+            margin: 0,
+            color: "#000",
+            fontSize: 20,
+            fontWeight: 700,
+            lineHeight: 1.2,
+            letterSpacing: -0.02,
           }}
         >
-          <h3
-            style={{
-              margin: 0,
-              color: "#000",
-              fontSize: 20,
-              fontWeight: 700,
-              lineHeight: 1.2,
-              letterSpacing: -0.02,
-            }}
-          >
-            Récentes
-          </h3>
-          <button
-            type="button"
-            className="facturation-section-see-all"
-            onClick={onSeeAll}
-          >
-            Tout voir
-          </button>
-        </div>
-        <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
-          {homeItems.map((item) => (
-            <DevisHomeListRow
+          Récentes
+        </h3>
+        <button
+          type="button"
+          className="facturation-section-see-all"
+          onClick={onSeeAll}
+        >
+          Tout voir
+        </button>
+      </div>
+      <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
+        {listItems.map((item) =>
+          item.id === enteringFactureId ? (
+            <RecentFactureEnteringRow
               key={item.id}
               item={item}
-              entering={item.id === enteringFactureId}
               onOpen={onOpenFacture}
               onEnteringDone={onEnteringAnimationDone}
               reduceMotion={reduceMotion}
             />
-          ))}
-        </ul>
+          ) : (
+            <li
+              key={item.id}
+              style={{ margin: 0, padding: 0, listStyle: "none", contain: "content" }}
+            >
+              <FacturationFactureListRow
+                item={item}
+                onOpen={onOpenFacture}
+              />
+            </li>
+          ),
+        )}
+      </ul>
+    </section>
+  );
+});
+
+const RecentFactureEnteringRow = memo(function RecentFactureEnteringRow({
+  item,
+  onOpen,
+  onEnteringDone,
+  reduceMotion,
+}: {
+  item: DocListItem;
+  onOpen: (id: string) => void;
+  onEnteringDone: () => void;
+  reduceMotion: boolean;
+}) {
+  const insert = motionListRowInsert(reduceMotion, true);
+  return (
+    <motion.li
+      layout={!reduceMotion}
+      initial={insert.initial}
+      animate={insert.animate}
+      transition={insert.transition}
+      onAnimationComplete={onEnteringDone}
+      style={{
+        margin: 0,
+        padding: 0,
+        listStyle: "none",
+        overflow: reduceMotion ? undefined : "hidden",
+      }}
+    >
+      <FacturationFactureListRow item={item} onOpen={onOpen} />
+    </motion.li>
+  );
+});
+
+const FacturesHomeCombinedList = memo(function FacturesHomeCombinedList({
+  sections,
+  recent,
+  enteringFactureId,
+  onOpenFacture,
+  onSeeAll,
+  onEnteringAnimationDone,
+}: {
+  sections: DocListSection[];
+  recent: readonly Facture[];
+  enteringFactureId: string | null;
+  onOpenFacture: (id: string) => void;
+  onSeeAll: () => void;
+  onEnteringAnimationDone: () => void;
+}) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const visible = sections.filter((s) => s.items.length > 0);
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const scrollHost = root.closest<HTMLElement>(".sheet-content");
+    if (!scrollHost) return;
+    scrollHost.classList.add("doc-list-scroll-host");
+    return () => {
+      scrollHost.classList.remove("doc-list-scroll-host");
+    };
+  }, []);
+
+  return (
+    <div
+      ref={rootRef}
+      className="doc-list-root facturation-doc-list"
+      style={{
+        margin: 0,
+        paddingTop: DEVIS_LIST_TOP_PAD,
+        paddingBottom: FACTURATION_LIST_BOTTOM_PAD,
+        background: "#fff",
+        overflow: "visible",
+        overscrollBehavior: "contain",
+      }}
+    >
+      <LayoutGroup>
+        {visible.map((section, index) => (
+          <section key={section.title}>
+            <h3
+              style={{
+                margin: 0,
+                marginTop: index === 0 ? 0 : FACTURATION_LIST_SECTION_GAP,
+                padding: "0 20px 10px",
+                color: section.titleColor ?? "#000",
+                fontSize: 20,
+                fontWeight: 700,
+                lineHeight: 1.2,
+                letterSpacing: -0.02,
+              }}
+            >
+              {section.title}
+            </h3>
+            <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
+              {section.items.map((item) => (
+                <li
+                  key={item.id}
+                  style={{
+                    margin: 0,
+                    padding: 0,
+                    listStyle: "none",
+                    contain: "content",
+                  }}
+                >
+                  <FacturationFactureListRow
+                    item={item}
+                    onOpen={onOpenFacture}
+                  />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        {recent.length > 0 ? (
+          <FactureRecentesSection
+            items={recent}
+            enteringFactureId={enteringFactureId}
+            hasStatusAbove={visible.length > 0}
+            onOpenFacture={onOpenFacture}
+            onSeeAll={onSeeAll}
+            onEnteringAnimationDone={onEnteringAnimationDone}
+          />
+        ) : null}
       </LayoutGroup>
     </div>
   );
@@ -1154,7 +1453,6 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
     [onOpenFacture],
   );
 
-  const visibleStatus = sections.filter((s) => s.items.length > 0);
   const showRecent = recent.length > 0;
 
   if (!showRecent) {
@@ -1163,11 +1461,10 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
 
   return (
     <div className="facturation-factures-composite">
-      <DocList sections={sections} onOpenItem={handleOpen} />
-      <FactureRecentesSection
-        items={recent}
+      <FacturesHomeCombinedList
+        sections={sections}
+        recent={recent}
         enteringFactureId={enteringFactureId}
-        statusSectionCount={visibleStatus.length}
         onOpenFacture={handleOpen}
         onSeeAll={onSeeAllHistorique}
         onEnteringAnimationDone={onEnteringAnimationDone}
