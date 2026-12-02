@@ -21,7 +21,7 @@ import {
   motionPushUnderTarget,
   motionTransitionStandard,
 } from "../../lib/motion";
-import { ChevronRight, Plus, Search, Trash2 } from "lucide-react";
+import { ChevronRight, Plus, Search, Trash2, X } from "lucide-react";
 import ChevronLeftIcon from "../PushPage/chevron.left.svg?react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { clientFromRow } from "../ClientFiche/demo";
@@ -1595,6 +1595,49 @@ const STYLES = `
   text-align: center;
 }
 
+.nouveau-doc__chantier-picker {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.nouveau-doc__chantier-picker .nouveau-doc__clients-search {
+  margin: 8px 16px 12px;
+}
+
+.nouveau-doc__search-clear {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(120, 120, 128, 0.35);
+  color: rgba(60, 60, 67, 0.75);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__chantier-empty {
+  margin: 32px 16px;
+  font-size: 15px;
+  color: #8e8e93;
+  text-align: center;
+}
+
+.nouveau-doc__chantier-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 /* Sous-feuilles ModalSheet sur body : au-dessus de la feuille NouveauDoc (27000). */
 body[data-akno-facturation-nouveau-doc] > .modal-sheet-portal ~ .modal-sheet-portal {
   z-index: 28100 !important;
@@ -2055,6 +2098,12 @@ function formatClientPickerPhone(phoneRaw: string | undefined): string {
   const trimmed = (phoneRaw ?? "").trim();
   if (!trimmed) return "";
   return formatPhonePairs(trimmed) || trimmed;
+}
+
+function chantierSearchHaystack(c: Chantier): string {
+  return [c.title, c.client, c.adresse, c.address ?? ""]
+    .filter(Boolean)
+    .join(" ");
 }
 
 function resolveSelectedClientDisplay(
@@ -5091,7 +5140,7 @@ export function NouveauDoc({
       </div>
 
       <NouveauDocBodyPortal>
-      <ModalSheet open={chantierOpen} onClose={() => setChantierOpen(false)} title="Chantiers" headerBackground="#F2F2F7">
+      <ModalSheet open={chantierOpen} onClose={() => setChantierOpen(false)} title="Lier un chantier" headerBackground="#F2F2F7">
         {chantierOpen ? (
           <ChantierPicker
             onPick={(label) => {
@@ -5281,28 +5330,83 @@ export function NouveauDoc({
 }
 
 function ChantierPicker({ onPick }: { onPick: (label: string) => void }) {
+  const [query, setQuery] = useState("");
   const chantiers = useMemo(() => readChantiersForPicker(), []);
+
+  const filtered = useMemo(() => {
+    const q = normalizeClientSearch(query.trim());
+    if (!q) return chantiers;
+    return chantiers.filter((c) =>
+      normalizeClientSearch(chantierSearchHaystack(c)).includes(q),
+    );
+  }, [chantiers, query]);
+
+  const noResults = query.trim().length > 0 && filtered.length === 0;
+
   return (
-    <div className="nouveau-doc-subsheet nouveau-doc-subsheet--plain">
-      <div className="nouveau-doc__scroll">
-        <div className="nouveau-doc__card">
-          {chantiers.map((c, index) => (
-            <div key={c.id}>
-              {index > 0 ? <div className="nouveau-doc__sep" /> : null}
-              <button
-                type="button"
-                className="nouveau-doc__row"
-                style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}
-                onClick={() => onPick(c.title)}
-              >
-                <span className="nouveau-doc__row-label" style={{ maxWidth: "100%" }}>
-                  {c.title}
-                </span>
-                <span className="nouveau-doc-prix__sub">{c.client}</span>
-              </button>
-            </div>
-          ))}
-        </div>
+    <div className="nouveau-doc-subsheet nouveau-doc-subsheet--plain nouveau-doc__chantier-picker">
+      <label className="nouveau-doc__clients-search">
+        <Search
+          className="nouveau-doc__clients-search-icon"
+          size={17}
+          strokeWidth={2.2}
+          aria-hidden
+        />
+        <input
+          type="search"
+          className="nouveau-doc__clients-search-input"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Nom, client ou adresse"
+          enterKeyHint="search"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+        />
+        {query.length > 0 ? (
+          <button
+            type="button"
+            className="nouveau-doc__search-clear"
+            aria-label="Effacer la recherche"
+            onClick={() => setQuery("")}
+          >
+            <X size={12} strokeWidth={2.5} aria-hidden />
+          </button>
+        ) : null}
+      </label>
+      <div
+        className="nouveau-doc__scroll nouveau-doc__chantier-scroll"
+        onScroll={() => blurActiveElement()}
+      >
+        {noResults ? (
+          <p className="nouveau-doc__chantier-empty">Aucun chantier trouvé</p>
+        ) : (
+          <div className="nouveau-doc__card">
+            {filtered.map((c, index) => (
+              <div key={c.id}>
+                {index > 0 ? <div className="nouveau-doc__sep" /> : null}
+                <button
+                  type="button"
+                  className="nouveau-doc__row"
+                  style={{
+                    flexDirection: "column",
+                    alignItems: "flex-start",
+                    gap: 4,
+                  }}
+                  onClick={() => onPick(c.title)}
+                >
+                  <span
+                    className="nouveau-doc__row-label"
+                    style={{ maxWidth: "100%" }}
+                  >
+                    {c.title}
+                  </span>
+                  <span className="nouveau-doc-prix__sub">{c.client}</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
