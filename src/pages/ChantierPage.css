@@ -16,3 +16,15 @@
 .chantier-page__top-bar.top-bar .top-bar__btn:active .top-bar__icon {
   opacity: 0.35;
 }
+
+.chantier-sheet-body {
+  min-height: calc(100% + 1px);
+}
+
+.sheet-content.chantier-sheet-scroll-host {
+  scrollbar-width: none;
+}
+
+.sheet-content.chantier-sheet-scroll-host::-webkit-scrollbar {
+  display: none;
+}

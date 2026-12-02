@@ -44,25 +44,6 @@ let openHistoryHandler: (() => void) | null = null;
 const ANNECY = { lat: 45.8992, lng: 6.1294 };
 const GEOCODE_TIMEOUT_MS = 6000;
 
-/** Même hauteur de contenu défilant que `RECALL_ITEMS` dans Reception.tsx (lecture seule). */
-const CHANTIER_SHEET_RECALL_ROWS = [
-  "a",
-  "b",
-  "c",
-  "d",
-  "e",
-  "f",
-  "g",
-  "h",
-  "i",
-  "j",
-  "k",
-  "l",
-] as const;
-
-/** Même hauteur que `RECENT_CALLS` dans Reception.tsx (lecture seule). */
-const CHANTIER_SHEET_RECENT_ROWS = ["a", "b", "c", "d", "e", "f"] as const;
-
 function useAppPagesMount() {
   const [node, setNode] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -70,6 +51,21 @@ function useAppPagesMount() {
     setNode(el instanceof HTMLElement ? el : null);
   }, []);
   return node;
+}
+
+function ChantierSheetEmptyBody() {
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const root = bodyRef.current;
+    if (!root) return undefined;
+    const scrollHost = root.closest<HTMLElement>(".sheet-content");
+    if (!scrollHost) return undefined;
+    scrollHost.classList.add("chantier-sheet-scroll-host");
+    return () => scrollHost.classList.remove("chantier-sheet-scroll-host");
+  }, []);
+
+  return <div ref={bodyRef} className="chantier-sheet-body" aria-hidden />;
 }
 
 function geocodeAddress(address: string): Promise<{ lat: number; lng: number }> {
@@ -231,19 +227,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const chantierAppleSheet =
     active && appPagesMount ? (
       <AppleSheet title="Chantiers" headerRef={headerRef}>
-        <ul className="recall-list">
-          {CHANTIER_SHEET_RECALL_ROWS.map((key) => (
-            <li key={key} className="recall-row" aria-hidden />
-          ))}
-        </ul>
-        <h3 className="recall-section-title" aria-hidden>
-          {"\u00a0"}
-        </h3>
-        <ul className="recall-list">
-          {CHANTIER_SHEET_RECENT_ROWS.map((key) => (
-            <li key={key} className="recall-row" aria-hidden />
-          ))}
-        </ul>
+        <ChantierSheetEmptyBody />
       </AppleSheet>
     ) : null;
 
