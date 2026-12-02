@@ -136,6 +136,179 @@ export function formatClientSnapshotAddress(
   return [client.address, line2].filter(Boolean).join(", ");
 }
 
+const CLIENT_NOTES_STORAGE_KEY = "akno.client.notes.v1";
+
+export function getClientNotes(contactId: string): string {
+  try {
+    const raw = localStorage.getItem(CLIENT_NOTES_STORAGE_KEY);
+    if (!raw) return "";
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    return typeof parsed[contactId] === "string" ? parsed[contactId]! : "";
+  } catch {
+    return "";
+  }
+}
+
+export function setClientNotes(contactId: string, notes: string): void {
+  try {
+    const raw = localStorage.getItem(CLIENT_NOTES_STORAGE_KEY);
+    const parsed =
+      raw && typeof JSON.parse(raw) === "object"
+        ? (JSON.parse(raw) as Record<string, string>)
+        : {};
+    parsed[contactId] = notes;
+    localStorage.setItem(CLIENT_NOTES_STORAGE_KEY, JSON.stringify(parsed));
+  } catch {
+  }
+}
+
+export function resolveDocumentClientContactId(
+  client: DevisClientSnapshot | undefined,
+  clientName: string,
+): string | undefined {
+  const id = client?.contactId?.trim();
+  if (id) return id;
+  return resolveContactIdByName(clientName);
+}
+
+export type ClientDevisListItem = {
+  id: string;
+  number: string;
+  subject: string;
+  amountTtc: number;
+  status: DevisStatus;
+};
+
+export function listDevisForClientContact(
+  contactId: string,
+): ClientDevisListItem[] {
+  const needle = contactId.trim();
+  return getAllDevis()
+    .map((d) => ({ base: d, detail: getDevisDetail(d.id) }))
+    .filter(
+      ({ detail }) =>
+        detail &&
+        resolveDocumentClientContactId(detail.client, detail.clientName) ===
+          needle,
+    )
+    .map(({ base, detail }) => ({
+      id: base.id,
+      number: base.number,
+      subject: detail!.subject,
+      amountTtc: base.amountTtc,
+      status: detail!.status,
+    }))
+    .sort((a, b) => b.number.localeCompare(a.number, "fr"));
+}
+
+export function createBlankDevisForClient(contactId: string): string | undefined {
+  const snap = getClientSnapshotByContactId(contactId);
+  if (!snap) return undefined;
+  return addDevisDraft({
+    clientName: snap.name,
+    client: snap,
+    chantierName: null,
+    subject: "",
+    validityDays: 30,
+    lines: [
+      {
+        designation: "Prestation",
+        quantity: 1,
+        unitPriceHt: 0,
+        tvaRate: 20,
+      },
+    ],
+    totals: {
+      totalHtBrut: 0,
+      totalHtNet: 0,
+      tvaByRate: {},
+      totalTtc: 0,
+      acompteAmount: 0,
+      netAPayer: 0,
+    },
+  });
+}
+
+export type ClientReceptionCall = {
+  name: string;
+  motif: string;
+  time: string;
+  duration?: string;
+};
+
+const RECEPTION_CALLS_DEMO: ClientReceptionCall[] = [
+  {
+    name: "Isabelle Roche",
+    motif: "Panne électrique",
+    time: "09:12",
+    duration: "2 min",
+  },
+  { name: "Julien Morel", motif: "Fuite sous évier", time: "10:40", duration: "3 min" },
+  { name: "Karim Haddad", motif: "WC bouché", time: "11:50", duration: "4 min" },
+  {
+    name: "Thomas Petit",
+    motif: "Devis salle de bain",
+    time: "08:42",
+    duration: "3 min",
+  },
+  {
+    name: "Claire Dubois",
+    motif: "RDV confirmé",
+    time: "08:15",
+    duration: "2 min",
+  },
+  {
+    name: "Marc Legrand",
+    motif: "Question facture",
+    time: "Hier",
+    duration: "5 min",
+  },
+  {
+    name: "Sarah Martin",
+    motif: "Urgence fuite",
+    time: "Hier",
+    duration: "6 min",
+  },
+  {
+    name: "Paul Garnier",
+    motif: "Renseignement",
+    time: "Lun.",
+    duration: "2 min",
+  },
+  {
+    name: "Léa Bonnet",
+    motif: "Demande de devis",
+    time: "Lun.",
+    duration: "4 min",
+  },
+  {
+    name: "Inès Fontaine",
+    motif: "Entretien chaudière",
+    time: "Hier",
+    duration: "3 min",
+  },
+  {
+    name: "Sophie Bernard",
+    motif: "Radiateur froid",
+    time: "08:05",
+    duration: "2 min",
+  },
+];
+
+export function listReceptionCallsForClient(
+  clientName: string,
+): ClientReceptionCall[] {
+  const needle = clientName.trim();
+  if (!needle) return [];
+  return RECEPTION_CALLS_DEMO.filter(
+    (c) => c.name.localeCompare(needle, "fr", { sensitivity: "base" }) === 0,
+  );
+}
+
+export function listAllContactRows(): { id: string; name: string }[] {
+  return [...DEMO_CONTACT_ROWS, ...readUserContactRows()];
+}
+
 export type DevisStatus =
   | "brouillon"
   | "en_attente"

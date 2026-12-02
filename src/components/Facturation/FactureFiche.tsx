@@ -26,7 +26,10 @@ import {
   findDevisIdByNumber,
   formatClientSnapshotAddress,
 } from "../../store/devis";
+import { resolveFactureClientContactId } from "../../store/factures";
 import { FactureApercuFromDetail } from "./ApercuDoc";
+import { ClientFicheScreen } from "./ClientFiche";
+import { PushPage } from "../PushPage/PushPage";
 import {
   FACTURE_AVOIR_STATUS_COLOR,
   FACTURE_AVOIR_STATUS_LABEL,
@@ -1073,6 +1076,9 @@ export function FactureFiche({
   const [partialAvoirOpen, setPartialAvoirOpen] = useState(false);
   const [apercuOpen, setApercuOpen] = useState(false);
   const [photoLightbox, setPhotoLightbox] = useState<string | null>(null);
+  const [clientFicheContactId, setClientFicheContactId] = useState<
+    string | null
+  >(null);
   const [successHud, setSuccessHud] = useState<{
     title: string;
     subtitle?: string;
@@ -1212,6 +1218,7 @@ export function FactureFiche({
   const situation = facture.situation;
   const docPhotos = facture.draftForm?.docPhotos ?? [];
   const clientAddress = formatClientSnapshotAddress(facture.client);
+  const clientContactId = resolveFactureClientContactId(facture);
 
   return (
     <div style={SHELL}>
@@ -1415,7 +1422,15 @@ export function FactureFiche({
 
         <p style={SECTION_TITLE}>Informations</p>
         <section style={CARD} aria-label="Informations">
-          <GroupedRow label="Client" value={facture.clientName} />
+          <GroupedRow
+            label="Client"
+            value={facture.clientName}
+            onPress={
+              clientContactId
+                ? () => setClientFicheContactId(clientContactId)
+                : undefined
+            }
+          />
           {clientAddress ? (
             <GroupedRow label="Adresse" value={clientAddress} />
           ) : null}
@@ -1752,6 +1767,17 @@ export function FactureFiche({
           setPartialAvoirOpen(true);
         }}
       />
+
+      <PushPage
+        open={clientFicheContactId != null}
+        onClose={() => setClientFicheContactId(null)}
+        title=""
+        transparentHeader
+      >
+        {clientFicheContactId ? (
+          <ClientFicheScreen contactId={clientFicheContactId} />
+        ) : null}
+      </PushPage>
 
       <FactureApercuFromDetail
         factureId={displayFactureId}

@@ -6,6 +6,8 @@ import {
   clientSnapshotForName,
   computeRetenueGarantieAmount,
   clampRetenueRatePercent,
+  resolveContactIdByName,
+  resolveDocumentClientContactId,
   type DevisClientSnapshot,
   type DocumentBillingOptions,
   getDevisDetail,
@@ -1714,6 +1716,57 @@ export function deleteFacture(id: string): boolean {
 
 export function getAllFactures(): Facture[] {
   return [...DEMO_FACTURES, ...USER_FACTURES];
+}
+
+export function resolveFactureClientContactId(
+  detail: FactureDetail,
+): string | undefined {
+  return (
+    detail.client?.contactId ??
+    resolveContactIdByName(detail.clientName) ??
+    (detail.sourceDevisId
+      ? getDevisDetail(detail.sourceDevisId)?.client?.contactId
+      : undefined)
+  );
+}
+
+export type ClientFactureListItem = {
+  id: string;
+  number: string;
+  label: string;
+  amountTtc: number;
+  status: FactureStatus;
+};
+
+export function listFacturesForClientContact(
+  contactId: string,
+): ClientFactureListItem[] {
+  const needle = contactId.trim();
+  return getAllFactures()
+    .map((f) => ({ base: f, detail: getFactureDetail(f.id) }))
+    .filter(
+      ({ detail }) =>
+        detail && resolveFactureClientContactId(detail) === needle,
+    )
+    .map(({ base, detail }) => ({
+      id: base.id,
+      number: base.number,
+      label: base.typeLabel,
+      amountTtc: base.amountTtc,
+      status: base.status,
+    }))
+    .sort((a, b) => b.number.localeCompare(a.number, "fr"));
+}
+
+export function sumClientUnpaidTtc(contactId: string): number {
+  const needle = contactId.trim();
+  return getAllFactures()
+    .filter((f) => f.status !== "payee")
+    .filter((f) => {
+      const detail = getFactureDetail(f.id);
+      return detail && resolveFactureClientContactId(detail) === needle;
+    })
+    .reduce((acc, f) => acc + f.amountTtc, 0);
 }
 
 function formatFactureHistoryStamp(d: Date): string {

@@ -31,7 +31,9 @@ import {
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
 import { MorphMenu } from "../MorphMenu/MorphMenu";
 import { DevisApercu } from "./DevisApercu";
+import { ClientFicheScreen } from "./ClientFiche";
 import { SignatureSheet } from "./SignatureSheet";
+import { PushPage } from "../PushPage/PushPage";
 import {
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
@@ -39,6 +41,7 @@ import {
   formatClientSnapshotAddress,
   formatDevisAmountTtc,
   getDevisDetail,
+  resolveDocumentClientContactId,
   signDevisOnSite,
   type DevisDetail,
   type DevisLine,
@@ -427,22 +430,35 @@ const GroupedRow = memo(function GroupedRow({
   label,
   value,
   last,
+  onPress,
 }: {
   label: string;
   value: string;
   last?: boolean;
+  onPress?: () => void;
 }) {
+  const Wrapper = onPress ? "button" : "div";
   return (
-    <div
+    <Wrapper
+      type={onPress ? "button" : undefined}
+      onClick={onPress}
       style={{
         position: "relative",
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
         gap: 12,
+        width: "100%",
         minHeight: 44,
+        margin: 0,
         padding: "11px 16px",
+        border: "none",
+        background: "transparent",
         boxSizing: "border-box",
+        textAlign: "left",
+        font: "inherit",
+        cursor: onPress ? "pointer" : undefined,
+        WebkitTapHighlightColor: "transparent",
       }}
     >
       <span style={{ color: "#000", fontSize: 17, lineHeight: 1.25 }}>{label}</span>
@@ -471,7 +487,7 @@ const GroupedRow = memo(function GroupedRow({
           }}
         />
       ) : null}
-    </div>
+    </Wrapper>
   );
 });
 
@@ -1166,6 +1182,9 @@ export function DevisFiche({
   const [acomptePercent, setAcomptePercent] = useState(30);
   const [situationEditorOpen, setSituationEditorOpen] = useState(false);
   const [photoLightbox, setPhotoLightbox] = useState<string | null>(null);
+  const [clientFicheContactId, setClientFicheContactId] = useState<
+    string | null
+  >(null);
   const [successHud, setSuccessHud] = useState<{
     title: string;
     subtitle?: string;
@@ -1217,6 +1236,10 @@ export function DevisFiche({
   });
   const docPhotos = devis.draftForm?.docPhotos ?? [];
   const clientAddress = formatClientSnapshotAddress(devis.client);
+  const clientContactId = resolveDocumentClientContactId(
+    devis.client,
+    devis.clientName,
+  );
 
   if (situationEditorOpen) {
     return (
@@ -1417,7 +1440,15 @@ export function DevisFiche({
 
         <p style={SECTION_TITLE}>Informations</p>
         <section style={CARD} aria-label="Informations">
-          <GroupedRow label="Client" value={devis.clientName} />
+          <GroupedRow
+            label="Client"
+            value={devis.clientName}
+            onPress={
+              clientContactId
+                ? () => setClientFicheContactId(clientContactId)
+                : undefined
+            }
+          />
           {clientAddress ? (
             <GroupedRow label="Adresse" value={clientAddress} />
           ) : null}
@@ -1656,6 +1687,17 @@ export function DevisFiche({
         subtitle={successHud?.subtitle}
         onHidden={() => setSuccessHud(null)}
       />
+
+      <PushPage
+        open={clientFicheContactId != null}
+        onClose={() => setClientFicheContactId(null)}
+        title=""
+        transparentHeader
+      >
+        {clientFicheContactId ? (
+          <ClientFicheScreen contactId={clientFicheContactId} />
+        ) : null}
+      </PushPage>
 
       {photoLightbox ? (
         <button

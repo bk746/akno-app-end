@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Search } from "lucide-react";
-import ClientFiche, { clientFromRow } from "../ClientFiche/ClientFiche";
+import { ClientFicheScreen } from "../Facturation/ClientFiche";
 import { hapticTap } from "../ClientFiche/haptics";
 import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
 import { PushPage } from "../PushPage/PushPage";
@@ -98,7 +98,9 @@ export function ContactsList() {
   const [query, setQuery] = useState("");
   const [clientOpen, setClientOpen] = useState(false);
   const [newClientOpen, setNewClientOpen] = useState(false);
-  const [selectedName, setSelectedName] = useState<string | null>(null);
+  const [selectedContactId, setSelectedContactId] = useState<string | null>(
+    null,
+  );
 
   const filtered = useMemo(() => {
     const q = normalizeForSearch(query.trim());
@@ -189,8 +191,8 @@ export function ContactsList() {
     indexLetterRef.current = null;
   };
 
-  const openClient = (name: string) => {
-    setSelectedName(name);
+  const openClient = (contact: { id: string; name: string }) => {
+    setSelectedContactId(contact.id);
     setClientOpen(true);
   };
 
@@ -230,7 +232,7 @@ export function ContactsList() {
                     <button
                       type="button"
                       className="contacts-list__row"
-                      onClick={() => openClient(contact.name)}
+                      onClick={() => openClient(contact)}
                     >
                       <span className="contacts-list__avatar" aria-hidden>
                         {initials(contact.name)}
@@ -297,16 +299,13 @@ export function ContactsList() {
         open={clientOpen}
         onClose={() => {
           setClientOpen(false);
-          setSelectedName(null);
+          setSelectedContactId(null);
         }}
         title=""
         transparentHeader
       >
-        {selectedName ? (
-          <ClientFiche
-            {...clientFromRow({ name: selectedName, recall: false })}
-            showBack={false}
-          />
+        {selectedContactId ? (
+          <ClientFicheScreen contactId={selectedContactId} />
         ) : null}
       </PushPage>
 
