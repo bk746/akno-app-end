@@ -15,10 +15,19 @@ import { memberInitials, useTeam } from "../store/team";
 
 export const CHANTIER_CARD_MIN_HEIGHT_PX = 140;
 
-function progressBarColor(status: ReturnType<typeof getStatus>): string {
+function statusAccentColor(status: ReturnType<typeof getStatus>): string {
   if (status === "En retard") return "#FF3B30";
+  if (status === "En cours") return "#FF9500";
   if (status === "Terminé") return "#34C759";
-  return "#007AFF";
+  if (status === "À venir") return "#8E8E93";
+  return (
+    CHANTIER_STATUS_COLOR_EXTENDED[status] ??
+    CHANTIER_STATUS_COLOR_EXTENDED["En cours"]
+  );
+}
+
+function progressBarColor(status: ReturnType<typeof getStatus>): string {
+  return statusAccentColor(status);
 }
 
 function formatCardDates(start: string, end: string) {
@@ -42,19 +51,18 @@ function teamOnSiteLabel(firstNames: string[]) {
 
 function ChantierRecallRow({
   chantier,
-  statusColor,
   distanceLabel,
   onClick,
   rowRef,
 }: {
   chantier: Chantier;
-  statusColor: string;
   distanceLabel: string | null;
   onClick: () => void;
   rowRef?: Ref<HTMLButtonElement>;
 }) {
   const [barPct, setBarPct] = useState(0);
-  const barColor = progressBarColor(getStatus(chantier));
+  const status = getStatus(chantier);
+  const accent = statusAccentColor(status);
   const clientLine = distanceLabel
     ? `${chantier.client} · ${distanceLabel}`
     : chantier.client;
@@ -66,48 +74,39 @@ function ChantierRecallRow({
   }, [chantier.progress]);
 
   return (
-    <li className="recall-row chantier-recall-row">
+    <li className="chantier-sheet-line">
       <button
         ref={rowRef}
         type="button"
-        className="chantier-recall-row__hit"
+        className="chantier-sheet-line__hit"
         onClick={onClick}
       >
-        <span className="chantier-recall-row__dot-wrap" aria-hidden>
-          <span
-            className="chantier-recall-row__dot"
-            style={{ background: statusColor }}
-          />
-        </span>
-        <span className="recall-body">
-          <p className="recall-name recall-name--treated">{chantier.title}</p>
-          <p className="recall-motif">
+        <span className="chantier-sheet-line__content">
+          <span className="chantier-sheet-line__row1">
+            <span className="chantier-sheet-line__name">{chantier.title}</span>
+            <span className="chantier-sheet-line__status" style={{ color: accent }}>
+              {chantier.status}
+            </span>
+          </span>
+          <span className="chantier-sheet-line__meta">
             {clientLine} · {dateLine}
-          </p>
-          <span className="chantier-recall-row__progress">
-            <span className="chantier-recall-row__track" aria-hidden>
+          </span>
+          <span className="chantier-sheet-line__progress">
+            <span className="chantier-sheet-line__track" aria-hidden>
               <span
-                className="chantier-recall-row__fill"
-                style={{ width: `${barPct}%`, background: barColor }}
+                className="chantier-sheet-line__fill"
+                style={{ width: `${barPct}%`, background: accent }}
               />
             </span>
-            <span className="chantier-recall-row__pct">{chantier.progress} %</span>
+            <span className="chantier-sheet-line__pct">{chantier.progress} %</span>
           </span>
         </span>
-        <span className="recall-side chantier-recall-row__side">
-          <span
-            className="chantier-recall-row__status"
-            style={{ color: statusColor }}
-          >
-            {chantier.status}
-          </span>
-          <ChevronRight
-            size={15}
-            strokeWidth={2.4}
-            color="#C7C7CC"
-            aria-hidden
-          />
-        </span>
+        <ChevronRight
+          className="chantier-sheet-line__chevron"
+          size={14}
+          strokeWidth={2.5}
+          aria-hidden
+        />
       </button>
     </li>
   );
@@ -140,15 +139,14 @@ export function ChantierCard({
     CHANTIER_STATUS_COLOR_EXTENDED["En cours"];
 
   if (variant === "list") {
-  return (
-    <ChantierRecallRow
-      chantier={chantier}
-      statusColor={statusColor}
-      distanceLabel={distanceLabel}
-      onClick={onClick}
-      rowRef={rowRef}
-    />
-  );
+    return (
+      <ChantierRecallRow
+        chantier={chantier}
+        distanceLabel={distanceLabel}
+        onClick={onClick}
+        rowRef={rowRef}
+      />
+    );
   }
 
   const { members } = useTeam();

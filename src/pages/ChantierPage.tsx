@@ -406,7 +406,7 @@ function ChantierInsetList({
   }
 
   return (
-    <ul className="recall-list">
+    <ul className="chantier-sheet-list">
       {sorted.map((c) => (
         <ChantierCard
           key={c.id}
