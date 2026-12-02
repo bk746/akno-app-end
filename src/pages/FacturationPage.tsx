@@ -8,15 +8,30 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { LayoutGroup, motion, useReducedMotion } from "motion/react";
+import {
+  animate,
+  LayoutGroup,
+  motion,
+  useMotionValue,
+  useReducedMotion,
+  useTransform,
+  type MotionStyle,
+} from "motion/react";
 import {
   MOTION_FADE,
+  MOTION_NAV_GESTURE_SLOP,
+  MOTION_NAV_HORIZONTAL_BIAS,
+  MOTION_NAV_VELOCITY_WINDOW_MS,
   motionListRowInsert,
+  motionNavDismissProgress,
   motionTransitionStandard,
+  shouldCompleteNavPop,
 } from "../lib/motion";
+import ChevronLeftIcon from "../components/PushPage/chevron.left.svg?react";
 import { Bell, File, FileText, History } from "lucide-react";
 import { MorphMenu } from "../components/MorphMenu/MorphMenu";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
@@ -76,6 +91,7 @@ import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/BotHeader/BotHeader.css";
 import "./FacturationBot.css";
 import "./FacturationPage.css";
+import "../components/PushPage/PushPage.css";
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 type EyeG = { l: number; r: number; y: number; rx: number; ry: number };
@@ -118,10 +134,22 @@ function registerFacturationPlusButton(el: HTMLButtonElement | null) {
 
 const NEW_ENTITY_ID = "new";
 const DOC_SHEET_DISMISS_MS = 350;
-/** Durée alignée sur `PushPage` (`PUSH_MS`). */
-const PUSH_PAGE_DISMISS_MS = 500;
 
-type DocFicheScope = "main" | "historique";
+export type FacturationNavFiche = {
+  doc: "devis" | "facture";
+  id: string;
+};
+
+export type FacturationNavFrame =
+  | { kind: "historique"; segment: "devis" | "factures" }
+  | { kind: "fiche"; fiche: FacturationNavFiche };
+
+function historiqueFrameInStack(
+  stack: readonly FacturationNavFrame[],
+): Extract<FacturationNavFrame, { kind: "historique" }> | null {
+  const f = stack.find((x) => x.kind === "historique");
+  return f?.kind === "historique" ? f : null;
+}
 
 const FACTURATION_PAGE_CSS = `
 .facturation-page-root {
@@ -236,6 +264,64 @@ body[data-akno-facturation-nouveau-doc] > .modal-sheet-portal {
 
 .facturation-section-see-all:active {
   opacity: 0.5;
+}
+
+.facturation-nav-portal {
+  position: fixed;
+  inset: 0;
+  z-index: 25000;
+  pointer-events: none;
+}
+
+.facturation-nav-portal--active {
+  pointer-events: auto;
+}
+
+.facturation-nav-layer {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: #f2f2f7;
+  overflow: hidden;
+  will-change: transform, opacity;
+}
+
+.facturation-nav-layer--under {
+  z-index: 1;
+  pointer-events: none;
+}
+
+.facturation-nav-layer--top {
+  z-index: 2;
+  touch-action: pan-y;
+}
+
+.facturation-nav-layer .push-page-nav {
+  flex: none;
+  height: calc(env(safe-area-inset-top, 0px) + 6px + 44px);
+  pointer-events: none;
+}
+
+.facturation-nav-layer .push-page-content {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.facturation-nav-layer--transparent {
+  background: #f2f2f7;
+}
+
+.facturation-nav-layer--transparent .push-page-nav {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  height: auto;
+  pointer-events: none;
 }
 
 `;
@@ -1090,21 +1176,346 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
   );
 });
 
+type FacturationNavStackProps = {
+  stack: FacturationNavFrame[];
+  onPop: () => void;
+  listTick: number;
+  onHistoriqueSegmentChange: (segment: "devis" | "factures") => void;
+  onHistoriqueOpenDevis: (id: string) => void;
+  onHistoriqueOpenFacture: (id: string) => void;
+  renderDevisFiche: (id: string) => ReactNode;
+  renderFactureFiche: (id: string) => ReactNode;
+};
+
+type NavDragMode = "idle" | "pending" | "swipe";
+
+type NavDragSample = { x: number; t: number };
+
+const FacturationNavStack = memo(function FacturationNavStack({
+  stack,
+  onPop,
+  listTick,
+  onHistoriqueSegmentChange,
+  onHistoriqueOpenDevis,
+  onHistoriqueOpenFacture,
+  renderDevisFiche,
+  renderFactureFiche,
+}: FacturationNavStackProps) {
+  const reduceMotion = useReducedMotion() ?? false;
+  const transition = motionTransitionStandard(reduceMotion);
+  const topPanelRef = useRef<HTMLDivElement>(null);
+  const dragX = useMotionValue(0);
+  const viewportWidthRef = useRef(
+    typeof window !== "undefined" ? window.innerWidth : 390,
+  );
+  const popPendingRef = useRef(false);
+  const dragModeRef = useRef<NavDragMode>("idle");
+  const dragRef = useRef({
+    active: false,
+    pointerId: -1,
+    startX: 0,
+    startY: 0,
+    startTranslate: 0,
+    samples: [] as NavDragSample[],
+  });
+
+  const histFrame = historiqueFrameInStack(stack);
+  const topFrame = stack[stack.length - 1] ?? null;
+  const ficheUnderHistorique =
+    histFrame != null && topFrame?.kind === "fiche";
+  const historiqueOnTop = topFrame?.kind === "historique";
+  const ficheOnTop = topFrame?.kind === "fiche";
+
+  const underX = useTransform(dragX, (v) => {
+    if (!ficheUnderHistorique) return "0%";
+    const p = motionNavDismissProgress(v, viewportWidthRef.current);
+    return `${-30 * (1 - p)}%`;
+  });
+  const underOpacity = useTransform(dragX, (v) => {
+    if (!ficheUnderHistorique) return 1;
+    const p = motionNavDismissProgress(v, viewportWidthRef.current);
+    return 0.92 + p * 0.08;
+  });
+
+  const topXPercent = useTransform(dragX, (v) => {
+    const p = motionNavDismissProgress(v, viewportWidthRef.current);
+    return `${p * 100}%`;
+  });
+  const topOpacityDrag = useTransform(dragX, (v) => {
+    const p = motionNavDismissProgress(v, viewportWidthRef.current);
+    return 1 - p * 0.35;
+  });
+
+  const topPanelStyle: MotionStyle = reduceMotion
+    ? { x: topXPercent, opacity: topOpacityDrag }
+    : { x: dragX };
+
+  const runPopAnimation = useCallback(() => {
+    if (popPendingRef.current) return;
+    popPendingRef.current = true;
+    const w = viewportWidthRef.current;
+    const complete = () => {
+      onPop();
+      dragX.set(0);
+      popPendingRef.current = false;
+    };
+    if (reduceMotion) {
+      complete();
+      return;
+    }
+    void animate(dragX, w, transition).then(complete);
+  }, [dragX, onPop, reduceMotion, transition]);
+
+  const snapPanelOpen = useCallback(() => {
+    void animate(dragX, 0, transition);
+  }, [dragX, transition]);
+
+  const requestPop = useCallback(() => {
+    runPopAnimation();
+  }, [runPopAnimation]);
+
+  const panelEnterKey = useMemo(() => {
+    if (!topFrame) return "none";
+    if (topFrame.kind === "historique") return "historique";
+    return `${topFrame.fiche.doc}:${topFrame.fiche.id}`;
+  }, [topFrame]);
+
+  useLayoutEffect(() => {
+    viewportWidthRef.current = window.innerWidth;
+  }, []);
+
+  const prevStackLenRef = useRef(0);
+  useEffect(() => {
+    const len = stack.length;
+    if (len > prevStackLenRef.current) {
+      const w = viewportWidthRef.current;
+      if (reduceMotion) {
+        dragX.set(0);
+      } else {
+        dragX.set(w);
+        void animate(dragX, 0, transition);
+      }
+    } else if (len < prevStackLenRef.current) {
+      dragX.set(0);
+    }
+    prevStackLenRef.current = len;
+  }, [stack.length, dragX, reduceMotion, transition]);
+
+  useEffect(() => {
+    const panel = topPanelRef.current;
+    if (!panel) return;
+
+    const moveDrag = (clientX: number) => {
+      const drag = dragRef.current;
+      if (!drag.active) return;
+      const dx = Math.max(0, clientX - drag.startX + drag.startTranslate);
+      dragX.set(dx);
+      const now = performance.now();
+      drag.samples = drag.samples
+        .filter((s) => now - s.t < MOTION_NAV_VELOCITY_WINDOW_MS * 2)
+        .concat({ x: clientX, t: now });
+    };
+
+    const endDrag = () => {
+      const drag = dragRef.current;
+      if (!drag.active) return;
+      drag.active = false;
+      const w = viewportWidthRef.current;
+      const x = dragX.get();
+      const now = performance.now();
+      const recent = drag.samples.filter(
+        (s) => now - s.t <= MOTION_NAV_VELOCITY_WINDOW_MS,
+      );
+      let velocity = 0;
+      if (recent.length >= 2) {
+        const first = recent[0]!;
+        const last = recent[recent.length - 1]!;
+        const dt = last.t - first.t;
+        if (dt > 0) velocity = (last.x - first.x) / dt;
+      }
+      if (shouldCompleteNavPop(x, w, velocity)) {
+        runPopAnimation();
+      } else {
+        snapPanelOpen();
+      }
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (popPendingRef.current) return;
+      if ((e.target as HTMLElement).closest(".push-page-back")) return;
+      dragModeRef.current = "pending";
+      dragRef.current = {
+        active: false,
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        startTranslate: dragX.get(),
+        samples: [],
+      };
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const mode = dragModeRef.current;
+      const drag = dragRef.current;
+      if (mode === "idle") return;
+      if (e.pointerId !== drag.pointerId) return;
+
+      if (mode === "pending") {
+        const dx = e.clientX - drag.startX;
+        const dy = e.clientY - drag.startY;
+        if (Math.abs(dx) < MOTION_NAV_GESTURE_SLOP && Math.abs(dy) < MOTION_NAV_GESTURE_SLOP) {
+          return;
+        }
+        if (dx > 0 && Math.abs(dx) > Math.abs(dy) * MOTION_NAV_HORIZONTAL_BIAS) {
+          dragModeRef.current = "swipe";
+          drag.active = true;
+          drag.samples = [{ x: e.clientX, t: performance.now() }];
+          try {
+            panel.setPointerCapture(e.pointerId);
+          } catch {
+            /* ignore */
+          }
+          e.preventDefault();
+          moveDrag(e.clientX);
+        } else {
+          dragModeRef.current = "idle";
+        }
+        return;
+      }
+
+      if (mode === "swipe" && drag.active) {
+        e.preventDefault();
+        moveDrag(e.clientX);
+      }
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      const mode = dragModeRef.current;
+      const drag = dragRef.current;
+      if (e.pointerId !== drag.pointerId) return;
+      if (mode === "swipe" && drag.active) {
+        try {
+          panel.releasePointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+        endDrag();
+      }
+      dragModeRef.current = "idle";
+      drag.active = false;
+    };
+
+    panel.addEventListener("pointerdown", onPointerDown, { passive: true });
+    panel.addEventListener("pointermove", onPointerMove, { passive: false });
+    panel.addEventListener("pointerup", onPointerUp, { passive: true });
+    panel.addEventListener("pointercancel", onPointerUp, { passive: true });
+    return () => {
+      panel.removeEventListener("pointerdown", onPointerDown);
+      panel.removeEventListener("pointermove", onPointerMove);
+      panel.removeEventListener("pointerup", onPointerUp);
+      panel.removeEventListener("pointercancel", onPointerUp);
+    };
+  }, [dragX, panelEnterKey, runPopAnimation, snapPanelOpen]);
+
+  if (stack.length === 0) return null;
+
+  const historiqueBody = histFrame ? (
+    <HistoriqueDocs
+      listTick={listTick}
+      segment={histFrame.segment}
+      onSegmentChange={onHistoriqueSegmentChange}
+      onOpenDevis={onHistoriqueOpenDevis}
+      onOpenFacture={onHistoriqueOpenFacture}
+    />
+  ) : null;
+
+  const historiqueLayerClassName = ficheUnderHistorique
+    ? "facturation-nav-layer facturation-nav-layer--under"
+    : "facturation-nav-layer facturation-nav-layer--top facturation-nav-layer--transparent";
+
+  const historiqueLayerStyle: MotionStyle = ficheUnderHistorique
+    ? { x: underX, opacity: underOpacity }
+    : topPanelStyle;
+
+  return createPortal(
+    <div className="facturation-nav-portal facturation-nav-portal--active">
+      {histFrame ? (
+        <motion.div
+          key="nav-historique-layer"
+          ref={historiqueOnTop ? topPanelRef : undefined}
+          className={historiqueLayerClassName}
+          style={historiqueLayerStyle}
+          initial={false}
+        >
+          {historiqueOnTop ? <CardNavBack onPress={requestPop} /> : null}
+          <div className="push-page-content">{historiqueBody}</div>
+        </motion.div>
+      ) : null}
+
+      {ficheOnTop ? (
+        <motion.div
+          ref={topPanelRef}
+          className="facturation-nav-layer facturation-nav-layer--top facturation-nav-layer--transparent"
+          style={topPanelStyle}
+        >
+          <CardNavBack onPress={requestPop} />
+          <div className="push-page-content">
+            {topFrame?.kind === "fiche" && topFrame.fiche.doc === "devis"
+              ? renderDevisFiche(topFrame.fiche.id)
+              : topFrame?.kind === "fiche"
+                ? renderFactureFiche(topFrame.fiche.id)
+                : null}
+          </div>
+        </motion.div>
+      ) : null}
+    </div>,
+    document.body,
+  );
+});
+
+/** Bouton retour même chrome que PushPage (lecture seule). */
+const CardNavBack = memo(function CardNavBack({
+  onPress,
+}: {
+  onPress: () => void;
+}) {
+  const backPressRef = useRef(false);
+  return (
+    <div className="push-page-nav">
+      <button
+        type="button"
+        className="push-page-back"
+        aria-label="Retour"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          backPressRef.current = true;
+        }}
+        onPointerUp={(e) => {
+          e.stopPropagation();
+          if (backPressRef.current) onPress();
+          backPressRef.current = false;
+        }}
+        onPointerCancel={() => {
+          backPressRef.current = false;
+        }}
+      >
+        <ChevronLeftIcon className="push-page-back__icon" aria-hidden />
+      </button>
+    </div>
+  );
+});
+
 type FacturationPageProps = {
   headerRef: RefObject<HTMLElement | null>;
 };
 
 export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [segment, setSegment] = useState(1);
-  const [devisFicheOpen, setDevisFicheOpen] = useState(false);
-  const [devisFicheId, setDevisFicheId] = useState<string | null>(null);
-  const [factureFicheOpen, setFactureFicheOpen] = useState(false);
-  const [factureFicheId, setFactureFicheId] = useState<string | null>(null);
+  const [navStack, setNavStack] = useState<FacturationNavFrame[]>([]);
   const [relanceFicheOpen, setRelanceFicheOpen] = useState(false);
   const [relanceFicheId, setRelanceFicheId] = useState<string | null>(null);
   const [reglagesOpen, setReglagesOpen] = useState(false);
   const [plusOpen, setPlusOpen] = useState(false);
-  const [historiqueOpen, setHistoriqueOpen] = useState(false);
   const [nouveauDocOpen, setNouveauDocOpen] = useState(false);
   const [nouveauDocType, setNouveauDocType] = useState<"devis" | "facture">(
     "devis",
@@ -1119,17 +1530,6 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   );
   const pendingDevisCreateIdRef = useRef<string | null>(null);
   const pendingFactureCreateIdRef = useRef<string | null>(null);
-  const [historiqueSegment, setHistoriqueSegment] = useState<
-    "devis" | "factures"
-  >("devis");
-  const devisFicheScopeRef = useRef<DocFicheScope>("main");
-  const factureFicheScopeRef = useRef<DocFicheScope>("main");
-  const clearDevisFicheIdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
-  const clearFactureFicheIdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
   const [successHud, setSuccessHud] = useState<{
     title: string;
     subtitle: string;
@@ -1162,8 +1562,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   useEffect(
     () =>
       registerFacturationHistoryOpenHandler(() => {
-        setHistoriqueSegment("devis");
-        setHistoriqueOpen(true);
+        setNavStack([{ kind: "historique", segment: "devis" }]);
       }),
     [],
   );
@@ -1186,89 +1585,62 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   /** Pas de titre feuille : alignement du 1er titre de section identique sur les 3 onglets. */
   const sheetTitle = "";
 
-  const cancelClearDevisFicheId = useCallback(() => {
-    if (clearDevisFicheIdTimerRef.current != null) {
-      window.clearTimeout(clearDevisFicheIdTimerRef.current);
-      clearDevisFicheIdTimerRef.current = null;
-    }
+  const popNav = useCallback(() => {
+    setNavStack((stack) => (stack.length > 0 ? stack.slice(0, -1) : stack));
   }, []);
 
-  const cancelClearFactureFicheId = useCallback(() => {
-    if (clearFactureFicheIdTimerRef.current != null) {
-      window.clearTimeout(clearFactureFicheIdTimerRef.current);
-      clearFactureFicheIdTimerRef.current = null;
-    }
+  const pushNavDevisFiche = useCallback((id: string) => {
+    setNavStack((prev) => {
+      if (prev[0]?.kind === "historique") {
+        return [...prev, { kind: "fiche", fiche: { doc: "devis", id } }];
+      }
+      return [{ kind: "fiche", fiche: { doc: "devis", id } }];
+    });
   }, []);
 
-  const scheduleClearDevisFicheId = useCallback(() => {
-    cancelClearDevisFicheId();
-    clearDevisFicheIdTimerRef.current = window.setTimeout(() => {
-      clearDevisFicheIdTimerRef.current = null;
-      setDevisFicheId(null);
-    }, PUSH_PAGE_DISMISS_MS);
-  }, [cancelClearDevisFicheId]);
+  const pushNavFactureFiche = useCallback((id: string) => {
+    setNavStack((prev) => {
+      if (prev[0]?.kind === "historique") {
+        return [...prev, { kind: "fiche", fiche: { doc: "facture", id } }];
+      }
+      return [{ kind: "fiche", fiche: { doc: "facture", id } }];
+    });
+  }, []);
 
-  const scheduleClearFactureFicheId = useCallback(() => {
-    cancelClearFactureFicheId();
-    clearFactureFicheIdTimerRef.current = window.setTimeout(() => {
-      clearFactureFicheIdTimerRef.current = null;
-      setFactureFicheId(null);
-    }, PUSH_PAGE_DISMISS_MS);
-  }, [cancelClearFactureFicheId]);
+  const openDevisFiche = pushNavDevisFiche;
+  const openFactureFiche = pushNavFactureFiche;
 
-  const openDevisFiche = useCallback(
-    (id: string, scope: DocFicheScope = "main") => {
-      cancelClearDevisFicheId();
-      devisFicheScopeRef.current = scope;
-      setDevisFicheId(id);
-      setDevisFicheOpen(true);
+  const setHistoriqueSegmentInStack = useCallback(
+    (segment: "devis" | "factures") => {
+      setNavStack((prev) =>
+        prev.map((frame) =>
+          frame.kind === "historique" ? { ...frame, segment } : frame,
+        ),
+      );
     },
-    [cancelClearDevisFicheId],
+    [],
   );
 
-  /** `PushPage` appelle `onClose` une fois l’animation terminée. */
-  const closeDevisFiche = useCallback(() => {
-    setDevisFicheOpen(false);
-    devisFicheScopeRef.current = "main";
-    scheduleClearDevisFicheId();
-  }, [scheduleClearDevisFicheId]);
+  const replaceNavTopFiche = useCallback((fiche: FacturationNavFiche) => {
+    setNavStack((prev) => {
+      if (prev[0]?.kind === "historique") {
+        return [prev[0], { kind: "fiche", fiche }];
+      }
+      return [{ kind: "fiche", fiche }];
+    });
+  }, []);
 
-  const openFactureFiche = useCallback(
-    (id: string, scope: DocFicheScope = "main") => {
-      cancelClearFactureFicheId();
-      factureFicheScopeRef.current = scope;
-      setFactureFicheId(id);
-      setFactureFicheOpen(true);
+  const replaceNavTopWithFacture = useCallback(
+    (factureId: string) => {
+      replaceNavTopFiche({ doc: "facture", id: factureId });
     },
-    [cancelClearFactureFicheId],
+    [replaceNavTopFiche],
   );
 
-  const closeFactureFiche = useCallback(() => {
-    setFactureFicheOpen(false);
-    factureFicheScopeRef.current = "main";
-    scheduleClearFactureFicheId();
-  }, [scheduleClearFactureFicheId]);
-
-  const resetHistoriqueScopedDocFiches = useCallback(() => {
-    if (devisFicheScopeRef.current === "historique") {
-      cancelClearDevisFicheId();
-      setDevisFicheOpen(false);
-      setDevisFicheId(null);
-      devisFicheScopeRef.current = "main";
-    }
-    if (factureFicheScopeRef.current === "historique") {
-      cancelClearFactureFicheId();
-      setFactureFicheOpen(false);
-      setFactureFicheId(null);
-      factureFicheScopeRef.current = "main";
-    }
-  }, [cancelClearDevisFicheId, cancelClearFactureFicheId]);
-
-  const closeHistorique = useCallback(() => {
-    setHistoriqueOpen(false);
-    setHistoriqueSegment("devis");
-    resetHistoriqueScopedDocFiches();
-  }, [resetHistoriqueScopedDocFiches]);
+  const topNavFiche = useMemo((): FacturationNavFiche | null => {
+    const top = navStack[navStack.length - 1];
+    return top?.kind === "fiche" ? top.fiche : null;
+  }, [navStack]);
 
   const openRelanceFiche = useCallback((id: string) => {
     setRelanceFicheId(id);
@@ -1315,14 +1687,11 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       if (!factureId) return;
       const number = getFactureDetail(factureId)?.number ?? "";
       window.requestAnimationFrame(() => refreshLists());
-      setDevisFicheOpen(false);
-      setDevisFicheId(null);
-      setFactureFicheId(factureId);
-      setFactureFicheOpen(true);
+      replaceNavTopWithFacture(factureId);
       setSegment(1);
       revealHud("Facture créée", number, 0);
     },
-    [revealHud],
+    [replaceNavTopWithFacture, revealHud],
   );
 
   const handleFacturerAcompte = useCallback(
@@ -1331,12 +1700,11 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       if (!factureId) return;
       const number = getFactureDetail(factureId)?.number ?? "";
       window.requestAnimationFrame(() => refreshLists());
-      setFactureFicheId(factureId);
-      setFactureFicheOpen(true);
+      replaceNavTopWithFacture(factureId);
       setSegment(1);
       revealHud("Facture créée", number, 0);
     },
-    [revealHud],
+    [replaceNavTopWithFacture, revealHud],
   );
 
   const startNewDevis = () => {
@@ -1366,10 +1734,20 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
 
       if (
         docType === "devis" &&
-        devisFicheOpen &&
+        topNavFiche?.doc === "devis" &&
         launch?.mode === "edit"
       ) {
-        setDevisFicheId(docId);
+        setNavStack((prev) => {
+          const next = [...prev];
+          const top = next[next.length - 1];
+          if (top?.kind === "fiche" && top.fiche.doc === "devis") {
+            next[next.length - 1] = {
+              kind: "fiche",
+              fiche: { doc: "devis", id: docId },
+            };
+          }
+          return next;
+        });
         setDevisFicheTick((t) => t + 1);
         setNouveauDocOpen(false);
         setDocLaunch(null);
@@ -1391,11 +1769,9 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       }
 
       if (docType === "devis") {
-        setDevisFicheId(docId);
-        setDevisFicheOpen(true);
+        pushNavDevisFiche(docId);
       } else if (docType === "facture") {
-        setFactureFicheId(docId);
-        setFactureFicheOpen(true);
+        pushNavFactureFiche(docId);
       }
 
       setNouveauDocOpen(false);
@@ -1414,7 +1790,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
 
       window.requestAnimationFrame(() => refreshLists());
     },
-    [devisFicheOpen, docLaunch, revealHud],
+    [docLaunch, pushNavDevisFiche, pushNavFactureFiche, revealHud, topNavFiche],
   );
 
   const handleSuccessHudHidden = useCallback(() => {
@@ -1430,9 +1806,92 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   }, []);
 
   const openHistoriqueFactures = useCallback(() => {
-    setHistoriqueSegment("factures");
-    setHistoriqueOpen(true);
+    setNavStack([{ kind: "historique", segment: "factures" }]);
   }, []);
+
+  const renderDevisFiche = useCallback(
+    (devisId: string) => (
+      <DevisFiche
+        key={devisId}
+        devisId={devisId}
+        detailRevision={devisFicheTick}
+        onEditDevis={() =>
+          openNouveauDoc({
+            type: "devis",
+            mode: "edit",
+            sourceId: devisId,
+          })
+        }
+        onDuplicateDevis={() => {
+          const newId = duplicateDevisDirect(devisId);
+          if (!newId) return;
+          const number = getDevisDetail(newId)?.number ?? "";
+          refreshLists();
+          setNavStack((prev) => {
+            const next = [...prev];
+            const top = next[next.length - 1];
+            if (top?.kind === "fiche" && top.fiche.doc === "devis") {
+              next[next.length - 1] = {
+                kind: "fiche",
+                fiche: { doc: "devis", id: newId },
+              };
+            }
+            return next;
+          });
+          setDevisFicheTick((t) => t + 1);
+          revealHud("Devis dupliqué", number, 0);
+        }}
+        onFacturerSolde={handleFacturerSolde}
+        onFacturerAcompte={handleFacturerAcompte}
+        onDevisSigned={() => {
+          const number = getDevisDetail(devisId)?.number ?? "";
+          window.requestAnimationFrame(() => refreshLists());
+          revealHud("Devis signé", number, DOC_SHEET_DISMISS_MS);
+        }}
+        onOpenFacture={(factureId) => {
+          replaceNavTopWithFacture(factureId);
+          setSegment(1);
+        }}
+        onDevisDeleted={() => {
+          popNav();
+          setExitingDevisId(devisId);
+          refreshLists();
+          window.setTimeout(() => {
+            deleteDevis(devisId);
+            setExitingDevisId(null);
+            refreshLists();
+          }, 280);
+        }}
+        onDocumentsChanged={refreshLists}
+      />
+    ),
+    [
+      devisFicheTick,
+      handleFacturerAcompte,
+      handleFacturerSolde,
+      popNav,
+      replaceNavTopWithFacture,
+      revealHud,
+    ],
+  );
+
+  const renderFactureFiche = useCallback(
+    (factureId: string) => (
+      <FactureFiche
+        factureId={factureId}
+        onOpenNouveauDoc={openNouveauDoc}
+        onOpenDevis={(devisId) =>
+          replaceNavTopFiche({ doc: "devis", id: devisId })
+        }
+        onFactureDeleted={() => {
+          refreshLists();
+          popNav();
+        }}
+        onDocumentsChanged={refreshLists}
+      />
+    ),
+    [popNav, replaceNavTopFiche],
+  );
 
   return (
     <>
@@ -1468,106 +1927,16 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
           </div>
         </AppleSheet>
       </div>
-      {createPortal(
-        <PushPage
-          open={historiqueOpen}
-          onClose={closeHistorique}
-          title=""
-          transparentHeader
-        >
-          <HistoriqueDocs
-            listTick={listTick}
-            initialSegment={historiqueSegment}
-            onUnmount={resetHistoriqueScopedDocFiches}
-            onOpenDevis={(id) => {
-              openDevisFiche(id, "historique");
-            }}
-            onOpenFacture={(id) => {
-              openFactureFiche(id, "historique");
-            }}
-          />
-        </PushPage>,
-        document.body,
-      )}
-      {createPortal(
-        <PushPage
-          open={devisFicheOpen}
-          onClose={closeDevisFiche}
-          title=""
-          transparentHeader
-        >
-          {devisFicheId ? (
-            <DevisFiche
-              key={devisFicheId}
-              devisId={devisFicheId}
-              detailRevision={devisFicheTick}
-              onEditDevis={() =>
-                openNouveauDoc({
-                  type: "devis",
-                  mode: "edit",
-                  sourceId: devisFicheId,
-                })
-              }
-              onDuplicateDevis={() => {
-                const newId = duplicateDevisDirect(devisFicheId);
-                if (!newId) return;
-                const number = getDevisDetail(newId)?.number ?? "";
-                refreshLists();
-                setDevisFicheId(newId);
-                setDevisFicheTick((t) => t + 1);
-                revealHud("Devis dupliqué", number, 0);
-              }}
-              onFacturerSolde={handleFacturerSolde}
-              onFacturerAcompte={handleFacturerAcompte}
-              onDevisSigned={() => {
-                const number = getDevisDetail(devisFicheId)?.number ?? "";
-                window.requestAnimationFrame(() => refreshLists());
-                revealHud("Devis signé", number, DOC_SHEET_DISMISS_MS);
-              }}
-              onOpenFacture={(factureId) => {
-                openFactureFiche(factureId, devisFicheScopeRef.current);
-                setSegment(1);
-              }}
-              onDevisDeleted={() => {
-                const id = devisFicheId;
-                if (!id) return;
-                closeDevisFiche();
-                setExitingDevisId(id);
-                refreshLists();
-                window.setTimeout(() => {
-                  deleteDevis(id);
-                  setExitingDevisId(null);
-                  refreshLists();
-                }, 280);
-              }}
-              onDocumentsChanged={refreshLists}
-            />
-          ) : null}
-        </PushPage>,
-        document.body,
-      )}
-      {createPortal(
-        <PushPage
-          open={factureFicheOpen}
-          onClose={closeFactureFiche}
-          title=""
-          transparentHeader
-        >
-          {factureFicheId ? (
-            <FactureFiche
-              factureId={factureFicheId}
-              onOpenNouveauDoc={openNouveauDoc}
-              onOpenDevis={(devisId) => openDevisFiche(devisId)}
-              onFactureDeleted={() => {
-                refreshLists();
-                closeFactureFiche();
-              }}
-              onDocumentsChanged={refreshLists}
-            />
-          ) : null}
-        </PushPage>,
-        document.body,
-      )}
+      <FacturationNavStack
+        stack={navStack}
+        onPop={popNav}
+        listTick={listTick}
+        onHistoriqueSegmentChange={setHistoriqueSegmentInStack}
+        onHistoriqueOpenDevis={pushNavDevisFiche}
+        onHistoriqueOpenFacture={pushNavFactureFiche}
+        renderDevisFiche={renderDevisFiche}
+        renderFactureFiche={renderFactureFiche}
+      />
       {createPortal(
         <PushPage
           open={relanceFicheOpen}
@@ -1620,7 +1989,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
               }}
               onSaved={(id) => {
                 refreshLists();
-                if (devisFicheOpen && devisFicheId === id) {
+                if (topNavFiche?.doc === "devis" && topNavFiche.id === id) {
                   setDevisFicheTick((t) => t + 1);
                 }
                 setNouveauDocOpen(false);

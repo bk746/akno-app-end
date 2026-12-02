@@ -138,3 +138,64 @@ export function motionHudVisible(reduceMotion: boolean): TargetAndTransition {
 export function motionHudExit(reduceMotion: boolean): TargetAndTransition {
   return { opacity: 0 };
 }
+
+/** Pile Facturation (Historique / fiches) — seuils alignés sur PushPage. */
+export const MOTION_NAV_DISMISS_FRACTION = 0.35;
+export const MOTION_NAV_DISMISS_VELOCITY_PX_S = 0.5;
+export const MOTION_NAV_GESTURE_SLOP = 8;
+export const MOTION_NAV_HORIZONTAL_BIAS = 1.2;
+export const MOTION_NAV_VELOCITY_WINDOW_MS = 80;
+export const MOTION_NAV_VELOCITY_PROJECTION_MS = 200;
+
+export function motionNavDismissProgress(
+  dragPx: number,
+  viewportWidth: number,
+): number {
+  const w = Math.max(1, viewportWidth);
+  return Math.min(1, Math.max(0, dragPx / w));
+}
+
+export function shouldCompleteNavPop(
+  dragPx: number,
+  viewportWidth: number,
+  velocityPxPerMs: number,
+): boolean {
+  const width = Math.max(1, viewportWidth);
+  const projected = dragPx + velocityPxPerMs * MOTION_NAV_VELOCITY_PROJECTION_MS;
+  return (
+    dragPx >= width * MOTION_NAV_DISMISS_FRACTION ||
+    velocityPxPerMs >= MOTION_NAV_DISMISS_VELOCITY_PX_S ||
+    projected >= width * MOTION_NAV_DISMISS_FRACTION
+  );
+}
+
+export function motionNavUnderFromDrag(
+  reduceMotion: boolean,
+  dragPx: number,
+  viewportWidth: number,
+  pushed: boolean,
+): TargetAndTransition {
+  if (!pushed) {
+    return { x: "0%", opacity: 1 };
+  }
+  const p = motionNavDismissProgress(dragPx, viewportWidth);
+  if (reduceMotion) {
+    return { opacity: 0.92 + p * 0.08 };
+  }
+  return {
+    x: `${-30 * (1 - p)}%`,
+    opacity: 0.92 + p * 0.08,
+  };
+}
+
+export function motionNavTopFromDrag(
+  reduceMotion: boolean,
+  dragPx: number,
+  viewportWidth: number,
+): TargetAndTransition {
+  if (reduceMotion) {
+    const p = motionNavDismissProgress(dragPx, viewportWidth);
+    return { opacity: 1 - p * 0.35 };
+  }
+  return { x: dragPx };
+}
