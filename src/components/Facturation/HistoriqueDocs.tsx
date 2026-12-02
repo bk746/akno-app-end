@@ -557,16 +557,22 @@ export type HistoriqueDocsProps = {
   listTick: number;
   onOpenDevis: (id: string) => void;
   onOpenFacture: (id: string) => void;
+  initialSegment?: "devis" | "factures";
 };
 
 export function HistoriqueDocs({
   listTick,
   onOpenDevis,
   onOpenFacture,
+  initialSegment = "devis",
 }: HistoriqueDocsProps) {
-  const [segment, setSegment] = useState<"devis" | "factures">("devis");
+  const [segment, setSegment] = useState<"devis" | "factures">(initialSegment);
   const [queryInput, setQueryInput] = useState("");
   const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    setSegment(initialSegment);
+  }, [initialSegment]);
 
   useEffect(() => {
     const t = window.setTimeout(() => setQuery(queryInput), 150);

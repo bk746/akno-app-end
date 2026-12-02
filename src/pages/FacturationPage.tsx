@@ -52,10 +52,16 @@ import {
 } from "../store/devis";
 import {
   createFactureFromDevis,
+  FACTURE_AVOIR_STATUS_COLOR,
+  FACTURE_AVOIR_STATUS_LABEL,
   FACTURE_STATUS_COLOR,
+  FACTURE_STATUS_LABEL,
+  factureEmissionShortLabel,
   formatFactureAmountTtc,
   getAllFactures,
   getFactureDetail,
+  getRecentFacturesAndAvoirs,
+  isFactureUnread,
   type Facture,
   type FactureStatus,
 } from "../store/factures";
@@ -199,6 +205,33 @@ const FACTURATION_PAGE_CSS = `
 
 body[data-akno-facturation-nouveau-doc] > .modal-sheet-portal {
   z-index: 27000 !important;
+}
+
+.facturation-factures-composite > .doc-list-root {
+  padding-bottom: 0;
+}
+
+.facturation-factures-composite__tail {
+  margin: 0;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 120px);
+  background: #fff;
+}
+
+.facturation-section-see-all {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #007aff;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.facturation-section-see-all:active {
+  opacity: 0.5;
 }
 
 `;
@@ -875,12 +908,112 @@ function factureToListItem(facture: Facture): DocListItem {
   };
 }
 
+function factureToRecentHomeItem(facture: Facture): DevisHomeListItem {
+  const isAvoir = facture.factureType === "avoir";
+  const emission = factureEmissionShortLabel(facture.id);
+  const subtitle = `${facture.number} · ${emission}`;
+  const statusLabel = isAvoir
+    ? FACTURE_AVOIR_STATUS_LABEL
+    : FACTURE_STATUS_LABEL[facture.status];
+  const statusColor = isAvoir
+    ? FACTURE_AVOIR_STATUS_COLOR
+    : FACTURE_STATUS_COLOR[facture.status];
+  const amount = formatFactureAmountTtc(facture.amountTtc);
+  return {
+    id: facture.id,
+    rowClassName: "facturation-devis-row",
+    avatarBackground: statusColor,
+    initials: facture.initials,
+    name: facture.clientName,
+    amount,
+    subtitle,
+    rightText: statusLabel,
+    rightAccentColor: statusColor,
+    ariaLabel: `${facture.clientName}, ${amount}, ${subtitle}, ${statusLabel}`,
+    showUnreadDot: isFactureUnread(facture.id),
+  };
+}
+
+const FactureRecentesSection = memo(function FactureRecentesSection({
+  items,
+  enteringFactureId,
+  statusSectionCount,
+  onOpenFacture,
+  onSeeAll,
+  onEnteringAnimationDone,
+}: {
+  items: readonly Facture[];
+  enteringFactureId: string | null;
+  statusSectionCount: number;
+  onOpenFacture: (id: string) => void;
+  onSeeAll: () => void;
+  onEnteringAnimationDone: () => void;
+}) {
+  const reduceMotion = useReducedMotion() ?? false;
+  const homeItems = items.map(factureToRecentHomeItem);
+
+  return (
+    <div className="facturation-factures-composite__tail">
+      <LayoutGroup>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "baseline",
+            justifyContent: "space-between",
+            gap: 12,
+            marginTop: statusSectionCount > 0 ? 36 : 0,
+            padding: "0 20px 10px",
+          }}
+        >
+          <h3
+            style={{
+              margin: 0,
+              color: "#000",
+              fontSize: 20,
+              fontWeight: 700,
+              lineHeight: 1.2,
+              letterSpacing: -0.02,
+            }}
+          >
+            Récentes
+          </h3>
+          <button
+            type="button"
+            className="facturation-section-see-all"
+            onClick={onSeeAll}
+          >
+            Tout voir
+          </button>
+        </div>
+        <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
+          {homeItems.map((item) => (
+            <DevisHomeListRow
+              key={item.id}
+              item={item}
+              entering={item.id === enteringFactureId}
+              onOpen={onOpenFacture}
+              onEnteringDone={onEnteringAnimationDone}
+              reduceMotion={reduceMotion}
+            />
+          ))}
+        </ul>
+      </LayoutGroup>
+    </div>
+  );
+});
+
 const FacturationFacturesList = memo(function FacturationFacturesList({
   listTick,
+  enteringFactureId,
+  onEnteringAnimationDone,
   onOpenFacture,
+  onSeeAllHistorique,
 }: {
   listTick: number;
+  enteringFactureId: string | null;
+  onEnteringAnimationDone: () => void;
   onOpenFacture: (id: string) => void;
+  onSeeAllHistorique: () => void;
 }) {
   const sections = useMemo((): DocListSection[] => {
     void listTick;
@@ -919,6 +1052,11 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
     return out;
   }, [listTick]);
 
+  const recent = useMemo(() => {
+    void listTick;
+    return getRecentFacturesAndAvoirs(5);
+  }, [listTick]);
+
   const handleOpen = useCallback(
     (id: string) => {
       onOpenFacture(id);
@@ -926,7 +1064,26 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
     [onOpenFacture],
   );
 
-  return <DocList sections={sections} onOpenItem={handleOpen} />;
+  const visibleStatus = sections.filter((s) => s.items.length > 0);
+  const showRecent = recent.length > 0;
+
+  if (!showRecent) {
+    return <DocList sections={sections} onOpenItem={handleOpen} />;
+  }
+
+  return (
+    <div className="facturation-factures-composite">
+      <DocList sections={sections} onOpenItem={handleOpen} />
+      <FactureRecentesSection
+        items={recent}
+        enteringFactureId={enteringFactureId}
+        statusSectionCount={visibleStatus.length}
+        onOpenFacture={handleOpen}
+        onSeeAll={onSeeAllHistorique}
+        onEnteringAnimationDone={onEnteringAnimationDone}
+      />
+    </div>
+  );
 });
 
 type FacturationPageProps = {
@@ -953,7 +1110,14 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [devisFicheTick, setDevisFicheTick] = useState(0);
   const [exitingDevisId, setExitingDevisId] = useState<string | null>(null);
   const [enteringDevisId, setEnteringDevisId] = useState<string | null>(null);
+  const [enteringFactureId, setEnteringFactureId] = useState<string | null>(
+    null,
+  );
   const pendingDevisCreateIdRef = useRef<string | null>(null);
+  const pendingFactureCreateIdRef = useRef<string | null>(null);
+  const [historiqueSegment, setHistoriqueSegment] = useState<
+    "devis" | "factures"
+  >("devis");
   const [successHud, setSuccessHud] = useState<{
     title: string;
     subtitle: string;
@@ -985,7 +1149,10 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
 
   useEffect(
     () =>
-      registerFacturationHistoryOpenHandler(() => setHistoriqueOpen(true)),
+      registerFacturationHistoryOpenHandler(() => {
+        setHistoriqueSegment("devis");
+        setHistoriqueOpen(true);
+      }),
     [],
   );
 
@@ -1049,6 +1216,13 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       pendingDevisCreateIdRef.current = null;
       setEnteringDevisId(pendingId);
       setSegment(0);
+      window.requestAnimationFrame(() => refreshLists());
+    }
+    const pendingFactureId = pendingFactureCreateIdRef.current;
+    if (pendingFactureId) {
+      pendingFactureCreateIdRef.current = null;
+      setEnteringFactureId(pendingFactureId);
+      setSegment(1);
       window.requestAnimationFrame(() => refreshLists());
     }
     closeNouveauDoc();
@@ -1131,6 +1305,16 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         return;
       }
 
+      if (docType === "facture" && launch?.mode !== "edit") {
+        pendingFactureCreateIdRef.current = docId;
+        setNouveauDocOpen(false);
+        setDocLaunch(null);
+        setSegment((prev) => (prev === 1 ? prev : 1));
+        revealHud("Facture créée", number);
+        window.requestAnimationFrame(() => refreshLists());
+        return;
+      }
+
       if (docType === "devis") {
         setDevisFicheId(docId);
         setDevisFicheOpen(true);
@@ -1166,6 +1350,15 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
     setEnteringDevisId(null);
   }, []);
 
+  const handleFactureEnteringAnimationDone = useCallback(() => {
+    setEnteringFactureId(null);
+  }, []);
+
+  const openHistoriqueFactures = useCallback(() => {
+    setHistoriqueSegment("factures");
+    setHistoriqueOpen(true);
+  }, []);
+
   return (
     <>
       <style>{FACTURATION_PAGE_CSS}</style>
@@ -1189,7 +1382,10 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
             ) : segment === 1 ? (
               <FacturationFacturesList
                 listTick={listTick}
+                enteringFactureId={enteringFactureId}
+                onEnteringAnimationDone={handleFactureEnteringAnimationDone}
                 onOpenFacture={openFactureFiche}
+                onSeeAllHistorique={openHistoriqueFactures}
               />
             ) : (
               <RelancesList onOpenRelance={openRelanceFiche} />
@@ -1200,12 +1396,16 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       {createPortal(
         <PushPage
           open={historiqueOpen}
-          onClose={() => setHistoriqueOpen(false)}
+          onClose={() => {
+            setHistoriqueOpen(false);
+            setHistoriqueSegment("devis");
+          }}
           title=""
           transparentHeader
         >
           <HistoriqueDocs
             listTick={listTick}
+            initialSegment={historiqueSegment}
             onOpenDevis={(id) => {
               openDevisFiche(id);
             }}

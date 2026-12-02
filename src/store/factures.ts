@@ -94,6 +94,10 @@ export type FactureDetail = Facture & {
   retenueGarantie?: FactureRetenueGarantieState;
   client?: DevisClientSnapshot;
   draftForm?: FactureDraftFormData;
+  /** ISO 8601 — indicateur « nouveau ». */
+  createdAt?: string;
+  /** ISO 8601 — première ouverture de fiche. */
+  seenAt?: string;
 };
 
 export type FactureRetenueGarantieState = {
@@ -429,6 +433,59 @@ function sumLinesHt(lines: readonly FactureLine[]): number {
   return lines.reduce((acc, l) => acc + l.quantity * l.unitPriceHt, 0);
 }
 
+const FACTURE_ISSUED_MONTH: Record<string, number> = {
+  janv: 0,
+  jan: 0,
+  janvier: 0,
+  "févr": 1,
+  fev: 1,
+  fév: 1,
+  février: 1,
+  mars: 2,
+  mar: 2,
+  avr: 3,
+  avril: 3,
+  mai: 4,
+  juin: 5,
+  juil: 6,
+  juillet: 6,
+  août: 7,
+  aout: 7,
+  sept: 8,
+  septembre: 8,
+  oct: 9,
+  octobre: 9,
+  nov: 10,
+  novembre: 10,
+  déc: 11,
+  dec: 11,
+  décembre: 11,
+  decembre: 11,
+};
+
+function parseFactureIssuedAtMs(issuedAt: string): number {
+  const m = issuedAt
+    .trim()
+    .match(/^(\d{1,2})\s+([a-zàâéèêëîïôùûüç.]+)\s*(\d{4})?$/i);
+  if (!m) return 0;
+  const day = Number.parseInt(m[1]!, 10);
+  const monthKey = m[2]!.toLowerCase().replace(/\./g, "");
+  const month = FACTURE_ISSUED_MONTH[monthKey];
+  if (month === undefined) return 0;
+  const year = m[3] ? Number.parseInt(m[3], 10) : new Date().getFullYear();
+  const date = new Date(year, month, day);
+  return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+}
+
+const FACTURE_NEW_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+type FactureRuntimePatch = {
+  seenAt?: string;
+  createdAt?: string;
+};
+
+const FACTURE_RUNTIME: Record<string, FactureRuntimePatch> = {};
+
 export function getFactureDetail(id: string): FactureDetail | undefined {
   const base =
     DEMO_FACTURES.find((f) => f.id === id) ??
@@ -436,6 +493,7 @@ export function getFactureDetail(id: string): FactureDetail | undefined {
   const extra = FACTURE_EXTRA[id] ?? USER_FACTURE_EXTRA[id];
   if (!base || !extra) return undefined;
   const patch = FACTURE_ORIGIN_PATCHES[id];
+  const runtime = FACTURE_RUNTIME[id];
   const totalHt = sumLinesHt(extra.lines);
   const tva = base.amountTtc - totalHt;
   const client =
@@ -460,7 +518,57 @@ export function getFactureDetail(id: string): FactureDetail | undefined {
     draftForm: extra.draftForm,
     totalHt,
     tva,
+    createdAt: runtime?.createdAt ?? extra.createdAt,
+    seenAt: runtime?.seenAt ?? extra.seenAt,
   };
+}
+
+export function factureEmissionSortMs(id: string): number {
+  const detail = getFactureDetail(id);
+  if (!detail?.issuedAt) return 0;
+  return parseFactureIssuedAtMs(detail.issuedAt);
+}
+
+export function factureEmissionShortLabel(id: string): string {
+  const detail = getFactureDetail(id);
+  const base = getAllFactures().find((f) => f.id === id);
+  if (detail?.issuedAt) {
+    return detail.issuedAt
+      .replace(/\s+\d{4}$/, ".")
+      .replace(/\s*\.\s*$/, ".")
+      .trim();
+  }
+  if (!base) return "";
+  if (base.status === "payee") {
+    return base.dateLine.replace(/^payée le\s+/i, "").trim();
+  }
+  return base.dateLine.trim();
+}
+
+export function getRecentFacturesAndAvoirs(limit = 5): readonly Facture[] {
+  return [...getAllFactures()]
+    .sort((a, b) => factureEmissionSortMs(b.id) - factureEmissionSortMs(a.id))
+    .slice(0, limit);
+}
+
+export function isFactureUnread(id: string, nowMs = Date.now()): boolean {
+  const detail = getFactureDetail(id);
+  if (!detail?.createdAt || detail.seenAt) return false;
+  const created = Date.parse(detail.createdAt);
+  if (Number.isNaN(created)) return false;
+  return nowMs - created < FACTURE_NEW_MAX_AGE_MS;
+}
+
+/** Marque la facture comme vue à la première ouverture de fiche. */
+export function markFactureSeen(id: string): boolean {
+  const detail = getFactureDetail(id);
+  if (!detail || detail.seenAt) return false;
+  const seenAt = new Date().toISOString();
+  FACTURE_RUNTIME[id] = { ...(FACTURE_RUNTIME[id] ?? {}), seenAt };
+  if (USER_FACTURE_EXTRA[id]) {
+    USER_FACTURE_EXTRA[id] = { ...USER_FACTURE_EXTRA[id]!, seenAt };
+  }
+  return true;
 }
 
 export function formatFactureAmountTtc(amount: number): string {
@@ -1623,9 +1731,13 @@ function addAvoirRecord(
     dateLine: formatFactureDateShort(now),
   });
 
+  const createdAt = now.toISOString();
+  FACTURE_RUNTIME[id] = { createdAt };
+
   USER_FACTURE_EXTRA[id] = {
     statusHeader: FACTURE_AVOIR_STATUS_LABEL,
     issuedAt: formatFactureDateLong(now),
+    createdAt,
     dueAt: "—",
     paidAt: null,
     chantierName: source.chantierName,
@@ -1918,9 +2030,13 @@ export function addFactureDraft(input: AddFactureDraftInput): string {
     dateLine: formatFactureDateShort(now),
   });
 
+  const createdAt = now.toISOString();
+  FACTURE_RUNTIME[id] = { createdAt };
+
   USER_FACTURE_EXTRA[id] = {
     statusHeader: "Brouillon",
     issuedAt: formatFactureDateLong(now),
+    createdAt,
     dueAt: formatDueFromIso(input.dueAt),
     paidAt: null,
     chantierName: input.chantierName ?? null,

@@ -46,6 +46,7 @@ import {
   formatFactureAmountTtc,
   getAvoirBillableLinesForFacture,
   getFactureDetail,
+  markFactureSeen,
   previewPartialAvoir,
   type FactureDetail,
   type FactureLine,
@@ -1123,6 +1124,12 @@ export function FactureFiche({
     setPartialAvoirOpen(false);
     setAvoirChoiceOpen(false);
   }, [factureId]);
+
+  useEffect(() => {
+    if (markFactureSeen(factureId)) {
+      onDocumentsChanged?.();
+    }
+  }, [factureId, onDocumentsChanged]);
 
   const facture = useMemo(
     () => getFactureDetail(displayFactureId),
