@@ -657,16 +657,21 @@ const STYLES = `
 
 .nouveau-doc__link--client,
 .nouveau-doc__link--action {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  display: block;
   font-weight: 400;
+  font-size: 17px;
   -webkit-tap-highlight-color: transparent;
 }
 
 .nouveau-doc__link--client:active,
 .nouveau-doc__link--action:active {
   background: rgba(60, 60, 67, 0.08);
+}
+
+.nouveau-doc__link--preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .nouveau-doc__link--preview:disabled {
@@ -3406,7 +3411,6 @@ export function NouveauDoc({
               className="nouveau-doc__link nouveau-doc__link--client"
               onClick={openNewClient}
             >
-              <PersonBadgePlusIcon className="nouveau-doc__link-icon" />
               Nouveau client
             </button>
           </div>
@@ -3500,7 +3504,6 @@ export function NouveauDoc({
                 setPushScreen({ kind: "library", selectedIds: [] });
               }}
             >
-              <BooksVerticalIcon className="nouveau-doc__link-icon" />
               Depuis la bibliothèque
             </button>
             <div className="nouveau-doc__sep" />
@@ -3524,7 +3527,6 @@ export function NouveauDoc({
                 })
               }
             >
-              <SquareAndPencilIcon className="nouveau-doc__link-icon" />
               Ligne libre
             </button>
             <div className="nouveau-doc__sep" />
@@ -3533,7 +3535,6 @@ export function NouveauDoc({
               className="nouveau-doc__link nouveau-doc__link--action"
               onClick={() => setPushScreen({ kind: "section", draft: "" })}
             >
-              <RectangleStackBadgePlusIcon className="nouveau-doc__link-icon" />
               Ajouter une section
             </button>
             {sections.filter((s) => s.title).length > 0 ? (
@@ -3631,7 +3632,6 @@ export function NouveauDoc({
               disabled={docPhotos.length >= DOC_PHOTO_MAX}
               onClick={() => photoFileInputRef.current?.click()}
             >
-              <CameraIcon className="nouveau-doc__link-icon" />
               Ajouter des photos
             </button>
             <input
