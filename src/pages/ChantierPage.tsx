@@ -116,6 +116,7 @@ const LIST_SHEET_TITLE: Record<ListSheetSegment, string> = {
 /** Aligné sur `AgendaPage.css` / `AgendaSegmented` (lecture seule). */
 const CHANTIER_MAP_SEG_SPRING = { stiffness: 400, damping: 32 } as const;
 
+/** Même ancrage qu’Agenda : enfant de `.app-pages`, `bottom: calc(35% + 10px)`. */
 const CHANTIER_MAP_SEG_CSS = `
 .agenda-seg {
   position: absolute;
@@ -972,6 +973,32 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       </motion.div>
     ) : null;
 
+  const mapSegmentControl =
+    active && appPagesMount ? (
+      <motion.div
+        initial={false}
+        animate={
+          ficheChantier && !closing
+            ? { opacity: 0, y: 8 }
+            : { opacity: 1, y: 0 }
+        }
+        transition={CAROUSEL_FADE}
+        style={{
+          pointerEvents: ficheChantier && !closing ? "none" : "auto",
+        }}
+        aria-hidden={ficheChantier && !closing ? true : undefined}
+      >
+        <style>{CHANTIER_MAP_SEG_CSS}</style>
+        <ChantierMapSegmented
+          active={Math.max(0, LIST_SHEET_SEGMENTS.indexOf(listSegment))}
+          onChange={(index) => {
+            const next = LIST_SHEET_SEGMENTS[index];
+            if (next) handleListSegmentChange(next);
+          }}
+        />
+      </motion.div>
+    ) : null;
+
   const reglagesButton =
     topBarPill &&
     createPortal(
@@ -997,6 +1024,9 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       {reglagesButton}
       {listAppleSheet && appPagesMount
         ? createPortal(listAppleSheet, appPagesMount)
+        : null}
+      {mapSegmentControl && appPagesMount
+        ? createPortal(mapSegmentControl, appPagesMount)
         : null}
       <div className="chantier-map-root" style={{ background: "#E5E5EA" }}>
         {mapkitFailed ? (
@@ -1041,43 +1071,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           <p>{attributionText}</p>
         </div>
       ) : null}
-      <motion.div
-        initial={false}
-        animate={
-          ficheChantier && !closing
-            ? { opacity: 0, y: 8 }
-            : { opacity: 1, y: 0 }
-        }
-        transition={CAROUSEL_FADE}
-        style={{
-          position: "fixed",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: "calc(96px + env(safe-area-inset-bottom, 0px))",
-          zIndex: 5,
-          pointerEvents: "none",
-        }}
-        aria-hidden={ficheChantier && !closing ? true : undefined}
-      >
-        <style>{CHANTIER_MAP_SEG_CSS}</style>
-        <div
-          style={{
-            position: "relative",
-            width: "100%",
-            height: "100%",
-            pointerEvents: ficheChantier && !closing ? "none" : "auto",
-          }}
-        >
-          <ChantierMapSegmented
-            active={Math.max(0, LIST_SHEET_SEGMENTS.indexOf(listSegment))}
-            onChange={(index) => {
-              const next = LIST_SHEET_SEGMENTS[index];
-              if (next) handleListSegmentChange(next);
-            }}
-          />
-        </div>
-      </motion.div>
       {!mapkitFailed ? (
         <motion.div
           initial={false}
