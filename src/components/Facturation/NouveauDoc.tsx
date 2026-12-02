@@ -16,6 +16,8 @@ import { ChevronRight, Search, Trash2 } from "lucide-react";
 import ChevronLeftIcon from "../PushPage/chevron.left.svg?react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { ContactsList } from "../ContactsList/ContactsList";
+import { clientFromRow } from "../ClientFiche/demo";
+import { formatPhonePairs } from "../ClientFiche/phone";
 import type { NewClientDraft } from "../NewClient/NewClient";
 import { ApercuDoc, type ApercuPaymentForm, type DocPhoto } from "./ApercuDoc";
 import {
@@ -635,6 +637,93 @@ const STYLES = `
 .nouveau-doc__row-chevron {
   flex: none;
   color: rgba(60, 60, 67, 0.3);
+}
+
+.nouveau-doc__client-selected {
+  transform-origin: top center;
+}
+
+.nouveau-doc__client-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 12px 16px;
+  border: none;
+  background: #fff;
+  text-align: left;
+  font: inherit;
+  color: #000;
+  cursor: pointer;
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__client-card:active {
+  background: rgba(60, 60, 67, 0.08);
+}
+
+.nouveau-doc__client-avatar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #9aa8b5 0%, #5c7a99 100%);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.nouveau-doc__client-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 1px;
+}
+
+.nouveau-doc__client-name {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #000;
+}
+
+.nouveau-doc__client-meta {
+  font-size: 15px;
+  line-height: 1.35;
+  color: #8e8e93;
+}
+
+.nouveau-doc__client-card .nouveau-doc__row-chevron {
+  flex: none;
+  align-self: center;
+  margin-left: 4px;
+}
+
+.nouveau-doc__client-change {
+  display: block;
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 8px 16px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font-size: 17px;
+  font-weight: 400;
+  color: #007aff;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__client-change:active {
+  opacity: 0.55;
 }
 
 .nouveau-doc__sep {
@@ -1641,6 +1730,42 @@ function canSubmitNewClientForm(form: NewClientPushForm): boolean {
   return (
     form.firstName.trim().length > 0 || form.lastName.trim().length > 0
   );
+}
+
+type SelectedClientDetails = {
+  phone?: string;
+  email?: string;
+  address?: string;
+};
+
+function clientInitialsFromName(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return `${parts[0].charAt(0)}${parts[parts.length - 1].charAt(0)}`.toUpperCase();
+  }
+  return name.slice(0, 2).toUpperCase();
+}
+
+function resolveSelectedClientDisplay(
+  name: string,
+  detailsByName: Record<string, SelectedClientDetails>,
+) {
+  const fromDemo = clientFromRow({ name });
+  const extra = detailsByName[name];
+  const phoneRaw = (extra?.phone ?? fromDemo.phone ?? "").trim();
+  const email = (extra?.email ?? fromDemo.email ?? "").trim();
+  const address = (extra?.address ?? fromDemo.address ?? "").trim();
+  const phone =
+    phoneRaw.length > 0
+      ? formatPhonePairs(phoneRaw) || phoneRaw
+      : "";
+  return {
+    name,
+    initials: clientInitialsFromName(name),
+    phone,
+    email,
+    address,
+  };
 }
 
 function readUserContactsStore(): UserContactRow[] {
@@ -2949,6 +3074,9 @@ export function NouveauDoc({
   }, [beginCloseChromeRestore]);
 
   const [clientName, setClientName] = useState<string | null>(null);
+  const [clientDetailsByName, setClientDetailsByName] = useState<
+    Record<string, SelectedClientDetails>
+  >({});
   const [chantierName, setChantierName] = useState<string | null>(null);
   const [subject, setSubject] = useState("");
   const [validityDays, setValidityDays] = useState(30);
@@ -3099,6 +3227,11 @@ export function NouveauDoc({
 
   const factureTypeLabel =
     FACTURE_KIND_OPTIONS.find((o) => o.id === factureKind)?.label ?? "Acompte";
+
+  const selectedClientDisplay = useMemo(() => {
+    if (!clientName) return null;
+    return resolveSelectedClientDisplay(clientName, clientDetailsByName);
+  }, [clientDetailsByName, clientName]);
 
   const openContacts = useCallback(() => {
     blurActiveElement();
@@ -3286,6 +3419,14 @@ export function NouveauDoc({
     } else if (pushScreen.kind === "newClient") {
       const draft = toNewClientDraft(pushScreen.form);
       const name = appendUserContactFromDraft(draft);
+      setClientDetailsByName((prev) => ({
+        ...prev,
+        [name]: {
+          phone: draft.phone.trim() || undefined,
+          email: draft.email.trim() || undefined,
+          address: draft.address.trim() || undefined,
+        },
+      }));
       setClientName(name);
       setContactsOpen(false);
     } else if (pushScreen.kind === "library") {
@@ -3540,29 +3681,85 @@ export function NouveauDoc({
           >
             <div className="nouveau-doc__scroll">
           <p className="nouveau-doc__section-label">Client</p>
-          <div className="nouveau-doc__card">
-            <button
-              type="button"
-              className="nouveau-doc__row"
-              onClick={openContacts}
+          {selectedClientDisplay ? (
+            <motion.div
+              key={selectedClientDisplay.name}
+              className="nouveau-doc__client-selected"
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={APPLE_SPRING}
             >
-              <span className="nouveau-doc__row-label">Choisir un client</span>
-              {clientName ? (
-                <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
-                  {clientName}
-                </span>
-              ) : null}
-              <ChevronRight size={20} strokeWidth={2.2} className="nouveau-doc__row-chevron" />
-            </button>
-            <div className="nouveau-doc__sep" />
-            <button
-              type="button"
-              className="nouveau-doc__link nouveau-doc__link--client"
-              onClick={openNewClient}
-            >
-              Nouveau client
-            </button>
-          </div>
+              <div className="nouveau-doc__card">
+                <button
+                  type="button"
+                  className="nouveau-doc__client-card"
+                  onClick={openContacts}
+                >
+                  <span
+                    className="nouveau-doc__client-avatar"
+                    aria-hidden
+                  >
+                    {selectedClientDisplay.initials}
+                  </span>
+                  <span className="nouveau-doc__client-body">
+                    <span className="nouveau-doc__client-name">
+                      {selectedClientDisplay.name}
+                    </span>
+                    {selectedClientDisplay.phone ? (
+                      <span className="nouveau-doc__client-meta">
+                        {selectedClientDisplay.phone}
+                      </span>
+                    ) : null}
+                    {selectedClientDisplay.email ? (
+                      <span className="nouveau-doc__client-meta">
+                        {selectedClientDisplay.email}
+                      </span>
+                    ) : null}
+                    {selectedClientDisplay.address ? (
+                      <span className="nouveau-doc__client-meta">
+                        {selectedClientDisplay.address}
+                      </span>
+                    ) : null}
+                  </span>
+                  <ChevronRight
+                    size={20}
+                    strokeWidth={2.2}
+                    className="nouveau-doc__row-chevron"
+                  />
+                </button>
+              </div>
+              <button
+                type="button"
+                className="nouveau-doc__client-change"
+                onClick={openContacts}
+              >
+                Changer de client
+              </button>
+            </motion.div>
+          ) : (
+            <div className="nouveau-doc__card">
+              <button
+                type="button"
+                className="nouveau-doc__row"
+                onClick={openContacts}
+              >
+                <span className="nouveau-doc__row-label">Choisir un client</span>
+                <ChevronRight
+                  size={20}
+                  strokeWidth={2.2}
+                  className="nouveau-doc__row-chevron"
+                />
+              </button>
+              <div className="nouveau-doc__sep" />
+              <button
+                type="button"
+                className="nouveau-doc__link nouveau-doc__link--client"
+                onClick={openNewClient}
+              >
+                Nouveau client
+              </button>
+            </div>
+          )}
 
           <p className="nouveau-doc__section-label">Infos</p>
           <div className="nouveau-doc__card">
