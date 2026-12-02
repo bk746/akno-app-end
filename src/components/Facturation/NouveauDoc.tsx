@@ -21,7 +21,7 @@ import {
   motionPushUnderTarget,
   motionTransitionStandard,
 } from "../../lib/motion";
-import { ChevronRight, Search, Trash2 } from "lucide-react";
+import { ChevronRight, Plus, Search, Trash2 } from "lucide-react";
 import ChevronLeftIcon from "../PushPage/chevron.left.svg?react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { clientFromRow } from "../ClientFiche/demo";
@@ -397,11 +397,19 @@ const STYLES = `
   background: #f2f2f7;
 }
 
+.nouveau-doc__push-panel--clients {
+  background: #fff;
+}
+
 .nouveau-doc__nav--push {
   top: 0;
   right: 0;
   left: 0;
   background: #f2f2f7;
+}
+
+.nouveau-doc__nav--push-clients {
+  background: #fff;
 }
 
 .nouveau-doc__scroll--in-push {
@@ -1356,40 +1364,71 @@ const STYLES = `
   line-height: 1;
 }
 
+.nouveau-doc__clients-add {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #007aff;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__clients-add:active {
+  opacity: 0.6;
+}
+
 .nouveau-doc__clients-push {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
   height: 100%;
-  background: #f2f2f7;
-}
-
-.nouveau-doc__clients-push .nouveau-doc__clients-search {
-  flex: none;
-  margin: 8px 16px 0;
-}
-
-.nouveau-doc__clients-new {
-  flex: none;
-  display: block;
-  width: 100%;
-  margin: 8px 0 0;
-  padding: 12px 16px;
-  border: none;
-  border-bottom: 0.5px solid rgba(60, 60, 67, 0.18);
   background: #fff;
-  color: #007aff;
-  font-size: 17px;
-  font-weight: 400;
-  line-height: 1.25;
-  text-align: left;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
 }
 
-.nouveau-doc__clients-new:active {
-  background: rgba(60, 60, 67, 0.06);
+.nouveau-doc__clients-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  margin: 8px 16px 0;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: #e9e9eb;
+}
+
+.nouveau-doc__clients-search-icon {
+  flex: none;
+  color: rgba(60, 60, 67, 0.55);
+}
+
+.nouveau-doc__clients-search-input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: 17px;
+  line-height: 1.25;
+  color: #000;
+  outline: none;
+  font-family: inherit;
+}
+
+.nouveau-doc__clients-search-input::placeholder {
+  color: rgba(60, 60, 67, 0.35);
 }
 
 .nouveau-doc__clients-main {
@@ -1398,7 +1437,6 @@ const STYLES = `
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  margin-top: 8px;
   background: #fff;
 }
 
@@ -1406,7 +1444,7 @@ const STYLES = `
   flex: 1;
   min-height: 0;
   box-sizing: border-box;
-  padding: 0 28px 24px 0;
+  padding: 0 0 24px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
@@ -1417,13 +1455,19 @@ const STYLES = `
   position: sticky;
   top: 0;
   z-index: 1;
+  display: flex;
+  align-items: center;
+  height: 28px;
   margin: 0;
-  padding: 4px 16px 6px;
+  padding: 0 0 0 16px;
+  box-sizing: border-box;
   font-size: 15px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1;
   color: #8e8e93;
-  background: #f2f2f7;
+  background: rgba(255, 255, 255, 0.92);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }
 
 .nouveau-doc__clients-rows {
@@ -1454,9 +1498,9 @@ const STYLES = `
   position: absolute;
   right: 0;
   bottom: 0;
-  left: calc(16px + 36px + 12px);
+  left: calc(16px + 40px + 12px);
   height: 0.5px;
-  background: rgba(60, 60, 67, 0.18);
+  background: #c6c6c8;
 }
 
 .nouveau-doc__clients-rows li:last-child .nouveau-doc__clients-row::after {
@@ -1465,6 +1509,7 @@ const STYLES = `
 
 .nouveau-doc__clients-row:active {
   background: #d1d1d6;
+  transition: none;
 }
 
 .nouveau-doc__clients-row-avatar {
@@ -1472,8 +1517,8 @@ const STYLES = `
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   background: rgba(120, 120, 128, 0.16);
   color: #636366;
@@ -1537,9 +1582,10 @@ const STYLES = `
   justify-content: center;
   width: 100%;
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1;
   color: #007aff;
+  background: transparent;
 }
 
 .nouveau-doc__clients-empty {
@@ -2832,11 +2878,9 @@ const NouveauDocLineItem = memo(function NouveauDocLineItem({
 function ClientsPickerPushBody({
   selectedContactId,
   onSelect,
-  onNewClient,
 }: {
   selectedContactId: string | null;
   onSelect: (contactId: string) => void;
-  onNewClient: () => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const indexRef = useRef<HTMLDivElement>(null);
@@ -2855,6 +2899,10 @@ function ClientsPickerPushBody({
   }, [allRows, query]);
 
   const sections = useMemo(() => groupClientPickerRows(filtered), [filtered]);
+  const indexLetters = useMemo(
+    () => sections.map((section) => section.letter),
+    [sections],
+  );
   const isSearching = query.trim().length > 0;
   const noResults = isSearching && filtered.length === 0;
 
@@ -2873,18 +2921,21 @@ function ClientsPickerPushBody({
     }
   }, []);
 
-  const letterFromPointer = useCallback((clientY: number): string | null => {
-    const el = indexRef.current;
-    if (!el) return null;
-    const rect = el.getBoundingClientRect();
-    if (clientY < rect.top || clientY > rect.bottom) return null;
-    const ratio = (clientY - rect.top) / rect.height;
-    const i = Math.min(
-      CLIENT_PICKER_LETTERS.length - 1,
-      Math.max(0, Math.floor(ratio * CLIENT_PICKER_LETTERS.length)),
-    );
-    return CLIENT_PICKER_LETTERS[i];
-  }, []);
+  const letterFromPointer = useCallback(
+    (clientY: number): string | null => {
+      const el = indexRef.current;
+      if (!el || indexLetters.length === 0) return null;
+      const rect = el.getBoundingClientRect();
+      if (clientY < rect.top || clientY > rect.bottom) return null;
+      const ratio = (clientY - rect.top) / rect.height;
+      const i = Math.min(
+        indexLetters.length - 1,
+        Math.max(0, Math.floor(ratio * indexLetters.length)),
+      );
+      return indexLetters[i] ?? null;
+    },
+    [indexLetters],
+  );
 
   const onIndexPointerDown = useCallback(
     (e: ReactPointerEvent) => {
@@ -2914,10 +2965,16 @@ function ClientsPickerPushBody({
       className="nouveau-doc__clients-push"
       onFocusCapture={handlePushScrollFocusCapture}
     >
-      <div className="nouveau-doc-prix__search nouveau-doc__clients-search">
-        <Search size={18} strokeWidth={2.2} aria-hidden />
+      <label className="nouveau-doc__clients-search">
+        <Search
+          className="nouveau-doc__clients-search-icon"
+          size={17}
+          strokeWidth={2.2}
+          aria-hidden
+        />
         <input
           type="search"
+          className="nouveau-doc__clients-search-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Nom, téléphone ou e-mail"
@@ -2925,14 +2982,7 @@ function ClientsPickerPushBody({
           autoCorrect="off"
           spellCheck={false}
         />
-      </div>
-      <button
-        type="button"
-        className="nouveau-doc__clients-new"
-        onClick={onNewClient}
-      >
-        Nouveau client
-      </button>
+      </label>
       <div className="nouveau-doc__clients-main">
         <div ref={scrollRef} className="nouveau-doc__clients-scroll">
           {noResults ? (
@@ -2999,7 +3049,7 @@ function ClientsPickerPushBody({
             ))
           )}
         </div>
-        {!isSearching ? (
+        {!isSearching && indexLetters.length > 0 ? (
           <div
             ref={indexRef}
             className="nouveau-doc__clients-index"
@@ -3009,7 +3059,7 @@ function ClientsPickerPushBody({
             onPointerUp={onIndexPointerEnd}
             onPointerCancel={onIndexPointerEnd}
           >
-            {CLIENT_PICKER_LETTERS.map((letter) => (
+            {indexLetters.map((letter) => (
               <span
                 key={letter}
                 className="nouveau-doc__clients-index-letter"
@@ -4268,7 +4318,7 @@ export function NouveauDoc({
       <style>{STYLES}</style>
       <div className="nouveau-doc">
         <header
-          className={`nouveau-doc__nav${pushScreen ? " nouveau-doc__nav--push" : ""}`}
+          className={`nouveau-doc__nav${pushScreen ? " nouveau-doc__nav--push" : ""}${pushScreen?.kind === "clients" ? " nouveau-doc__nav--push-clients" : ""}`}
           aria-label={pushScreen ? pushNavTitle : title}
         >
           {pushScreen ? (
@@ -4297,10 +4347,24 @@ export function NouveauDoc({
                   <SquareAndArrowUpIcon className="nouveau-doc__nav-share-icon" />
                 </button>
               ) : pushScreen.kind === "clients" ? (
-                <span
-                  style={{ minWidth: 76, flex: "none" }}
-                  aria-hidden
-                />
+                <div
+                  style={{
+                    flex: "none",
+                    display: "flex",
+                    justifyContent: "flex-end",
+                    minWidth: 76,
+                    pointerEvents: "auto",
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="nouveau-doc__clients-add"
+                    aria-label="Nouveau client"
+                    onClick={openNewClient}
+                  >
+                    <Plus size={22} strokeWidth={2.4} aria-hidden />
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"
@@ -4915,7 +4979,7 @@ export function NouveauDoc({
                               ? "library"
                               : "section"
                 }
-                className="nouveau-doc__push-panel"
+                className={`nouveau-doc__push-panel${pushScreen.kind === "clients" ? " nouveau-doc__push-panel--clients" : ""}`}
                 initial={motionPushPanelPhase(reduceMotion, "initial")}
                 animate={motionPushPanelPhase(reduceMotion, "animate")}
                 exit={motionPushPanelPhase(reduceMotion, "exit")}
@@ -4988,7 +5052,6 @@ export function NouveauDoc({
                   <ClientsPickerPushBody
                     selectedContactId={selectedPickerContactId}
                     onSelect={selectClientFromPicker}
-                    onNewClient={openNewClient}
                   />
                 ) : null}
                 {pushScreen.kind === "library" ? (
