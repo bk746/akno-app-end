@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { History, Navigation } from "lucide-react";
+import { History, Navigation, Search, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { MOTION_FADE, MOTION_SPRING_STANDARD } from "../lib/motion";
@@ -31,11 +31,6 @@ import {
   ChantierFicheProvider,
   useChantierFiche,
 } from "../components/ChantierFiche/ChantierFiche";
-import {
-  CHANTIER_FILTER_IDS,
-  ChantierFilters,
-  type ChantierFilterId,
-} from "../components/ChantierFilters/ChantierFilters";
 import { ChantierHistory } from "../components/ChantierHistory/ChantierHistory";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
 import {
@@ -63,31 +58,225 @@ const LIST_SHEET_HOST = "chantier-list-sheet-host";
 /** Bord haut de la feuille détail à l'ouverture (fraction de l'écran). */
 const DETAIL_HALF_RATIO = 0.5;
 const CAROUSEL_FADE = { duration: 0.22, ease: "easeOut" } as const;
-const FILTER_STORAGE_KEY = "akno-chantier-filter";
-const FILTER_BAR_TOP =
+const MAP_CONTROLS_TOP =
   "calc(env(safe-area-inset-top, 0px) + 6px + 44px + 8px)";
 
-/** Liste carte / carrousel selon la pastille (Tous = actifs, hors Terminé). */
-function chantiersForFilter(
+type ListSheetSegment = "En cours" | "En retard" | "Terminé" | "Tous";
+
+const LIST_SHEET_SEGMENTS: ListSheetSegment[] = [
+  "En cours",
+  "En retard",
+  "Terminé",
+  "Tous",
+];
+
+const LIST_SHEET_SEGMENT_LABELS: Record<ListSheetSegment, string> = {
+  "En cours": "En cours",
+  "En retard": "En retard",
+  Terminé: "Terminés",
+  Tous: "Tous",
+};
+
+const LIST_SHEET_TITLE: Record<ListSheetSegment, string> = {
+  "En cours": "Chantiers en cours",
+  "En retard": "Chantiers en retard",
+  Terminé: "Chantiers terminés",
+  Tous: "Tous les chantiers",
+};
+
+const LIST_SHEET_TOOLBAR_CSS = `
+.chantier-list-sheet__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  margin: 0 16px 10px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: rgba(118, 118, 128, 0.12);
+  box-sizing: border-box;
+}
+.chantier-list-sheet__search-icon {
+  flex: none;
+  color: #8e8e93;
+}
+.chantier-list-sheet__search input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  font-size: 17px;
+  outline: none;
+  min-width: 0;
+  color: #000;
+  font-family: inherit;
+}
+.chantier-list-sheet__search input::placeholder {
+  color: rgba(60, 60, 67, 0.4);
+}
+.chantier-list-sheet__search input::-webkit-search-cancel-button {
+  display: none;
+}
+.chantier-list-sheet__search-clear {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(120, 120, 128, 0.35);
+  color: rgba(60, 60, 67, 0.75);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.chantier-list-sheet__segmented {
+  position: relative;
+  display: flex;
+  gap: 0;
+  height: 32px;
+  margin: 0 16px 8px;
+  padding: 2px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: rgba(118, 118, 128, 0.12);
+}
+.chantier-list-sheet__segmented-btn {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  margin: 0;
+  padding: 0 4px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #000;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  font-family: inherit;
+}
+.chantier-list-sheet__segmented-thumb {
+  position: absolute;
+  z-index: 0;
+  left: 2px;
+  top: 2px;
+  bottom: 2px;
+  width: calc(25% - 1.5px);
+  border-radius: 7px;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.12),
+    0 0.5px 1px rgba(0, 0, 0, 0.08);
+  pointer-events: none;
+}
+`;
+
+function chantiersForListSegment(
   list: Chantier[],
-  filter: ChantierFilterId,
+  segment: ListSheetSegment,
 ): Chantier[] {
-  if (filter === "all") {
-    return list.filter((c) => getStatus(c) !== "Terminé");
-  }
-  return list.filter((c) => getStatus(c) === filter);
+  if (segment === "Tous") return list;
+  return list.filter((c) => getStatus(c) === segment);
 }
 
-function readStoredFilter(): ChantierFilterId {
-  try {
-    const v = localStorage.getItem(FILTER_STORAGE_KEY);
-    if (v && (CHANTIER_FILTER_IDS as string[]).includes(v)) {
-      return v as ChantierFilterId;
-    }
-  } catch {
-    /* ignore */
-  }
-  return "all";
+function chantierMatchesSearch(c: Chantier, query: string): boolean {
+  const q = query.trim().toLocaleLowerCase("fr");
+  if (!q) return true;
+  const hay = [c.title, c.client, c.adresse, c.address]
+    .filter(Boolean)
+    .join(" ")
+    .toLocaleLowerCase("fr");
+  return hay.includes(q);
+}
+
+function filterChantiersSearch(list: Chantier[], query: string): Chantier[] {
+  if (!query.trim()) return list;
+  return list.filter((c) => chantierMatchesSearch(c, query));
+}
+
+function ChantierListSheetToolbar({
+  query,
+  onQueryChange,
+  segment,
+  onSegmentChange,
+  reduceMotion,
+}: {
+  query: string;
+  onQueryChange: (q: string) => void;
+  segment: ListSheetSegment;
+  onSegmentChange: (s: ListSheetSegment) => void;
+  reduceMotion: boolean;
+}) {
+  const segmentIndex = LIST_SHEET_SEGMENTS.indexOf(segment);
+  const thumbTransition = reduceMotion ? MOTION_FADE : MOTION_SPRING_STANDARD;
+
+  return (
+    <>
+      <style>{LIST_SHEET_TOOLBAR_CSS}</style>
+      <label className="chantier-list-sheet__search">
+        <Search
+          size={17}
+          strokeWidth={2.2}
+          className="chantier-list-sheet__search-icon"
+          aria-hidden
+        />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => onQueryChange(e.target.value)}
+          placeholder="Rechercher"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="search"
+        />
+        {query.length > 0 ? (
+          <button
+            type="button"
+            className="chantier-list-sheet__search-clear"
+            aria-label="Effacer la recherche"
+            onClick={() => onQueryChange("")}
+          >
+            <X size={12} strokeWidth={2.5} aria-hidden />
+          </button>
+        ) : null}
+      </label>
+      <div
+        className="chantier-list-sheet__segmented"
+        role="tablist"
+        aria-label="Filtrer les chantiers"
+      >
+        <motion.div
+          className="chantier-list-sheet__segmented-thumb"
+          initial={false}
+          animate={{
+            x:
+              segmentIndex <= 0
+                ? 0
+                : `calc(${segmentIndex * 100}% + ${segmentIndex}px)`,
+          }}
+          transition={thumbTransition}
+        />
+        {LIST_SHEET_SEGMENTS.map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={segment === id}
+            className="chantier-list-sheet__segmented-btn"
+            onClick={() => onSegmentChange(id)}
+          >
+            {LIST_SHEET_SEGMENT_LABELS[id]}
+          </button>
+        ))}
+      </div>
+    </>
+  );
 }
 
 const SHEET_HOST = "chantier-fiche-sheet";
@@ -441,7 +630,8 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [reglagesOpen, setReglagesOpen] = useState(false);
   const [topBarPill, setTopBarPill] = useState<HTMLElement | null>(null);
-  const [filter, setFilter] = useState<ChantierFilterId>(readStoredFilter);
+  const [listSegment, setListSegment] = useState<ListSheetSegment>("En cours");
+  const [listSearch, setListSearch] = useState("");
   const [listResetKey, setListResetKey] = useState(0);
   const [userLoc, setUserLoc] = useState<UserLoc | null>(null);
   const [locDenied, setLocDenied] = useState(false);
@@ -450,21 +640,14 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const initialPlacedRef = useRef(false);
 
   const visibleChantiers = useMemo(
-    () => chantiersForFilter(chantiers, filter),
-    [chantiers, filter],
+    () => chantiersForListSegment(chantiers, listSegment),
+    [chantiers, listSegment],
   );
 
-  const filterCounts = useMemo(() => {
-    const counts = {
-      all: chantiers.filter((c) => getStatus(c) !== "Terminé").length,
-    } as Record<ChantierFilterId, number>;
-    for (const id of CHANTIER_FILTER_IDS) {
-      if (id !== "all") {
-        counts[id] = chantiers.filter((c) => getStatus(c) === id).length;
-      }
-    }
-    return counts;
-  }, [chantiers]);
+  const listChantiers = useMemo(
+    () => filterChantiersSearch(visibleChantiers, listSearch),
+    [visibleChantiers, listSearch],
+  );
   const [scrollToId, setScrollToId] = useState<string | null>(null);
   const employeeMember = useMemo(
     () =>
@@ -521,14 +704,14 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const mapItems = useMemo(
     () =>
-      visibleChantiers.map((c) => ({
+      listChantiers.map((c) => ({
         id: c.id,
         lat: c.lat,
         lng: c.lng,
         color: CHANTIER_STATUS_COLOR[c.status],
         label: c.title,
       })),
-    [visibleChantiers],
+    [listChantiers],
   );
 
   const fitVisible = useCallback(
@@ -564,23 +747,23 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     [],
   );
 
-  const handleFilterChange = useCallback(
-    (next: ChantierFilterId) => {
-      setFilter(next);
-      try {
-        localStorage.setItem(FILTER_STORAGE_KEY, next);
-      } catch {
-        /* ignore */
-      }
+  const handleListSegmentChange = useCallback(
+    (next: ListSheetSegment) => {
+      setListSegment(next);
       setSelectedId(null);
       setListResetKey((k) => k + 1);
-      fitVisible(chantiersForFilter(chantiers, next));
+      fitVisible(chantiersForListSegment(chantiers, next));
     },
     [chantiers, fitVisible],
   );
 
+  const handleListSearchChange = useCallback((q: string) => {
+    setListSearch(q);
+    setListResetKey((k) => k + 1);
+  }, []);
+
   useEffect(() => {
-    const toFit = chantiersForFilter(chantiers, filter);
+    const toFit = chantiersForListSegment(chantiers, listSegment);
     if (fittedRef.current || toFit.length === 0 || ficheChantier) return;
     if (!mapkitFailed) {
       fittedRef.current = true;
@@ -594,7 +777,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       fittedRef.current = true;
     });
     return () => cancelAnimationFrame(id);
-  }, [chantiers, filter, mapkitFailed, ficheChantier]);
+  }, [chantiers, listSegment, mapkitFailed, ficheChantier]);
 
   // Ouverture : un seul cadrage, direct, sur la première carte du carrousel.
   useEffect(() => {
@@ -649,12 +832,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     async (draft: NewChantierDraft) => {
       const { lat, lng } = await geocodeAddress(draft.adresse);
       const created = addChantier({ ...draft, lat, lng });
-      setFilter("all");
-      try {
-        localStorage.setItem(FILTER_STORAGE_KEY, "all");
-      } catch {
-        /* ignore */
-      }
       setNewOpen(false);
       setScrollToId(created.id);
       flyToChantier(created);
@@ -778,27 +955,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           <p>{attributionText}</p>
         </div>
       ) : null}
-      <motion.div
-        initial={false}
-        animate={
-          ficheChantier && !closing ? { opacity: 0, y: -8 } : { opacity: 1, y: 0 }
-        }
-        transition={CAROUSEL_FADE}
-        style={{
-          position: "fixed",
-          top: FILTER_BAR_TOP,
-          left: 0,
-          right: 0,
-          zIndex: 5,
-          pointerEvents: ficheChantier ? "none" : "auto",
-        }}
-      >
-        <ChantierFilters
-          value={filter}
-          onChange={handleFilterChange}
-          counts={filterCounts}
-        />
-      </motion.div>
       {!mapkitFailed ? (
         <motion.div
           initial={false}
@@ -811,7 +967,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           style={{
             position: "fixed",
             right: 16,
-            top: `calc(${FILTER_BAR_TOP} + 52px)`,
+            top: MAP_CONTROLS_TOP,
             zIndex: 5,
             display: "flex",
             flexDirection: "column",
@@ -872,9 +1028,19 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
         transition={listSheetTransition}
         aria-hidden={listSheetPushed || undefined}
       >
-        <AppleSheet title="Chantiers" headerRef={headerRef}>
+        <AppleSheet
+          title={LIST_SHEET_TITLE[listSegment]}
+          headerRef={headerRef}
+        >
+          <ChantierListSheetToolbar
+            query={listSearch}
+            onQueryChange={handleListSearchChange}
+            segment={listSegment}
+            onSegmentChange={handleListSegmentChange}
+            reduceMotion={reduceMotion}
+          />
           <ChantierInsetList
-            chantiers={visibleChantiers}
+            chantiers={listChantiers}
             resetKey={listResetKey}
             userLoc={userLoc}
             onSelect={openChantier}
