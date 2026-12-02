@@ -62,7 +62,7 @@ export function SuccessHud({
           style={{
             position: "fixed",
             inset: 0,
-            zIndex: 28000,
+            zIndex: 29000,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",

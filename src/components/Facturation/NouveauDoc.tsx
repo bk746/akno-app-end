@@ -6,8 +6,10 @@ import {
   useState,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronRight, Search, Trash2 } from "lucide-react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
@@ -1120,7 +1122,23 @@ const STYLES = `
   background: rgba(60, 60, 67, 0.08);
 }
 
+/*
+ * Empilement (FacturationPage : feuille NouveauDoc à 27000).
+ * Sous-feuilles ModalSheet sur body : 28100. NewClient (PushPage) : 28200.
+ */
+body[data-akno-facturation-nouveau-doc] > .modal-sheet-portal ~ .modal-sheet-portal {
+  z-index: 28100 !important;
+}
+
+body[data-akno-facturation-nouveau-doc][data-akno-nouveau-doc-new-client-open] > .push-page-portal {
+  z-index: 28200 !important;
+}
+
 `;
+
+function NouveauDocBodyPortal({ children }: { children: ReactNode }) {
+  return createPortal(children, document.body);
+}
 
 const SF_ICON_PROPS = {
   width: 22,
@@ -2014,7 +2032,10 @@ function LineEditor({
           <button
             type="button"
             className="nouveau-doc__row"
-            onClick={() => setUniteOpen(true)}
+            onClick={() => {
+              blurActiveElement();
+              setUniteOpen(true);
+            }}
           >
             <span className="nouveau-doc__row-label">Unité</span>
             <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
@@ -2046,7 +2067,10 @@ function LineEditor({
           <button
             type="button"
             className="nouveau-doc__row"
-            onClick={() => setTvaOpen(true)}
+            onClick={() => {
+              blurActiveElement();
+              setTvaOpen(true);
+            }}
           >
             <span className="nouveau-doc__row-label">TVA</span>
             <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
@@ -2064,44 +2088,48 @@ function LineEditor({
         </div>
       </div>
 
-      <ModalSheet
-        open={uniteOpen}
-        onClose={() => setUniteOpen(false)}
-        title="Unité"
-        headerBackground="#F2F2F7"
-      >
-        {uniteOpen ? (
-          <OptionList
-            options={UNIT_OPTIONS.map((u) => ({
-              id: u,
-              label: UNIT_LABEL[u],
-            }))}
-            value={unite}
-            onPick={(id) => {
-              setUnite(id as ArticleUnite);
-              setUniteOpen(false);
-            }}
-          />
-        ) : null}
-      </ModalSheet>
+      <NouveauDocBodyPortal>
+        <ModalSheet
+          open={uniteOpen}
+          onClose={() => setUniteOpen(false)}
+          title="Unité"
+          headerBackground="#F2F2F7"
+        >
+          {uniteOpen ? (
+            <OptionList
+              options={UNIT_OPTIONS.map((u) => ({
+                id: u,
+                label: UNIT_LABEL[u],
+              }))}
+              value={unite}
+              onPick={(id) => {
+                setUnite(id as ArticleUnite);
+                setUniteOpen(false);
+              }}
+            />
+          ) : null}
+        </ModalSheet>
+      </NouveauDocBodyPortal>
 
-      <ModalSheet
-        open={tvaOpen}
-        onClose={() => setTvaOpen(false)}
-        title="TVA"
-        headerBackground="#F2F2F7"
-      >
-        {tvaOpen ? (
-          <OptionList
-            options={TVA_OPTIONS.map((r) => ({ id: String(r), label: `${r} %` }))}
-            value={String(tva)}
-            onPick={(id) => {
-              setTva(Number(id) as ArticleTva);
-              setTvaOpen(false);
-            }}
-          />
-        ) : null}
-      </ModalSheet>
+      <NouveauDocBodyPortal>
+        <ModalSheet
+          open={tvaOpen}
+          onClose={() => setTvaOpen(false)}
+          title="TVA"
+          headerBackground="#F2F2F7"
+        >
+          {tvaOpen ? (
+            <OptionList
+              options={TVA_OPTIONS.map((r) => ({ id: String(r), label: `${r} %` }))}
+              value={String(tva)}
+              onPick={(id) => {
+                setTva(Number(id) as ArticleTva);
+                setTvaOpen(false);
+              }}
+            />
+          ) : null}
+        </ModalSheet>
+      </NouveauDocBodyPortal>
     </>
   );
 }
@@ -2359,6 +2387,28 @@ export function NouveauDoc({
 
   const factureTypeLabel =
     FACTURE_KIND_OPTIONS.find((o) => o.id === factureKind)?.label ?? "Acompte";
+
+  const closeNewClient = useCallback(() => setNewClientOpen(false), []);
+
+  const openContacts = useCallback(() => {
+    blurActiveElement();
+    setContactsOpen(true);
+  }, []);
+
+  const openNewClient = useCallback(() => {
+    blurActiveElement();
+    setNewClientOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (newClientOpen) {
+      document.body.setAttribute("data-akno-nouveau-doc-new-client-open", "");
+    } else {
+      document.body.removeAttribute("data-akno-nouveau-doc-new-client-open");
+    }
+    return () =>
+      document.body.removeAttribute("data-akno-nouveau-doc-new-client-open");
+  }, [newClientOpen]);
 
   const handleNewClientSaved = useCallback((draft: NewClientDraft) => {
     const name = `${draft.firstName} ${draft.lastName}`.trim();
@@ -2735,7 +2785,7 @@ export function NouveauDoc({
             <button
               type="button"
               className="nouveau-doc__row"
-              onClick={() => setContactsOpen(true)}
+              onClick={openContacts}
             >
               <span className="nouveau-doc__row-label">Choisir un client</span>
               {clientName ? (
@@ -2749,7 +2799,7 @@ export function NouveauDoc({
             <button
               type="button"
               className="nouveau-doc__link nouveau-doc__link--client"
-              onClick={() => setNewClientOpen(true)}
+              onClick={openNewClient}
             >
               <PersonBadgePlusIcon className="nouveau-doc__link-icon" />
               Nouveau client
@@ -2772,7 +2822,10 @@ export function NouveauDoc({
                 <button
                   type="button"
                   className="nouveau-doc__row"
-                  onClick={() => setValidityOpen(true)}
+                  onClick={() => {
+                    blurActiveElement();
+                    setValidityOpen(true);
+                  }}
                 >
                   <span className="nouveau-doc__row-label">Validité</span>
                   <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
@@ -2787,7 +2840,10 @@ export function NouveauDoc({
                 <button
                   type="button"
                   className="nouveau-doc__row"
-                  onClick={() => setTypeOpen(true)}
+                  onClick={() => {
+                    blurActiveElement();
+                    setTypeOpen(true);
+                  }}
                 >
                   <span className="nouveau-doc__row-label">Type</span>
                   <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
@@ -2814,7 +2870,10 @@ export function NouveauDoc({
             <button
               type="button"
               className="nouveau-doc__row"
-              onClick={() => setChantierOpen(true)}
+              onClick={() => {
+                blurActiveElement();
+                setChantierOpen(true);
+              }}
             >
               <span className="nouveau-doc__row-label">Lier un chantier</span>
               <span
@@ -2831,7 +2890,10 @@ export function NouveauDoc({
             <button
               type="button"
               className="nouveau-doc__link nouveau-doc__link--action"
-              onClick={() => setPrixOpen(true)}
+              onClick={() => {
+                blurActiveElement();
+                setPrixOpen(true);
+              }}
             >
               <BooksVerticalIcon className="nouveau-doc__link-icon" />
               Depuis la bibliothèque
@@ -2875,7 +2937,10 @@ export function NouveauDoc({
                 <button
                   type="button"
                   className="nouveau-doc__row"
-                  onClick={() => setSectionPickOpen(true)}
+                  onClick={() => {
+                    blurActiveElement();
+                    setSectionPickOpen(true);
+                  }}
                 >
                   <span className="nouveau-doc__row-label">Section active</span>
                   <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
@@ -3019,7 +3084,10 @@ export function NouveauDoc({
                 type="button"
                 className="nouveau-doc__total-row"
                 style={{ width: "100%", border: "none", background: "transparent", padding: "6px 0", cursor: "pointer", textAlign: "left", font: "inherit", color: "inherit" }}
-                onClick={() => setRemiseOpen(true)}
+                onClick={() => {
+                  blurActiveElement();
+                  setRemiseOpen(true);
+                }}
               >
                 <span>Remise</span>
                 <span>{remiseLabel}</span>
@@ -3029,7 +3097,10 @@ export function NouveauDoc({
                   type="button"
                   className="nouveau-doc__total-row"
                   style={{ width: "100%", border: "none", background: "transparent", padding: "6px 0", cursor: "pointer", textAlign: "left", font: "inherit", color: "inherit" }}
-                  onClick={() => setAcompteOpen(true)}
+                  onClick={() => {
+                    blurActiveElement();
+                    setAcompteOpen(true);
+                  }}
                 >
                   <span>Acompte demandé</span>
                   <span>
@@ -3186,38 +3257,51 @@ export function NouveauDoc({
         </div>
       </div>
 
-      <ModalSheet open={contactsOpen} onClose={() => setContactsOpen(false)} title="Contacts" blurHeader>
-        {contactsOpen ? (
-          <ContactsListSelectMode
-            onNewClient={() => setNewClientOpen(true)}
-            onSelect={(name) => {
-              setClientName(name);
-              setContactsOpen(false);
-            }}
-          />
-        ) : null}
-      </ModalSheet>
+      <NouveauDocBodyPortal>
+        <ModalSheet
+          open={contactsOpen}
+          onClose={() => setContactsOpen(false)}
+          title="Contacts"
+          blurHeader
+        >
+          {contactsOpen ? (
+            <ContactsListSelectMode
+              onNewClient={openNewClient}
+              onSelect={(name) => {
+                setClientName(name);
+                setContactsOpen(false);
+              }}
+            />
+          ) : null}
+        </ModalSheet>
+      </NouveauDocBodyPortal>
 
-      <PushPage
-        open={newClientOpen}
-        onClose={() => setNewClientOpen(false)}
-        title=""
-        transparentHeader
-      >
-        {newClientOpen ? (
-          <NewClient
-            onClose={() => setNewClientOpen(false)}
-            onSave={handleNewClientSaved}
-          />
-        ) : null}
-      </PushPage>
+      {newClientOpen
+        ? createPortal(
+            <PushPage
+              open
+              onClose={closeNewClient}
+              title=""
+              transparentHeader
+            >
+              <NewClient
+                onClose={closeNewClient}
+                onSave={handleNewClientSaved}
+              />
+            </PushPage>,
+            document.body,
+          )
+        : null}
 
+      <NouveauDocBodyPortal>
       <ModalSheet open={prixOpen} onClose={() => setPrixOpen(false)} title="Bibliothèque de prix" headerBackground="#F2F2F7">
         {prixOpen ? (
           <PrixPicker onClose={() => setPrixOpen(false)} onPick={addLineFromArticle} />
         ) : null}
       </ModalSheet>
+      </NouveauDocBodyPortal>
 
+      <NouveauDocBodyPortal>
       <ModalSheet open={chantierOpen} onClose={() => setChantierOpen(false)} title="Chantiers" headerBackground="#F2F2F7">
         {chantierOpen ? (
           <ChantierPicker
@@ -3228,7 +3312,9 @@ export function NouveauDoc({
           />
         ) : null}
       </ModalSheet>
+      </NouveauDocBodyPortal>
 
+      <NouveauDocBodyPortal>
       <ModalSheet open={typeOpen} onClose={() => setTypeOpen(false)} title="Type de facture" headerBackground="#F2F2F7">
         {typeOpen ? (
           <OptionList<FactureDocKind>
@@ -3241,7 +3327,9 @@ export function NouveauDoc({
           />
         ) : null}
       </ModalSheet>
+      </NouveauDocBodyPortal>
 
+      <NouveauDocBodyPortal>
       <ModalSheet open={validityOpen} onClose={() => setValidityOpen(false)} title="Validité" headerBackground="#F2F2F7">
         {validityOpen ? (
           <OptionList
@@ -3257,7 +3345,9 @@ export function NouveauDoc({
           />
         ) : null}
       </ModalSheet>
+      </NouveauDocBodyPortal>
 
+      <NouveauDocBodyPortal>
       <ModalSheet open={remiseOpen} onClose={() => setRemiseOpen(false)} title="Remise" headerBackground="#F2F2F7">
         {remiseOpen ? (
           <RemiseEditor
@@ -3269,7 +3359,9 @@ export function NouveauDoc({
           />
         ) : null}
       </ModalSheet>
+      </NouveauDocBodyPortal>
 
+      <NouveauDocBodyPortal>
       <ModalSheet open={acompteOpen} onClose={() => setAcompteOpen(false)} title="Acompte demandé" headerBackground="#F2F2F7">
         {acompteOpen ? (
           <OptionList
@@ -3285,7 +3377,9 @@ export function NouveauDoc({
           />
         ) : null}
       </ModalSheet>
+      </NouveauDocBodyPortal>
 
+      <NouveauDocBodyPortal>
       <ModalSheet open={sectionPickOpen} onClose={() => setSectionPickOpen(false)} title="Section active" headerBackground="#F2F2F7">
         {sectionPickOpen ? (
           <OptionList
@@ -3303,6 +3397,7 @@ export function NouveauDoc({
           />
         ) : null}
       </ModalSheet>
+      </NouveauDocBodyPortal>
 
       {photoMenuId ? (
         <div
@@ -3340,47 +3435,49 @@ export function NouveauDoc({
         </div>
       ) : null}
 
-      <ModalSheet
-        open={photoCaptionId !== null}
-        onClose={() => {
-          setPhotoCaptionId(null);
-          setPhotoCaptionDraft("");
-        }}
-        title="Légende"
-        headerBackground="#F2F2F7"
-      >
-        {photoCaptionId ? (
-          <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
-            <div className="nouveau-doc__card">
-              <input
-                type="text"
-                className="nouveau-doc__field"
-                value={photoCaptionDraft}
-                onChange={(e) => setPhotoCaptionDraft(e.target.value)}
-                placeholder="Description de la photo"
-                autoComplete="off"
-                autoFocus
-              />
+      <NouveauDocBodyPortal>
+        <ModalSheet
+          open={photoCaptionId !== null}
+          onClose={() => {
+            setPhotoCaptionId(null);
+            setPhotoCaptionDraft("");
+          }}
+          title="Légende"
+          headerBackground="#F2F2F7"
+        >
+          {photoCaptionId ? (
+            <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
+              <div className="nouveau-doc__card">
+                <input
+                  type="text"
+                  className="nouveau-doc__field"
+                  value={photoCaptionDraft}
+                  onChange={(e) => setPhotoCaptionDraft(e.target.value)}
+                  placeholder="Description de la photo"
+                  autoComplete="off"
+                  autoFocus
+                />
+              </div>
+              <button
+                type="button"
+                className="nouveau-doc__nav-btn nouveau-doc__nav-btn--ok"
+                style={{
+                  display: "block",
+                  width: "100%",
+                  marginTop: 20,
+                  padding: "12px 16px",
+                  borderRadius: 10,
+                  background: "#fff",
+                  textAlign: "center",
+                }}
+                onClick={savePhotoCaption}
+              >
+                Enregistrer
+              </button>
             </div>
-            <button
-              type="button"
-              className="nouveau-doc__nav-btn nouveau-doc__nav-btn--ok"
-              style={{
-                display: "block",
-                width: "100%",
-                marginTop: 20,
-                padding: "12px 16px",
-                borderRadius: 10,
-                background: "#fff",
-                textAlign: "center",
-              }}
-              onClick={savePhotoCaption}
-            >
-              Enregistrer
-            </button>
-          </div>
-        ) : null}
-      </ModalSheet>
+          ) : null}
+        </ModalSheet>
+      </NouveauDocBodyPortal>
 
     </>
   );
