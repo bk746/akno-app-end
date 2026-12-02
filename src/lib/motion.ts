@@ -23,8 +23,9 @@ export const MOTION_FADE: Transition = {
 
 export const MOTION_APPEAR_OFFSET_Y = 8;
 
-/** Durée d’affichage du HUD après création d’un devis. */
-export const MOTION_HUD_DEVIS_CREATED_MS = 800;
+/** HUD « Devis créé » affiché sur la feuille avant fermeture. */
+export const MOTION_HUD_DEVIS_VISIBLE_MS = 700;
+export const MOTION_HUD_DEVIS_FADE_MS = 200;
 
 /** Dessin de la coche SuccessHud (~0,3 s). */
 export const MOTION_CHECK_DRAW: Transition = {
@@ -89,6 +90,40 @@ export function motionAppearEntering(
   return {
     initial: { opacity: 0, y: MOTION_APPEAR_OFFSET_Y },
     animate: { opacity: 1, y: 0 },
+  };
+}
+
+/** Insertion de ligne de liste (hauteur + opacité), sans rebond marqué. */
+export function motionListRowInsert(
+  reduceMotion: boolean,
+  entering: boolean,
+): {
+  initial: TargetAndTransition | false;
+  animate: TargetAndTransition;
+  transition: Transition;
+} {
+  if (!entering) {
+    return {
+      initial: false,
+      animate: { opacity: 1, height: "auto" },
+      transition: MOTION_SPRING_STANDARD,
+    };
+  }
+  if (reduceMotion) {
+    return {
+      initial: { opacity: 0 },
+      animate: { opacity: 1 },
+      transition: MOTION_FADE,
+    };
+  }
+  return {
+    initial: { opacity: 0, height: 0 },
+    animate: { opacity: 1, height: "auto" },
+    transition: {
+      type: "spring",
+      stiffness: 400,
+      damping: 40,
+    },
   };
 }
 

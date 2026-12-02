@@ -13,9 +13,16 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   MOTION_APPEAR_OFFSET_Y,
+  MOTION_CHECK_DRAW,
+  MOTION_FADE,
+  MOTION_HUD_DEVIS_FADE_MS,
+  MOTION_HUD_DEVIS_VISIBLE_MS,
   MOTION_SPRING_SOFT,
   MOTION_SPRING_STANDARD,
   motionAppearEntering,
+  motionHudEnter,
+  motionHudExit,
+  motionHudVisible,
   motionPushPanelPhase,
   motionPushUnderTarget,
   motionTransitionStandard,
@@ -37,6 +44,7 @@ import {
   defaultBillingOptions,
   formatClientSnapshotAddress,
   getClientSnapshotByContactId,
+  getDevisDetail,
   getDevisNouveauDocSeed,
   readMentionsDefaults,
   registerUserClientProfile,
@@ -138,6 +146,8 @@ export type NouveauDocProps = {
   mode?: NouveauDocMode;
   sourceId?: string;
   onClose: () => void;
+  /** Appelé après le HUD feuille, juste avant la fermeture animée (création devis). */
+  onDevisCreateWillClose?: (id: string) => void;
   onCreated?: (id: string) => void;
   onSaved?: (id: string) => void;
 };
@@ -543,6 +553,16 @@ const STYLES = `
   color: #000;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__create-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
 }
 
 .nouveau-doc__nav {
@@ -3619,6 +3639,108 @@ function restorePageChrome(
   meta?.remove();
 }
 
+function DevisCreatedSheetHud({
+  subtitle,
+  onDismissComplete,
+}: {
+  subtitle: string;
+  onDismissComplete: () => void;
+}) {
+  const reduceMotion = useReducedMotion() ?? false;
+  const [visible, setVisible] = useState(true);
+
+  useEffect(() => {
+    const hide = window.setTimeout(
+      () => setVisible(false),
+      MOTION_HUD_DEVIS_VISIBLE_MS,
+    );
+    return () => window.clearTimeout(hide);
+  }, []);
+
+  const exitTransition = reduceMotion
+    ? MOTION_FADE
+    : {
+        duration: MOTION_HUD_DEVIS_FADE_MS / 1000,
+        ease: [0.25, 0.1, 0.25, 1] as const,
+      };
+
+  return (
+    <AnimatePresence onExitComplete={onDismissComplete}>
+      {visible ? (
+        <motion.div
+          className="nouveau-doc__create-hud"
+          role="status"
+          aria-live="polite"
+          initial={motionHudEnter(reduceMotion)}
+          animate={motionHudVisible(reduceMotion)}
+          exit={motionHudExit(reduceMotion)}
+          transition={exitTransition}
+          style={{ position: "absolute" }}
+        >
+          <div
+            style={{
+              width: 150,
+              minHeight: 150,
+              padding: "20px 16px",
+              boxSizing: "border-box",
+              borderRadius: 16,
+              background: "rgba(38, 38, 40, 0.92)",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 8,
+              textAlign: "center",
+            }}
+          >
+            <svg width={44} height={44} viewBox="0 0 44 44" fill="none" aria-hidden>
+              <motion.path
+                d="M12 22.5 L19.5 30 L32 14"
+                stroke="#fff"
+                strokeWidth={3}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                initial={{ pathLength: 0, opacity: 0.6 }}
+                animate={{ pathLength: 1, opacity: 1 }}
+                transition={{
+                  pathLength: reduceMotion
+                    ? { duration: 0.15 }
+                    : MOTION_CHECK_DRAW,
+                  opacity: { duration: 0.2 },
+                }}
+              />
+            </svg>
+            <p
+              style={{
+                margin: 0,
+                color: "#fff",
+                fontSize: 15,
+                fontWeight: 600,
+                lineHeight: 1.2,
+              }}
+            >
+              Devis créé
+            </p>
+            {subtitle ? (
+              <p
+                style={{
+                  margin: 0,
+                  color: "rgba(255, 255, 255, 0.85)",
+                  fontSize: 13,
+                  fontWeight: 400,
+                  lineHeight: 1.2,
+                }}
+              >
+                {subtitle}
+              </p>
+            ) : null}
+          </div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
+  );
+}
+
 function applyKeyboardPageChrome(themeMetaCreated: { current: boolean }): void {
   setTopColor(KEYBOARD_PAGE_BG, 0);
   let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
@@ -3637,6 +3759,7 @@ export function NouveauDoc({
   sourceId,
   onClose,
   onCreated,
+  onDevisCreateWillClose,
   onSaved,
 }: NouveauDocProps) {
   const title = useMemo(() => {
@@ -3676,10 +3799,19 @@ export function NouveauDoc({
     if (snapshot) restorePageChrome(snapshot, themeMetaCreatedRef);
   }, []);
 
-  const requestClose = useCallback(() => {
+  const requestCloseAnimated = useCallback(() => {
+    const closeBtn = document.querySelector<HTMLButtonElement>(
+      "body[data-akno-facturation-nouveau-doc] .modal-sheet-close",
+    );
+    if (closeBtn) {
+      closeBtn.click();
+      return;
+    }
     beginCloseChromeRestore();
     onClose();
   }, [beginCloseChromeRestore, onClose]);
+
+  const requestClose = requestCloseAnimated;
 
   useEffect(() => {
     const snapshot = snapshotPageChrome();
@@ -3767,6 +3899,17 @@ export function NouveauDoc({
   const [acompteOpen, setAcompteOpen] = useState(false);
   const [pushScreen, setPushScreen] = useState<PushScreen | null>(null);
   const [successHud, setSuccessHud] = useState<{ title: string } | null>(null);
+  const [devisCreateHud, setDevisCreateHud] = useState<{
+    id: string;
+    subtitle: string;
+  } | null>(null);
+
+  const handleDevisCreateHudDismissed = useCallback(() => {
+    if (!devisCreateHud) return;
+    onDevisCreateWillClose?.(devisCreateHud.id);
+    setDevisCreateHud(null);
+    requestCloseAnimated();
+  }, [devisCreateHud, onDevisCreateWillClose, requestCloseAnimated]);
 
   const [lineCanSubmit, setLineCanSubmit] = useState(false);
   const mentionFocusRef = useRef<HTMLTextAreaElement>(null);
@@ -4280,7 +4423,6 @@ export function NouveauDoc({
 
   const handleCreate = () => {
     if (!canCreate || !clientName) return;
-    beginCloseChromeRestore();
     const draftLines = toDraftLines();
     const storeSections = toStoreSections();
     if (type === "devis") {
@@ -4312,6 +4454,11 @@ export function NouveauDoc({
         return;
       }
       const id = addDevisDraft(base);
+      if (mode !== "edit" && onDevisCreateWillClose) {
+        const number = getDevisDetail(id)?.number ?? "";
+        setDevisCreateHud({ id, subtitle: number });
+        return;
+      }
       if (onCreated) onCreated(id);
       else requestClose();
       return;
@@ -4370,6 +4517,12 @@ export function NouveauDoc({
         onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
         onFocusCapture={onNouveauDocFieldFocusCapture}
       >
+        {devisCreateHud ? (
+          <DevisCreatedSheetHud
+            subtitle={devisCreateHud.subtitle}
+            onDismissComplete={handleDevisCreateHudDismissed}
+          />
+        ) : null}
         <header
           className={`nouveau-doc__nav${pushScreen ? " nouveau-doc__nav--push" : ""}${pushScreen?.kind === "clients" ? " nouveau-doc__nav--push-clients" : ""}`}
           aria-label={pushScreen ? pushNavTitle : title}

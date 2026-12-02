@@ -14,8 +14,7 @@ import { createPortal } from "react-dom";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import {
   MOTION_FADE,
-  MOTION_HUD_DEVIS_CREATED_MS,
-  motionAppearEntering,
+  motionListRowInsert,
   motionTransitionStandard,
 } from "../lib/motion";
 import { Bell, File, FileText, History } from "lucide-react";
@@ -478,19 +477,23 @@ const DevisHomeListRow = memo(function DevisHomeListRow({
   onEnteringDone: () => void;
   reduceMotion: boolean;
 }) {
-  const appear = motionAppearEntering(reduceMotion, entering);
-  const transition = motionTransitionStandard(reduceMotion);
+  const insert = motionListRowInsert(reduceMotion, entering);
 
   return (
     <motion.li
       layout={!reduceMotion}
-      transition={transition}
-      initial={appear.initial}
-      animate={appear.animate}
+      initial={insert.initial}
+      animate={insert.animate}
+      transition={insert.transition}
       onAnimationComplete={() => {
         if (entering) onEnteringDone();
       }}
-      style={{ margin: 0, padding: 0, listStyle: "none", contain: "content" }}
+      style={{
+        margin: 0,
+        padding: 0,
+        listStyle: "none",
+        overflow: entering && !reduceMotion ? "hidden" : undefined,
+      }}
     >
       <button
         type="button"
@@ -950,11 +953,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [devisFicheTick, setDevisFicheTick] = useState(0);
   const [exitingDevisId, setExitingDevisId] = useState<string | null>(null);
   const [enteringDevisId, setEnteringDevisId] = useState<string | null>(null);
-  const [deferNouveauDocCloseAfterHud, setDeferNouveauDocCloseAfterHud] =
-    useState(false);
-  const [successHudAutoHideMs, setSuccessHudAutoHideMs] = useState<
-    number | undefined
-  >(undefined);
+  const pendingDevisCreateIdRef = useRef<string | null>(null);
   const [successHud, setSuccessHud] = useState<{
     title: string;
     subtitle: string;
@@ -1044,6 +1043,21 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
     setDocLaunch(null);
   }, []);
 
+  const handleNouveauDocSheetClosed = useCallback(() => {
+    const pendingId = pendingDevisCreateIdRef.current;
+    if (pendingId) {
+      pendingDevisCreateIdRef.current = null;
+      setEnteringDevisId(pendingId);
+      setSegment(0);
+      window.requestAnimationFrame(() => refreshLists());
+    }
+    closeNouveauDoc();
+  }, [closeNouveauDoc]);
+
+  const handleDevisCreateWillClose = useCallback((devisId: string) => {
+    pendingDevisCreateIdRef.current = devisId;
+  }, []);
+
   const closeReglages = useCallback(() => setReglagesOpen(false), []);
 
   const handleFacturerSolde = useCallback(
@@ -1114,11 +1128,6 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       }
 
       if (docType === "devis" && launch?.mode !== "edit") {
-        setEnteringDevisId(docId);
-        setDeferNouveauDocCloseAfterHud(true);
-        setSuccessHudAutoHideMs(MOTION_HUD_DEVIS_CREATED_MS);
-        setSuccessHud({ title: "Devis créé", subtitle: number });
-        setSegment((prev) => (prev === 0 ? prev : 0));
         return;
       }
 
@@ -1150,15 +1159,8 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   );
 
   const handleSuccessHudHidden = useCallback(() => {
-    if (deferNouveauDocCloseAfterHud) {
-      setNouveauDocOpen(false);
-      setDocLaunch(null);
-      setDeferNouveauDocCloseAfterHud(false);
-      setSuccessHudAutoHideMs(undefined);
-      window.requestAnimationFrame(() => refreshLists());
-    }
     setSuccessHud(null);
-  }, [deferNouveauDocCloseAfterHud]);
+  }, []);
 
   const handleDevisEnteringAnimationDone = useCallback(() => {
     setEnteringDevisId(null);
@@ -1326,7 +1328,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       {createPortal(
         <ModalSheet
           open={nouveauDocOpen}
-          onClose={closeNouveauDoc}
+          onClose={handleNouveauDocSheetClosed}
           title=""
           headerBackground="#F2F2F7"
         >
@@ -1338,7 +1340,8 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
               type={docLaunch?.type ?? nouveauDocType}
               mode={docLaunch?.mode ?? "create"}
               sourceId={docLaunch?.sourceId}
-              onClose={closeNouveauDoc}
+              onClose={handleNouveauDocSheetClosed}
+              onDevisCreateWillClose={handleDevisCreateWillClose}
               onCreated={(id) => {
                 const docType = docLaunch?.type ?? nouveauDocType;
                 finishDocumentCreation(docType, id);
@@ -1360,7 +1363,6 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         open={successHud != null}
         title={successHud?.title ?? ""}
         subtitle={successHud?.subtitle}
-        autoHideMs={successHudAutoHideMs}
         onHidden={handleSuccessHudHidden}
       />
       <MorphMenu
