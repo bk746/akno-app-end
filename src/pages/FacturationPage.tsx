@@ -118,6 +118,10 @@ function registerFacturationPlusButton(el: HTMLButtonElement | null) {
 
 const NEW_ENTITY_ID = "new";
 const DOC_SHEET_DISMISS_MS = 350;
+/** Durée alignée sur `PushPage` (`PUSH_MS`). */
+const PUSH_PAGE_DISMISS_MS = 500;
+
+type DocFicheScope = "main" | "historique";
 
 const FACTURATION_PAGE_CSS = `
 .facturation-page-root {
@@ -1118,6 +1122,14 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [historiqueSegment, setHistoriqueSegment] = useState<
     "devis" | "factures"
   >("devis");
+  const devisFicheScopeRef = useRef<DocFicheScope>("main");
+  const factureFicheScopeRef = useRef<DocFicheScope>("main");
+  const clearDevisFicheIdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const clearFactureFicheIdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const [successHud, setSuccessHud] = useState<{
     title: string;
     subtitle: string;
@@ -1174,26 +1186,89 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   /** Pas de titre feuille : alignement du 1er titre de section identique sur les 3 onglets. */
   const sheetTitle = "";
 
-  const openDevisFiche = useCallback((id: string) => {
-    setDevisFicheId(id);
-    setDevisFicheOpen(true);
+  const cancelClearDevisFicheId = useCallback(() => {
+    if (clearDevisFicheIdTimerRef.current != null) {
+      window.clearTimeout(clearDevisFicheIdTimerRef.current);
+      clearDevisFicheIdTimerRef.current = null;
+    }
   }, []);
 
-  /** Même fermeture que `PushPage` `onClose` après le swipe (état `open` → false). */
+  const cancelClearFactureFicheId = useCallback(() => {
+    if (clearFactureFicheIdTimerRef.current != null) {
+      window.clearTimeout(clearFactureFicheIdTimerRef.current);
+      clearFactureFicheIdTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleClearDevisFicheId = useCallback(() => {
+    cancelClearDevisFicheId();
+    clearDevisFicheIdTimerRef.current = window.setTimeout(() => {
+      clearDevisFicheIdTimerRef.current = null;
+      setDevisFicheId(null);
+    }, PUSH_PAGE_DISMISS_MS);
+  }, [cancelClearDevisFicheId]);
+
+  const scheduleClearFactureFicheId = useCallback(() => {
+    cancelClearFactureFicheId();
+    clearFactureFicheIdTimerRef.current = window.setTimeout(() => {
+      clearFactureFicheIdTimerRef.current = null;
+      setFactureFicheId(null);
+    }, PUSH_PAGE_DISMISS_MS);
+  }, [cancelClearFactureFicheId]);
+
+  const openDevisFiche = useCallback(
+    (id: string, scope: DocFicheScope = "main") => {
+      cancelClearDevisFicheId();
+      devisFicheScopeRef.current = scope;
+      setDevisFicheId(id);
+      setDevisFicheOpen(true);
+    },
+    [cancelClearDevisFicheId],
+  );
+
+  /** `PushPage` appelle `onClose` une fois l’animation terminée. */
   const closeDevisFiche = useCallback(() => {
     setDevisFicheOpen(false);
-    setDevisFicheId(null);
-  }, []);
+    devisFicheScopeRef.current = "main";
+    scheduleClearDevisFicheId();
+  }, [scheduleClearDevisFicheId]);
 
-  const openFactureFiche = useCallback((id: string) => {
-    setFactureFicheId(id);
-    setFactureFicheOpen(true);
-  }, []);
+  const openFactureFiche = useCallback(
+    (id: string, scope: DocFicheScope = "main") => {
+      cancelClearFactureFicheId();
+      factureFicheScopeRef.current = scope;
+      setFactureFicheId(id);
+      setFactureFicheOpen(true);
+    },
+    [cancelClearFactureFicheId],
+  );
 
   const closeFactureFiche = useCallback(() => {
     setFactureFicheOpen(false);
-    setFactureFicheId(null);
-  }, []);
+    factureFicheScopeRef.current = "main";
+    scheduleClearFactureFicheId();
+  }, [scheduleClearFactureFicheId]);
+
+  const resetHistoriqueScopedDocFiches = useCallback(() => {
+    if (devisFicheScopeRef.current === "historique") {
+      cancelClearDevisFicheId();
+      setDevisFicheOpen(false);
+      setDevisFicheId(null);
+      devisFicheScopeRef.current = "main";
+    }
+    if (factureFicheScopeRef.current === "historique") {
+      cancelClearFactureFicheId();
+      setFactureFicheOpen(false);
+      setFactureFicheId(null);
+      factureFicheScopeRef.current = "main";
+    }
+  }, [cancelClearDevisFicheId, cancelClearFactureFicheId]);
+
+  const closeHistorique = useCallback(() => {
+    setHistoriqueOpen(false);
+    setHistoriqueSegment("devis");
+    resetHistoriqueScopedDocFiches();
+  }, [resetHistoriqueScopedDocFiches]);
 
   const openRelanceFiche = useCallback((id: string) => {
     setRelanceFicheId(id);
@@ -1396,21 +1471,19 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       {createPortal(
         <PushPage
           open={historiqueOpen}
-          onClose={() => {
-            setHistoriqueOpen(false);
-            setHistoriqueSegment("devis");
-          }}
+          onClose={closeHistorique}
           title=""
           transparentHeader
         >
           <HistoriqueDocs
             listTick={listTick}
             initialSegment={historiqueSegment}
+            onUnmount={resetHistoriqueScopedDocFiches}
             onOpenDevis={(id) => {
-              openDevisFiche(id);
+              openDevisFiche(id, "historique");
             }}
             onOpenFacture={(id) => {
-              openFactureFiche(id);
+              openFactureFiche(id, "historique");
             }}
           />
         </PushPage>,
@@ -1452,8 +1525,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
                 revealHud("Devis signé", number, DOC_SHEET_DISMISS_MS);
               }}
               onOpenFacture={(factureId) => {
-                setFactureFicheId(factureId);
-                setFactureFicheOpen(true);
+                openFactureFiche(factureId, devisFicheScopeRef.current);
                 setSegment(1);
               }}
               onDevisDeleted={() => {

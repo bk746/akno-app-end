@@ -558,6 +558,8 @@ export type HistoriqueDocsProps = {
   onOpenDevis: (id: string) => void;
   onOpenFacture: (id: string) => void;
   initialSegment?: "devis" | "factures";
+  /** Filet de sécurité à la destruction (fermeture Historique). */
+  onUnmount?: () => void;
 };
 
 export function HistoriqueDocs({
@@ -565,6 +567,7 @@ export function HistoriqueDocs({
   onOpenDevis,
   onOpenFacture,
   initialSegment = "devis",
+  onUnmount,
 }: HistoriqueDocsProps) {
   const [segment, setSegment] = useState<"devis" | "factures">(initialSegment);
   const [queryInput, setQueryInput] = useState("");
@@ -573,6 +576,12 @@ export function HistoriqueDocs({
   useEffect(() => {
     setSegment(initialSegment);
   }, [initialSegment]);
+
+  useEffect(() => {
+    return () => {
+      onUnmount?.();
+    };
+  }, [onUnmount]);
 
   useEffect(() => {
     const t = window.setTimeout(() => setQuery(queryInput), 150);
