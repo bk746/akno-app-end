@@ -1,10 +1,67 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Search } from "lucide-react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
+import { motion } from "motion/react";
+import { Plus, Search, X } from "lucide-react";
 import { ClientFicheScreen } from "../Facturation/ClientFiche";
 import { hapticTap } from "../ClientFiche/haptics";
 import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
 import { PushPage } from "../PushPage/PushPage";
+import { getClientSnapshotByContactId } from "../../store/devis";
 import "./ContactsList.css";
+
+const APPLE_SPRING = {
+  type: "spring" as const,
+  stiffness: 420,
+  damping: 34,
+};
+
+const SEARCH_DOCK_FLOAT: CSSProperties = {
+  position: "absolute",
+  left: 0,
+  right: 0,
+  bottom: 0,
+  zIndex: 4,
+  flex: "none",
+  pointerEvents: "none",
+  background:
+    "linear-gradient(to top, #fff 68%, rgba(255, 255, 255, 0.92) 84%, rgba(255, 255, 255, 0))",
+};
+
+const SEARCH_ROW_POINTER: CSSProperties = {
+  pointerEvents: "auto",
+};
+
+const SEARCH_CLEAR_BTN: CSSProperties = {
+  display: "flex",
+  flex: "none",
+  alignItems: "center",
+  justifyContent: "center",
+  width: 22,
+  height: 22,
+  margin: 0,
+  padding: 0,
+  border: "none",
+  borderRadius: "50%",
+  background: "rgba(120, 120, 128, 0.35)",
+  color: "rgba(60, 60, 67, 0.75)",
+  cursor: "pointer",
+  WebkitTapHighlightColor: "transparent",
+};
+
+const NO_RESULTS_STYLE: CSSProperties = {
+  margin: 0,
+  padding: "48px 24px",
+  fontSize: 17,
+  fontWeight: 400,
+  lineHeight: 1.35,
+  color: "#8E8E93",
+  textAlign: "center",
+};
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
@@ -51,6 +108,12 @@ function initials(name: string): string {
     return `${parts[0].charAt(0)}${parts[parts.length - 1].charAt(0)}`.toUpperCase();
   }
   return name.slice(0, 2).toUpperCase();
+}
+
+function contactSearchHaystack(contactId: string, fallbackName: string): string {
+  const snap = getClientSnapshotByContactId(contactId);
+  if (!snap) return fallbackName;
+  return [snap.name, snap.phone ?? "", snap.email ?? ""].filter(Boolean).join(" ");
 }
 
 function groupByLetter(
@@ -105,10 +168,14 @@ export function ContactsList() {
   const filtered = useMemo(() => {
     const q = normalizeForSearch(query.trim());
     if (!q) return contacts;
-    return contacts.filter((c) => normalizeForSearch(c.name).includes(q));
+    return contacts.filter((c) =>
+      normalizeForSearch(contactSearchHaystack(c.id, c.name)).includes(q),
+    );
   }, [contacts, query]);
 
   const sections = useMemo(() => groupByLetter(filtered), [filtered]);
+  const isSearching = query.trim().length > 0;
+  const noSearchResults = isSearching && filtered.length === 0;
 
   useEffect(() => {
     const scrollEl = scrollRef.current;
@@ -213,86 +280,120 @@ export function ContactsList() {
       }
     >
       <div className="contacts-list__main">
-        <div ref={scrollRef} className="contacts-list__scroll">
+        <div
+          ref={scrollRef}
+          className="contacts-list__scroll"
+          style={{
+            paddingBottom:
+              "calc(env(safe-area-inset-bottom, 0px) + 62px)",
+          }}
+        >
           <div
             className="contacts-list__scroll-spacer"
             style={{ height: headerHeight }}
             aria-hidden
           />
-          {sections.map(({ letter, items }) => (
-            <section
-              key={letter}
-              className="contacts-list__section"
-              data-contacts-section={letter}
-            >
-              <h3 className="contacts-list__section-title">{letter}</h3>
-              <ul className="contacts-list__rows">
-                {items.map((contact) => (
-                  <li key={contact.id}>
-                    <button
-                      type="button"
-                      className="contacts-list__row"
-                      onClick={() => openClient(contact)}
-                    >
-                      <span className="contacts-list__avatar" aria-hidden>
-                        {initials(contact.name)}
-                      </span>
-                      <span className="contacts-list__name">{contact.name}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
+          {noSearchResults ? (
+            <p style={NO_RESULTS_STYLE}>Aucun résultat</p>
+          ) : (
+            sections.map(({ letter, items }) => (
+              <section
+                key={letter}
+                className="contacts-list__section"
+                data-contacts-section={letter}
+              >
+                <h3 className="contacts-list__section-title">{letter}</h3>
+                <ul className="contacts-list__rows">
+                  {items.map((contact) => (
+                    <li key={contact.id}>
+                      <button
+                        type="button"
+                        className="contacts-list__row"
+                        onClick={() => openClient(contact)}
+                      >
+                        <span className="contacts-list__avatar" aria-hidden>
+                          {initials(contact.name)}
+                        </span>
+                        <span className="contacts-list__name">
+                          {contact.name}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))
+          )}
         </div>
 
-        <div
-          ref={indexRef}
-          className="contacts-list__index"
-          aria-label="Index alphabétique"
-          onPointerDown={onIndexPointerDown}
-          onPointerMove={onIndexPointerMove}
-          onPointerUp={onIndexPointerEnd}
-          onPointerCancel={onIndexPointerEnd}
-        >
-          {LETTERS.map((letter) => (
-            <span key={letter} className="contacts-list__index-letter">
-              {letter}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      <div className="contacts-list__search-wrap">
-        <div className="contacts-list__search-row">
-          <label className="contacts-list__search">
-            <Search
-              className="contacts-list__search-icon"
-              size={17}
-              strokeWidth={2.2}
-              aria-hidden
-            />
-            <input
-              type="search"
-              className="contacts-list__search-input"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Recherche"
-              enterKeyHint="search"
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-            />
-          </label>
-          <button
-            type="button"
-            className="contacts-list__add"
-            aria-label="Nouveau client"
-            onClick={() => setNewClientOpen(true)}
+        {!isSearching ? (
+          <div
+            ref={indexRef}
+            className="contacts-list__index"
+            aria-label="Index alphabétique"
+            onPointerDown={onIndexPointerDown}
+            onPointerMove={onIndexPointerMove}
+            onPointerUp={onIndexPointerEnd}
+            onPointerCancel={onIndexPointerEnd}
           >
-            <Plus size={22} strokeWidth={2.4} aria-hidden />
-          </button>
-        </div>
+            {LETTERS.map((letter) => (
+              <span key={letter} className="contacts-list__index-letter">
+                {letter}
+              </span>
+            ))}
+          </div>
+        ) : null}
+
+        <motion.div
+          className="contacts-list__search-wrap"
+          style={SEARCH_DOCK_FLOAT}
+          initial={{ y: 28, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={APPLE_SPRING}
+        >
+          <div
+            className="contacts-list__search-row"
+            style={SEARCH_ROW_POINTER}
+          >
+            <label className="contacts-list__search">
+              <Search
+                className="contacts-list__search-icon"
+                size={17}
+                strokeWidth={2.2}
+                aria-hidden
+              />
+              <input
+                type="search"
+                className="contacts-list__search-input"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Recherche"
+                enterKeyHint="search"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+              />
+              {query.length > 0 ? (
+                <button
+                  type="button"
+                  style={SEARCH_CLEAR_BTN}
+                  aria-label="Effacer la recherche"
+                  onClick={() => setQuery("")}
+                >
+                  <X size={12} strokeWidth={2.5} aria-hidden />
+                </button>
+              ) : null}
+            </label>
+            <button
+              type="button"
+              className="contacts-list__add"
+              aria-label="Nouveau client"
+              onClick={() => setNewClientOpen(true)}
+            >
+              <Plus size={22} strokeWidth={2.4} aria-hidden />
+            </button>
+          </div>
+        </motion.div>
       </div>
 
       <PushPage
