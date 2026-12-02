@@ -46,15 +46,24 @@ let openHistoryHandler: (() => void) | null = null;
 const ANNECY = { lat: 45.8992, lng: 6.1294 };
 const GEOCODE_TIMEOUT_MS = 6000;
 
-/** Même repère hauteur que `.app-pages` (voir TabBar.css) — parent de référence pour les crans. */
-const CHANTIER_SHEET_HOST_STYLE = {
-  position: "fixed",
-  left: 0,
-  right: 0,
-  top: 0,
-  bottom: "calc(96px + env(safe-area-inset-bottom, 0px))",
-  pointerEvents: "none",
-} as const;
+/** Même hauteur de contenu défilant que `RECALL_ITEMS` dans Reception.tsx (lecture seule). */
+const CHANTIER_SHEET_RECALL_ROWS = [
+  "a",
+  "b",
+  "c",
+  "d",
+  "e",
+  "f",
+  "g",
+  "h",
+  "i",
+  "j",
+  "k",
+  "l",
+] as const;
+
+/** Même hauteur que `RECENT_CALLS` dans Reception.tsx (lecture seule). */
+const CHANTIER_SHEET_RECENT_ROWS = ["a", "b", "c", "d", "e", "f"] as const;
 
 function geocodeAddress(address: string): Promise<{ lat: number; lng: number }> {
   return new Promise((resolve) => {
@@ -259,20 +268,21 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           />
         )}
       </div>
-      {active ? (
-        <div className="chantier-sheet-host" style={CHANTIER_SHEET_HOST_STYLE}>
-          <AppleSheet title="Chantiers" headerRef={headerRef}>
-            <ul
-              className="recall-list"
-              style={{
-                minHeight: "calc(100% + 1px)",
-                paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 24px)",
-              }}
-              aria-hidden
-            />
-          </AppleSheet>
-        </div>
-      ) : null}
+      <AppleSheet title="Chantiers" headerRef={headerRef}>
+        <ul className="recall-list">
+          {CHANTIER_SHEET_RECALL_ROWS.map((key) => (
+            <li key={key} className="recall-row" aria-hidden />
+          ))}
+        </ul>
+        <h3 className="recall-section-title" aria-hidden>
+          {"\u00a0"}
+        </h3>
+        <ul className="recall-list">
+          {CHANTIER_SHEET_RECENT_ROWS.map((key) => (
+            <li key={key} className="recall-row" aria-hidden />
+          ))}
+        </ul>
+      </AppleSheet>
       <ModalSheet
         open={newOpen}
         onClose={() => setNewOpen(false)}
