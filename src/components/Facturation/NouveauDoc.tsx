@@ -2306,6 +2306,7 @@ function PaymentConditionsPushBody({
       className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
       style={scrollPad}
       onFocusCapture={onNouveauDocFieldFocusCapture}
+      onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
     >
       <div className="nouveau-doc__settings-group">
         <p className="nouveau-doc__settings-group-title">Délai</p>
@@ -2384,6 +2385,7 @@ function DevisMentionsPushBody({
       className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
       style={scrollPad}
       onFocusCapture={onNouveauDocFieldFocusCapture}
+      onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
     >
       <div className="nouveau-doc__settings-group">
         <p className="nouveau-doc__settings-group-title">Mentions</p>
@@ -2477,6 +2479,7 @@ function PenaltiesPushBody({
       className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
       style={scrollPad}
       onFocusCapture={onNouveauDocFieldFocusCapture}
+      onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
     >
       <div className="nouveau-doc__settings-group">
         <p className="nouveau-doc__settings-group-title">Pénalités</p>
@@ -2524,6 +2527,7 @@ function ClientNotePushBody({
       className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
       style={scrollPad}
       onFocusCapture={onNouveauDocFieldFocusCapture}
+      onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
     >
       <div className="nouveau-doc__note-card">
         <textarea
@@ -2555,6 +2559,7 @@ function SectionPushBody({
       className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
       style={scrollPad}
       onFocusCapture={onNouveauDocFieldFocusCapture}
+      onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
     >
       <p className="nouveau-doc__section-label">Titre de section</p>
       <div className="nouveau-doc__card">
@@ -2594,6 +2599,7 @@ function NewClientPushBody({
       className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
       style={scrollPad}
       onFocusCapture={onNouveauDocFieldFocusCapture}
+      onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
     >
       <div className="nouveau-doc__settings-group">
         <p className="nouveau-doc__settings-group-title">Identité</p>
@@ -2984,6 +2990,7 @@ function ClientsPickerPushBody({
     <div
       className="nouveau-doc__clients-push"
       onFocusCapture={onNouveauDocFieldFocusCapture}
+      onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
     >
       <label className="nouveau-doc__clients-search">
         <Search
@@ -3139,6 +3146,7 @@ function PrixLibraryPushBody({
     <div
       className="nouveau-doc__library-push"
       onFocusCapture={onNouveauDocFieldFocusCapture}
+      onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
     >
       <div className="nouveau-doc-prix__search">
         <Search size={18} strokeWidth={2.2} aria-hidden />
@@ -3289,6 +3297,7 @@ function LineEditor({
         className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
         style={scrollPad}
         onFocusCapture={onNouveauDocFieldFocusCapture}
+        onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
       >
         <p className="nouveau-doc__section-label">Désignation</p>
         <div className="nouveau-doc__card">
@@ -3476,6 +3485,7 @@ function RemiseEditor({
     <div
       className="nouveau-doc-subsheet nouveau-doc-subsheet--plain"
       onFocusCapture={onNouveauDocFieldFocusCapture}
+      onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
     >
       <div
         className={`nouveau-doc__scroll ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
@@ -3552,6 +3562,16 @@ function isEditableField(el: Element | null): el is HTMLElement {
     );
   }
   return false;
+}
+
+/** iOS : éviter le scroll de page au focus tactile sur les champs. */
+function onNouveauDocEditableTouchEndCapture(
+  event: React.TouchEvent<HTMLElement>,
+) {
+  const target = event.target;
+  if (!isEditableField(target as Element)) return;
+  event.preventDefault();
+  (target as HTMLElement).focus({ preventScroll: true });
 }
 
 function snapshotPageChrome(): PageChromeSnapshot {
@@ -4345,7 +4365,11 @@ export function NouveauDoc({
     <NouveauDocKeyboardHeightContext.Provider value={keyboardHeight}>
     <>
       <style>{STYLES}</style>
-      <div className="nouveau-doc">
+      <div
+        className="nouveau-doc"
+        onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
+        onFocusCapture={onNouveauDocFieldFocusCapture}
+      >
         <header
           className={`nouveau-doc__nav${pushScreen ? " nouveau-doc__nav--push" : ""}${pushScreen?.kind === "clients" ? " nouveau-doc__nav--push-clients" : ""}`}
           aria-label={pushScreen ? pushNavTitle : title}
@@ -4444,6 +4468,7 @@ export function NouveauDoc({
               className={`nouveau-doc__scroll ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
               style={mainScrollPad}
               onFocusCapture={onNouveauDocFieldFocusCapture}
+              onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
             >
           <p className="nouveau-doc__section-label">Client</p>
           {selectedClientDisplay ? (
@@ -5311,6 +5336,7 @@ function PhotoCaptionPushBody({
       className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
       style={scrollPad}
       onFocusCapture={onNouveauDocFieldFocusCapture}
+      onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
     >
       <div className="nouveau-doc__card">
         <input
@@ -5362,6 +5388,7 @@ function ChantierPicker({ onPick }: { onPick: (label: string) => void }) {
     <div
       className="nouveau-doc-subsheet nouveau-doc-subsheet--plain nouveau-doc__chantier-picker"
       onFocusCapture={onNouveauDocFieldFocusCapture}
+      onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
     >
       <label className="nouveau-doc__clients-search">
         <Search
