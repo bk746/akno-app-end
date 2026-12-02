@@ -305,21 +305,6 @@ export const FacturationTopBar = forwardRef<HTMLDivElement>(
         <div ref={ref} className="top-bar__motion">
         <div className="top-bar__pill">
           <button
-            type="button"
-            className="top-bar__btn"
-            aria-label="Historique"
-            onClick={(e) => {
-              e.stopPropagation();
-              facturationHistoryOpenHandler?.();
-            }}
-          >
-            <History
-              className="top-bar__icon top-bar__icon--history"
-              aria-hidden
-              strokeWidth={2.2}
-            />
-          </button>
-          <button
             ref={(node) => registerFacturationPlusButton(node)}
             type="button"
             className="top-bar__btn"
@@ -333,6 +318,21 @@ export const FacturationTopBar = forwardRef<HTMLDivElement>(
             <PlusIcon
               className="top-bar__icon top-bar__icon--plus"
               aria-hidden
+            />
+          </button>
+          <button
+            type="button"
+            className="top-bar__btn"
+            aria-label="Historique"
+            onClick={(e) => {
+              e.stopPropagation();
+              facturationHistoryOpenHandler?.();
+            }}
+          >
+            <History
+              className="top-bar__icon top-bar__icon--history"
+              aria-hidden
+              strokeWidth={2.2}
             />
           </button>
           <button

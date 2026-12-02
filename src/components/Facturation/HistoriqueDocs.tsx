@@ -1,6 +1,13 @@
-import { useMemo, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AnimatePresence,
+  motion,
+  useMotionValue,
+  useSpring,
+  useTransform,
+} from "motion/react";
 import { ChevronRight, Search } from "lucide-react";
+import { hapticTap } from "../ClientFiche/haptics";
 import {
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
@@ -24,6 +31,11 @@ const APPLE_SPRING = {
   damping: 35,
   mass: 0.85,
 };
+
+const COLLAPSE_PX = 96;
+const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
+const NAV_H = 44;
+const PUSH_BACK_GUTTER = 60;
 
 const MONTH_INDEX: Record<string, number> = {
   janv: 0,
@@ -74,7 +86,6 @@ function normalizeMonthToken(raw: string): string {
   return raw
     .toLowerCase()
     .replace(/\./g, "")
-    .replace(/é/g, "é")
     .trim();
 }
 
@@ -121,6 +132,10 @@ function factureSortDate(facture: Facture): Date {
   return parsed ?? new Date(0);
 }
 
+function factureDateLabel(facture: Facture): string {
+  return facture.dateLine.replace(/^payée le\s+/i, "").trim();
+}
+
 function matchesQuery(
   query: string,
   clientName: string,
@@ -146,6 +161,7 @@ type HistoryRow = {
   id: string;
   clientName: string;
   number: string;
+  dateLabel: string;
   amountLabel: string;
   statusLabel: string;
   statusColor: string;
@@ -189,33 +205,89 @@ const STYLES = `
   -webkit-tap-highlight-color: transparent;
 }
 
-.hist-docs__inline-nav {
+.hist-docs__compact-nav {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 6px);
-  right: 60px;
-  left: 60px;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 44px;
+  inset-inline: 0;
+  top: 0;
+  z-index: 4;
+  padding-top: ${NAV_TOP};
   pointer-events: none;
 }
 
-.hist-docs__inline-title {
+.hist-docs__compact-nav-inner {
+  display: flex;
+  align-items: center;
+  height: ${NAV_H}px;
+  padding: 0 8px;
+  box-sizing: border-box;
+}
+
+.hist-docs__compact-title {
+  flex: 1;
+  min-width: 0;
   margin: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
   font-size: 17px;
   font-weight: 600;
   letter-spacing: -0.02em;
-  line-height: 1;
+  line-height: ${NAV_H}px;
   color: #000;
-  text-align: center;
 }
 
-.hist-docs__toolbar {
-  flex: none;
-  padding: calc(env(safe-area-inset-top, 0px) + 6px + 44px + 8px) 16px 0;
+.hist-docs__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: calc(${NAV_TOP} + ${NAV_H}px + 2px) 0
+    calc(env(safe-area-inset-bottom, 0px) + 24px);
+}
+
+.hist-docs__large-title {
+  margin: 2px 20px 12px;
+  padding: 0;
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: #000;
+  transform-origin: left top;
+}
+
+.hist-docs__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  margin: 0 16px 12px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: rgba(118, 118, 128, 0.12);
   box-sizing: border-box;
+}
+
+.hist-docs__search-icon {
+  flex: none;
+  color: #8e8e93;
+}
+
+.hist-docs__search input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  font-size: 17px;
+  outline: none;
+  min-width: 0;
+  color: #000;
+}
+
+.hist-docs__search input::placeholder {
+  color: rgba(60, 60, 67, 0.4);
 }
 
 .hist-docs__segmented {
@@ -223,7 +295,7 @@ const STYLES = `
   display: flex;
   gap: 0;
   height: 32px;
-  margin-bottom: 12px;
+  margin: 0 16px 16px;
   padding: 2px;
   box-sizing: border-box;
   border-radius: 9px;
@@ -260,50 +332,15 @@ const STYLES = `
   pointer-events: none;
 }
 
-.hist-docs__search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: rgba(118, 118, 128, 0.12);
-  box-sizing: border-box;
-}
-
-.hist-docs__search input {
-  flex: 1;
-  border: none;
-  background: transparent;
-  font-size: 17px;
-  outline: none;
-  min-width: 0;
-}
-
-.hist-docs__search input::placeholder {
-  color: rgba(60, 60, 67, 0.4);
-}
-
-.hist-docs__scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
-  padding: 0 0 calc(env(safe-area-inset-bottom, 0px) + 24px);
-}
-
 .hist-docs__group-title {
-  margin: 16px 16px 8px;
+  margin: 8px 16px 6px;
+  padding: 0;
   font-size: 13px;
   font-weight: 400;
   text-transform: uppercase;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
   color: #6d6d72;
-}
-
-.hist-docs__group-title:first-child {
-  margin-top: 4px;
 }
 
 .hist-docs__card {
@@ -316,11 +353,11 @@ const STYLES = `
 .hist-docs__row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  min-height: 52px;
+  min-height: 60px;
   margin: 0;
-  padding: 10px 12px 10px 16px;
+  padding: 8px 12px 8px 16px;
   border: none;
   background: transparent;
   text-align: left;
@@ -331,16 +368,28 @@ const STYLES = `
 }
 
 .hist-docs__row:active {
-  background: rgba(60, 60, 67, 0.08);
+  background: #d1d1d6;
 }
 
-.hist-docs__row-main {
+.hist-docs__row-body {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hist-docs__row-line1,
+.hist-docs__row-line2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
 }
 
 .hist-docs__row-name {
-  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 17px;
   font-weight: 400;
   line-height: 1.2;
@@ -350,35 +399,33 @@ const STYLES = `
   text-overflow: ellipsis;
 }
 
-.hist-docs__row-number {
-  display: block;
-  margin-top: 2px;
-  font-size: 13px;
-  line-height: 1.2;
-  color: rgba(60, 60, 67, 0.6);
-}
-
 .hist-docs__row-amount {
   flex: none;
   font-size: 17px;
-  font-weight: 600;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
-  color: #000;
+  color: #8e8e93;
+  white-space: nowrap;
 }
 
-.hist-docs__status {
-  flex: none;
-  max-width: 88px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.15;
-  text-align: center;
+.hist-docs__row-meta {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.2;
+  color: #8e8e93;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: #fff;
+}
+
+.hist-docs__row-status {
+  flex: none;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .hist-docs__chevron {
@@ -405,11 +452,8 @@ const STYLES = `
   text-align: center;
 }
 
-.hist-docs__panel {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
+.hist-docs__list-panel {
+  display: block;
 }
 `;
 
@@ -426,6 +470,29 @@ export function HistoriqueDocs({
 }: HistoriqueDocsProps) {
   const [segment, setSegment] = useState<"devis" | "factures">("devis");
   const [query, setQuery] = useState("");
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [scrollProgress, setScrollProgress] = useState(0);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const update = () => {
+      const p = Math.min(1, Math.max(0, el.scrollTop / COLLAPSE_PX));
+      setScrollProgress(p);
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    return () => el.removeEventListener("scroll", update);
+  }, [segment]);
+
+  const progressMV = useMotionValue(0);
+  const compactOpacity = useSpring(progressMV, APPLE_SPRING);
+  const largeOpacity = useTransform(compactOpacity, (v) => 1 - v);
+  const largeScale = useTransform(compactOpacity, (v) => 1 - v * 0.06);
+
+  useEffect(() => {
+    progressMV.set(scrollProgress);
+  }, [progressMV, scrollProgress]);
 
   const devisSections = useMemo((): MonthSection[] => {
     void listTick;
@@ -437,6 +504,7 @@ export function HistoriqueDocs({
         id: d.id,
         clientName: d.clientName,
         number: d.number,
+        dateLabel: d.dateShort,
         amountLabel: formatDevisAmountTtc(d.amountTtc),
         statusLabel: DEVIS_STATUS_LABEL[d.status],
         statusColor: DEVIS_STATUS_COLOR[d.status],
@@ -455,6 +523,7 @@ export function HistoriqueDocs({
         id: f.id,
         clientName: f.clientName,
         number: f.number,
+        dateLabel: factureDateLabel(f),
         amountLabel: formatFactureAmountTtc(f.amountTtc),
         statusLabel: FACTURE_STATUS_LABEL[f.status],
         statusColor: FACTURE_STATUS_COLOR[f.status],
@@ -468,6 +537,7 @@ export function HistoriqueDocs({
     segment === "devis" ? "Aucun devis" : "Aucune facture";
 
   const openRow = (id: string) => {
+    void hapticTap("light");
     if (segment === "devis") onOpenDevis(id);
     else onOpenFacture(id);
   };
@@ -476,14 +546,47 @@ export function HistoriqueDocs({
     <>
       <style>{STYLES}</style>
       <div className="hist-docs">
-        <motion.header
-          className="hist-docs__inline-nav"
-          aria-label="Historique"
-          initial={false}
-        >
-          <h1 className="hist-docs__inline-title">Historique</h1>
-        </motion.header>
-        <div className="hist-docs__toolbar">
+        <header className="hist-docs__compact-nav" aria-hidden={scrollProgress < 0.35}>
+          <div className="hist-docs__compact-nav-inner">
+            <span style={{ width: PUSH_BACK_GUTTER, flexShrink: 0 }} aria-hidden />
+            <motion.h1
+              className="hist-docs__compact-title"
+              style={{ opacity: compactOpacity }}
+            >
+              Historique
+            </motion.h1>
+            <span style={{ width: PUSH_BACK_GUTTER, flexShrink: 0 }} aria-hidden />
+          </div>
+        </header>
+
+        <div ref={scrollRef} className="hist-docs__scroll">
+          <motion.h1
+            className="hist-docs__large-title"
+            style={{
+              opacity: largeOpacity,
+              scale: largeScale,
+            }}
+          >
+            Historique
+          </motion.h1>
+
+          <div className="hist-docs__search">
+            <Search
+              size={17}
+              strokeWidth={2.2}
+              className="hist-docs__search-icon"
+              aria-hidden
+            />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Client, numéro ou montant"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </div>
+
           <div
             className="hist-docs__segmented"
             role="tablist"
@@ -517,29 +620,16 @@ export function HistoriqueDocs({
               Factures
             </button>
           </div>
-          <div className="hist-docs__search">
-            <Search size={18} strokeWidth={2.2} aria-hidden />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Client, numéro ou montant"
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </div>
-        </div>
 
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={segment}
-            className="hist-docs__panel"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={APPLE_SPRING}
-          >
-            <div className="hist-docs__scroll">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={segment}
+              className="hist-docs__list-panel"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={APPLE_SPRING}
+            >
               {activeSections.length === 0 ? (
                 <p className="hist-docs__empty">{emptyLabel}</p>
               ) : (
@@ -555,22 +645,26 @@ export function HistoriqueDocs({
                             className="hist-docs__row"
                             onClick={() => openRow(item.id)}
                           >
-                            <span className="hist-docs__row-main">
-                              <span className="hist-docs__row-name">
-                                {item.clientName}
+                            <span className="hist-docs__row-body">
+                              <span className="hist-docs__row-line1">
+                                <span className="hist-docs__row-name">
+                                  {item.clientName}
+                                </span>
+                                <span className="hist-docs__row-amount">
+                                  {item.amountLabel}
+                                </span>
                               </span>
-                              <span className="hist-docs__row-number">
-                                {item.number}
+                              <span className="hist-docs__row-line2">
+                                <span className="hist-docs__row-meta">
+                                  {item.number} · {item.dateLabel}
+                                </span>
+                                <span
+                                  className="hist-docs__row-status"
+                                  style={{ color: item.statusColor }}
+                                >
+                                  {item.statusLabel}
+                                </span>
                               </span>
-                            </span>
-                            <span className="hist-docs__row-amount">
-                              {item.amountLabel}
-                            </span>
-                            <span
-                              className="hist-docs__status"
-                              style={{ background: item.statusColor }}
-                            >
-                              {item.statusLabel}
                             </span>
                             <ChevronRight
                               size={20}
@@ -585,9 +679,9 @@ export function HistoriqueDocs({
                   </section>
                 ))
               )}
-            </div>
-          </motion.div>
-        </AnimatePresence>
+            </motion.div>
+          </AnimatePresence>
+        </div>
       </div>
     </>
   );
