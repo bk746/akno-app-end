@@ -9,7 +9,8 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { History, Navigation } from "lucide-react";
+import { createPortal } from "react-dom";
+import { History, Navigation, Settings } from "lucide-react";
 import { motion } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { ChantierCard } from "../components/ChantierCard";
@@ -42,6 +43,7 @@ import {
   type NewChantierDraft,
 } from "../components/NewChantier/NewChantier";
 import { PushPage } from "../components/PushPage/PushPage";
+import { ReglagesChantier } from "../ReglagesChantier";
 import { EmployeeFiche } from "../components/EmployeeFiche/EmployeeFiche";
 import {
   CHANTIER_STATUS_COLOR,
@@ -545,6 +547,8 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const { addChantier } = useChantiers();
   const [newOpen, setNewOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [reglagesOpen, setReglagesOpen] = useState(false);
+  const [topBarPill, setTopBarPill] = useState<HTMLElement | null>(null);
   const [filter, setFilter] = useState<ChantierFilterId>(readStoredFilter);
   const [carouselResetKey, setCarouselResetKey] = useState(0);
   const [userLoc, setUserLoc] = useState<UserLoc | null>(null);
@@ -592,6 +596,19 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   useEffect(() => {
     if (active && !ficheChantier) resetTopBar(headerRef.current);
   }, [active, ficheChantier, headerRef]);
+
+  useEffect(() => {
+    const header = headerRef.current?.closest("header.top-bar");
+    if (!header) return;
+    const ellipsis = header.querySelector(".top-bar__pill")?.lastElementChild;
+    if (ellipsis instanceof HTMLElement) ellipsis.style.display = "none";
+    const pill = header.querySelector(".top-bar__pill");
+    if (pill instanceof HTMLElement) setTopBarPill(pill);
+    return () => {
+      if (ellipsis instanceof HTMLElement) ellipsis.style.display = "";
+      setTopBarPill(null);
+    };
+  }, [headerRef]);
 
   const getMapAnchors = useCallback((): ChantierMapAnchors => {
     if (ficheChantier) {
@@ -799,8 +816,31 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const attributionText = TILES.sat.attr;
 
+  const reglagesButton =
+    topBarPill &&
+    createPortal(
+      <button
+        type="button"
+        className="top-bar__btn"
+        aria-label="Réglages"
+        onPointerUp={(e) => {
+          e.stopPropagation();
+          setReglagesOpen(true);
+        }}
+      >
+        <Settings
+          className="top-bar__icon"
+          size={22}
+          strokeWidth={2.2}
+          aria-hidden
+        />
+      </button>,
+      topBarPill,
+    );
+
   return (
     <>
+      {reglagesButton}
       <div className="chantier-map-root" style={{ background: "#E5E5EA" }}>
         {mapkitFailed ? (
           <ChMap
@@ -1023,6 +1063,14 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
             onClose={closeEmployee}
           />
         ) : null}
+      </PushPage>
+      <PushPage
+        open={reglagesOpen}
+        onClose={() => setReglagesOpen(false)}
+        title=""
+        transparentHeader
+      >
+        {reglagesOpen ? <ReglagesChantier /> : null}
       </PushPage>
     </>
   );
