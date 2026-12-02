@@ -93,6 +93,12 @@ function useAppPagesMount() {
 /** Bord haut de la feuille détail à l'ouverture (fraction de l'écran). */
 const DETAIL_HALF_RATIO = 0.5;
 const CAROUSEL_FADE = { duration: 0.22, ease: "easeOut" } as const;
+/** Pas de spring sur Y : évite un overshoot vers le haut sur la feuille liste. */
+const LIST_SHEET_Y_TRANSITION = {
+  type: "tween" as const,
+  duration: 0.45,
+  ease: [0.32, 0.72, 0, 1] as const,
+};
 const MAP_CONTROLS_TOP =
   "calc(env(safe-area-inset-top, 0px) + 6px + 44px + 8px)";
 
@@ -807,10 +813,18 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const fittedRef = useRef(false);
   const listSheetHostRef = useRef<HTMLDivElement>(null);
   const segmentMotionRef = useRef<HTMLDivElement>(null);
+  const pendingOpenChantierRef = useRef<Chantier | null>(null);
   const [closing, setClosing] = useState(false);
+  const [listHidingForFiche, setListHidingForFiche] = useState(false);
+  const [listSheetEpoch, setListSheetEpoch] = useState(0);
+  const [sheetFlow, setSheetFlow] = useState<
+    "idle" | "opening-list" | "closing-fiche" | "showing-list"
+  >("idle");
   const reduceMotion = useReducedMotion() ?? false;
-  const listSheetPushed = Boolean(ficheChantier && !closing);
-  const listSheetTransition = reduceMotion ? MOTION_FADE : MOTION_SPRING_STANDARD;
+  const listSheetOffscreen =
+    listHidingForFiche || Boolean(ficheChantier && !closing);
+  const listSheetYTransition = reduceMotion ? MOTION_FADE : LIST_SHEET_Y_TRANSITION;
+  const sheetTransitionBusy = sheetFlow !== "idle";
   const appPagesMount = useAppPagesMount();
   const mapPinSelectedId =
     ficheChantier && !closing ? ficheChantier.id : null;
@@ -818,13 +832,52 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   useChantierSegmentSheetSync(
     listSheetHostRef,
     segmentMotionRef,
-    active && !listSheetPushed,
+    active && !listSheetOffscreen && sheetFlow === "idle",
   );
 
+  const resetListSheetChrome = useCallback(() => {
+    const seg = segmentMotionRef.current;
+    if (seg) {
+      seg.style.transform = "";
+      seg.style.transition = "";
+    }
+    const mount = listSheetHostRef.current;
+    const sheet = mount?.querySelector<HTMLElement>(".sheet");
+    if (sheet && sheet.style.transition === "none") {
+      sheet.style.transition = "";
+    }
+  }, []);
+
+  const handleListSheetMotionComplete = useCallback(() => {
+    if (
+      sheetFlow === "opening-list" &&
+      listSheetOffscreen &&
+      pendingOpenChantierRef.current
+    ) {
+      const c = pendingOpenChantierRef.current;
+      pendingOpenChantierRef.current = null;
+      setListHidingForFiche(false);
+      openFiche(c.id);
+      setSheetFlow("idle");
+      return;
+    }
+    if (sheetFlow === "showing-list" && !listSheetOffscreen) {
+      setSheetFlow("idle");
+      setScrollToId(null);
+      pendingOpenChantierRef.current = null;
+      setListSheetEpoch((k) => k + 1);
+      resetListSheetChrome();
+    }
+  }, [listSheetOffscreen, openFiche, resetListSheetChrome, sheetFlow]);
+
   const handleSheetDismissed = useCallback(() => {
+    pendingOpenChantierRef.current = null;
+    setListHidingForFiche(false);
     closeFiche();
     setClosing(false);
-  }, [closeFiche]);
+    setSheetFlow("showing-list");
+    resetListSheetChrome();
+  }, [closeFiche, resetListSheetChrome]);
 
   useEffect(() => {
     if (active && !ficheChantier) resetTopBar(headerRef.current);
@@ -995,6 +1048,12 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const openChantier = useCallback(
     (c: Chantier) => {
+      if (sheetFlow !== "idle" || closing || listHidingForFiche) return;
+      if (ficheChantier && !closing) return;
+
+      setSheetFlow("opening-list");
+      pendingOpenChantierRef.current = c;
+      setListHidingForFiche(true);
       placedIdRef.current = c.id;
       setScrollToId(c.id);
       const offsetY = detailOffsetY();
@@ -1007,9 +1066,15 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       } else {
         mapRef.current?.flyTo(c.lat, c.lng, { offsetY });
       }
-      openFiche(c.id);
     },
-    [headerRef, mapkitFailed, openFiche],
+    [
+      closing,
+      ficheChantier,
+      headerRef,
+      listHidingForFiche,
+      mapkitFailed,
+      sheetFlow,
+    ],
   );
 
   const onCarouselCentered = useCallback(
@@ -1023,7 +1088,13 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const closeNew = useCallback(() => setNewOpen(false), []);
   const closeHistory = useCallback(() => setHistoryOpen(false), []);
-  const startClosingFiche = useCallback(() => setClosing(true), []);
+  const startClosingFiche = useCallback(() => {
+    if (sheetFlow === "closing-fiche" || sheetFlow === "opening-list") return;
+    pendingOpenChantierRef.current = null;
+    setListHidingForFiche(false);
+    setSheetFlow("closing-fiche");
+    setClosing(true);
+  }, [sheetFlow]);
   const selectFromHistory = useCallback(
     (c: Chantier) => {
       setHistoryOpen(false);
@@ -1045,17 +1116,22 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const listAppleSheet =
     active && appPagesMount ? (
       <motion.div
+        key={listSheetEpoch}
         ref={listSheetHostRef}
         className={`${APP_PAGES_LIST_SHEET_MOUNT}${
-          listSheetPushed ? ` ${APP_PAGES_LIST_SHEET_MOUNT}--pushed` : ""
+          listSheetOffscreen ? ` ${APP_PAGES_LIST_SHEET_MOUNT}--pushed` : ""
         }`}
         initial={false}
         animate={{
-          y: listSheetPushed ? "100%" : 0,
-          opacity: listSheetPushed ? 0 : 1,
+          y: listSheetOffscreen ? "100%" : 0,
+          opacity: listSheetOffscreen ? 0 : 1,
         }}
-        transition={listSheetTransition}
-        aria-hidden={listSheetPushed || undefined}
+        transition={{
+          y: listSheetYTransition,
+          opacity: CAROUSEL_FADE,
+        }}
+        onAnimationComplete={handleListSheetMotionComplete}
+        aria-hidden={listSheetOffscreen || undefined}
       >
         <style>{APP_PAGES_LIST_SHEET_CSS}</style>
         <style>{CHANTIER_MAP_SEG_CSS}</style>
@@ -1077,7 +1153,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
             userLoc={userLoc}
             onSelect={openChantier}
             onCentered={onCarouselCentered}
-            interactive={!ficheChantier}
+            interactive={!ficheChantier && !sheetTransitionBusy}
             scrollToId={scrollToId}
           />
         </AppleSheet>
