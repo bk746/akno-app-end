@@ -1,9 +1,11 @@
-import type { DevisDetail } from "../store/devis";
+import type { DevisDetail, DevisClientSnapshot } from "../store/devis";
 import {
   AUTO_LIQUIDATION_LEGAL_MENTION,
   clampRetenueRatePercent,
   computeRetenueGarantieAmount,
+  formatClientSnapshotAddress,
   type DocumentBillingOptions,
+  type DevisDocPhotoStored,
 } from "../store/devis";
 import type { FactureDetail } from "../store/factures";
 
@@ -192,6 +194,14 @@ export type DDocAvoirMeta = {
   sourceFactureNumber: string;
 };
 
+export type DDocPhoto = {
+  id: string;
+  dataUrl: string;
+  caption: string;
+  w: number;
+  h: number;
+};
+
 export type DDoc = {
   num: number;
   date: string;
@@ -203,6 +213,7 @@ export type DDoc = {
     phone?: string;
     email?: string;
   };
+  photos?: DDocPhoto[];
   site: string;
   objet: string;
   lines: DLine[];
@@ -219,6 +230,35 @@ export type DDoc = {
 
 export const docNumberLabel = (d: DDoc) =>
   (d.docNumber && String(d.docNumber).trim()) || String(d.num);
+
+export function ddocClientFromSnapshot(
+  snapshot: DevisClientSnapshot | undefined,
+  fallbackName: string,
+): DDoc["client"] {
+  if (!snapshot) {
+    return { name: fallbackName };
+  }
+  const addr = formatClientSnapshotAddress(snapshot);
+  return {
+    name: snapshot.name || fallbackName,
+    addr: addr || undefined,
+    phone: snapshot.phone?.trim() || undefined,
+    email: snapshot.email?.trim() || undefined,
+  };
+}
+
+function storedPhotosToDDocPhotos(
+  photos?: readonly DevisDocPhotoStored[],
+): DDocPhoto[] | undefined {
+  if (!photos?.length) return undefined;
+  return photos.map((p) => ({
+    id: p.id,
+    dataUrl: p.dataUrl,
+    caption: p.caption,
+    w: p.w,
+    h: p.h,
+  }));
+}
 
 export const docHeaderCap = (d: DDoc) => {
   const k = d.docKind ?? "devis";
@@ -546,6 +586,8 @@ export function devisDetailToDDoc(d: DevisDetail): DDoc {
         tv: defaultTv,
       }));
 
+  const photos = storedPhotosToDDocPhotos(form?.docPhotos);
+
   return {
     num,
     docNumber: d.number,
@@ -553,7 +595,7 @@ export function devisDetailToDDoc(d: DevisDetail): DDoc {
     date: d.issuedAt,
     valid: d.validUntil,
     validite: form?.validityDays ?? (CO.validite || 30),
-    client: { name: d.clientName },
+    client: ddocClientFromSnapshot(d.client, d.clientName),
     site: d.chantierName ?? "Adresse du chantier à préciser",
     objet: form?.subject ?? d.subject,
     conditions,
@@ -561,6 +603,7 @@ export function devisDetailToDDoc(d: DevisDetail): DDoc {
     lines,
     acompte,
     billing,
+    ...(photos?.length ? { photos } : {}),
   };
 }
 
@@ -576,6 +619,8 @@ export function factureDetailToDDoc(f: FactureDetail): DDoc {
       : f.totalHt > 0.004
         ? Math.round((f.tva / f.totalHt) * 1000) / 10
         : 20;
+  const clientBlock = ddocClientFromSnapshot(f.client, f.clientName);
+  const photos = storedPhotosToDDocPhotos(f.draftForm?.docPhotos);
 
   if (f.factureType === "avoir" && f.avoir) {
     return {
@@ -585,7 +630,7 @@ export function factureDetailToDDoc(f: FactureDetail): DDoc {
       date: f.issuedAt,
       valid: f.dueAt,
       validite: 0,
-      client: { name: f.clientName },
+      client: clientBlock,
       site: f.chantierName ?? "—",
       objet: "Avoir",
       conditions: CO.conditions || DEFAULT_COND,
@@ -599,6 +644,7 @@ export function factureDetailToDDoc(f: FactureDetail): DDoc {
       acompte: 0,
       avoir: { sourceFactureNumber: f.avoir.sourceFactureNumber },
       billing,
+      ...(photos?.length ? { photos } : {}),
     };
   }
 
@@ -611,7 +657,7 @@ export function factureDetailToDDoc(f: FactureDetail): DDoc {
       date: f.issuedAt,
       valid: f.dueAt,
       validite: 0,
-      client: { name: f.clientName },
+      client: clientBlock,
       site: f.chantierName ?? "—",
       objet: f.typeLabel,
       conditions: CO.conditions || DEFAULT_COND,
@@ -638,6 +684,7 @@ export function factureDetailToDDoc(f: FactureDetail): DDoc {
         situationTtc: sit.situationTtc,
       },
       billing,
+      ...(photos?.length ? { photos } : {}),
     };
   }
 
@@ -648,7 +695,7 @@ export function factureDetailToDDoc(f: FactureDetail): DDoc {
     date: f.issuedAt,
     valid: f.dueAt,
     validite: 0,
-    client: { name: f.clientName },
+    client: clientBlock,
     site: f.chantierName ?? "—",
     objet: f.lines[0]?.designation ?? f.typeLabel,
     conditions: CO.conditions || DEFAULT_COND,
@@ -661,5 +708,6 @@ export function factureDetailToDDoc(f: FactureDetail): DDoc {
     })),
     acompte: 0,
     billing,
+    ...(photos?.length ? { photos } : {}),
   };
 }

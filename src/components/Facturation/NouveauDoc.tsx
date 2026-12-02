@@ -25,10 +25,16 @@ import {
   addDevisDraft,
   AUTO_LIQUIDATION_LEGAL_MENTION,
   clampRetenueRatePercent,
+  clientSnapshotForName,
   defaultBillingOptions,
+  formatClientSnapshotAddress,
+  getClientSnapshotByContactId,
   getDevisNouveauDocSeed,
   readMentionsDefaults,
+  registerUserClientProfile,
+  resolveContactIdByName,
   updateDevisFromDraft,
+  type DevisClientSnapshot,
   type DocumentBillingOptions,
   type DevisDraftLineInput,
   type DevisDraftMentions,
@@ -747,8 +753,8 @@ const STYLES = `
 .nouveau-doc__client-change {
   display: block;
   width: 100%;
-  margin: 8px 0 0;
-  padding: 8px 16px;
+  margin: 0;
+  padding: 12px 16px;
   border: none;
   background: transparent;
   text-align: left;
@@ -757,6 +763,7 @@ const STYLES = `
   color: #007aff;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
 }
 
 .nouveau-doc__client-change:active {
@@ -1818,13 +1825,16 @@ function readUserContactsStore(): UserContactRow[] {
 }
 
 /** Même logique que ContactsList.handleSaveNewClient. */
-function appendUserContactFromDraft(draft: NewClientDraft): string {
+function appendUserContactFromDraft(draft: NewClientDraft): {
+  id: string;
+  name: string;
+} {
   const name = `${draft.firstName} ${draft.lastName}`.trim();
   const id = `contact-${Date.now()}`;
   const rows = readUserContactsStore();
   rows.push({ id, name });
   localStorage.setItem(AKNO_USER_CONTACTS_KEY, JSON.stringify(rows));
-  return name;
+  return { id, name };
 }
 
 function toNewClientDraft(form: NewClientPushForm): NewClientDraft {
@@ -3199,6 +3209,8 @@ export function NouveauDoc({
   }, [beginCloseChromeRestore]);
 
   const [clientName, setClientName] = useState<string | null>(null);
+  const [clientSnapshot, setClientSnapshot] =
+    useState<DevisClientSnapshot | null>(null);
   const [clientDetailsByName, setClientDetailsByName] = useState<
     Record<string, SelectedClientDetails>
   >({});
@@ -3304,6 +3316,11 @@ export function NouveauDoc({
 
   const applyDevisSeed = useCallback((seed: DevisNouveauDocSeed) => {
     setClientName(seed.clientName);
+    setClientSnapshot(
+      seed.client ??
+        clientSnapshotForName(seed.clientName) ??
+        null,
+    );
     setChantierName(seed.chantierName);
     setSubject(seed.subject);
     setValidityDays(seed.validityDays);
@@ -3325,6 +3342,11 @@ export function NouveauDoc({
 
   const applyFactureSeed = useCallback((seed: FactureNouveauDocSeed) => {
     setClientName(seed.clientName);
+    setClientSnapshot(
+      seed.client ??
+        clientSnapshotForName(seed.clientName) ??
+        null,
+    );
     setChantierName(seed.chantierName);
     setSubject(seed.subject);
     setFactureKind(seed.docKind);
@@ -3378,9 +3400,22 @@ export function NouveauDoc({
     FACTURE_KIND_OPTIONS.find((o) => o.id === factureKind)?.label ?? "Acompte";
 
   const selectedClientDisplay = useMemo(() => {
+    if (clientSnapshot) {
+      const phoneRaw = (clientSnapshot.phone ?? "").trim();
+      return {
+        name: clientSnapshot.name,
+        initials: clientInitialsFromName(clientSnapshot.name),
+        phone:
+          phoneRaw.length > 0
+            ? formatPhonePairs(phoneRaw) || phoneRaw
+            : "",
+        email: clientSnapshot.email?.trim() ?? "",
+        address: formatClientSnapshotAddress(clientSnapshot),
+      };
+    }
     if (!clientName) return null;
     return resolveSelectedClientDisplay(clientName, clientDetailsByName);
-  }, [clientDetailsByName, clientName]);
+  }, [clientDetailsByName, clientName, clientSnapshot]);
 
   const openContacts = useCallback(() => {
     blurActiveElement();
@@ -3588,7 +3623,18 @@ export function NouveauDoc({
       lineEditorApi.current.save();
     } else if (pushScreen.kind === "newClient") {
       const draft = toNewClientDraft(pushScreen.form);
-      const name = appendUserContactFromDraft(draft);
+      const { id, name } = appendUserContactFromDraft(draft);
+      const form = pushScreen.form;
+      const snapshot: DevisClientSnapshot = {
+        contactId: id,
+        name,
+        phone: form.phone.trim() || undefined,
+        email: form.email.trim() || undefined,
+        address: form.address.trim() || undefined,
+        postalCode: form.postalCode.trim() || undefined,
+        city: form.city.trim() || undefined,
+      };
+      registerUserClientProfile(snapshot);
       setClientDetailsByName((prev) => ({
         ...prev,
         [name]: {
@@ -3597,6 +3643,7 @@ export function NouveauDoc({
           address: draft.address.trim() || undefined,
         },
       }));
+      setClientSnapshot(snapshot);
       setClientName(name);
       setContactsOpen(false);
     } else if (pushScreen.kind === "library") {
@@ -3701,6 +3748,7 @@ export function NouveauDoc({
     if (type === "devis") {
       const base = {
         clientName,
+        client: clientSnapshot ?? undefined,
         chantierName,
         subject,
         validityDays,
@@ -3732,6 +3780,7 @@ export function NouveauDoc({
     } else {
       const base = {
         clientName,
+        client: clientSnapshot ?? undefined,
         chantierName,
         subject,
         docKind: factureKind,
@@ -3899,14 +3948,15 @@ export function NouveauDoc({
                     className="nouveau-doc__row-chevron"
                   />
                 </button>
+                <div className="nouveau-doc__sep" />
+                <button
+                  type="button"
+                  className="nouveau-doc__client-change"
+                  onClick={openContacts}
+                >
+                  Changer de client
+                </button>
               </div>
-              <button
-                type="button"
-                className="nouveau-doc__client-change"
-                onClick={openContacts}
-              >
-                Changer de client
-              </button>
             </motion.div>
           ) : (
             <div className="nouveau-doc__card">
@@ -4491,6 +4541,7 @@ export function NouveauDoc({
                   <ApercuDoc
                     type={type}
                     clientName={clientName}
+                    clientSnapshot={clientSnapshot}
                     chantierName={chantierName}
                     chantierAddress={chantierAddress}
                     subject={subject}
@@ -4527,6 +4578,11 @@ export function NouveauDoc({
             <ContactsListSelectMode
               onNewClient={openNewClient}
               onSelect={(name) => {
+                const contactId = resolveContactIdByName(name);
+                const snap = contactId
+                  ? getClientSnapshotByContactId(contactId)
+                  : clientSnapshotForName(name);
+                setClientSnapshot(snap ?? null);
                 setClientName(name);
                 setContactsOpen(false);
               }}

@@ -20,7 +20,7 @@ import type { DocPhoto } from "./ApercuDoc";
 import { resolveOnSiteSignForDDoc } from "../../store/devis";
 
 function docPhotos(d: DDoc): DocPhoto[] {
-  const raw = (d as DDoc & { photos?: DocPhoto[] }).photos;
+  const raw = d.photos;
   return Array.isArray(raw) ? raw.filter((p) => p.dataUrl) : [];
 }
 
@@ -94,7 +94,7 @@ const PAPER_CSS = `
 .devis-paper-tabular { font-variant-numeric: tabular-nums; }
 .devis-paper-photos { margin-top: 28px; }
 .devis-paper-photos-title { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #6c6c74; }
-.devis-paper-photos-grid { margin-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.devis-paper-photos-grid { margin-top: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .devis-paper-photo-img { display: block; width: 100%; height: auto; border-radius: 6px; object-fit: cover; background: #f7f7f9; }
 .devis-paper-photo-cap { margin-top: 6px; font-size: 10px; line-height: 1.35; color: #6c6c74; }
 `;
@@ -355,6 +355,26 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
               </tbody>
             </table>
 
+            {photos.length > 0 ? (
+              <div className="devis-paper-photos">
+                <div className="devis-paper-photos-title">Photos</div>
+                <div className="devis-paper-photos-grid">
+                  {photos.map((ph) => (
+                    <div key={ph.id}>
+                      <img
+                        src={ph.dataUrl}
+                        alt={ph.caption.trim() || "Photo du document"}
+                        className="devis-paper-photo-img"
+                      />
+                      {ph.caption.trim() ? (
+                        <p className="devis-paper-photo-cap">{ph.caption.trim()}</p>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
             <div className="devis-paper-totals-wrap">
               <div>
                 <div className="devis-paper-cap" style={{ color: TEAL }}>
@@ -537,26 +557,6 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
                 </div>
               </div>
             )}
-
-            {photos.length > 0 ? (
-              <div className="devis-paper-photos">
-                <div className="devis-paper-photos-title">Photos</div>
-                <div className="devis-paper-photos-grid">
-                  {photos.map((ph) => (
-                    <div key={ph.id}>
-                      <img
-                        src={ph.dataUrl}
-                        alt={ph.caption.trim() || "Photo du document"}
-                        className="devis-paper-photo-img"
-                      />
-                      {ph.caption.trim() ? (
-                        <p className="devis-paper-photo-cap">{ph.caption.trim()}</p>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
 
             <div className="devis-paper-footer">
               <span>

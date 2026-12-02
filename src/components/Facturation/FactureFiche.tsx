@@ -21,7 +21,12 @@ import { SuccessHud } from "../SuccessHud";
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
 import { MorphMenu } from "../MorphMenu/MorphMenu";
 import type { NouveauDocLaunch } from "./NouveauDoc";
-import { documentTotalsBreakdown, findDevisIdByNumber } from "../../store/devis";
+import {
+  documentTotalsBreakdown,
+  findDevisIdByNumber,
+  formatClientSnapshotAddress,
+} from "../../store/devis";
+import { FactureApercuFromDetail } from "./ApercuDoc";
 import {
   FACTURE_AVOIR_STATUS_COLOR,
   FACTURE_AVOIR_STATUS_LABEL,
@@ -1066,6 +1071,8 @@ export function FactureFiche({
   const [blockedAlertOpen, setBlockedAlertOpen] = useState(false);
   const [avoirChoiceOpen, setAvoirChoiceOpen] = useState(false);
   const [partialAvoirOpen, setPartialAvoirOpen] = useState(false);
+  const [apercuOpen, setApercuOpen] = useState(false);
+  const [photoLightbox, setPhotoLightbox] = useState<string | null>(null);
   const [successHud, setSuccessHud] = useState<{
     title: string;
     subtitle?: string;
@@ -1203,6 +1210,8 @@ export function FactureFiche({
   const sourceDevisId =
     facture.sourceDevisId ?? findDevisIdByNumber(facture.devisNumber);
   const situation = facture.situation;
+  const docPhotos = facture.draftForm?.docPhotos ?? [];
+  const clientAddress = formatClientSnapshotAddress(facture.client);
 
   return (
     <div style={SHELL}>
@@ -1319,9 +1328,46 @@ export function FactureFiche({
           >
             {facture.clientName}
           </p>
+          {clientAddress ? (
+            <p
+              style={{
+                margin: "0 0 4px",
+                fontSize: 15,
+                fontWeight: 400,
+                lineHeight: 1.25,
+                color: "#8e8e93",
+              }}
+            >
+              {clientAddress}
+            </p>
+          ) : null}
+          {facture.client?.phone ? (
+            <p
+              style={{
+                margin: 0,
+                fontSize: 15,
+                lineHeight: 1.25,
+                color: "#8e8e93",
+              }}
+            >
+              {facture.client.phone}
+              {facture.client.email ? ` · ${facture.client.email}` : ""}
+            </p>
+          ) : facture.client?.email ? (
+            <p
+              style={{
+                margin: 0,
+                fontSize: 15,
+                lineHeight: 1.25,
+                color: "#8e8e93",
+              }}
+            >
+              {facture.client.email}
+            </p>
+          ) : null}
           <p
             style={{
-              margin: 0,
+              margin: "6px 0 0",
               fontSize: 15,
               fontWeight: 400,
               lineHeight: 1.2,
@@ -1361,7 +1407,7 @@ export function FactureFiche({
               <ActionChip
                 icon={FileText}
                 label="PDF"
-                onPress={() => logAction("PDF", facture)}
+                onPress={() => setApercuOpen(true)}
               />
             </>
           ) : null}
@@ -1369,6 +1415,16 @@ export function FactureFiche({
 
         <p style={SECTION_TITLE}>Informations</p>
         <section style={CARD} aria-label="Informations">
+          <GroupedRow label="Client" value={facture.clientName} />
+          {clientAddress ? (
+            <GroupedRow label="Adresse" value={clientAddress} />
+          ) : null}
+          {facture.client?.phone ? (
+            <GroupedRow label="Téléphone" value={facture.client.phone} />
+          ) : null}
+          {facture.client?.email ? (
+            <GroupedRow label="E-mail" value={facture.client.email} />
+          ) : null}
           <GroupedRow label="Type" value={typeDisplay} />
           {isAvoir && facture.avoir ? (
             <GroupedRow
@@ -1415,6 +1471,52 @@ export function FactureFiche({
           <GroupedRow label="Échéance" value={facture.dueAt} />
           <GroupedRow label="Mode de paiement" value={facture.paymentMode} last />
         </section>
+
+        {docPhotos.length > 0 ? (
+          <>
+            <p style={SECTION_TITLE}>Photos</p>
+            <section style={CARD} aria-label="Photos">
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 10,
+                  padding: "12px 16px",
+                }}
+              >
+                {docPhotos.map((ph) => (
+                  <button
+                    key={ph.id}
+                    type="button"
+                    onClick={() => setPhotoLightbox(ph.dataUrl)}
+                    style={{
+                      margin: 0,
+                      padding: 0,
+                      border: "none",
+                      borderRadius: 10,
+                      overflow: "hidden",
+                      width: 80,
+                      height: 80,
+                      cursor: "pointer",
+                      WebkitTapHighlightColor: "transparent",
+                    }}
+                  >
+                    <img
+                      src={ph.dataUrl}
+                      alt={ph.caption.trim() || "Photo"}
+                      style={{
+                        width: 80,
+                        height: 80,
+                        objectFit: "cover",
+                        display: "block",
+                      }}
+                    />
+                  </button>
+                ))}
+              </div>
+            </section>
+          </>
+        ) : null}
 
         {situation ? (
           <>
@@ -1651,12 +1753,49 @@ export function FactureFiche({
         }}
       />
 
+      <FactureApercuFromDetail
+        factureId={displayFactureId}
+        open={apercuOpen}
+        onClose={() => setApercuOpen(false)}
+      />
+
       <SuccessHud
         open={successHud != null}
         title={successHud?.title ?? ""}
         subtitle={successHud?.subtitle}
         onHidden={() => setSuccessHud(null)}
       />
+
+      {photoLightbox ? (
+        <button
+          type="button"
+          aria-label="Fermer la photo"
+          onClick={() => setPhotoLightbox(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 3000,
+            margin: 0,
+            padding: 24,
+            border: "none",
+            background: "rgba(0, 0, 0, 0.92)",
+            cursor: "zoom-out",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <img
+            src={photoLightbox}
+            alt=""
+            style={{
+              maxWidth: "100%",
+              maxHeight: "100%",
+              objectFit: "contain",
+            }}
+          />
+        </button>
+      ) : null}
 
       <IosAlert
         open={blockedAlertOpen}

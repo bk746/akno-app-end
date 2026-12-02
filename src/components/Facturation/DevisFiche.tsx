@@ -36,6 +36,7 @@ import {
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
   documentTotalsBreakdown,
+  formatClientSnapshotAddress,
   formatDevisAmountTtc,
   getDevisDetail,
   signDevisOnSite,
@@ -1164,6 +1165,7 @@ export function DevisFiche({
   const [acompteAlertOpen, setAcompteAlertOpen] = useState(false);
   const [acomptePercent, setAcomptePercent] = useState(30);
   const [situationEditorOpen, setSituationEditorOpen] = useState(false);
+  const [photoLightbox, setPhotoLightbox] = useState<string | null>(null);
   const [successHud, setSuccessHud] = useState<{
     title: string;
     subtitle?: string;
@@ -1213,6 +1215,8 @@ export function DevisFiche({
     billingOptions: devis.draftForm?.billingOptions,
     acompteAmount: devis.draftForm?.totals?.acompteAmount,
   });
+  const docPhotos = devis.draftForm?.docPhotos ?? [];
+  const clientAddress = formatClientSnapshotAddress(devis.client);
 
   if (situationEditorOpen) {
     return (
@@ -1337,9 +1341,46 @@ export function DevisFiche({
           >
             {devis.clientName}
           </p>
+          {clientAddress ? (
+            <p
+              style={{
+                margin: "0 0 4px",
+                fontSize: 15,
+                fontWeight: 400,
+                lineHeight: 1.25,
+                color: "#8e8e93",
+              }}
+            >
+              {clientAddress}
+            </p>
+          ) : null}
+          {devis.client?.phone ? (
+            <p
+              style={{
+                margin: 0,
+                fontSize: 15,
+                lineHeight: 1.25,
+                color: "#8e8e93",
+              }}
+            >
+              {devis.client.phone}
+              {devis.client.email ? ` · ${devis.client.email}` : ""}
+            </p>
+          ) : devis.client?.email ? (
+            <p
+              style={{
+                margin: 0,
+                fontSize: 15,
+                lineHeight: 1.25,
+                color: "#8e8e93",
+              }}
+            >
+              {devis.client.email}
+            </p>
+          ) : null}
           <p
             style={{
-              margin: 0,
+              margin: "6px 0 0",
               fontSize: 15,
               fontWeight: 400,
               lineHeight: 1.2,
@@ -1376,6 +1417,16 @@ export function DevisFiche({
 
         <p style={SECTION_TITLE}>Informations</p>
         <section style={CARD} aria-label="Informations">
+          <GroupedRow label="Client" value={devis.clientName} />
+          {clientAddress ? (
+            <GroupedRow label="Adresse" value={clientAddress} />
+          ) : null}
+          {devis.client?.phone ? (
+            <GroupedRow label="Téléphone" value={devis.client.phone} />
+          ) : null}
+          {devis.client?.email ? (
+            <GroupedRow label="E-mail" value={devis.client.email} />
+          ) : null}
           <GroupedRow label="Objet" value={devis.subject} />
           <GroupedRow
             label="Chantier lié"
@@ -1384,6 +1435,52 @@ export function DevisFiche({
           <GroupedRow label="Émission" value={devis.issuedAt} />
           <GroupedRow label="Validité" value={devis.validUntil} last />
         </section>
+
+        {docPhotos.length > 0 ? (
+          <>
+            <p style={SECTION_TITLE}>Photos</p>
+            <section style={CARD} aria-label="Photos">
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 10,
+                  padding: "12px 16px",
+                }}
+              >
+                {docPhotos.map((ph) => (
+                  <button
+                    key={ph.id}
+                    type="button"
+                    onClick={() => setPhotoLightbox(ph.dataUrl)}
+                    style={{
+                      margin: 0,
+                      padding: 0,
+                      border: "none",
+                      borderRadius: 10,
+                      overflow: "hidden",
+                      width: 80,
+                      height: 80,
+                      cursor: "pointer",
+                      WebkitTapHighlightColor: "transparent",
+                    }}
+                  >
+                    <img
+                      src={ph.dataUrl}
+                      alt={ph.caption.trim() || "Photo"}
+                      style={{
+                        width: 80,
+                        height: 80,
+                        objectFit: "cover",
+                        display: "block",
+                      }}
+                    />
+                  </button>
+                ))}
+              </div>
+            </section>
+          </>
+        ) : null}
 
         <p style={SECTION_TITLE}>Lignes</p>
         <section style={CARD} aria-label="Lignes du devis">
@@ -1512,13 +1609,11 @@ export function DevisFiche({
             setSignatureOpen(false);
             setDetailTick((t) => t + 1);
             onDocumentsChanged?.();
+            setSuccessHud({ title: "Devis signé" });
             const restore = () => {
               if (scrollEl) scrollEl.scrollTop = scrollTop;
-              resetWindowScrollTop();
             };
-            requestAnimationFrame(() => {
-              requestAnimationFrame(restore);
-            });
+            requestAnimationFrame(restore);
             window.setTimeout(restore, 0);
           }
         }}
@@ -1561,6 +1656,37 @@ export function DevisFiche({
         subtitle={successHud?.subtitle}
         onHidden={() => setSuccessHud(null)}
       />
+
+      {photoLightbox ? (
+        <button
+          type="button"
+          aria-label="Fermer la photo"
+          onClick={() => setPhotoLightbox(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 3000,
+            margin: 0,
+            padding: 24,
+            border: "none",
+            background: "rgba(0, 0, 0, 0.92)",
+            cursor: "zoom-out",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <img
+            src={photoLightbox}
+            alt=""
+            style={{
+              maxWidth: "100%",
+              maxHeight: "100%",
+              objectFit: "contain",
+            }}
+          />
+        </button>
+      ) : null}
     </div>
   );
 }

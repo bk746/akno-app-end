@@ -22,7 +22,7 @@ import type { DocPhoto } from "../components/Facturation/ApercuDoc"
 import { resolveOnSiteSignForDDoc } from "../store/devis"
 
 function docPhotos(d: DDoc): DocPhoto[] {
-  const raw = (d as DDoc & { photos?: DocPhoto[] }).photos
+  const raw = d.photos
   return Array.isArray(raw) ? raw.filter((p) => p.dataUrl) : []
 }
 
@@ -138,6 +138,50 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
   }
   y = (pdf as any).lastAutoTable.finalY + 5
 
+  const pdfPhotos = docPhotos(d)
+  if (pdfPhotos.length) {
+    ensure(12)
+    cap("Photos", M, y)
+    y += 7
+    const colW = (CW - 20) / 3
+    const gap = 10
+    const capSz = 7.2
+    let rowY = y
+    for (let i = 0; i < pdfPhotos.length; i += 3) {
+      const row = pdfPhotos.slice(i, i + 3)
+      const imgHeights = row.map((ph) => {
+        const ar = ph.w > 0 && ph.h > 0 ? ph.h / ph.w : 0.75
+        return colW * ar
+      })
+      const rowImgH = Math.max(...imgHeights, 0)
+      const capLines = row.map((ph) =>
+        ph.caption.trim() ? (wrap(ph.caption.trim(), colW, capSz) as string[]) : [],
+      )
+      const capH =
+        Math.max(capLines[0]?.length ?? 0, capLines[1]?.length ?? 0, capLines[2]?.length ?? 0) *
+        lh(capSz)
+      ensure(rowImgH + capH + 6)
+      if (i > 0 && rowY + rowImgH + capH > BOT) {
+        newPage()
+        rowY = y
+      }
+      row.forEach((ph, col) => {
+        const x = M + col * (colW + gap)
+        const ar = ph.w > 0 && ph.h > 0 ? ph.h / ph.w : 0.75
+        const imgH = colW * ar
+        try {
+          const fmt = /^data:image\/png/i.test(ph.dataUrl) ? "PNG" : "JPEG"
+          pdf.addImage(ph.dataUrl, fmt, x, rowY, colW, imgH, undefined, "FAST")
+        } catch { /* image facultative */ }
+        if (ph.caption.trim()) {
+          txt(capLines[col] ?? [], x, rowY + imgH + 2.5, { sz: capSz, c: MUT })
+        }
+      })
+      rowY += rowImgH + capH + 8
+    }
+    y = rowY + 4
+  }
+
   // 6. totaux (à droite) + conditions de paiement (à gauche), gardés ensemble
   const rateRows = t.billingActive && t.showAutoliquidation
     ? ([["TVA", e2(0)]] as [string, string][])
@@ -232,47 +276,6 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
       y = maxY
       if (i < items.length) newPage()
     }
-  }
-
-  const pdfPhotos = docPhotos(d)
-  if (pdfPhotos.length) {
-    newPage()
-    cap("Photos", M, y)
-    y += 7
-  const colW = (CW - 10) / 2
-  const capSz = 7.2
-  let rowY = y
-  for (let i = 0; i < pdfPhotos.length; i += 2) {
-    const pair = pdfPhotos.slice(i, i + 2)
-    const imgHeights = pair.map((ph) => {
-      const ar = ph.w > 0 && ph.h > 0 ? ph.h / ph.w : 0.75
-      return colW * ar
-    })
-    const rowImgH = Math.max(...imgHeights)
-    const capLines = pair.map((ph) =>
-      ph.caption.trim() ? (wrap(ph.caption.trim(), colW, capSz) as string[]) : [],
-    )
-    const capH = Math.max(capLines[0].length, capLines[1]?.length ?? 0) * lh(capSz)
-    ensure(rowImgH + capH + 6)
-    if (i > 0 && rowY + rowImgH + capH > BOT) {
-      newPage()
-      rowY = y
-    }
-    pair.forEach((ph, col) => {
-      const x = M + col * (colW + 10)
-      const ar = ph.w > 0 && ph.h > 0 ? ph.h / ph.w : 0.75
-      const imgH = colW * ar
-      try {
-        const fmt = /^data:image\/png/i.test(ph.dataUrl) ? "PNG" : "JPEG"
-        pdf.addImage(ph.dataUrl, fmt, x, rowY, colW, imgH, undefined, "FAST")
-      } catch { /* image facultative */ }
-      if (ph.caption.trim()) {
-        txt(capLines[col], x, rowY + imgH + 2.5, { sz: capSz, c: MUT })
-      }
-    })
-    rowY += rowImgH + capH + 8
-  }
-  y = rowY
   }
 
   if (sig) certificate(pdf, d, sig, (s, x, yy, o) => Math.round(txt(s, x, yy, o) / lh(o?.sz || 9)), { W, M, ACC, MUT })

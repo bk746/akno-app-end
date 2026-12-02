@@ -2,6 +2,139 @@ import {
   allocateNextDocumentNumber,
   seedNumerotationFromExisting,
 } from "../lib/numerotation";
+import { clientFromRow } from "../components/ClientFiche/demo";
+
+const AKNO_USER_CONTACTS_KEY = "akno-user-contacts";
+const AKNO_CLIENT_PROFILES_KEY = "akno.client.profiles.v1";
+
+const DEMO_CONTACT_ROWS: { id: string; name: string }[] = [
+  { id: "1", name: "Amélie Renard" },
+  { id: "2", name: "Bruno Cavalli" },
+  { id: "3", name: "Chloé Martin" },
+  { id: "4", name: "Claire Dubois" },
+  { id: "5", name: "David Nguyen" },
+  { id: "6", name: "Éléonore Vasseur" },
+  { id: "7", name: "Fatima El Amrani" },
+  { id: "8", name: "Guillaume Perret" },
+  { id: "9", name: "Hélène Girard" },
+  { id: "10", name: "Inès Fontaine" },
+  { id: "11", name: "Isabelle Roche" },
+  { id: "12", name: "Jacques Mercier" },
+  { id: "13", name: "Julien Morel" },
+  { id: "14", name: "Karim Haddad" },
+  { id: "15", name: "Léa Bonnet" },
+  { id: "16", name: "Marc Legrand" },
+  { id: "17", name: "Paul Garnier" },
+  { id: "18", name: "Sarah Martin" },
+  { id: "19", name: "Sophie Bernard" },
+  { id: "20", name: "Thomas Petit" },
+];
+
+export type DevisClientSnapshot = {
+  contactId: string;
+  name: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  postalCode?: string;
+  city?: string;
+};
+
+function readUserContactRows(): { id: string; name: string }[] {
+  try {
+    const raw = localStorage.getItem(AKNO_USER_CONTACTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { id: string; name: string }[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function readStoredClientProfiles(): Record<string, DevisClientSnapshot> {
+  try {
+    const raw = localStorage.getItem(AKNO_CLIENT_PROFILES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, DevisClientSnapshot>;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeStoredClientProfiles(
+  profiles: Record<string, DevisClientSnapshot>,
+): void {
+  localStorage.setItem(AKNO_CLIENT_PROFILES_KEY, JSON.stringify(profiles));
+}
+
+export function registerUserClientProfile(snapshot: DevisClientSnapshot): void {
+  const profiles = readStoredClientProfiles();
+  profiles[snapshot.contactId] = snapshot;
+  writeStoredClientProfiles(profiles);
+}
+
+function parseFrenchAddress(full: string): {
+  address?: string;
+  postalCode?: string;
+  city?: string;
+} {
+  const t = full.trim();
+  if (!t) return {};
+  const m = /^(.+?),\s*(\d{5})\s+(.+)$/.exec(t);
+  if (m) {
+    return { address: m[1], postalCode: m[2], city: m[3] };
+  }
+  return { address: t };
+}
+
+export function resolveContactIdByName(name: string): string | undefined {
+  const needle = name.trim();
+  if (!needle) return undefined;
+  const row = [...DEMO_CONTACT_ROWS, ...readUserContactRows()].find(
+    (c) => c.name === needle,
+  );
+  return row?.id;
+}
+
+export function getClientSnapshotByContactId(
+  contactId: string,
+): DevisClientSnapshot | undefined {
+  const id = contactId.trim();
+  if (!id) return undefined;
+  const stored = readStoredClientProfiles()[id];
+  if (stored) return { ...stored };
+
+  const row = [...DEMO_CONTACT_ROWS, ...readUserContactRows()].find(
+    (c) => c.id === id,
+  );
+  if (!row) return undefined;
+  const profile = clientFromRow({ name: row.name });
+  const parsed = parseFrenchAddress(profile.address ?? "");
+  return {
+    contactId: id,
+    name: row.name,
+    phone: profile.phone?.trim() || undefined,
+    email: profile.email?.trim() || undefined,
+    address: parsed.address,
+    postalCode: parsed.postalCode,
+    city: parsed.city,
+  };
+}
+
+export function clientSnapshotForName(name: string): DevisClientSnapshot | undefined {
+  const contactId = resolveContactIdByName(name);
+  if (!contactId) return undefined;
+  return getClientSnapshotByContactId(contactId);
+}
+
+export function formatClientSnapshotAddress(
+  client: DevisClientSnapshot | undefined,
+): string {
+  if (!client) return "";
+  const line2 = [client.postalCode, client.city].filter(Boolean).join(" ");
+  return [client.address, line2].filter(Boolean).join(", ");
+}
 
 export type DevisStatus =
   | "brouillon"
@@ -172,6 +305,7 @@ export function documentTotalsBreakdown(params: {
 
 export type DevisNouveauDocSeed = {
   clientName: string;
+  client?: DevisClientSnapshot;
   chantierName: string | null;
   subject: string;
   validityDays: number;
@@ -196,6 +330,7 @@ export type DevisDetail = Devis & {
   history: readonly DevisHistoryEntry[];
   onSiteSignature?: DevisOnSiteSignature;
   draftForm?: DevisDraftFormData;
+  client?: DevisClientSnapshot;
   linkedFactureId?: string;
 };
 
@@ -548,6 +683,7 @@ type DevisRuntimePatch = {
   onSiteSignature?: DevisOnSiteSignature;
   history?: readonly DevisHistoryEntry[];
   draftForm?: DevisDraftFormData;
+  client?: DevisClientSnapshot;
   clientName?: string;
   subject?: string;
   amountTtc?: number;
@@ -576,6 +712,10 @@ export function getDevisDetail(id: string): DevisDetail | undefined {
   const lines = patch?.lines ?? extra.lines;
   const draftForm = patch?.draftForm ?? extra.draftForm;
   const clientName = patch?.clientName ?? base.clientName;
+  const client =
+    patch?.client ??
+    extra.client ??
+    clientSnapshotForName(clientName);
   const subject = patch?.subject ?? base.subject;
   const amountTtc = patch?.amountTtc ?? base.amountTtc;
   const chantierName = patch?.chantierName ?? extra.chantierName;
@@ -593,6 +733,7 @@ export function getDevisDetail(id: string): DevisDetail | undefined {
     onSiteSignature,
     lines,
     draftForm,
+    client,
     chantierName,
     validUntil,
     totalHt: totalHtPatched,
@@ -819,6 +960,7 @@ export type DevisDraftFormData = {
 
 export type AddDevisDraftInput = {
   clientName: string;
+  client?: DevisClientSnapshot;
   chantierName?: string | null;
   subject?: string;
   validityDays?: number;
@@ -901,6 +1043,7 @@ export function getDevisNouveauDocSeed(id: string): DevisNouveauDocSeed | undefi
 
   return {
     clientName: detail.clientName,
+    client: detail.client,
     chantierName: detail.chantierName,
     subject: form?.subject ?? detail.subject,
     validityDays: form?.validityDays ?? 30,
@@ -978,6 +1121,7 @@ export function updateDevisFromDraft(
       lines: merged.storeLines,
       validUntil: merged.validUntil,
       draftForm: merged.draftForm,
+      client: input.client ?? clientSnapshotForName(input.clientName),
       onSiteSignature: undefined,
     };
     return true;
@@ -988,6 +1132,7 @@ export function updateDevisFromDraft(
   DEVIS_RUNTIME[id] = {
     ...(DEVIS_RUNTIME[id] ?? {}),
     clientName: input.clientName,
+    client: input.client ?? clientSnapshotForName(input.clientName),
     subject: merged.subject,
     amountTtc: merged.amountTtc,
     lines: merged.storeLines,
@@ -1024,6 +1169,7 @@ export function addDevisDraft(input: AddDevisDraftInput): string {
     chantierName: input.chantierName ?? null,
     lines: merged.storeLines,
     history: [],
+    client: input.client ?? clientSnapshotForName(input.clientName),
     ...(merged.draftForm ? { draftForm: merged.draftForm } : {}),
   };
 
@@ -1072,6 +1218,7 @@ export function duplicateDevisDirect(sourceId: string): string | null {
 
   return addDevisDraft({
     clientName: seed.clientName,
+    client: seed.client,
     chantierName: seed.chantierName,
     subject: seed.subject,
     validityDays: seed.validityDays,

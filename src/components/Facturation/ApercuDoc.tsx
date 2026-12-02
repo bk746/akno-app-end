@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo } from "react";
 import { DevisPaper } from "./DevisPaper";
 import {
   CO,
+  ddocClientFromSnapshot,
+  factureDetailToDDoc,
   setCO,
   type DDoc,
   type DLine,
@@ -9,6 +11,10 @@ import {
 import { makePdf } from "../../lib/devisPdf";
 import { readFacturationSettingsFromStorage } from "../../store/facturationSettings";
 import { UNIT_LABEL, type ArticleUnite } from "../../store/prix";
+import type { DevisClientSnapshot } from "../../store/devis";
+import { getFactureDetail } from "../../store/factures";
+import { PushPage } from "../PushPage/PushPage";
+import { Share } from "lucide-react";
 
 export type ApercuDocType = "devis" | "facture";
 
@@ -56,6 +62,7 @@ export type ApercuTotals = {
 export type ApercuDocProps = {
   type: ApercuDocType;
   clientName: string;
+  clientSnapshot?: DevisClientSnapshot | null;
   chantierName: string | null;
   chantierAddress: string | null;
   subject: string;
@@ -265,7 +272,10 @@ function buildDDocFromProps(props: ApercuDocProps): DDoc {
     date: issued,
     valid: validUntil,
     validite: props.type === "devis" ? validite : 0,
-    client: { name: props.clientName },
+    client: ddocClientFromSnapshot(
+      props.clientSnapshot ?? undefined,
+      props.clientName,
+    ),
     site,
     objet: props.subject.trim() || "—",
     lines: dLines.length > 0 ? dLines : [{ l: "—", q: 0, pu: 0, u: "", tv: 0 }],
@@ -344,5 +354,136 @@ export function ApercuDoc(props: ApercuDocProps) {
     >
       <DevisPaper d={doc} />
     </div>
+  );
+}
+
+const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
+
+export type FactureApercuFromDetailProps = {
+  factureId: string;
+  open: boolean;
+  onClose: () => void;
+};
+
+export function FactureApercuFromDetail({
+  factureId,
+  open,
+  onClose,
+}: FactureApercuFromDetailProps) {
+  const detail = getFactureDetail(factureId);
+  const doc = useMemo(
+    () => (detail ? factureDetailToDDoc(detail) : null),
+    [factureId, detail],
+  );
+  const fileName = detail?.number
+    ? `${detail.number.replace(/\s+/g, "")}.pdf`
+    : "facture.pdf";
+
+  const sharePdf = async () => {
+    if (!doc) return;
+    const pdf = makePdf(doc);
+    const blob = pdf.output("blob");
+    const file = new File([blob], fileName, { type: "application/pdf" });
+
+    try {
+      if (
+        typeof navigator.share === "function" &&
+        (!navigator.canShare || navigator.canShare({ files: [file] }))
+      ) {
+        await navigator.share({ files: [file], title: fileName });
+        return;
+      }
+    } catch {
+      /* fallback download */
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <PushPage open={open} onClose={onClose} title="" transparentHeader>
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          flex: 1,
+          minHeight: 0,
+          height: "100%",
+          background: "#e8e8ed",
+          position: "relative",
+        }}
+      >
+        <header
+          style={{
+            position: "absolute",
+            insetInline: 0,
+            top: 0,
+            zIndex: 10,
+            paddingTop: NAV_TOP,
+            paddingInline: 8,
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "flex-end",
+              height: 44,
+              pointerEvents: "auto",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => void sharePdf()}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                margin: 0,
+                padding: "8px 14px",
+                border: "none",
+                borderRadius: 999,
+                background: "#007aff",
+                color: "#fff",
+                fontSize: 15,
+                fontWeight: 600,
+                cursor: "pointer",
+                WebkitTapHighlightColor: "transparent",
+              }}
+            >
+              <Share size={17} strokeWidth={2.2} aria-hidden />
+              Partager
+            </button>
+          </div>
+        </header>
+
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: "auto",
+            WebkitOverflowScrolling: "touch",
+            overscrollBehavior: "contain",
+            touchAction: "pan-y",
+            padding: `calc(${NAV_TOP} + 52px) 16px calc(env(safe-area-inset-bottom, 0px) + 16px)`,
+            boxSizing: "border-box",
+          }}
+        >
+          {doc ? (
+            <DevisPaper d={doc} />
+          ) : (
+            <p style={{ textAlign: "center", color: "#8e8e93", padding: 24 }}>
+              Facture introuvable
+            </p>
+          )}
+        </div>
+      </div>
+    </PushPage>
   );
 }

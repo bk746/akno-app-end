@@ -3,8 +3,10 @@ import {
   seedNumerotationFromExisting,
 } from "../lib/numerotation";
 import {
+  clientSnapshotForName,
   computeRetenueGarantieAmount,
   clampRetenueRatePercent,
+  type DevisClientSnapshot,
   type DocumentBillingOptions,
   getDevisDetail,
   getDevisNouveauDocSeed,
@@ -88,6 +90,8 @@ export type FactureDetail = Facture & {
   avoir?: FactureAvoirData;
   billingOptions?: DocumentBillingOptions;
   retenueGarantie?: FactureRetenueGarantieState;
+  client?: DevisClientSnapshot;
+  draftForm?: FactureDraftFormData;
 };
 
 export type FactureRetenueGarantieState = {
@@ -432,6 +436,13 @@ export function getFactureDetail(id: string): FactureDetail | undefined {
   const patch = FACTURE_ORIGIN_PATCHES[id];
   const totalHt = sumLinesHt(extra.lines);
   const tva = base.amountTtc - totalHt;
+  const client =
+    extra.client ??
+    (extra.sourceDevisId
+      ? getDevisDetail(extra.sourceDevisId)?.client
+      : undefined) ??
+    clientSnapshotForName(base.clientName);
+
   return {
     ...base,
     ...extra,
@@ -443,6 +454,8 @@ export function getFactureDetail(id: string): FactureDetail | undefined {
       (patch?.linkedAvoirIds ?? extra.linkedAvoirIds)?.at(-1),
     billingOptions: extra.draftForm?.billingOptions,
     retenueGarantie: extra.retenueGarantie,
+    client,
+    draftForm: extra.draftForm,
     totalHt,
     tva,
   };
@@ -566,6 +579,7 @@ export type DevisFactureConvertKind = "acompte30" | "solde100";
 
 export type FactureNouveauDocSeed = {
   clientName: string;
+  client?: DevisClientSnapshot;
   chantierName: string | null;
   subject: string;
   docKind: FactureDocKind;
@@ -599,6 +613,7 @@ export type FactureDraftFormData = {
 
 export type AddFactureDraftInput = {
   clientName: string;
+  client?: DevisClientSnapshot;
   chantierName?: string | null;
   subject?: string;
   docKind: FactureDocKind;
@@ -737,6 +752,7 @@ export function getFactureNouveauDocSeed(
 
   return {
     clientName: detail.clientName,
+    client: detail.client,
     chantierName: detail.chantierName,
     subject:
       form?.subject ??
@@ -1142,6 +1158,7 @@ export function createSituationFactureFromDevis(
 
   const id = addFactureDraft({
     clientName: devis.clientName,
+    client: devis.client,
     chantierName: devis.chantierName,
     subject: devis.subject,
     docKind: "situation",
@@ -1153,6 +1170,20 @@ export function createSituationFactureFromDevis(
     sourceDevisId: devisId,
     sourceDevisNumber: devis.number,
     billingOptions,
+    editorSnapshot:
+      seed.docPhotos.length > 0
+        ? {
+            editorLines: seed.editorLines,
+            paymentForm: seed.paymentForm,
+            docPhotos: seed.docPhotos,
+            clientNote: seed.clientNote,
+          }
+        : undefined,
+    mentions: {
+      paymentConditions: "",
+      latePenalties: "",
+      clientNote: seed.clientNote,
+    },
   });
 
   const listItem = USER_FACTURES.find((f) => f.id === id);
@@ -1246,6 +1277,7 @@ export function getFactureSeedFromDevis(
 
   const base = {
     clientName: devis.clientName,
+    client: devis.client,
     chantierName: devis.chantierName,
     subject: devis.subject,
     dueAtIso: defaultDueIsoFallback(),
@@ -1342,6 +1374,7 @@ export function createRetenueGarantieReleaseFacture(
           : { "20": tvaAmount };
   const id = addFactureDraft({
     clientName: source.clientName,
+    client: source.client,
     chantierName: source.chantierName,
     subject:
       source.lines[0]?.designation ?? "Libération retenue de garantie",
@@ -1737,6 +1770,7 @@ export function createFactureFromDevis(
 
   const id = addFactureDraft({
     clientName: seed.clientName,
+    client: seed.client,
     chantierName: seed.chantierName,
     subject: seed.subject,
     docKind: seed.docKind,
@@ -1753,6 +1787,21 @@ export function createFactureFromDevis(
     sourceDevisId: seed.sourceDevisId,
     sourceDevisNumber: seed.sourceDevisNumber,
     billingOptions,
+    editorSnapshot:
+      seed.docPhotos.length > 0
+        ? {
+            editorLines: seed.editorLines,
+            paymentForm: seed.paymentForm,
+            penaltiesForm: seed.penaltiesForm,
+            docPhotos: seed.docPhotos,
+            clientNote: seed.clientNote,
+          }
+        : undefined,
+    mentions: {
+      paymentConditions: "",
+      latePenalties: "",
+      clientNote: seed.clientNote,
+    },
   });
 
   const created = getFactureDetail(id);
@@ -1827,6 +1876,12 @@ export function addFactureDraft(input: AddFactureDraftInput): string {
     remainingToPay: amountTtc,
     lines: storeLines,
     history: [],
+    client:
+      input.client ??
+      (input.sourceDevisId
+        ? getDevisDetail(input.sourceDevisId)?.client
+        : undefined) ??
+      clientSnapshotForName(input.clientName),
     ...(draftForm ? { draftForm } : {}),
   };
 
