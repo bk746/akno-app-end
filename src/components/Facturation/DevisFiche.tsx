@@ -9,7 +9,25 @@ import {
   type RefObject,
 } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Copy, FileText, Pencil, Percent, Send } from "lucide-react";
+import {
+  ChartNoAxesColumnIncreasing,
+  ChevronLeft,
+  Copy,
+  FileText,
+  Pencil,
+  Percent,
+  Send,
+} from "lucide-react";
+import { SuccessHud } from "../SuccessHud";
+import {
+  createSituationFactureFromDevis,
+  formatFactureAmountTtc,
+  getDevisLineBillingBases,
+  getFactureDetail,
+  getLastSituationPercentsByLine,
+  getSituationCountForDevis,
+  previewSituationInvoice,
+} from "../../store/factures";
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
 import { MorphMenu } from "../MorphMenu/MorphMenu";
 import { DevisApercu } from "./DevisApercu";
@@ -579,6 +597,322 @@ const TotalRow = memo(function TotalRow({
   );
 });
 
+function SituationFactureEditor({
+  devisId,
+  onBack,
+  onCreated,
+}: {
+  devisId: string;
+  onBack: () => void;
+  onCreated: (factureId: string, factureNumber: string) => void;
+}) {
+  const situationNumber = getSituationCountForDevis(devisId) + 1;
+  const bases = useMemo(
+    () => getDevisLineBillingBases(devisId) ?? [],
+    [devisId],
+  );
+  const [percents, setPercents] = useState<Record<string, number>>(() => {
+    const prev = getLastSituationPercentsByLine(devisId);
+    const out: Record<string, number> = {};
+    for (const base of getDevisLineBillingBases(devisId) ?? []) {
+      out[base.lineId] = prev[base.lineId] ?? 0;
+    }
+    return out;
+  });
+  const [bulkPercent, setBulkPercent] = useState("");
+
+  const preview = useMemo(
+    () => previewSituationInvoice(devisId, percents),
+    [devisId, percents],
+  );
+
+  const canCreate =
+    preview != null &&
+    !preview.invalid &&
+    preview.situationHt > 0 &&
+    preview.billLines.length > 0;
+
+  const applyBulkPercent = () => {
+    const n = Number.parseFloat(bulkPercent.replace(",", "."));
+    if (!Number.isFinite(n)) return;
+    const clamped = Math.min(100, Math.max(0, n));
+    setPercents((prev) => {
+      const next = { ...prev };
+      for (const base of bases) {
+        next[base.lineId] = clamped;
+      }
+      return next;
+    });
+  };
+
+  const setLinePercent = (lineId: string, raw: string) => {
+    const n = Number.parseFloat(raw.replace(",", "."));
+    setPercents((prev) => ({
+      ...prev,
+      [lineId]: Number.isFinite(n) ? n : 0,
+    }));
+  };
+
+  const handleCreate = () => {
+    if (!canCreate) return;
+    const id = createSituationFactureFromDevis(devisId, percents);
+    if (!id) return;
+    const number = getFactureDetail(id)?.number ?? "";
+    onCreated(id, number);
+  };
+
+  return (
+    <div style={SHELL}>
+      <header
+        style={{
+          position: "absolute",
+          top: NAV_TOP,
+          right: 0,
+          left: 0,
+          zIndex: NAV_Z,
+          display: "flex",
+          alignItems: "center",
+          height: NAV_H,
+          padding: "0 16px",
+          boxSizing: "border-box",
+        }}
+      >
+        <button
+          type="button"
+          aria-label="Retour"
+          style={{ ...GLASS_MORE_BTN, color: "#000" }}
+          onClick={onBack}
+        >
+          <ChevronLeft size={20} strokeWidth={2.4} />
+        </button>
+        <h1
+          style={{
+            flex: 1,
+            margin: 0,
+            padding: "0 8px",
+            fontSize: 17,
+            fontWeight: 600,
+            textAlign: "center",
+            color: "#000",
+          }}
+        >
+          Situation n°{situationNumber}
+        </h1>
+        <button
+          type="button"
+          style={{
+            border: "none",
+            background: "transparent",
+            padding: "0 4px",
+            fontSize: 17,
+            fontWeight: 600,
+            color: canCreate ? "#007aff" : "rgba(60, 60, 67, 0.3)",
+            cursor: canCreate ? "pointer" : "default",
+          }}
+          disabled={!canCreate}
+          onClick={handleCreate}
+        >
+          Créer
+        </button>
+      </header>
+
+      <div
+        style={{
+          ...SCROLL,
+          paddingTop: `calc(${NAV_TOP} + ${NAV_H}px + 16px)`,
+        }}
+      >
+        <div style={{ ...CARD, marginTop: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "12px 16px",
+              boxSizing: "border-box",
+            }}
+          >
+            <span style={{ flex: 1, fontSize: 15, color: "#007aff" }}>
+              Tout à
+            </span>
+            <input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              max={100}
+              value={bulkPercent}
+              onChange={(e) => setBulkPercent(e.target.value)}
+              placeholder="%"
+              style={{
+                width: 56,
+                margin: 0,
+                padding: 0,
+                border: "none",
+                background: "transparent",
+                textAlign: "right",
+                font: "inherit",
+                fontSize: 17,
+                fontWeight: 600,
+              }}
+            />
+            <span style={{ fontSize: 17, fontWeight: 600 }}>%</span>
+            <button
+              type="button"
+              onClick={applyBulkPercent}
+              style={{
+                margin: 0,
+                padding: "4px 10px",
+                border: "none",
+                borderRadius: 8,
+                background: "rgba(0, 122, 255, 0.12)",
+                color: "#007aff",
+                fontSize: 15,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Appliquer
+            </button>
+          </div>
+        </div>
+
+        <p style={SECTION_TITLE}>Lignes du devis</p>
+        <section style={CARD} aria-label="Avancement par ligne">
+          {bases.map((base, index) => {
+            const pct = percents[base.lineId] ?? 0;
+            const over = pct > 100.001;
+            return (
+              <div key={base.lineId}>
+                {index > 0 ? (
+                  <span
+                    aria-hidden
+                    style={{
+                      display: "block",
+                      height: 0.5,
+                      marginLeft: 16,
+                      background: "rgba(60, 60, 67, 0.12)",
+                    }}
+                  />
+                ) : null}
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    padding: "12px 16px",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: 17,
+                        lineHeight: 1.25,
+                        color: "#000",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {base.designation}
+                    </p>
+                    <p
+                      style={{
+                        margin: "4px 0 0",
+                        fontSize: 15,
+                        color: "#8e8e93",
+                        lineHeight: 1.2,
+                      }}
+                    >
+                      {formatDevisAmountTtc(base.htNet)} HT
+                    </p>
+                  </div>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    max={100}
+                    value={Number.isFinite(pct) ? pct : ""}
+                    onChange={(e) => setLinePercent(base.lineId, e.target.value)}
+                    aria-label={`Avancement ${base.designation}`}
+                    style={{
+                      width: 52,
+                      margin: 0,
+                      padding: 0,
+                      border: "none",
+                      background: "transparent",
+                      textAlign: "right",
+                      font: "inherit",
+                      fontSize: 17,
+                      fontWeight: 600,
+                      color: over ? "#ff3b30" : "#000",
+                    }}
+                  />
+                  <span
+                    style={{
+                      flex: "none",
+                      fontSize: 15,
+                      color: "#8e8e93",
+                    }}
+                  >
+                    %
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+
+        <p style={SECTION_TITLE}>Récapitulatif</p>
+        <section style={CARD} aria-label="Récapitulatif situation">
+          <GroupedRow
+            label="Cumul HT"
+            value={
+              preview
+                ? formatFactureAmountTtc(preview.cumulativeHt)
+                : "—"
+            }
+          />
+          <GroupedRow
+            label="Déjà facturé"
+            value={
+              preview
+                ? formatFactureAmountTtc(preview.alreadyInvoicedHt)
+                : "—"
+            }
+          />
+          <GroupedRow
+            label="Montant de cette situation HT"
+            value={
+              preview
+                ? formatFactureAmountTtc(preview.situationHt)
+                : "—"
+            }
+          />
+          <GroupedRow
+            label="TVA"
+            value={
+              preview
+                ? formatFactureAmountTtc(preview.situationTva)
+                : "—"
+            }
+          />
+          <GroupedRow
+            label="TTC"
+            value={
+              preview
+                ? formatFactureAmountTtc(preview.situationTtc)
+                : "—"
+            }
+            last
+          />
+        </section>
+      </div>
+    </div>
+  );
+}
+
 function AcomptePercentAlert({
   open,
   value,
@@ -828,6 +1162,11 @@ export function DevisFiche({
   const [deleteAlertOpen, setDeleteAlertOpen] = useState(false);
   const [acompteAlertOpen, setAcompteAlertOpen] = useState(false);
   const [acomptePercent, setAcomptePercent] = useState(30);
+  const [situationEditorOpen, setSituationEditorOpen] = useState(false);
+  const [successHud, setSuccessHud] = useState<{
+    title: string;
+    subtitle?: string;
+  } | null>(null);
   const [detailTick, setDetailTick] = useState(0);
 
   const devis = useMemo(
@@ -867,6 +1206,33 @@ export function DevisFiche({
   const statusColor = DEVIS_STATUS_COLOR[devis.status];
   const statusLabel = DEVIS_STATUS_LABEL[devis.status];
 
+  if (situationEditorOpen) {
+    return (
+      <>
+        <SituationFactureEditor
+          devisId={devisId}
+          onBack={() => setSituationEditorOpen(false)}
+          onCreated={(factureId, factureNumber) => {
+            setSituationEditorOpen(false);
+            setDetailTick((t) => t + 1);
+            onDocumentsChanged?.();
+            onOpenFacture(factureId);
+            setSuccessHud({
+              title: "Facture créée",
+              subtitle: factureNumber,
+            });
+          }}
+        />
+        <SuccessHud
+          open={successHud != null}
+          title={successHud?.title ?? ""}
+          subtitle={successHud?.subtitle}
+          onHidden={() => setSuccessHud(null)}
+        />
+      </>
+    );
+  }
+
   return (
     <div style={SHELL}>
       <TopNav
@@ -904,6 +1270,16 @@ export function DevisFiche({
           },
           ...(devis.status === "signe"
             ? [
+                {
+                  label: "Facturer une situation",
+                  icon: (
+                    <ChartNoAxesColumnIncreasing size={20} strokeWidth={2} />
+                  ),
+                  onSelect: () => {
+                    setMenuOpen(false);
+                    setSituationEditorOpen(true);
+                  },
+                },
                 {
                   label: "Facturer un acompte",
                   icon: <Percent size={20} strokeWidth={2} />,
@@ -1136,6 +1512,13 @@ export function DevisFiche({
           onDocumentsChanged?.();
           onDevisDeleted();
         }}
+      />
+
+      <SuccessHud
+        open={successHud != null}
+        title={successHud?.title ?? ""}
+        subtitle={successHud?.subtitle}
+        onHidden={() => setSuccessHud(null)}
       />
     </div>
   );

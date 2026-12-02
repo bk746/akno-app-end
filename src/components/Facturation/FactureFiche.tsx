@@ -723,6 +723,7 @@ export function FactureFiche({
 
   const sourceDevisId =
     facture.sourceDevisId ?? findDevisIdByNumber(facture.devisNumber);
+  const situation = facture.situation;
 
   return (
     <div style={SHELL}>
@@ -862,39 +863,142 @@ export function FactureFiche({
           <GroupedRow label="Mode de paiement" value={facture.paymentMode} last />
         </section>
 
-        <p style={SECTION_TITLE}>Lignes</p>
-        <section style={CARD} aria-label="Lignes de la facture">
-          {facture.lines.map((line, i) => (
-            <LineRow
-              key={`${line.designation}-${i}`}
-              line={line}
-              last={i === facture.lines.length - 1}
-            />
-          ))}
-        </section>
+        {situation ? (
+          <>
+            <p style={SECTION_TITLE}>{facture.typeLabel}</p>
+            <section style={CARD} aria-label="Lignes de situation">
+              {situation.lines.map((line, i) => (
+                <div
+                  key={line.lineId}
+                  style={{
+                    position: "relative",
+                    padding: "12px 16px",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 12,
+                    }}
+                  >
+                    <span
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        fontSize: 17,
+                        lineHeight: 1.25,
+                        color: "#000",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {line.designation}
+                    </span>
+                    <span
+                      style={{
+                        flex: "none",
+                        fontSize: 17,
+                        fontVariantNumeric: "tabular-nums",
+                        color: "#000",
+                      }}
+                    >
+                      {formatFactureAmountTtc(line.lineHt)}
+                    </span>
+                  </div>
+                  <p
+                    style={{
+                      margin: "4px 0 0",
+                      fontSize: 15,
+                      color: "#8e8e93",
+                      lineHeight: 1.25,
+                      textAlign: "right",
+                    }}
+                  >
+                    Avancement cumulé {line.cumulativePercent} %
+                  </p>
+                  {i < situation.lines.length - 1 ? (
+                    <span
+                      aria-hidden
+                      style={{
+                        position: "absolute",
+                        right: 0,
+                        bottom: 0,
+                        left: 16,
+                        height: 0.5,
+                        background: "rgba(60, 60, 67, 0.12)",
+                      }}
+                    />
+                  ) : null}
+                </div>
+              ))}
+            </section>
 
-        <p style={SECTION_TITLE}>Totaux</p>
-        <section style={CARD} aria-label="Totaux">
-          <TotalRow
-            label="Total HT"
-            value={formatFactureAmountTtc(facture.totalHt)}
-          />
-          <TotalRow label="TVA" value={formatFactureAmountTtc(facture.tva)} />
-          <TotalRow
-            label="Total TTC"
-            value={formatFactureAmountTtc(facture.amountTtc)}
-          />
-          <TotalRow
-            label="Déjà payé"
-            value={formatFactureAmountTtc(facture.alreadyPaid)}
-          />
-          <TotalRow
-            label="Reste à payer"
-            value={formatFactureAmountTtc(facture.remainingToPay)}
-            strong
-            last
-          />
-        </section>
+            <p style={SECTION_TITLE}>Récapitulatif</p>
+            <section style={CARD} aria-label="Récapitulatif situation">
+              <TotalRow
+                label="Cumul HT"
+                value={formatFactureAmountTtc(situation.cumulativeHt)}
+              />
+              <TotalRow
+                label="Déjà facturé"
+                value={formatFactureAmountTtc(situation.alreadyInvoicedHt)}
+              />
+              <TotalRow
+                label="Montant de la situation HT"
+                value={formatFactureAmountTtc(situation.situationHt)}
+              />
+              <TotalRow
+                label="TVA"
+                value={formatFactureAmountTtc(situation.situationTva)}
+              />
+              <TotalRow
+                label="Total TTC"
+                value={formatFactureAmountTtc(situation.situationTtc)}
+                strong
+                last
+              />
+            </section>
+          </>
+        ) : (
+          <>
+            <p style={SECTION_TITLE}>Lignes</p>
+            <section style={CARD} aria-label="Lignes de la facture">
+              {facture.lines.map((line, i) => (
+                <LineRow
+                  key={`${line.designation}-${i}`}
+                  line={line}
+                  last={i === facture.lines.length - 1}
+                />
+              ))}
+            </section>
+
+            <p style={SECTION_TITLE}>Totaux</p>
+            <section style={CARD} aria-label="Totaux">
+              <TotalRow
+                label="Total HT"
+                value={formatFactureAmountTtc(facture.totalHt)}
+              />
+              <TotalRow label="TVA" value={formatFactureAmountTtc(facture.tva)} />
+              <TotalRow
+                label="Total TTC"
+                value={formatFactureAmountTtc(facture.amountTtc)}
+              />
+              <TotalRow
+                label="Déjà payé"
+                value={formatFactureAmountTtc(facture.alreadyPaid)}
+              />
+              <TotalRow
+                label="Reste à payer"
+                value={formatFactureAmountTtc(facture.remainingToPay)}
+                strong
+                last
+              />
+            </section>
+          </>
+        )}
 
         <p style={SECTION_TITLE}>Historique</p>
         <section style={CARD} aria-label="Historique">

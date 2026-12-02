@@ -46,6 +46,26 @@ export type FactureHistoryEntry = {
   date: string;
 };
 
+export type FactureSituationLine = {
+  lineId: string;
+  designation: string;
+  lineHt: number;
+  cumulativePercent: number;
+  tvaRate: number;
+};
+
+/** Données d’une facture de situation liée à un devis. */
+export type FactureSituationData = {
+  devisId: string;
+  situationNumber: number;
+  lines: readonly FactureSituationLine[];
+  cumulativeHt: number;
+  alreadyInvoicedHt: number;
+  situationHt: number;
+  situationTva: number;
+  situationTtc: number;
+};
+
 export type FactureDetail = Facture & {
   statusHeader: string;
   issuedAt: string;
@@ -60,6 +80,7 @@ export type FactureDetail = Facture & {
   remainingToPay: number;
   history: readonly FactureHistoryEntry[];
   sourceDevisId?: string;
+  situation?: FactureSituationData;
 };
 
 export const FACTURE_STATUS_LABEL: Record<FactureStatus, string> = {
@@ -405,6 +426,7 @@ const USER_FACTURE_EXTRA: Record<
     lines: readonly FactureLine[];
     draftForm?: FactureDraftFormData;
     sourceDevisId?: string;
+    situation?: FactureSituationData;
   }
 > = {};
 
@@ -712,6 +734,374 @@ function computeStoredLinesTtc(
   return { totalHtNet, totalTva, totalTtc: totalHtNet + totalTva };
 }
 
+function roundCents(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export type DevisLineBillingBase = {
+  lineId: string;
+  designation: string;
+  quantity: number;
+  unitPriceHt: number;
+  tvaRate: number;
+  htNet: number;
+};
+
+export function getDevisLineBillingBases(
+  devisId: string,
+): DevisLineBillingBase[] | undefined {
+  const devis = getDevisDetail(devisId);
+  let seed = getDevisNouveauDocSeed(devisId);
+  if (!seed?.editorLines.length) {
+    if (!devis?.lines.length) return undefined;
+    seed = {
+      clientName: devis.clientName,
+      chantierName: devis.chantierName,
+      subject: devis.subject,
+      validityDays: 30,
+      sections: [{ id: "sec-default", title: "" }],
+      editorLines: devis.lines.map((line, index) => ({
+        id: `line-${devisId}-${index}`,
+        sectionId: "sec-default",
+        articleId: null,
+        designation: line.designation,
+        quantity: line.quantity,
+        unitPriceHt: line.unitPriceHt,
+        tvaRate: 20,
+        unite: "u",
+      })),
+      remise: { mode: "percent", value: 0 },
+      acomptePercent: 0,
+      clientNote: "",
+      docPhotos: [],
+    };
+  }
+  if (!seed?.editorLines.length) return undefined;
+  const totalHtBrut = seed.editorLines.reduce(
+    (acc, l) => acc + l.quantity * l.unitPriceHt,
+    0,
+  );
+  let remiseAmount = 0;
+  if (seed.remise.mode === "percent") {
+    remiseAmount = (totalHtBrut * seed.remise.value) / 100;
+  } else {
+    remiseAmount = seed.remise.value;
+  }
+  remiseAmount = Math.min(Math.max(0, remiseAmount), totalHtBrut);
+  return seed.editorLines.map((line) => {
+    const ht = line.quantity * line.unitPriceHt;
+    const share = totalHtBrut > 0 ? ht / totalHtBrut : 0;
+    const htNet = ht - remiseAmount * share;
+    return {
+      lineId: line.id,
+      designation: line.designation,
+      quantity: line.quantity,
+      unitPriceHt: line.unitPriceHt,
+      tvaRate: line.tvaRate,
+      htNet: roundCents(htNet),
+    };
+  });
+}
+
+function factureMatchesDevis(
+  facture: Facture,
+  devisId: string,
+  devisNumber: string,
+  extraSourceDevisId?: string,
+): boolean {
+  return extraSourceDevisId === devisId || facture.devisNumber === devisNumber;
+}
+
+function readSituationMeta(
+  factureId: string,
+): FactureSituationData | undefined {
+  const extra = FACTURE_EXTRA[factureId] ?? USER_FACTURE_EXTRA[factureId];
+  return extra?.situation;
+}
+
+export function getSituationCountForDevis(devisId: string): number {
+  const devis = getDevisDetail(devisId);
+  if (!devis) return 0;
+  return getAllFactures().filter((f) => {
+    if (f.factureType !== "situation") return false;
+    const extra = FACTURE_EXTRA[f.id] ?? USER_FACTURE_EXTRA[f.id];
+    return factureMatchesDevis(
+      f,
+      devisId,
+      devis.number,
+      extra?.sourceDevisId,
+    );
+  }).length;
+}
+
+export function getLastSituationPercentsByLine(
+  devisId: string,
+): Record<string, number> {
+  const devis = getDevisDetail(devisId);
+  if (!devis) return {};
+  const situations = getAllFactures()
+    .filter((f) => {
+      if (f.factureType !== "situation") return false;
+      const extra = FACTURE_EXTRA[f.id] ?? USER_FACTURE_EXTRA[f.id];
+      return factureMatchesDevis(
+        f,
+        devisId,
+        devis.number,
+        extra?.sourceDevisId,
+      );
+    })
+    .map((f) => ({
+      number:
+        readSituationMeta(f.id)?.situationNumber ??
+        Number.parseInt(f.typeLabel.replace(/\D/g, ""), 10) ??
+        0,
+      data: readSituationMeta(f.id),
+    }));
+  situations.sort((a, b) => a.number - b.number);
+  const last = situations.at(-1)?.data;
+  if (!last) return {};
+  const out: Record<string, number> = {};
+  for (const line of last.lines) {
+    out[line.lineId] = line.cumulativePercent;
+  }
+  return out;
+}
+
+export function sumSituationFactureTtcForDevis(devisId: string): number {
+  const devis = getDevisDetail(devisId);
+  if (!devis) return 0;
+  return getAllFactures()
+    .filter((f) => {
+      if (f.factureType !== "situation") return false;
+      const extra = FACTURE_EXTRA[f.id] ?? USER_FACTURE_EXTRA[f.id];
+      return factureMatchesDevis(
+        f,
+        devisId,
+        devis.number,
+        extra?.sourceDevisId,
+      );
+    })
+    .reduce((sum, f) => sum + f.amountTtc, 0);
+}
+
+export function sumAlreadyInvoicedHtForDevis(devisId: string): number {
+  const devis = getDevisDetail(devisId);
+  if (!devis) return 0;
+  let sum = 0;
+  for (const f of getAllFactures()) {
+    const extra = FACTURE_EXTRA[f.id] ?? USER_FACTURE_EXTRA[f.id];
+    if (!factureMatchesDevis(f, devisId, devis.number, extra?.sourceDevisId)) {
+      continue;
+    }
+    if (f.factureType === "acompte" || f.factureType === "solde") {
+      const detail = getFactureDetail(f.id);
+      if (detail) sum += detail.totalHt;
+      continue;
+    }
+    if (f.factureType === "situation") {
+      const situation = readSituationMeta(f.id);
+      if (situation) sum += situation.situationHt;
+      else {
+        const detail = getFactureDetail(f.id);
+        if (detail) sum += detail.totalHt;
+      }
+    }
+  }
+  return roundCents(sum);
+}
+
+export function sumAlreadyInvoicedTtcForDevis(devisId: string): number {
+  return roundCents(
+    sumAcompteFactureTtcForDevis(devisId) +
+      sumSituationFactureTtcForDevis(devisId),
+  );
+}
+
+function tvaByRateFromLines(
+  lines: readonly FactureDraftLineInput[],
+): Partial<Record<"20" | "10" | "5.5", number>> {
+  const out: Partial<Record<"20" | "10" | "5.5", number>> = {};
+  for (const line of lines) {
+    const ht = line.quantity * line.unitPriceHt;
+    const tva = roundCents(ht * (line.tvaRate / 100));
+    const key = (line.tvaRate === 10
+      ? "10"
+      : line.tvaRate === 5.5
+        ? "5.5"
+        : "20") as "20" | "10" | "5.5";
+    out[key] = roundCents((out[key] ?? 0) + tva);
+  }
+  return out;
+}
+
+export type SituationInvoicePreview = {
+  situationNumber: number;
+  lines: FactureSituationLine[];
+  cumulativeHt: number;
+  alreadyInvoicedHt: number;
+  situationHt: number;
+  situationTva: number;
+  situationTtc: number;
+  billLines: FactureDraftLineInput[];
+  totals: FactureDraftTotalsInput;
+  fullyBilled: boolean;
+  invalid: boolean;
+};
+
+export function previewSituationInvoice(
+  devisId: string,
+  percentsByLineId: Record<string, number>,
+): SituationInvoicePreview | null {
+  const bases = getDevisLineBillingBases(devisId);
+  if (!bases?.length) return null;
+
+  const prevPercents = getLastSituationPercentsByLine(devisId);
+  const invalid = bases.some(
+    (b) => (percentsByLineId[b.lineId] ?? 0) > 100.001,
+  );
+
+  let cumulativeHt = 0;
+  const lines: FactureSituationLine[] = [];
+  const billLines: FactureDraftLineInput[] = [];
+  let situationTva = 0;
+
+  for (const base of bases) {
+    const pct = Math.min(
+      100,
+      Math.max(0, percentsByLineId[base.lineId] ?? 0),
+    );
+    cumulativeHt += base.htNet * (pct / 100);
+    lines.push({
+      lineId: base.lineId,
+      designation: base.designation,
+      lineHt: base.htNet,
+      cumulativePercent: pct,
+      tvaRate: base.tvaRate,
+    });
+
+    const prevPct = Math.min(
+      100,
+      Math.max(0, prevPercents[base.lineId] ?? 0),
+    );
+    const deltaPct = Math.max(0, pct - prevPct);
+    const lineSituationHt = roundCents(base.htNet * (deltaPct / 100));
+    if (lineSituationHt <= 0) continue;
+    const lineTva = roundCents(lineSituationHt * (base.tvaRate / 100));
+    situationTva += lineTva;
+    billLines.push({
+      designation: base.designation,
+      quantity: 1,
+      unitPriceHt: lineSituationHt,
+      tvaRate: base.tvaRate,
+      sectionId: "sec-default",
+    });
+  }
+
+  cumulativeHt = roundCents(cumulativeHt);
+  const situationHt = roundCents(
+    billLines.reduce((acc, l) => acc + l.quantity * l.unitPriceHt, 0),
+  );
+  situationTva = roundCents(
+    billLines.reduce(
+      (acc, l) =>
+        acc + roundCents(l.quantity * l.unitPriceHt * (l.tvaRate / 100)),
+      0,
+    ),
+  );
+  const situationTtc = roundCents(situationHt + situationTva);
+  const alreadyInvoicedHt = sumAlreadyInvoicedHtForDevis(devisId);
+  const fullyBilled = bases.every(
+    (b) => (percentsByLineId[b.lineId] ?? 0) >= 99.999,
+  );
+
+  return {
+    situationNumber: getSituationCountForDevis(devisId) + 1,
+    lines,
+    cumulativeHt,
+    alreadyInvoicedHt,
+    situationHt,
+    situationTva,
+    situationTtc,
+    billLines,
+    totals: {
+      totalHtBrut: situationHt,
+      totalHtNet: situationHt,
+      tvaByRate: tvaByRateFromLines(billLines),
+      totalTtc: Math.round(situationTtc),
+    },
+    fullyBilled,
+    invalid,
+  };
+}
+
+export function createSituationFactureFromDevis(
+  devisId: string,
+  percentsByLineId: Record<string, number>,
+): string | undefined {
+  const preview = previewSituationInvoice(devisId, percentsByLineId);
+  if (!preview || preview.invalid || preview.situationHt <= 0) return undefined;
+
+  const devis = getDevisDetail(devisId);
+  const seed = getDevisNouveauDocSeed(devisId);
+  if (!devis || !seed) return undefined;
+
+  const id = addFactureDraft({
+    clientName: devis.clientName,
+    chantierName: devis.chantierName,
+    subject: devis.subject,
+    docKind: "situation",
+    dueAt: defaultDueIsoFallback(),
+    lines: preview.billLines,
+    sections: seed.sections,
+    remise: { mode: "percent", value: 0 },
+    totals: preview.totals,
+    sourceDevisId: devisId,
+    sourceDevisNumber: devis.number,
+  });
+
+  const listItem = USER_FACTURES.find((f) => f.id === id);
+  if (listItem) {
+    listItem.typeLabel = `Situation n°${preview.situationNumber}`;
+    listItem.amountTtc = preview.totals.totalTtc;
+  }
+
+  const extra = USER_FACTURE_EXTRA[id];
+  if (extra) {
+    USER_FACTURE_EXTRA[id] = {
+      ...extra,
+      statusHeader: "Émise",
+      sourceDevisId: devisId,
+      situation: {
+        devisId,
+        situationNumber: preview.situationNumber,
+        lines: preview.lines,
+        cumulativeHt: preview.cumulativeHt,
+        alreadyInvoicedHt: preview.alreadyInvoicedHt,
+        situationHt: preview.situationHt,
+        situationTva: preview.situationTva,
+        situationTtc: preview.situationTtc,
+      },
+      history: [
+        {
+          kind: "emise",
+          label: "Émise",
+          date: formatFactureHistoryStamp(new Date()),
+        },
+      ],
+    };
+  }
+
+  const created = getFactureDetail(id);
+  if (created?.number) {
+    recordDevisFactureCreated(devisId, created.number);
+  }
+  if (preview.fullyBilled) {
+    markDevisInvoiced(devisId, id);
+  }
+
+  return id;
+}
+
 function scaleEditorLines(
   lines: readonly FactureEditorLineStored[],
   factor: number,
@@ -764,8 +1154,8 @@ export function getFactureSeedFromDevis(
   };
 
   if (mode === "solde") {
-    const acomptesSum = sumAcompteFactureTtcForDevis(devisId);
-    const targetTtc = Math.max(0, devis.amountTtc - acomptesSum);
+    const invoicedTtc = sumAlreadyInvoicedTtcForDevis(devisId);
+    const targetTtc = Math.max(0, devis.amountTtc - invoicedTtc);
     const referenceTtc =
       fullTotals.totalTtc > 0.004 ? fullTotals.totalTtc : devis.amountTtc;
     const factor =
@@ -880,7 +1270,7 @@ export function createFactureFromDevis(
   );
   const soldeTargetTtc =
     mode === "solde"
-      ? Math.max(0, devis.amountTtc - sumAcompteFactureTtcForDevis(devisId))
+      ? Math.max(0, devis.amountTtc - sumAlreadyInvoicedTtcForDevis(devisId))
       : computed.totalTtc;
   const totalTtc =
     mode === "solde" ? Math.round(soldeTargetTtc) : computed.totalTtc;
