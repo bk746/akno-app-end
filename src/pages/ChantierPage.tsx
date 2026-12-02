@@ -10,8 +10,9 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { History, Navigation } from "lucide-react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
+import { MOTION_FADE, MOTION_SPRING_STANDARD } from "../lib/motion";
 import { ChantierCard } from "../components/ChantierCard";
 import ChMap, {
   TILES,
@@ -58,9 +59,6 @@ import "../components/ChantierMap/ChantierMap.css";
 import "./ChantierPage.css";
 
 const LIST_SHEET_HOST = "chantier-list-sheet-host";
-const LIST_SHEET_HOST_CSS = [
-  `.${LIST_SHEET_HOST}--fiche-open .sheet{pointer-events:none}`,
-].join("");
 
 /** Bord haut de la feuille détail à l'ouverture (fraction de l'écran). */
 const DETAIL_HALF_RATIO = 0.5;
@@ -481,6 +479,9 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const fittedRef = useRef(false);
   const listSheetHostRef = useRef<HTMLDivElement>(null);
   const [closing, setClosing] = useState(false);
+  const reduceMotion = useReducedMotion() ?? false;
+  const listSheetPushed = Boolean(ficheChantier && !closing);
+  const listSheetTransition = reduceMotion ? MOTION_FADE : MOTION_SPRING_STANDARD;
 
   const handleSheetDismissed = useCallback(() => {
     closeFiche();
@@ -860,12 +861,17 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           </button>
         </motion.div>
       ) : null}
-      <div
+      <motion.div
         ref={listSheetHostRef}
-        className={`${LIST_SHEET_HOST}${ficheChantier && !closing ? ` ${LIST_SHEET_HOST}--fiche-open` : ""}`}
-        aria-hidden={ficheChantier ? true : undefined}
+        className={`${LIST_SHEET_HOST}${listSheetPushed ? ` ${LIST_SHEET_HOST}--pushed` : ""}`}
+        initial={false}
+        animate={{
+          y: listSheetPushed ? "100%" : 0,
+          opacity: listSheetPushed ? 0 : 1,
+        }}
+        transition={listSheetTransition}
+        aria-hidden={listSheetPushed || undefined}
       >
-        <style>{LIST_SHEET_HOST_CSS}</style>
         <AppleSheet title="Chantiers" headerRef={headerRef}>
           <ChantierInsetList
             chantiers={visibleChantiers}
@@ -877,7 +883,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
             scrollToId={scrollToId}
           />
         </AppleSheet>
-      </div>
+      </motion.div>
       {ficheChantier ? (
         <div
           className={SHEET_HOST}

@@ -31,8 +31,17 @@
   pointer-events: auto;
 }
 
-.chantier-list-sheet-host--fiche-open .sheet {
+.chantier-list-sheet-host--pushed {
   pointer-events: none;
+}
+
+.chantier-list-sheet-host--pushed .sheet,
+.chantier-list-sheet-host--pushed .sheet-veil {
+  pointer-events: none;
+}
+
+.chantier-list-sheet-host--pushed .sheet-veil {
+  opacity: 0 !important;
 }
 
 .chantier-list-sheet-host .recall-title {
