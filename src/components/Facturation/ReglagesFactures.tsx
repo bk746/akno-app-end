@@ -1,18 +1,15 @@
 import { useState } from "react";
-import { createPortal } from "react-dom";
 import {
   applyFacturationSettings,
   type FacturationSettings,
   type FacturesSettings,
 } from "../../store/facturationSettings";
-import { PushPage } from "../PushPage/PushPage";
 import {
   CARD,
+  FOOTNOTE,
   ReglageChamp,
-  ReglagesLargeTitle,
-  ReglagesLongTextPage,
-  ReglagesSubNav,
   ReglagesSwitchStyles,
+  ReglagesTextEditorScreen,
   SCROLL,
   SECTION_TITLE,
   SHELL,
@@ -20,18 +17,47 @@ import {
   useReglagesEditDraft,
   useReglagesScroll,
 } from "./ReglageChamp";
+import { ReglagesPushNav, useReglagesNav } from "./ReglagesInternalNav";
 
 export type ReglagesFacturesProps = {
   settings: FacturationSettings;
   onSettingsChange: (next: FacturationSettings) => void;
 };
 
+function TextDraftPushed({
+  title,
+  footnote,
+  initial,
+  onCommit,
+}: {
+  title: string;
+  footnote: string;
+  initial: string;
+  onCommit: (v: string) => void;
+}) {
+  const nav = useReglagesNav();
+  const [value, setValue] = useState(initial);
+  return (
+    <ReglagesTextEditorScreen
+      title={title}
+      footnote={footnote}
+      value={value}
+      onChange={setValue}
+      onBack={() => nav.pop()}
+      onOk={() => {
+        onCommit(value);
+        nav.pop();
+      }}
+    />
+  );
+}
+
 export function ReglagesFactures({
   settings,
   onSettingsChange,
 }: ReglagesFacturesProps) {
-  const { scrollRef, scrollProgress } = useReglagesScroll();
-  const [longField, setLongField] = useState<"discountText" | "acceptedPaymentMethods" | null>(null);
+  const nav = useReglagesNav();
+  const { scrollRef } = useReglagesScroll();
   const { editing, draft, setDraft, startEdit, cancelEdit, endEdit } =
     useReglagesEditDraft(settings.factures);
 
@@ -46,57 +72,42 @@ export function ReglagesFactures({
     });
     onSettingsChange(next);
     endEdit();
+    nav.pop();
+  };
+
+  const openLongText = (
+    key: string,
+    title: string,
+    footnote: string,
+    value: string,
+    onCommit: (v: string) => void,
+  ) => {
+    nav.push(
+      `facture-text-${key}-${Date.now()}`,
+      <TextDraftPushed
+        title={title}
+        footnote={footnote}
+        initial={value}
+        onCommit={onCommit}
+      />,
+    );
   };
 
   return (
     <div style={SHELL}>
       <ReglagesSwitchStyles />
-      <ReglagesSubNav
+      <ReglagesPushNav
         title="Factures"
-        scrollProgress={scrollProgress}
-        editing={editing}
-        onEdit={startEdit}
-        onCancel={cancelEdit}
-        onSave={save}
+        onBack={() => {
+          cancelEdit();
+          nav.pop();
+        }}
+        onOk={editing ? save : startEdit}
+        okLabel={editing ? "OK" : "Modifier"}
       />
-      <div ref={scrollRef} style={SCROLL}>
-        <ReglagesLargeTitle opacity={Math.max(0, 1 - scrollProgress)}>
-          Factures
-        </ReglagesLargeTitle>
-        <p style={SECTION_TITLE}>Numérotation</p>
+      <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
+        <p style={SECTION_TITLE}>Pénalités et options</p>
         <section style={CARD}>
-          <ReglageChamp
-            label="Préfixe"
-            value={draft.prefix}
-            editing={editing}
-            onChange={(v) => patch({ prefix: v })}
-          />
-          <ReglageChamp
-            label="Prochain numéro"
-            value={draft.nextNumber}
-            editing={editing}
-            onChange={(v) => patch({ nextNumber: v })}
-          />
-          <SwitchRow
-            label="Numérotation continue"
-            checked={draft.continuousNumbering}
-            onChange={(continuousNumbering) => patch({ continuousNumbering })}
-            disabled={!editing}
-            last
-          />
-        </section>
-        <p style={SECTION_TITLE}>Paiement</p>
-        <section style={CARD}>
-          <ReglageChamp
-            label="Délai de paiement"
-            value={String(draft.paymentDelayDays)}
-            displayValue={`${draft.paymentDelayDays} jours`}
-            editing={editing}
-            inputMode="numeric"
-            onChange={(v) =>
-              patch({ paymentDelayDays: Number.parseInt(v, 10) || 0 })
-            }
-          />
           <ReglageChamp
             label="Pénalités de retard"
             value={String(draft.latePenaltyRatePercent)}
@@ -117,9 +128,21 @@ export function ReglagesFactures({
           <ReglageChamp
             label="Escompte"
             value={draft.discountText}
+            displayValue={draft.discountText.trim() ? "Réglé" : "Vide"}
             editing={editing}
             multiline
-            onOpenLongText={editing ? () => setLongField("discountText") : undefined}
+            onOpenLongText={
+              editing
+                ? () =>
+                    openLongText(
+                      "discount",
+                      "Escompte",
+                      "Mention d'escompte affichée sur les factures.",
+                      draft.discountText,
+                      (v) => patch({ discountText: v }),
+                    )
+                : undefined
+            }
             onChange={(v) => patch({ discountText: v })}
           />
           <SwitchRow
@@ -138,48 +161,40 @@ export function ReglagesFactures({
             last
           />
         </section>
+        <p style={FOOTNOTE}>
+          Options légales et commerciales appliquées sur les factures.
+        </p>
+
+        <p style={{ ...SECTION_TITLE, marginTop: 16 }}>Paiement</p>
         <section style={CARD}>
           <ReglageChamp
             label="Moyens de paiement"
             value={draft.acceptedPaymentMethods}
+            displayValue={
+              draft.acceptedPaymentMethods.trim() ? "Réglé" : "Vide"
+            }
             editing={editing}
             multiline
             onOpenLongText={
-              editing ? () => setLongField("acceptedPaymentMethods") : undefined
+              editing
+                ? () =>
+                    openLongText(
+                      "methods",
+                      "Moyens de paiement",
+                      "Liste des moyens de paiement acceptés sur les factures.",
+                      draft.acceptedPaymentMethods,
+                      (v) => patch({ acceptedPaymentMethods: v }),
+                    )
+                : undefined
             }
             onChange={(v) => patch({ acceptedPaymentMethods: v })}
             last
           />
         </section>
+        <p style={FOOTNOTE}>
+          Complète les conditions de paiement définies au niveau des documents.
+        </p>
       </div>
-      {longField
-        ? createPortal(
-            <PushPage open onClose={() => setLongField(null)} title="" transparentHeader>
-              <ReglagesLongTextPage
-                title={
-                  longField === "discountText"
-                    ? "Escompte"
-                    : "Moyens de paiement"
-                }
-                value={
-                  longField === "discountText"
-                    ? draft.discountText
-                    : draft.acceptedPaymentMethods
-                }
-                editing={editing}
-                onChange={(v) =>
-                  patch(
-                    longField === "discountText"
-                      ? { discountText: v }
-                      : { acceptedPaymentMethods: v },
-                  )
-                }
-                onClose={() => setLongField(null)}
-              />
-            </PushPage>,
-            document.body,
-          )
-        : null}
     </div>
   );
 }

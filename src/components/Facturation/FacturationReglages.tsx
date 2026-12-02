@@ -2,8 +2,11 @@ import { useMemo, type ReactElement } from "react";
 import {
   assuranceShortName,
   entrepriseInitials,
+  formatVatRate,
   type FacturationSettings,
 } from "../../store/facturationSettings";
+import { ReglagesDevis } from "./ReglagesDevis";
+import { ReglagesFactures } from "./ReglagesFactures";
 import { ReglagesEntreprise } from "./ReglagesEntreprise";
 import { ReglagesRelances } from "./ReglagesRelances";
 import {
@@ -28,6 +31,7 @@ import {
   Calculator,
   ChevronRight,
   Clock,
+  Euro,
   FileDigit,
   FileText,
   Shield,
@@ -60,6 +64,11 @@ function ReglagesHome({
   const catalog = useMemo(() => readPrixCatalog(), [nav.depth, settings]);
   const tauxLabel = `${formatPrixHt(catalog.taux.tauxHoraireVente)}/h`;
   const biblioLabel = `${catalog.articles.length} articles`;
+  const devisSummary = `${devis.validityDays} jours`;
+  const facturesSummary =
+    devis.depositPercent > 0
+      ? `Acompte ${devis.depositPercent} %`
+      : `TVA ${formatVatRate(devis.defaultVat)}`;
   const numeroLabel = `${devis.prefix}${devis.nextNumber} · ${factures.prefix}${factures.nextNumber}`;
   const condLabel = `${factures.paymentDelayDays} jours`;
   const mentionsLabel = String(countMentionsSummary(settings));
@@ -188,6 +197,36 @@ function ReglagesHome({
 
         <p style={{ ...SECTION_TITLE, marginTop: 24 }}>Documents</p>
         <section style={CARD} aria-label="Documents">
+          <SettingsNavRow
+            label="Devis"
+            summary={devisSummary}
+            icon={<FileText size={17} strokeWidth={2.2} />}
+            iconBg="#007aff"
+            onPress={() =>
+              open(
+                "devis",
+                <ReglagesDevis
+                  settings={settings}
+                  onSettingsChange={onSettingsChange}
+                />,
+              )
+            }
+          />
+          <SettingsNavRow
+            label="Factures"
+            summary={facturesSummary}
+            icon={<Euro size={17} strokeWidth={2.2} />}
+            iconBg="#34c759"
+            onPress={() =>
+              open(
+                "factures",
+                <ReglagesFactures
+                  settings={settings}
+                  onSettingsChange={onSettingsChange}
+                />,
+              )
+            }
+          />
           <SettingsNavRow
             label="Numérotation"
             summary={numeroLabel}
