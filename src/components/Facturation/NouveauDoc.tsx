@@ -12,6 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronRight, Search, Trash2 } from "lucide-react";
+import ChevronLeftIcon from "../PushPage/chevron.left.svg?react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { ContactsList } from "../ContactsList/ContactsList";
 import type { NewClientDraft } from "../NewClient/NewClient";
@@ -361,14 +362,72 @@ const STYLES = `
   margin-left: 0;
 }
 
-.nouveau-doc__nav-btn--back {
-  min-width: 0;
-  max-width: 46%;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 17px;
+.nouveau-doc__nav--push .nouveau-doc__nav-slot--leading {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 76px;
+  pointer-events: none;
+}
+
+.nouveau-doc__nav--push .nouveau-doc__nav-btn--ok,
+.nouveau-doc__nav--push .nouveau-doc__nav-btn--share {
+  min-width: 76px;
+}
+
+.nouveau-doc__nav-back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+  border-radius: 50%;
+  background: rgba(120, 120, 128, 0.24);
+  color: #fff;
+  outline: none;
+  cursor: pointer;
+  transform: scale(1);
+  transform-origin: center center;
+  isolation: isolate;
+  contain: paint;
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  pointer-events: auto;
+  transition: transform 0.45s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.nouveau-doc__nav-back:focus-visible {
+  outline: 2px solid rgba(0, 122, 255, 0.45);
+  outline-offset: 2px;
+}
+
+.nouveau-doc__nav-back:active {
+  transform: scale(1.15);
+  transition: transform 0s;
+}
+
+.nouveau-doc__nav-back__icon {
+  display: block;
+  flex: none;
+  width: auto;
+  height: 20px;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.25s ease-out;
+}
+
+.nouveau-doc__nav-back:active .nouveau-doc__nav-back__icon {
+  opacity: 0.4;
+  transition: opacity 0s;
 }
 
 .nouveau-doc__nav-btn--ok {
@@ -3020,13 +3079,19 @@ export function NouveauDoc({
         >
           {pushScreen ? (
             <>
-              <button
-                type="button"
-                className="nouveau-doc__nav-btn nouveau-doc__nav-btn--cancel nouveau-doc__nav-btn--back"
-                onClick={popPush}
-              >
-                ‹ {title}
-              </button>
+              <div className="nouveau-doc__nav-slot--leading">
+                <button
+                  type="button"
+                  className="nouveau-doc__nav-back"
+                  aria-label="Retour"
+                  onClick={popPush}
+                >
+                  <ChevronLeftIcon
+                    className="nouveau-doc__nav-back__icon"
+                    aria-hidden
+                  />
+                </button>
+              </div>
               <h1 className="nouveau-doc__nav-title">{pushNavTitle}</h1>
               {pushScreen.kind === "preview" ? (
                 <button
