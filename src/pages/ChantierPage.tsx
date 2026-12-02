@@ -46,6 +46,16 @@ let openHistoryHandler: (() => void) | null = null;
 const ANNECY = { lat: 45.8992, lng: 6.1294 };
 const GEOCODE_TIMEOUT_MS = 6000;
 
+/** Même repère hauteur que `.app-pages` (voir TabBar.css) — parent de référence pour les crans. */
+const CHANTIER_SHEET_HOST_STYLE = {
+  position: "fixed",
+  left: 0,
+  right: 0,
+  top: 0,
+  bottom: "calc(96px + env(safe-area-inset-bottom, 0px))",
+  pointerEvents: "none",
+} as const;
+
 function geocodeAddress(address: string): Promise<{ lat: number; lng: number }> {
   return new Promise((resolve) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -250,9 +260,18 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
         )}
       </div>
       {active ? (
-        <AppleSheet title="Chantiers" headerRef={headerRef}>
-          {null}
-        </AppleSheet>
+        <div className="chantier-sheet-host" style={CHANTIER_SHEET_HOST_STYLE}>
+          <AppleSheet title="Chantiers" headerRef={headerRef}>
+            <ul
+              className="recall-list"
+              style={{
+                minHeight: "calc(100% + 1px)",
+                paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 24px)",
+              }}
+              aria-hidden
+            />
+          </AppleSheet>
+        </div>
       ) : null}
       <ModalSheet
         open={newOpen}
