@@ -14,8 +14,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ChevronRight, Search, Trash2 } from "lucide-react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { ContactsList } from "../ContactsList/ContactsList";
-import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
-import { PushPage } from "../PushPage/PushPage";
+import type { NewClientDraft } from "../NewClient/NewClient";
 import { ApercuDoc, type ApercuPaymentForm, type DocPhoto } from "./ApercuDoc";
 import {
   addDevisDraft,
@@ -1122,16 +1121,41 @@ const STYLES = `
   background: rgba(60, 60, 67, 0.08);
 }
 
-/*
- * Empilement (FacturationPage : feuille NouveauDoc à 27000).
- * Sous-feuilles ModalSheet sur body : 28100. NewClient (PushPage) : 28200.
- */
+/* Sous-feuilles ModalSheet sur body : au-dessus de la feuille NouveauDoc (27000). */
 body[data-akno-facturation-nouveau-doc] > .modal-sheet-portal ~ .modal-sheet-portal {
   z-index: 28100 !important;
 }
 
-body[data-akno-facturation-nouveau-doc][data-akno-nouveau-doc-new-client-open] > .push-page-portal {
-  z-index: 28200 !important;
+.nouveau-doc__segmented {
+  display: flex;
+  gap: 0;
+  margin: 0 16px 12px;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgba(120, 120, 128, 0.16);
+}
+
+.nouveau-doc__segmented-btn {
+  flex: 1;
+  margin: 0;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #000;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__segmented-btn--active {
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.12),
+    0 0.5px 1px rgba(0, 0, 0, 0.08);
 }
 
 `;
@@ -1366,7 +1390,97 @@ type PushScreen =
   | { kind: "mention"; field: "note"; title: string; note: string }
   | { kind: "section"; draft: string }
   | { kind: "line"; line: LocalLine; isNew: boolean }
+  | { kind: "newClient"; form: NewClientPushForm }
   | { kind: "preview" };
+
+type ClientIdentityKind = "particulier" | "professionnel";
+
+type NewClientPushForm = {
+  kind: ClientIdentityKind;
+  firstName: string;
+  lastName: string;
+  companyName: string;
+  phone: string;
+  email: string;
+  address: string;
+  postalCode: string;
+  city: string;
+};
+
+const AKNO_USER_CONTACTS_KEY = "akno-user-contacts";
+
+type UserContactRow = { id: string; name: string };
+
+function emptyNewClientPushForm(): NewClientPushForm {
+  return {
+    kind: "particulier",
+    firstName: "",
+    lastName: "",
+    companyName: "",
+    phone: "",
+    email: "",
+    address: "",
+    postalCode: "",
+    city: "",
+  };
+}
+
+function canSubmitNewClientForm(form: NewClientPushForm): boolean {
+  if (form.kind === "professionnel") {
+    return form.companyName.trim().length > 0;
+  }
+  return (
+    form.firstName.trim().length > 0 || form.lastName.trim().length > 0
+  );
+}
+
+function readUserContactsStore(): UserContactRow[] {
+  try {
+    const raw = localStorage.getItem(AKNO_USER_CONTACTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as UserContactRow[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Même logique que ContactsList.handleSaveNewClient. */
+function appendUserContactFromDraft(draft: NewClientDraft): string {
+  const name = `${draft.firstName} ${draft.lastName}`.trim();
+  const id = `contact-${Date.now()}`;
+  const rows = readUserContactsStore();
+  rows.push({ id, name });
+  localStorage.setItem(AKNO_USER_CONTACTS_KEY, JSON.stringify(rows));
+  return name;
+}
+
+function toNewClientDraft(form: NewClientPushForm): NewClientDraft {
+  const addressLine = [
+    form.address.trim(),
+    [form.postalCode.trim(), form.city.trim()].filter(Boolean).join(" "),
+  ]
+    .filter(Boolean)
+    .join(", ");
+  if (form.kind === "professionnel") {
+    return {
+      firstName: "",
+      lastName: form.companyName.trim(),
+      phone: form.phone.trim(),
+      email: form.email.trim(),
+      address: addressLine,
+      notes: "",
+    };
+  }
+  return {
+    firstName: form.firstName.trim(),
+    lastName: form.lastName.trim(),
+    phone: form.phone.trim(),
+    email: form.email.trim(),
+    address: addressLine,
+    notes: "",
+  };
+}
 
 type MentionFieldKey = "payment" | "secondary" | "note";
 
@@ -1773,6 +1887,167 @@ function SectionPushBody({
           placeholder="Ex. Électricité"
           autoComplete="off"
         />
+      </div>
+    </div>
+  );
+}
+
+function NewClientPushBody({
+  value,
+  onChange,
+  identityFocusRef,
+  companyFocusRef,
+}: {
+  value: NewClientPushForm;
+  onChange: (next: NewClientPushForm) => void;
+  identityFocusRef: RefObject<HTMLInputElement | null>;
+  companyFocusRef: RefObject<HTMLInputElement | null>;
+}) {
+  usePushFieldFocus(
+    true,
+    value.kind === "professionnel" ? companyFocusRef : identityFocusRef,
+  );
+
+  return (
+    <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
+      <div className="nouveau-doc__settings-group">
+        <p className="nouveau-doc__settings-group-title">Identité</p>
+        <div
+          className="nouveau-doc__segmented"
+          role="tablist"
+          aria-label="Type de client"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={value.kind === "particulier"}
+            className={`nouveau-doc__segmented-btn${
+              value.kind === "particulier"
+                ? " nouveau-doc__segmented-btn--active"
+                : ""
+            }`}
+            onClick={() => onChange({ ...value, kind: "particulier" })}
+          >
+            Particulier
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={value.kind === "professionnel"}
+            className={`nouveau-doc__segmented-btn${
+              value.kind === "professionnel"
+                ? " nouveau-doc__segmented-btn--active"
+                : ""
+            }`}
+            onClick={() => onChange({ ...value, kind: "professionnel" })}
+          >
+            Professionnel
+          </button>
+        </div>
+        <div className="nouveau-doc__card">
+          {value.kind === "particulier" ? (
+            <>
+              <input
+                ref={identityFocusRef}
+                type="text"
+                className="nouveau-doc__field"
+                value={value.firstName}
+                onChange={(e) =>
+                  onChange({ ...value, firstName: e.target.value })
+                }
+                placeholder="Prénom"
+                autoComplete="given-name"
+                enterKeyHint="next"
+              />
+              <div className="nouveau-doc__sep" />
+              <input
+                type="text"
+                className="nouveau-doc__field"
+                value={value.lastName}
+                onChange={(e) =>
+                  onChange({ ...value, lastName: e.target.value })
+                }
+                placeholder="Nom"
+                autoComplete="family-name"
+                enterKeyHint="next"
+              />
+            </>
+          ) : (
+            <input
+              ref={companyFocusRef}
+              type="text"
+              className="nouveau-doc__field"
+              value={value.companyName}
+              onChange={(e) =>
+                onChange({ ...value, companyName: e.target.value })
+              }
+              placeholder="Raison sociale"
+              autoComplete="organization"
+              enterKeyHint="next"
+            />
+          )}
+        </div>
+      </div>
+
+      <div className="nouveau-doc__settings-group">
+        <p className="nouveau-doc__settings-group-title">Contact</p>
+        <div className="nouveau-doc__card">
+          <input
+            type="tel"
+            className="nouveau-doc__field"
+            value={value.phone}
+            onChange={(e) => onChange({ ...value, phone: e.target.value })}
+            placeholder="Téléphone"
+            autoComplete="tel"
+            enterKeyHint="next"
+          />
+          <div className="nouveau-doc__sep" />
+          <input
+            type="email"
+            className="nouveau-doc__field"
+            value={value.email}
+            onChange={(e) => onChange({ ...value, email: e.target.value })}
+            placeholder="E-mail"
+            autoComplete="email"
+            enterKeyHint="next"
+          />
+        </div>
+      </div>
+
+      <div className="nouveau-doc__settings-group">
+        <p className="nouveau-doc__settings-group-title">Adresse</p>
+        <div className="nouveau-doc__card">
+          <input
+            type="text"
+            className="nouveau-doc__field"
+            value={value.address}
+            onChange={(e) => onChange({ ...value, address: e.target.value })}
+            placeholder="Adresse"
+            autoComplete="street-address"
+            enterKeyHint="next"
+          />
+          <div className="nouveau-doc__sep" />
+          <input
+            type="text"
+            className="nouveau-doc__field"
+            value={value.postalCode}
+            onChange={(e) => onChange({ ...value, postalCode: e.target.value })}
+            placeholder="Code postal"
+            autoComplete="postal-code"
+            inputMode="numeric"
+            enterKeyHint="next"
+          />
+          <div className="nouveau-doc__sep" />
+          <input
+            type="text"
+            className="nouveau-doc__field"
+            value={value.city}
+            onChange={(e) => onChange({ ...value, city: e.target.value })}
+            placeholder="Ville"
+            autoComplete="address-level2"
+            enterKeyHint="done"
+          />
+        </div>
       </div>
     </div>
   );
@@ -2268,7 +2543,6 @@ export function NouveauDoc({
   const [acomptePercent, setAcomptePercent] = useState(0);
 
   const [contactsOpen, setContactsOpen] = useState(false);
-  const [newClientOpen, setNewClientOpen] = useState(false);
   const [prixOpen, setPrixOpen] = useState(false);
   const [sectionPickOpen, setSectionPickOpen] = useState(false);
   const [chantierOpen, setChantierOpen] = useState(false);
@@ -2280,6 +2554,8 @@ export function NouveauDoc({
   const [lineCanSubmit, setLineCanSubmit] = useState(false);
   const mentionFocusRef = useRef<HTMLTextAreaElement>(null);
   const sectionFocusRef = useRef<HTMLInputElement>(null);
+  const newClientIdentityFocusRef = useRef<HTMLInputElement>(null);
+  const newClientCompanyFocusRef = useRef<HTMLInputElement>(null);
   const lineDesignationRef = useRef<HTMLInputElement>(null);
   const lineEditorApi = useRef({ save: () => {}, canSubmit: false });
   const apercuShareRef = useRef<(() => void) | null>(null);
@@ -2388,8 +2664,6 @@ export function NouveauDoc({
   const factureTypeLabel =
     FACTURE_KIND_OPTIONS.find((o) => o.id === factureKind)?.label ?? "Acompte";
 
-  const closeNewClient = useCallback(() => setNewClientOpen(false), []);
-
   const openContacts = useCallback(() => {
     blurActiveElement();
     setContactsOpen(true);
@@ -2397,24 +2671,8 @@ export function NouveauDoc({
 
   const openNewClient = useCallback(() => {
     blurActiveElement();
-    setNewClientOpen(true);
-  }, []);
-
-  useEffect(() => {
-    if (newClientOpen) {
-      document.body.setAttribute("data-akno-nouveau-doc-new-client-open", "");
-    } else {
-      document.body.removeAttribute("data-akno-nouveau-doc-new-client-open");
-    }
-    return () =>
-      document.body.removeAttribute("data-akno-nouveau-doc-new-client-open");
-  }, [newClientOpen]);
-
-  const handleNewClientSaved = useCallback((draft: NewClientDraft) => {
-    const name = `${draft.firstName} ${draft.lastName}`.trim();
-    setClientName(name);
-    setNewClientOpen(false);
     setContactsOpen(false);
+    setPushScreen({ kind: "newClient", form: emptyNewClientPushForm() });
   }, []);
 
   const remiseLabel =
@@ -2526,9 +2784,13 @@ export function NouveauDoc({
     if (pushScreen.kind === "preview") return "Aperçu";
     if (pushScreen.kind === "mention") return pushScreen.title;
     if (pushScreen.kind === "section") return "Nouvelle section";
-    return lines.some((l) => l.id === pushScreen.line.id)
-      ? "Modifier la ligne"
-      : "Ligne libre";
+    if (pushScreen.kind === "newClient") return "Nouveau client";
+    if (pushScreen.kind === "line") {
+      return lines.some((l) => l.id === pushScreen.line.id)
+        ? "Modifier la ligne"
+        : "Ligne libre";
+    }
+    return "";
   }, [lines, pushScreen]);
 
   const pushOkDisabled = useMemo(() => {
@@ -2536,6 +2798,9 @@ export function NouveauDoc({
     if (pushScreen.kind === "preview") return true;
     if (pushScreen.kind === "section") return pushScreen.draft.trim().length === 0;
     if (pushScreen.kind === "line") return !lineCanSubmit;
+    if (pushScreen.kind === "newClient") {
+      return !canSubmitNewClientForm(pushScreen.form);
+    }
     return false;
   }, [lineCanSubmit, pushScreen]);
 
@@ -2558,6 +2823,11 @@ export function NouveauDoc({
       confirmNewSectionFromDraft(pushScreen.draft);
     } else if (pushScreen.kind === "line") {
       lineEditorApi.current.save();
+    } else if (pushScreen.kind === "newClient") {
+      const draft = toNewClientDraft(pushScreen.form);
+      const name = appendUserContactFromDraft(draft);
+      setClientName(name);
+      setContactsOpen(false);
     }
     requestAnimationFrame(() => setPushScreen(null));
   }, [confirmNewSectionFromDraft, pushOkDisabled, pushScreen, type]);
@@ -3168,7 +3438,9 @@ export function NouveauDoc({
                       ? `line-${pushScreen.line.id}`
                       : pushScreen.kind === "mention"
                         ? `mention-${pushScreen.field}`
-                        : "section"
+                        : pushScreen.kind === "newClient"
+                          ? "new-client"
+                          : "section"
                 }
                 className="nouveau-doc__push-panel"
                 initial={{ x: "100%" }}
@@ -3228,6 +3500,16 @@ export function NouveauDoc({
                     onEditorState={handleLineEditorState}
                   />
                 ) : null}
+                {pushScreen.kind === "newClient" ? (
+                  <NewClientPushBody
+                    value={pushScreen.form}
+                    onChange={(form) =>
+                      setPushScreen({ kind: "newClient", form })
+                    }
+                    identityFocusRef={newClientIdentityFocusRef}
+                    companyFocusRef={newClientCompanyFocusRef}
+                  />
+                ) : null}
                 {pushScreen.kind === "preview" && clientName ? (
                   <ApercuDoc
                     type={type}
@@ -3275,23 +3557,6 @@ export function NouveauDoc({
           ) : null}
         </ModalSheet>
       </NouveauDocBodyPortal>
-
-      {newClientOpen
-        ? createPortal(
-            <PushPage
-              open
-              onClose={closeNewClient}
-              title=""
-              transparentHeader
-            >
-              <NewClient
-                onClose={closeNewClient}
-                onSave={handleNewClientSaved}
-              />
-            </PushPage>,
-            document.body,
-          )
-        : null}
 
       <NouveauDocBodyPortal>
       <ModalSheet open={prixOpen} onClose={() => setPrixOpen(false)} title="Bibliothèque de prix" headerBackground="#F2F2F7">
