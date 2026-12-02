@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -353,7 +354,7 @@ const STYLES = `
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  padding: 20px 16px 24px;
+  padding: 20px 16px 320px;
   background: #f2f2f7;
 }
 
@@ -1436,6 +1437,66 @@ const PUSH_TRANSITION = {
 };
 
 const PUSH_FOCUS_DELAY_MS = 360;
+const PUSH_FIELD_ABOVE_KEYBOARD_PX = 120;
+
+function resetWindowScrollTop() {
+  if (window.scrollY !== 0) {
+    window.scrollTo(0, 0);
+  }
+}
+
+function scrollPushFieldAboveKeyboard(field: HTMLElement) {
+  const scrollEl = field.closest(".nouveau-doc__scroll--in-push");
+  if (!(scrollEl instanceof HTMLElement)) return;
+
+  const align = () => {
+    resetWindowScrollTop();
+    const vv = window.visualViewport;
+    const visibleTop = vv?.offsetTop ?? 0;
+    const visibleHeight = vv?.height ?? window.innerHeight;
+    const targetBottom = visibleTop + visibleHeight - PUSH_FIELD_ABOVE_KEYBOARD_PX;
+    const overflow = field.getBoundingClientRect().bottom - targetBottom;
+    if (overflow > 0) {
+      scrollEl.scrollTop += overflow;
+    }
+    resetWindowScrollTop();
+  };
+
+  align();
+  requestAnimationFrame(align);
+  window.setTimeout(align, 50);
+  window.setTimeout(align, 150);
+  window.setTimeout(align, PUSH_FOCUS_DELAY_MS);
+}
+
+function handlePushScrollFocusCapture(event: FocusEvent<HTMLDivElement>) {
+  const target = event.target;
+  if (
+    !(target instanceof HTMLInputElement) &&
+    !(target instanceof HTMLTextAreaElement)
+  ) {
+    return;
+  }
+  resetWindowScrollTop();
+  scrollPushFieldAboveKeyboard(target);
+
+  const vv = window.visualViewport;
+  if (!vv) return;
+
+  const onViewportChange = () => {
+    scrollPushFieldAboveKeyboard(target);
+  };
+  vv.addEventListener("resize", onViewportChange);
+  vv.addEventListener("scroll", onViewportChange);
+  target.addEventListener(
+    "blur",
+    () => {
+      vv.removeEventListener("resize", onViewportChange);
+      vv.removeEventListener("scroll", onViewportChange);
+    },
+    { once: true },
+  );
+}
 
 function blurActiveElement() {
   const el = document.activeElement;
@@ -1448,7 +1509,10 @@ function usePushFieldFocus(enabled: boolean, ref: RefObject<HTMLElement | null>)
   useEffect(() => {
     if (!enabled) return;
     const id = window.setTimeout(() => {
-      ref.current?.focus({ preventScroll: true });
+      const el = ref.current;
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      scrollPushFieldAboveKeyboard(el);
     }, PUSH_FOCUS_DELAY_MS);
     return () => window.clearTimeout(id);
   }, [enabled, ref]);
@@ -1727,7 +1791,10 @@ function PaymentConditionsPushBody({
   onChange: (next: PaymentConditionsForm) => void;
 }) {
   return (
-    <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
+    <div
+      className="nouveau-doc__scroll nouveau-doc__scroll--in-push"
+      onFocusCapture={handlePushScrollFocusCapture}
+    >
       <div className="nouveau-doc__settings-group">
         <p className="nouveau-doc__settings-group-title">Délai</p>
         <div className="nouveau-doc__card">
@@ -1800,7 +1867,10 @@ function DevisMentionsPushBody({
   onChange: (next: DevisMentionsForm) => void;
 }) {
   return (
-    <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
+    <div
+      className="nouveau-doc__scroll nouveau-doc__scroll--in-push"
+      onFocusCapture={handlePushScrollFocusCapture}
+    >
       <div className="nouveau-doc__settings-group">
         <p className="nouveau-doc__settings-group-title">Mentions</p>
         <div className="nouveau-doc__card">
@@ -1888,7 +1958,10 @@ function PenaltiesPushBody({
   onChange: (next: PenaltiesForm) => void;
 }) {
   return (
-    <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
+    <div
+      className="nouveau-doc__scroll nouveau-doc__scroll--in-push"
+      onFocusCapture={handlePushScrollFocusCapture}
+    >
       <div className="nouveau-doc__settings-group">
         <p className="nouveau-doc__settings-group-title">Pénalités</p>
         <div className="nouveau-doc__card">
@@ -1930,7 +2003,10 @@ function ClientNotePushBody({
 }) {
   usePushFieldFocus(true, focusRef);
   return (
-    <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
+    <div
+      className="nouveau-doc__scroll nouveau-doc__scroll--in-push"
+      onFocusCapture={handlePushScrollFocusCapture}
+    >
       <div className="nouveau-doc__note-card">
         <textarea
           ref={focusRef}
@@ -1956,7 +2032,10 @@ function SectionPushBody({
 }) {
   usePushFieldFocus(true, focusRef);
   return (
-    <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
+    <div
+      className="nouveau-doc__scroll nouveau-doc__scroll--in-push"
+      onFocusCapture={handlePushScrollFocusCapture}
+    >
       <p className="nouveau-doc__section-label">Titre de section</p>
       <div className="nouveau-doc__card">
         <input
@@ -1990,7 +2069,10 @@ function NewClientPushBody({
   );
 
   return (
-    <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
+    <div
+      className="nouveau-doc__scroll nouveau-doc__scroll--in-push"
+      onFocusCapture={handlePushScrollFocusCapture}
+    >
       <div className="nouveau-doc__settings-group">
         <p className="nouveau-doc__settings-group-title">Identité</p>
         <div
@@ -2360,7 +2442,10 @@ function LineEditor({
 
   return (
     <>
-      <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
+      <div
+        className="nouveau-doc__scroll nouveau-doc__scroll--in-push"
+        onFocusCapture={handlePushScrollFocusCapture}
+      >
         <p className="nouveau-doc__section-label">Désignation</p>
         <div className="nouveau-doc__card">
           <input
@@ -2611,6 +2696,19 @@ export function NouveauDoc({
       ...listDevisNumbers(),
       ...listFactureNumbers(),
     ]);
+  }, []);
+
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlBg = html.style.background;
+    const prevBodyBg = body.style.background;
+    html.style.background = "#f2f2f7";
+    body.style.background = "#f2f2f7";
+    return () => {
+      html.style.background = prevHtmlBg;
+      body.style.background = prevBodyBg;
+    };
   }, []);
 
   const [clientName, setClientName] = useState<string | null>(null);
@@ -3803,7 +3901,10 @@ export function NouveauDoc({
           headerBackground="#F2F2F7"
         >
           {photoCaptionId ? (
-            <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
+            <div
+      className="nouveau-doc__scroll nouveau-doc__scroll--in-push"
+      onFocusCapture={handlePushScrollFocusCapture}
+    >
               <div className="nouveau-doc__card">
                 <input
                   type="text"
