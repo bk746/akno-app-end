@@ -16,6 +16,7 @@ import { ChevronRight, Search, Trash2 } from "lucide-react";
 import ChevronLeftIcon from "../PushPage/chevron.left.svg?react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { clientFromRow } from "../ClientFiche/demo";
+import { hapticTap } from "../ClientFiche/haptics";
 import { formatPhonePairs } from "../ClientFiche/phone";
 import type { NewClientDraft } from "../NewClient/NewClient";
 import { SuccessHud } from "../SuccessHud";
@@ -1347,21 +1348,109 @@ const STYLES = `
   flex: 1;
   min-height: 0;
   height: 100%;
+  background: #f2f2f7;
 }
 
-.nouveau-doc__clients-push .nouveau-doc-prix__search {
+.nouveau-doc__clients-push .nouveau-doc__clients-search {
   flex: none;
-  margin-top: 12px;
-  margin-bottom: 8px;
+  margin: 8px 16px 0;
 }
 
-.nouveau-doc__clients-push .nouveau-doc__scroll--in-push {
-  padding-top: 4px;
+.nouveau-doc__clients-new {
+  flex: none;
+  display: block;
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 12px 16px;
+  border: none;
+  border-bottom: 0.5px solid rgba(60, 60, 67, 0.18);
+  background: #fff;
+  color: #007aff;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__clients-new:active {
+  background: rgba(60, 60, 67, 0.06);
+}
+
+.nouveau-doc__clients-main {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 8px;
+  background: #fff;
+}
+
+.nouveau-doc__clients-scroll {
+  flex: 1;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 0 28px 24px 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  background: #fff;
+}
+
+.nouveau-doc__clients-section-title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 4px 16px 6px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #8e8e93;
+  background: #f2f2f7;
+}
+
+.nouveau-doc__clients-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .nouveau-doc__clients-row {
+  position: relative;
+  display: flex;
   align-items: center;
   gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 16px;
+  border: none;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__clients-row::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: calc(16px + 36px + 12px);
+  height: 0.5px;
+  background: rgba(60, 60, 67, 0.18);
+}
+
+.nouveau-doc__clients-rows li:last-child .nouveau-doc__clients-row::after {
+  display: none;
+}
+
+.nouveau-doc__clients-row:active {
+  background: rgba(60, 60, 67, 0.06);
 }
 
 .nouveau-doc__clients-row-avatar {
@@ -1407,6 +1496,36 @@ const STYLES = `
   color: #8e8e93;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.nouveau-doc__clients-index {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  bottom: 8px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  padding: 4px 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+.nouveau-doc__clients-index-letter {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  color: #007aff;
 }
 
 .nouveau-doc__clients-empty {
@@ -1860,6 +1979,8 @@ function clientPickerSearchHaystack(
   if (!snap) return fallbackName;
   return [snap.name, snap.phone ?? "", snap.email ?? ""].filter(Boolean).join(" ");
 }
+
+const CLIENT_PICKER_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
 function groupClientPickerRows(
   rows: { id: string; name: string }[],
@@ -2711,6 +2832,9 @@ function ClientsPickerPushBody({
   onSelect: (contactId: string) => void;
   onNewClient: () => void;
 }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const indexRef = useRef<HTMLDivElement>(null);
+  const indexLetterRef = useRef<string | null>(null);
   const [query, setQuery] = useState("");
   const allRows = useMemo(() => listAllContactRows(), []);
 
@@ -2725,14 +2849,66 @@ function ClientsPickerPushBody({
   }, [allRows, query]);
 
   const sections = useMemo(() => groupClientPickerRows(filtered), [filtered]);
-  const noResults = query.trim().length > 0 && filtered.length === 0;
+  const isSearching = query.trim().length > 0;
+  const noResults = isSearching && filtered.length === 0;
+
+  const scrollToLetter = useCallback((letter: string) => {
+    const root = scrollRef.current;
+    if (!root) return;
+    const section = root.querySelector<HTMLElement>(
+      `[data-clients-section="${letter}"]`,
+    );
+    if (section) {
+      section.scrollIntoView({ block: "start", behavior: "auto" });
+      if (indexLetterRef.current !== letter) {
+        indexLetterRef.current = letter;
+        void hapticTap("select");
+      }
+    }
+  }, []);
+
+  const letterFromPointer = useCallback((clientY: number): string | null => {
+    const el = indexRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (clientY < rect.top || clientY > rect.bottom) return null;
+    const ratio = (clientY - rect.top) / rect.height;
+    const i = Math.min(
+      CLIENT_PICKER_LETTERS.length - 1,
+      Math.max(0, Math.floor(ratio * CLIENT_PICKER_LETTERS.length)),
+    );
+    return CLIENT_PICKER_LETTERS[i];
+  }, []);
+
+  const onIndexPointerDown = useCallback(
+    (e: ReactPointerEvent) => {
+      e.preventDefault();
+      const letter = letterFromPointer(e.clientY);
+      if (letter) scrollToLetter(letter);
+      indexRef.current?.setPointerCapture(e.pointerId);
+    },
+    [letterFromPointer, scrollToLetter],
+  );
+
+  const onIndexPointerMove = useCallback(
+    (e: ReactPointerEvent) => {
+      if (!indexRef.current?.hasPointerCapture(e.pointerId)) return;
+      const letter = letterFromPointer(e.clientY);
+      if (letter) scrollToLetter(letter);
+    },
+    [letterFromPointer, scrollToLetter],
+  );
+
+  const onIndexPointerEnd = useCallback(() => {
+    indexLetterRef.current = null;
+  }, []);
 
   return (
     <div
       className="nouveau-doc__clients-push"
       onFocusCapture={handlePushScrollFocusCapture}
     >
-      <div className="nouveau-doc-prix__search">
+      <div className="nouveau-doc-prix__search nouveau-doc__clients-search">
         <Search size={18} strokeWidth={2.2} aria-hidden />
         <input
           type="search"
@@ -2744,93 +2920,100 @@ function ClientsPickerPushBody({
           spellCheck={false}
         />
       </div>
-      <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
-        <SessionNavButton
-          label="Nouveau client"
-          onClick={onNewClient}
-        />
-        {noResults ? (
-          <p className="nouveau-doc__clients-empty">Aucun résultat</p>
-        ) : (
-          sections.map(({ letter, items }) => (
-            <section key={letter}>
-              <p className="nouveau-doc__section-label">{letter}</p>
-              <div className="nouveau-doc__card" style={{ marginBottom: 20 }}>
-                {items.map((row, index) => {
-                  const snap = getClientSnapshotByContactId(row.id);
-                  const phone = formatClientPickerPhone(snap?.phone);
-                  const checked = selectedContactId === row.id;
-                  return (
-                    <div key={row.id}>
-                      {index > 0 ? <div className="nouveau-doc__sep" /> : null}
-                      <button
-                        type="button"
-                        className="nouveau-doc__row nouveau-doc__clients-row"
-                        aria-pressed={checked}
-                        onClick={() => onSelect(row.id)}
-                      >
-                        <span
-                          className="nouveau-doc__clients-row-avatar"
-                          aria-hidden
-                        >
-                          {clientInitialsFromName(row.name)}
-                        </span>
-                        <span className="nouveau-doc__clients-row-main">
-                          <span className="nouveau-doc__clients-row-name">
-                            {row.name}
-                          </span>
-                          {phone ? (
-                            <span className="nouveau-doc__clients-row-phone">
-                              {phone}
-                            </span>
-                          ) : null}
-                        </span>
-                        <span className="nouveau-doc__library-check-slot">
-                          <AnimatePresence initial={false}>
-                            {checked ? (
-                              <motion.span
-                                key="check"
-                                className="nouveau-doc__library-check"
-                                initial={{ scale: 0.35, opacity: 0 }}
-                                animate={{ scale: 1, opacity: 1 }}
-                                exit={{ scale: 0.45, opacity: 0 }}
-                                transition={APPLE_SPRING}
-                                aria-hidden
-                              >
-                                ✓
-                              </motion.span>
-                            ) : null}
-                          </AnimatePresence>
-                        </span>
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          ))
-        )}
-      </div>
-    </div>
-  );
-}
-
-function SessionNavButton({
-  label,
-  onClick,
-}: {
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <div className="nouveau-doc__card" style={{ marginBottom: 12 }}>
       <button
         type="button"
-        className="nouveau-doc__link nouveau-doc__link--client"
-        onClick={onClick}
+        className="nouveau-doc__clients-new"
+        onClick={onNewClient}
       >
-        {label}
+        Nouveau client
       </button>
+      <div className="nouveau-doc__clients-main">
+        <div ref={scrollRef} className="nouveau-doc__clients-scroll">
+          {noResults ? (
+            <p className="nouveau-doc__clients-empty">Aucun résultat</p>
+          ) : (
+            sections.map(({ letter, items }) => (
+              <section
+                key={letter}
+                data-clients-section={letter}
+              >
+                <h3 className="nouveau-doc__clients-section-title">{letter}</h3>
+                <ul className="nouveau-doc__clients-rows">
+                  {items.map((row) => {
+                    const snap = getClientSnapshotByContactId(row.id);
+                    const phone = formatClientPickerPhone(snap?.phone);
+                    const checked = selectedContactId === row.id;
+                    return (
+                      <li key={row.id}>
+                        <button
+                          type="button"
+                          className="nouveau-doc__clients-row"
+                          aria-pressed={checked}
+                          onClick={() => onSelect(row.id)}
+                        >
+                          <span
+                            className="nouveau-doc__clients-row-avatar"
+                            aria-hidden
+                          >
+                            {clientInitialsFromName(row.name)}
+                          </span>
+                          <span className="nouveau-doc__clients-row-main">
+                            <span className="nouveau-doc__clients-row-name">
+                              {row.name}
+                            </span>
+                            {phone ? (
+                              <span className="nouveau-doc__clients-row-phone">
+                                {phone}
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="nouveau-doc__library-check-slot">
+                            <AnimatePresence initial={false}>
+                              {checked ? (
+                                <motion.span
+                                  key="check"
+                                  className="nouveau-doc__library-check"
+                                  initial={{ scale: 0.35, opacity: 0 }}
+                                  animate={{ scale: 1, opacity: 1 }}
+                                  exit={{ scale: 0.45, opacity: 0 }}
+                                  transition={APPLE_SPRING}
+                                  aria-hidden
+                                >
+                                  ✓
+                                </motion.span>
+                              ) : null}
+                            </AnimatePresence>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))
+          )}
+        </div>
+        {!isSearching ? (
+          <div
+            ref={indexRef}
+            className="nouveau-doc__clients-index"
+            aria-label="Index alphabétique"
+            onPointerDown={onIndexPointerDown}
+            onPointerMove={onIndexPointerMove}
+            onPointerUp={onIndexPointerEnd}
+            onPointerCancel={onIndexPointerEnd}
+          >
+            {CLIENT_PICKER_LETTERS.map((letter) => (
+              <span
+                key={letter}
+                className="nouveau-doc__clients-index-letter"
+              >
+                {letter}
+              </span>
+            ))}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
