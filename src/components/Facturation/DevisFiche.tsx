@@ -7,7 +7,7 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { Copy, FileText, Pencil, Percent, Send } from "lucide-react";
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
 import { MorphMenu } from "../MorphMenu/MorphMenu";
@@ -22,6 +22,19 @@ import {
   type DevisDetail,
   type DevisLine,
 } from "../../store/devis";
+
+const APPLE_SPRING = {
+  type: "spring" as const,
+  stiffness: 400,
+  damping: 35,
+  mass: 0.85,
+};
+
+function resetWindowScrollTop() {
+  if (window.scrollY !== 0) {
+    window.scrollTo(0, 0);
+  }
+}
 
 const BG = "#f2f2f7";
 const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
@@ -762,7 +775,18 @@ function FixedPrimaryAction({
           WebkitTapHighlightColor: "transparent",
         }}
       >
-        {primary.label}
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.span
+            key={primary.label}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={APPLE_SPRING}
+            style={{ display: "block" }}
+          >
+            {primary.label}
+          </motion.span>
+        </AnimatePresence>
       </button>
     </div>
   );
@@ -789,7 +813,7 @@ export function DevisFiche({
   onDuplicateDevis,
   onFacturerSolde,
   onFacturerAcompte,
-  onDevisSigned,
+  onDevisSigned: _onDevisSigned,
   onOpenFacture,
   onDevisDeleted,
   onDocumentsChanged,
@@ -938,15 +962,18 @@ export function DevisFiche({
           >
             <span style={{ color: "#8e8e93" }}>{devis.number}</span>
             <span style={{ color: "#8e8e93" }}> · </span>
-            <motion.span
-              key={devis.status}
-              initial={{ opacity: 0.2 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.35, ease: "easeOut" }}
-              style={{ color: statusColor }}
-            >
-              ● {statusLabel}
-            </motion.span>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={devis.status}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={APPLE_SPRING}
+                style={{ color: statusColor, display: "inline-block" }}
+              >
+                ● {statusLabel}
+              </motion.span>
+            </AnimatePresence>
           </p>
         </header>
 
@@ -1061,10 +1088,20 @@ export function DevisFiche({
         amountTtc={devis.amountTtc}
         onClose={() => setSignatureOpen(false)}
         onValidate={({ nom, pngDataUrl }) => {
+          const scrollEl = scrollRef.current;
+          const scrollTop = scrollEl?.scrollTop ?? 0;
           if (signDevisOnSite(devisId, { nom, pngDataUrl })) {
             setSignatureOpen(false);
             setDetailTick((t) => t + 1);
-            onDevisSigned();
+            onDocumentsChanged?.();
+            const restore = () => {
+              if (scrollEl) scrollEl.scrollTop = scrollTop;
+              resetWindowScrollTop();
+            };
+            requestAnimationFrame(() => {
+              requestAnimationFrame(restore);
+            });
+            window.setTimeout(restore, 0);
           }
         }}
       />

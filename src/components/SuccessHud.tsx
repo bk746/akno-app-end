@@ -10,6 +10,15 @@ export type SuccessHudProps = {
   autoHideMs?: number;
 };
 
+const APPLE_SPRING = {
+  type: "spring" as const,
+  stiffness: 400,
+  damping: 35,
+  mass: 0.85,
+};
+
+const ALLOWED_HUD_TITLES = new Set(["Devis créé", "Facture créée"]);
+
 function AnimatedCheck() {
   return (
     <svg
@@ -27,7 +36,10 @@ function AnimatedCheck() {
         strokeLinejoin="round"
         initial={{ pathLength: 0, opacity: 0.6 }}
         animate={{ pathLength: 1, opacity: 1 }}
-        transition={{ duration: 0.45, ease: "easeOut", delay: 0.08 }}
+        transition={{
+          ...APPLE_SPRING,
+          delay: 0.08,
+        }}
       />
     </svg>
   );
@@ -40,17 +52,25 @@ export function SuccessHud({
   onHidden,
   autoHideMs = 1400,
 }: SuccessHudProps) {
+  const shouldDisplay = open && ALLOWED_HUD_TITLES.has(title);
+
   useEffect(() => {
-    if (!open) return;
+    if (open && !ALLOWED_HUD_TITLES.has(title)) {
+      onHidden?.();
+    }
+  }, [open, onHidden, title]);
+
+  useEffect(() => {
+    if (!shouldDisplay) return;
     const t = window.setTimeout(() => {
       onHidden?.();
     }, autoHideMs);
     return () => window.clearTimeout(t);
-  }, [open, autoHideMs, onHidden]);
+  }, [autoHideMs, onHidden, shouldDisplay]);
 
   return createPortal(
     <AnimatePresence>
-      {open ? (
+      {shouldDisplay ? (
         <motion.div
           key="success-hud"
           role="status"
@@ -58,7 +78,7 @@ export function SuccessHud({
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.96 }}
-          transition={{ duration: 0.25, ease: [0.2, 0.9, 0.3, 1] }}
+          transition={APPLE_SPRING}
           style={{
             position: "fixed",
             inset: 0,

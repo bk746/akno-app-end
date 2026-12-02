@@ -1152,6 +1152,59 @@ const STYLES = `
   color: rgba(60, 60, 67, 0.6);
 }
 
+.nouveau-doc__library-push {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.nouveau-doc__library-push .nouveau-doc-prix__search {
+  flex: none;
+  margin-top: 12px;
+  margin-bottom: 8px;
+}
+
+.nouveau-doc__library-push .nouveau-doc__scroll--in-push {
+  padding-top: 4px;
+}
+
+.nouveau-doc__library-row {
+  align-items: flex-start;
+}
+
+.nouveau-doc__library-row-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nouveau-doc__library-check-slot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+}
+
+.nouveau-doc__library-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #007aff;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .nouveau-doc-contacts-wrap {
   display: flex;
   flex-direction: column;
@@ -1429,12 +1482,14 @@ function RectangleStackBadgePlusIcon({ className }: { className?: string }) {
   );
 }
 
-const PUSH_TRANSITION = {
+const APPLE_SPRING = {
   type: "spring" as const,
-  damping: 28,
-  stiffness: 320,
+  stiffness: 400,
+  damping: 35,
   mass: 0.85,
 };
+
+const PUSH_TRANSITION = APPLE_SPRING;
 
 const PUSH_FOCUS_DELAY_MS = 360;
 const PUSH_FIELD_ABOVE_KEYBOARD_PX = 120;
@@ -1481,18 +1536,20 @@ function handlePushScrollFocusCapture(event: FocusEvent<HTMLDivElement>) {
   scrollPushFieldAboveKeyboard(target);
 
   const vv = window.visualViewport;
-  if (!vv) return;
-
   const onViewportChange = () => {
+    resetWindowScrollTop();
     scrollPushFieldAboveKeyboard(target);
   };
-  vv.addEventListener("resize", onViewportChange);
-  vv.addEventListener("scroll", onViewportChange);
+  vv?.addEventListener("resize", onViewportChange);
+  vv?.addEventListener("scroll", onViewportChange);
+
+  const scrollGuard = window.setInterval(resetWindowScrollTop, 48);
   target.addEventListener(
     "blur",
     () => {
-      vv.removeEventListener("resize", onViewportChange);
-      vv.removeEventListener("scroll", onViewportChange);
+      vv?.removeEventListener("resize", onViewportChange);
+      vv?.removeEventListener("scroll", onViewportChange);
+      window.clearInterval(scrollGuard);
     },
     { once: true },
   );
@@ -1536,6 +1593,7 @@ type PushScreen =
   | { kind: "section"; draft: string }
   | { kind: "line"; line: LocalLine; isNew: boolean }
   | { kind: "newClient"; form: NewClientPushForm }
+  | { kind: "library"; selectedIds: string[] }
   | { kind: "preview" };
 
 type ClientIdentityKind = "particulier" | "professionnel";
@@ -2298,15 +2356,16 @@ function SwipeableLine({
   );
 }
 
-function PrixPicker({
-  onPick,
-  onClose,
+function PrixLibraryPushBody({
+  selectedIds,
+  onToggle,
 }: {
-  onPick: (article: ArticlePrix) => void;
-  onClose: () => void;
+  selectedIds: string[];
+  onToggle: (articleId: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const catalog = useMemo(() => readPrixCatalog(), []);
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -2328,7 +2387,10 @@ function PrixPicker({
   }, [filtered]);
 
   return (
-    <div className="nouveau-doc-subsheet nouveau-doc-subsheet--plain">
+    <div
+      className="nouveau-doc__library-push"
+      onFocusCapture={handlePushScrollFocusCapture}
+    >
       <div className="nouveau-doc-prix__search">
         <Search size={18} strokeWidth={2.2} aria-hidden />
         <input
@@ -2339,35 +2401,57 @@ function PrixPicker({
           autoComplete="off"
         />
       </div>
-      <div className="nouveau-doc-prix__scroll">
+      <div className="nouveau-doc__scroll nouveau-doc__scroll--in-push">
         {byCategory.map(({ cat, items }) => (
           <section key={cat}>
             <p className="nouveau-doc__section-label">
               {CATEGORIE_LABEL[cat as keyof typeof CATEGORIE_LABEL]}
             </p>
             <div className="nouveau-doc__card" style={{ marginBottom: 20 }}>
-              {items.map((article, index) => (
-                <div key={article.id}>
-                  {index > 0 ? <div className="nouveau-doc__sep" /> : null}
-                  <button
-                    type="button"
-                    className="nouveau-doc__row"
-                    style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}
-                    onClick={() => {
-                      onPick(article);
-                      onClose();
-                    }}
-                  >
-                    <span className="nouveau-doc__row-label" style={{ maxWidth: "100%" }}>
-                      {article.nom}
-                    </span>
-                    <span className="nouveau-doc-prix__sub">
-                      {formatPrixHt(article.prixVenteHt)}/{UNIT_LABEL[article.unite]} ·
-                      TVA {article.tva} %
-                    </span>
-                  </button>
-                </div>
-              ))}
+              {items.map((article, index) => {
+                const checked = selectedSet.has(article.id);
+                return (
+                  <div key={article.id}>
+                    {index > 0 ? <div className="nouveau-doc__sep" /> : null}
+                    <button
+                      type="button"
+                      className="nouveau-doc__row nouveau-doc__library-row"
+                      aria-pressed={checked}
+                      onClick={() => onToggle(article.id)}
+                    >
+                      <span className="nouveau-doc__library-row-main">
+                        <span
+                          className="nouveau-doc__row-label"
+                          style={{ maxWidth: "100%" }}
+                        >
+                          {article.nom}
+                        </span>
+                        <span className="nouveau-doc-prix__sub">
+                          {formatPrixHt(article.prixVenteHt)}/
+                          {UNIT_LABEL[article.unite]} · TVA {article.tva} %
+                        </span>
+                      </span>
+                      <span className="nouveau-doc__library-check-slot">
+                        <AnimatePresence initial={false}>
+                          {checked ? (
+                            <motion.span
+                              key="check"
+                              className="nouveau-doc__library-check"
+                              initial={{ scale: 0.35, opacity: 0 }}
+                              animate={{ scale: 1, opacity: 1 }}
+                              exit={{ scale: 0.45, opacity: 0 }}
+                              transition={APPLE_SPRING}
+                              aria-hidden
+                            >
+                              ✓
+                            </motion.span>
+                          ) : null}
+                        </AnimatePresence>
+                      </span>
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </section>
         ))}
@@ -2727,7 +2811,9 @@ export function NouveauDoc({
   const [acomptePercent, setAcomptePercent] = useState(0);
 
   const [contactsOpen, setContactsOpen] = useState(false);
-  const [prixOpen, setPrixOpen] = useState(false);
+  const [enteringLineIds, setEnteringLineIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [sectionPickOpen, setSectionPickOpen] = useState(false);
   const [chantierOpen, setChantierOpen] = useState(false);
   const [typeOpen, setTypeOpen] = useState(false);
@@ -2735,6 +2821,19 @@ export function NouveauDoc({
   const [remiseOpen, setRemiseOpen] = useState(false);
   const [acompteOpen, setAcompteOpen] = useState(false);
   const [pushScreen, setPushScreen] = useState<PushScreen | null>(null);
+
+  useEffect(() => {
+    if (!pushScreen) return;
+    const guard = () => resetWindowScrollTop();
+    guard();
+    window.visualViewport?.addEventListener("resize", guard);
+    window.visualViewport?.addEventListener("scroll", guard);
+    return () => {
+      window.visualViewport?.removeEventListener("resize", guard);
+      window.visualViewport?.removeEventListener("scroll", guard);
+    };
+  }, [pushScreen]);
+
   const [lineCanSubmit, setLineCanSubmit] = useState(false);
   const mentionFocusRef = useRef<HTMLTextAreaElement>(null);
   const sectionFocusRef = useRef<HTMLInputElement>(null);
@@ -2866,24 +2965,44 @@ export function NouveauDoc({
         ? `${remise.value} %`
         : formatMontantFr(remise.value);
 
-  const addLineFromArticle = useCallback(
-    (article: ArticlePrix) => {
-      setLines((prev) => [
-        ...prev,
-        {
-          id: newLineId(),
-          sectionId: activeSectionId,
-          articleId: article.id,
-          designation: article.nom,
-          quantity: 1,
-          unitPriceHt: article.prixVenteHt,
-          tva: article.tva,
-          unite: article.unite,
-        },
-      ]);
+  const addLinesFromArticles = useCallback(
+    (articles: ArticlePrix[]) => {
+      if (articles.length === 0) return;
+      const newIds: string[] = [];
+      setLines((prev) => {
+        const additions = articles.map((article) => {
+          const id = newLineId();
+          newIds.push(id);
+          return {
+            id,
+            sectionId: activeSectionId,
+            articleId: article.id,
+            designation: article.nom,
+            quantity: 1,
+            unitPriceHt: article.prixVenteHt,
+            tva: article.tva,
+            unite: article.unite,
+          };
+        });
+        return [...prev, ...additions];
+      });
+      setEnteringLineIds((prev) => new Set([...prev, ...newIds]));
     },
     [activeSectionId],
   );
+
+  const toggleLibraryArticle = useCallback((articleId: string) => {
+    setPushScreen((prev) => {
+      if (!prev || prev.kind !== "library") return prev;
+      const selected = prev.selectedIds.includes(articleId);
+      return {
+        ...prev,
+        selectedIds: selected
+          ? prev.selectedIds.filter((id) => id !== articleId)
+          : [...prev.selectedIds, articleId],
+      };
+    });
+  }, []);
 
   const confirmNewSectionFromDraft = useCallback((draft: string) => {
     const t = draft.trim();
@@ -2969,6 +3088,7 @@ export function NouveauDoc({
     if (pushScreen.kind === "mention") return pushScreen.title;
     if (pushScreen.kind === "section") return "Nouvelle section";
     if (pushScreen.kind === "newClient") return "Nouveau client";
+    if (pushScreen.kind === "library") return "Bibliothèque";
     if (pushScreen.kind === "line") {
       return lines.some((l) => l.id === pushScreen.line.id)
         ? "Modifier la ligne"
@@ -2984,6 +3104,9 @@ export function NouveauDoc({
     if (pushScreen.kind === "line") return !lineCanSubmit;
     if (pushScreen.kind === "newClient") {
       return !canSubmitNewClientForm(pushScreen.form);
+    }
+    if (pushScreen.kind === "library") {
+      return pushScreen.selectedIds.length === 0;
     }
     return false;
   }, [lineCanSubmit, pushScreen]);
@@ -3012,9 +3135,27 @@ export function NouveauDoc({
       const name = appendUserContactFromDraft(draft);
       setClientName(name);
       setContactsOpen(false);
+    } else if (pushScreen.kind === "library") {
+      const catalog = readPrixCatalog();
+      const byId = new Map(catalog.articles.map((a) => [a.id, a]));
+      const articles = pushScreen.selectedIds
+        .map((id) => byId.get(id))
+        .filter((a): a is ArticlePrix => a != null);
+      addLinesFromArticles(articles);
     }
     requestAnimationFrame(() => setPushScreen(null));
-  }, [confirmNewSectionFromDraft, pushOkDisabled, pushScreen, type]);
+  }, [
+    addLinesFromArticles,
+    confirmNewSectionFromDraft,
+    pushOkDisabled,
+    pushScreen,
+    type,
+  ]);
+
+  const librarySelectionCount = useMemo(() => {
+    if (pushScreen?.kind !== "library") return 0;
+    return pushScreen.selectedIds.length;
+  }, [pushScreen]);
 
   const toDraftLines = (): (DevisDraftLineInput & FactureDraftLineInput)[] =>
     lines.map((l) => ({
@@ -3207,7 +3348,11 @@ export function NouveauDoc({
                   disabled={pushOkDisabled}
                   onClick={confirmPush}
                 >
-                  OK
+                  {pushScreen.kind === "library"
+                    ? librarySelectionCount > 0
+                      ? `Ajouter (${librarySelectionCount})`
+                      : "Ajouter"
+                    : "OK"}
                 </button>
               )}
             </>
@@ -3352,7 +3497,7 @@ export function NouveauDoc({
               className="nouveau-doc__link nouveau-doc__link--action"
               onClick={() => {
                 blurActiveElement();
-                setPrixOpen(true);
+                setPushScreen({ kind: "library", selectedIds: [] });
               }}
             >
               <BooksVerticalIcon className="nouveau-doc__link-icon" />
@@ -3418,20 +3563,42 @@ export function NouveauDoc({
               {section.title ? (
                 <div className="nouveau-doc__section-head">{section.title}</div>
               ) : null}
-              {secLines.map((line, index) => (
-                <div key={line.id}>
-                  {index > 0 ? <div className="nouveau-doc__sep" /> : null}
-                  <SwipeableLine
-                    line={line}
-                    onEdit={() =>
-                      setPushScreen({ kind: "line", isNew: false, line })
-                    }
-                    onDelete={() =>
-                      setLines((prev) => prev.filter((l) => l.id !== line.id))
-                    }
-                  />
-                </div>
-              ))}
+              {secLines.map((line, index) => {
+                const isEntering = enteringLineIds.has(line.id);
+                return (
+                  <div key={line.id}>
+                    {index > 0 ? <div className="nouveau-doc__sep" /> : null}
+                    <motion.div
+                      initial={
+                        isEntering ? { opacity: 0, y: 14 } : false
+                      }
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={APPLE_SPRING}
+                      onAnimationComplete={() => {
+                        if (!isEntering) return;
+                        setEnteringLineIds((prev) => {
+                          if (!prev.has(line.id)) return prev;
+                          const next = new Set(prev);
+                          next.delete(line.id);
+                          return next;
+                        });
+                      }}
+                    >
+                      <SwipeableLine
+                        line={line}
+                        onEdit={() =>
+                          setPushScreen({ kind: "line", isNew: false, line })
+                        }
+                        onDelete={() =>
+                          setLines((prev) =>
+                            prev.filter((l) => l.id !== line.id),
+                          )
+                        }
+                      />
+                    </motion.div>
+                  </div>
+                );
+              })}
               {secLines.length > 0 ? (
                 <div className="nouveau-doc__section-sub">
                   Sous-total HT {formatMontantFr(subtotalHt)}
@@ -3630,7 +3797,9 @@ export function NouveauDoc({
                         ? `mention-${pushScreen.field}`
                         : pushScreen.kind === "newClient"
                           ? "new-client"
-                          : "section"
+                          : pushScreen.kind === "library"
+                            ? "library"
+                            : "section"
                 }
                 className="nouveau-doc__push-panel"
                 initial={{ x: "100%" }}
@@ -3700,6 +3869,12 @@ export function NouveauDoc({
                     companyFocusRef={newClientCompanyFocusRef}
                   />
                 ) : null}
+                {pushScreen.kind === "library" ? (
+                  <PrixLibraryPushBody
+                    selectedIds={pushScreen.selectedIds}
+                    onToggle={toggleLibraryArticle}
+                  />
+                ) : null}
                 {pushScreen.kind === "preview" && clientName ? (
                   <ApercuDoc
                     type={type}
@@ -3746,14 +3921,6 @@ export function NouveauDoc({
             />
           ) : null}
         </ModalSheet>
-      </NouveauDocBodyPortal>
-
-      <NouveauDocBodyPortal>
-      <ModalSheet open={prixOpen} onClose={() => setPrixOpen(false)} title="Bibliothèque de prix" headerBackground="#F2F2F7">
-        {prixOpen ? (
-          <PrixPicker onClose={() => setPrixOpen(false)} onPick={addLineFromArticle} />
-        ) : null}
-      </ModalSheet>
       </NouveauDocBodyPortal>
 
       <NouveauDocBodyPortal>

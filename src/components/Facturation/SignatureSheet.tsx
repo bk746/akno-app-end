@@ -5,7 +5,21 @@ import {
   useRef,
   useState,
 } from "react";
+import { motion } from "motion/react";
 import { formatDevisAmountTtc } from "../../store/devis";
+
+const APPLE_SPRING = {
+  type: "spring" as const,
+  stiffness: 400,
+  damping: 35,
+  mass: 0.85,
+};
+
+function resetWindowScrollTop() {
+  if (window.scrollY !== 0) {
+    window.scrollTo(0, 0);
+  }
+}
 
 export type SignatureSheetProps = {
   open: boolean;
@@ -211,10 +225,13 @@ export function SignatureSheet({
   if (!open) return null;
 
   return (
-    <div
+    <motion.div
       role="dialog"
       aria-modal
       aria-labelledby="signature-sheet-title"
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={APPLE_SPRING}
       style={{
         position: "fixed",
         inset: 0,
@@ -368,6 +385,10 @@ export function SignatureSheet({
           value={signatoryName}
           onChange={(e) => setSignatoryName(e.target.value)}
           autoComplete="name"
+          onFocus={(e) => {
+            e.currentTarget.focus({ preventScroll: true });
+            resetWindowScrollTop();
+          }}
           style={{
             display: "block",
             width: "100%",
@@ -383,7 +404,7 @@ export function SignatureSheet({
           }}
         />
       </div>
-    </div>
+    </motion.div>
   );
 }
 
