@@ -32,7 +32,9 @@ import {
 import {
   AlignLeft,
   ChevronRight,
+  ChevronsUpDown,
   Library,
+  Minus,
   Plus,
   Search,
   SquarePen,
@@ -129,6 +131,15 @@ type DocType = "devis" | "facture";
 type LineSection = { id: string; title: string };
 
 type LineTva = ArticleTva | 0;
+
+const LINE_EDITOR_UNIT_ORDER: ArticleUnite[] = [
+  "u",
+  "m²",
+  "ml",
+  "h",
+  "forfait",
+];
+const LINE_EDITOR_TVA_OPTIONS: LineTva[] = [20, 10, 5.5, 0];
 
 type LocalLine = {
   id: string;
@@ -450,6 +461,205 @@ const STYLES = `
   padding: 20px 16px 16px;
   background: #f2f2f7;
   transition: none;
+}
+
+.nouveau-doc__scroll--line-push {
+  padding-top: 16px;
+}
+
+.nouveau-doc__line-designation {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  max-height: calc(1.25em * 3 + 22px);
+  margin: 0;
+  padding: 11px 16px;
+  border: none;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.25;
+  color: #000;
+}
+
+.nouveau-doc__line-designation::placeholder {
+  color: rgba(60, 60, 67, 0.3);
+}
+
+.nouveau-doc__line-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  border: none;
+  background: #fff;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__line-row--static {
+  cursor: default;
+}
+
+.nouveau-doc__line-row:active:not(.nouveau-doc__line-row--static) {
+  background: rgba(60, 60, 67, 0.08);
+}
+
+.nouveau-doc__line-row-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 17px;
+  color: #000;
+}
+
+.nouveau-doc__line-row-value {
+  flex: none;
+  font-size: 17px;
+  color: #000;
+}
+
+.nouveau-doc__line-row-chevron {
+  flex: none;
+  color: #c7c7cc;
+}
+
+.nouveau-doc__line-price-suffix {
+  flex: none;
+  margin-left: 4px;
+  font-size: 17px;
+  color: #000;
+}
+
+.nouveau-doc__line-price-suffix--placeholder {
+  color: rgba(60, 60, 67, 0.3);
+}
+
+.nouveau-doc__qty-stepper {
+  display: inline-flex;
+  flex: none;
+  align-items: stretch;
+  width: 94px;
+  height: 32px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #e9e9eb;
+}
+
+.nouveau-doc__qty-stepper-btn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #007aff;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__qty-stepper-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.nouveau-doc__qty-stepper-value {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 32px;
+  color: #000;
+  text-align: center;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__line-totals-outside {
+  margin: 0;
+  padding: 8px 16px 0;
+  text-align: right;
+}
+
+.nouveau-doc__line-total-ht {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #000;
+}
+
+.nouveau-doc__line-total-ttc {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.25;
+  color: rgba(60, 60, 67, 0.6);
+}
+
+.nouveau-doc__line-pick-menu-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 28100;
+  background: transparent;
+}
+
+.nouveau-doc__line-pick-menu {
+  position: fixed;
+  z-index: 28101;
+  min-width: 200px;
+  max-width: calc(100vw - 24px);
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.04),
+    0 8px 24px rgba(0, 0, 0, 0.16);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+
+.nouveau-doc__line-pick-item {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 12px 16px;
+  border: none;
+  border-top: 0.5px solid rgba(60, 60, 67, 0.12);
+  background: transparent;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.2;
+  color: #000;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nouveau-doc__line-pick-item:first-child {
+  border-top: none;
+}
+
+.nouveau-doc__line-pick-item:active {
+  background: rgba(60, 60, 67, 0.08);
 }
 
 .nouveau-doc__scroll--in-push .nouveau-doc__settings-group-title {
@@ -3567,6 +3777,97 @@ function PrixLibraryPushBody({
   );
 }
 
+type LinePickAnchor = { top: number; left: number; width: number };
+
+function formatLineTvaLabel(rate: LineTva): string {
+  return rate === 5.5 ? "5,5 %" : `${rate} %`;
+}
+
+function LinePickMenu({
+  anchor,
+  options,
+  onPick,
+  onClose,
+}: {
+  anchor: LinePickAnchor;
+  options: { id: string; label: string }[];
+  onPick: (id: string) => void;
+  onClose: () => void;
+}) {
+  const reduceMotion = useReducedMotion() ?? false;
+  const transition = motionTransitionStandard(reduceMotion);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({
+    top: anchor.top + 8,
+    left: anchor.left,
+    originY: 0,
+  });
+
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!el) return;
+    const h = el.offsetHeight;
+    const w = el.offsetWidth;
+    const margin = 12;
+    let top = anchor.top + 8;
+    let originY = 0;
+    let left = Math.min(anchor.left + anchor.width - w, window.innerWidth - w - margin);
+    left = Math.max(margin, left);
+    if (top + h > window.innerHeight - margin) {
+      top = Math.max(margin, anchor.top - h - 8);
+      originY = 1;
+    }
+    setPos({ top, left, originY });
+  }, [anchor.left, anchor.top, anchor.width]);
+
+  return createPortal(
+    <AnimatePresence>
+      <motion.div
+        key="line-pick-veil"
+        className="nouveau-doc__line-pick-menu-veil"
+        role="presentation"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={transition}
+        onClick={onClose}
+      />
+      <motion.div
+        ref={menuRef}
+        key="line-pick-menu"
+        className="nouveau-doc__line-pick-menu"
+        role="menu"
+        style={{
+          top: pos.top,
+          left: pos.left,
+          transformOrigin: `${pos.originY === 1 ? "bottom" : "top"} right`,
+        }}
+        initial={motionPopoverPhase(reduceMotion, "initial")}
+        animate={motionPopoverPhase(reduceMotion, "animate")}
+        exit={motionPopoverPhase(reduceMotion, "exit")}
+        transition={transition}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {options.map((opt, index) => (
+          <button
+            key={opt.id}
+            type="button"
+            className="nouveau-doc__line-pick-item"
+            role="menuitem"
+            onClick={() => {
+              onClose();
+              onPick(opt.id);
+            }}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </motion.div>
+    </AnimatePresence>,
+    document.body,
+  );
+}
+
 function LineEditor({
   initial,
   onSave,
@@ -3575,7 +3876,7 @@ function LineEditor({
 }: {
   initial: LocalLine;
   onSave: (line: LocalLine) => void;
-  designationFocusRef: RefObject<HTMLInputElement | null>;
+  designationFocusRef: RefObject<HTMLTextAreaElement | null>;
   onEditorState?: (state: { save: () => void; canSubmit: boolean }) => void;
 }) {
   const [designation, setDesignation] = useState(initial.designation);
@@ -3589,47 +3890,66 @@ function LineEditor({
   );
   const [unite, setUnite] = useState<ArticleUnite>(initial.unite);
   const [tva, setTva] = useState<LineTva>(initial.tva);
-  const tvaPickOptions = useMemo((): LineTva[] => {
-    if (tva === 0 && !TVA_OPTIONS.includes(0 as ArticleTva)) {
-      return [0, ...TVA_OPTIONS];
-    }
-    return [...TVA_OPTIONS];
-  }, [tva]);
-  const [uniteOpen, setUniteOpen] = useState(false);
-  const [tvaOpen, setTvaOpen] = useState(false);
+  const [unitePickAnchor, setUnitePickAnchor] = useState<LinePickAnchor | null>(
+    null,
+  );
+  const [tvaPickAnchor, setTvaPickAnchor] = useState<LinePickAnchor | null>(null);
+  const uniteRowRef = useRef<HTMLButtonElement>(null);
+  const tvaRowRef = useRef<HTMLButtonElement>(null);
+
+  const resizeDesignationField = useCallback((el: HTMLTextAreaElement | null) => {
+    if (!el) return;
+    el.style.height = "auto";
+    const max = Math.ceil(parseFloat(getComputedStyle(el).lineHeight || "22") * 3 + 22);
+    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
+  }, []);
 
   const canSubmit = useMemo(() => {
-    const q = Number.parseFloat(quantity.replace(",", "."));
     const p = Number.parseFloat(unitPriceHt.replace(",", "."));
     return (
       designation.trim().length > 0 &&
-      Number.isFinite(q) &&
-      q > 0 &&
       Number.isFinite(p) &&
       p > 0
     );
-  }, [designation, quantity, unitPriceHt]);
+  }, [designation, unitPriceHt]);
+
+  const qtyNumber = useMemo(() => {
+    const q = Number.parseFloat(quantity.replace(",", "."));
+    return Number.isFinite(q) && q > 0 ? q : 1;
+  }, [quantity]);
 
   const totalHt = useMemo(() => {
-    const q = Number.parseFloat(quantity.replace(",", "."));
     const p = Number.parseFloat(unitPriceHt.replace(",", "."));
-    if (!Number.isFinite(q) || !Number.isFinite(p)) return 0;
-    return q * p;
-  }, [quantity, unitPriceHt]);
+    if (!Number.isFinite(p)) return 0;
+    return qtyNumber * p;
+  }, [qtyNumber, unitPriceHt]);
+
+  const totalTtc = useMemo(
+    () => totalHt * (1 + tva / 100),
+    [totalHt, tva],
+  );
 
   const handleSave = useCallback(() => {
     if (!canSubmit) return;
-    const q = Number.parseFloat(quantity.replace(",", "."));
     const p = Number.parseFloat(unitPriceHt.replace(",", "."));
     onSave({
       ...initial,
       designation: designation.trim(),
-      quantity: q,
+      quantity: qtyNumber,
       unitPriceHt: p,
       unite,
       tva,
     });
-  }, [canSubmit, designation, initial, onSave, quantity, tva, unitPriceHt, unite]);
+  }, [
+    canSubmit,
+    designation,
+    initial,
+    onSave,
+    qtyNumber,
+    tva,
+    unitPriceHt,
+    unite,
+  ]);
 
   useEffect(() => {
     onEditorState?.({ save: handleSave, canSubmit });
@@ -3638,60 +3958,73 @@ function LineEditor({
   const scrollPad = useNouveauDocScrollPadding();
   usePushFieldFocus(true, designationFocusRef);
 
+  useEffect(() => {
+    resizeDesignationField(designationFocusRef.current);
+  }, [designation, designationFocusRef, resizeDesignationField]);
+
+  const openUniteMenu = useCallback(() => {
+    blurActiveElement();
+    const el = uniteRowRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    setTvaPickAnchor(null);
+    setUnitePickAnchor({
+      top: rect.top,
+      left: rect.left,
+      width: rect.width,
+    });
+  }, []);
+
+  const openTvaMenu = useCallback(() => {
+    blurActiveElement();
+    const el = tvaRowRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    setUnitePickAnchor(null);
+    setTvaPickAnchor({
+      top: rect.top,
+      left: rect.left,
+      width: rect.width,
+    });
+  }, []);
+
+  const bumpQty = useCallback((delta: number) => {
+    setQuantity((prev) => {
+      const q = Number.parseFloat(prev.replace(",", "."));
+      const base = Number.isFinite(q) && q > 0 ? q : 1;
+      const next = Math.max(0.01, Math.round((base + delta) * 100) / 100);
+      return String(next).replace(".", ",");
+    });
+  }, []);
+
+  const priceHasValue = unitPriceHt.trim().length > 0;
+
   return (
     <>
       <div
-        className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
+        className={`nouveau-doc__scroll nouveau-doc__scroll--in-push nouveau-doc__scroll--line-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
         style={scrollPad}
         onFocusCapture={onNouveauDocFieldFocusCapture}
         onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
       >
-        <p className="nouveau-doc__section-label">Désignation</p>
         <div className="nouveau-doc__card">
-          <input
+          <textarea
             ref={designationFocusRef}
             id="line-name"
-            type="text"
-            className="nouveau-doc__field"
+            rows={1}
+            className="nouveau-doc__line-designation"
             value={designation}
-            onChange={(e) => setDesignation(e.target.value)}
-            placeholder="Nom de la ligne"
+            onChange={(e) => {
+              setDesignation(e.target.value);
+              resizeDesignationField(e.currentTarget);
+            }}
+            placeholder="Désignation"
             autoComplete="off"
           />
         </div>
-        <p className="nouveau-doc__section-label">Détails</p>
         <div className="nouveau-doc__card">
-          <div className="nouveau-doc__settings-row nouveau-doc__settings-row--static">
-            <span className="nouveau-doc__settings-row-label">Quantité</span>
-            <input
-              id="line-qty"
-              type="text"
-              className="nouveau-doc__line-detail-value-input"
-              inputMode="decimal"
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              autoComplete="off"
-              aria-label="Quantité"
-            />
-          </div>
-          <div className="nouveau-doc__sep" />
-          <button
-            type="button"
-            className="nouveau-doc__row"
-            onClick={() => {
-              blurActiveElement();
-              setUniteOpen(true);
-            }}
-          >
-            <span className="nouveau-doc__row-label">Unité</span>
-            <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
-              {UNIT_LABEL[unite]}
-            </span>
-            <ChevronRight size={20} className="nouveau-doc__row-chevron" />
-          </button>
-          <div className="nouveau-doc__sep" />
-          <div className="nouveau-doc__settings-row nouveau-doc__settings-row--static">
-            <span className="nouveau-doc__settings-row-label">Prix unitaire HT</span>
+          <div className="nouveau-doc__line-row nouveau-doc__line-row--static">
+            <span className="nouveau-doc__line-row-label">Prix unitaire HT</span>
             <span className="nouveau-doc__line-detail-price-wrap">
               <input
                 id="line-prix"
@@ -3704,81 +4037,113 @@ function LineEditor({
                 autoComplete="off"
                 aria-label="Prix unitaire HT"
               />
-              <span className="nouveau-doc__line-detail-euro" aria-hidden>
-                €
+              <span
+                className={
+                  priceHasValue
+                    ? "nouveau-doc__line-price-suffix"
+                    : "nouveau-doc__line-price-suffix nouveau-doc__line-price-suffix--placeholder"
+                }
+                aria-hidden
+              >
+                {" €"}
               </span>
             </span>
           </div>
           <div className="nouveau-doc__sep" />
+          <div className="nouveau-doc__line-row nouveau-doc__line-row--static">
+            <span className="nouveau-doc__line-row-label">Quantité</span>
+            <div className="nouveau-doc__qty-stepper">
+              <button
+                type="button"
+                className="nouveau-doc__qty-stepper-btn"
+                aria-label="Diminuer la quantité"
+                onClick={() => bumpQty(-1)}
+              >
+                <Minus size={18} strokeWidth={2.4} aria-hidden />
+              </button>
+              <input
+                id="line-qty"
+                type="text"
+                className="nouveau-doc__qty-stepper-value"
+                inputMode="decimal"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                autoComplete="off"
+                aria-label="Quantité"
+              />
+              <button
+                type="button"
+                className="nouveau-doc__qty-stepper-btn"
+                aria-label="Augmenter la quantité"
+                onClick={() => bumpQty(1)}
+              >
+                <Plus size={18} strokeWidth={2.4} aria-hidden />
+              </button>
+            </div>
+          </div>
+          <div className="nouveau-doc__sep" />
           <button
+            ref={uniteRowRef}
             type="button"
-            className="nouveau-doc__row"
-            onClick={() => {
-              blurActiveElement();
-              setTvaOpen(true);
+            className="nouveau-doc__line-row"
+            onClick={(e) => {
+              e.stopPropagation();
+              openUniteMenu();
             }}
           >
-            <span className="nouveau-doc__row-label">TVA</span>
-            <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
-              {tva} %
-            </span>
-            <ChevronRight size={20} className="nouveau-doc__row-chevron" />
+            <span className="nouveau-doc__line-row-label">Unité</span>
+            <span className="nouveau-doc__line-row-value">{UNIT_LABEL[unite]}</span>
+            <ChevronsUpDown size={18} strokeWidth={2} className="nouveau-doc__line-row-chevron" />
           </button>
           <div className="nouveau-doc__sep" />
-          <div className="nouveau-doc__settings-row nouveau-doc__settings-row--static">
-            <span className="nouveau-doc__settings-row-label">Total HT</span>
-            <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
-              {formatMontantFr(totalHt)}
+          <button
+            ref={tvaRowRef}
+            type="button"
+            className="nouveau-doc__line-row"
+            onClick={(e) => {
+              e.stopPropagation();
+              openTvaMenu();
+            }}
+          >
+            <span className="nouveau-doc__line-row-label">TVA</span>
+            <span className="nouveau-doc__line-row-value">
+              {formatLineTvaLabel(tva)}
             </span>
-          </div>
+            <ChevronsUpDown size={18} strokeWidth={2} className="nouveau-doc__line-row-chevron" />
+          </button>
+        </div>
+        <div className="nouveau-doc__line-totals-outside">
+          <p className="nouveau-doc__line-total-ht">
+            Total HT&nbsp;&nbsp;{formatMontantFr(totalHt)}
+          </p>
+          <p className="nouveau-doc__line-total-ttc">
+            TTC {formatMontantFr(totalTtc)}
+          </p>
         </div>
       </div>
 
-      <NouveauDocBodyPortal>
-        <ModalSheet
-          open={uniteOpen}
-          onClose={() => setUniteOpen(false)}
-          title="Unité"
-          headerBackground="#F2F2F7"
-        >
-          {uniteOpen ? (
-            <OptionList
-              options={UNIT_OPTIONS.map((u) => ({
-                id: u,
-                label: UNIT_LABEL[u],
-              }))}
-              value={unite}
-              onPick={(id) => {
-                setUnite(id as ArticleUnite);
-                setUniteOpen(false);
-              }}
-            />
-          ) : null}
-        </ModalSheet>
-      </NouveauDocBodyPortal>
-
-      <NouveauDocBodyPortal>
-        <ModalSheet
-          open={tvaOpen}
-          onClose={() => setTvaOpen(false)}
-          title="TVA"
-          headerBackground="#F2F2F7"
-        >
-          {tvaOpen ? (
-            <OptionList
-              options={tvaPickOptions.map((r) => ({
-                id: String(r),
-                label: `${r} %`,
-              }))}
-              value={String(tva)}
-              onPick={(id) => {
-                setTva(Number(id) as LineTva);
-                setTvaOpen(false);
-              }}
-            />
-          ) : null}
-        </ModalSheet>
-      </NouveauDocBodyPortal>
+      {unitePickAnchor ? (
+        <LinePickMenu
+          anchor={unitePickAnchor}
+          options={LINE_EDITOR_UNIT_ORDER.map((u) => ({
+            id: u,
+            label: UNIT_LABEL[u],
+          }))}
+          onPick={(id) => setUnite(id as ArticleUnite)}
+          onClose={() => setUnitePickAnchor(null)}
+        />
+      ) : null}
+      {tvaPickAnchor ? (
+        <LinePickMenu
+          anchor={tvaPickAnchor}
+          options={LINE_EDITOR_TVA_OPTIONS.map((r) => ({
+            id: String(r),
+            label: formatLineTvaLabel(r),
+          }))}
+          onPick={(id) => setTva(Number(id) as LineTva)}
+          onClose={() => setTvaPickAnchor(null)}
+        />
+      ) : null}
     </>
   );
 }
@@ -4243,7 +4608,7 @@ export function NouveauDoc({
   const sectionFocusRef = useRef<HTMLInputElement>(null);
   const newClientIdentityFocusRef = useRef<HTMLInputElement>(null);
   const newClientCompanyFocusRef = useRef<HTMLInputElement>(null);
-  const lineDesignationRef = useRef<HTMLInputElement>(null);
+  const lineDesignationRef = useRef<HTMLTextAreaElement>(null);
   const lineEditorApi = useRef({ save: () => {}, canSubmit: false });
   const apercuShareRef = useRef<(() => void) | null>(null);
   const photoFileInputRef = useRef<HTMLInputElement>(null);
