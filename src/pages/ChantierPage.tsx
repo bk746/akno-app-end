@@ -11,6 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { History } from "lucide-react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
+import { ChantierCard } from "../components/ChantierCard";
 import ChMap, { type MapApi } from "../components/ChantierMap/ChMap";
 import AppleMap, {
   bootstrapMapkitEarly,
@@ -30,6 +31,7 @@ import { ReglagesChantier } from "../ReglagesChantier";
 import {
   CHANTIER_STATUS_COLOR,
   ChantiersProvider,
+  getStatus,
   useChantiers,
   type Chantier,
 } from "../store/chantiers";
@@ -53,8 +55,15 @@ function useAppPagesMount() {
   return node;
 }
 
-function ChantierSheetEmptyBody() {
+function sortChantiersEnCours(chantiers: Chantier[]) {
+  return [...chantiers]
+    .filter((c) => getStatus(c) === "En cours")
+    .sort((a, b) => a.title.localeCompare(b.title, "fr"));
+}
+
+function ChantierSheetBody({ chantiers }: { chantiers: Chantier[] }) {
   const bodyRef = useRef<HTMLDivElement>(null);
+  const noop = useCallback(() => {}, []);
 
   useLayoutEffect(() => {
     const root = bodyRef.current;
@@ -65,7 +74,24 @@ function ChantierSheetEmptyBody() {
     return () => scrollHost.classList.remove("chantier-sheet-scroll-host");
   }, []);
 
-  return <div ref={bodyRef} className="chantier-sheet-body" aria-hidden />;
+  return (
+    <div ref={bodyRef} className="chantier-sheet-body">
+      {chantiers.length === 0 ? (
+        <p className="chantier-sheet-empty">Aucun chantier</p>
+      ) : (
+        <ul className="chantier-sheet-list">
+          {chantiers.map((c) => (
+            <ChantierCard
+              key={c.id}
+              variant="list"
+              chantier={c}
+              onClick={noop}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 function geocodeAddress(address: string): Promise<{ lat: number; lng: number }> {
@@ -195,16 +221,21 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     };
   }, [headerRef]);
 
+  const chantiersEnCours = useMemo(
+    () => sortChantiersEnCours(chantiers),
+    [chantiers],
+  );
+
   const mapItems = useMemo(
     () =>
-      chantiers.map((c) => ({
+      chantiersEnCours.map((c) => ({
         id: c.id,
         lat: c.lat,
         lng: c.lng,
         color: CHANTIER_STATUS_COLOR[c.status],
         label: c.title,
       })),
-    [chantiers],
+    [chantiersEnCours],
   );
 
   const handleMapkitUnavailable = useCallback(() => {
@@ -226,8 +257,8 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const chantierAppleSheet =
     active && appPagesMount ? (
-      <AppleSheet title="Chantiers" headerRef={headerRef}>
-        <ChantierSheetEmptyBody />
+      <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
+        <ChantierSheetBody chantiers={chantiersEnCours} />
       </AppleSheet>
     ) : null;
 
