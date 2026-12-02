@@ -853,6 +853,16 @@ export function createFactureFromDevis(
   mode: DevisInvoiceMode,
   acomptePercent = 30,
 ): string | undefined {
+  const devis = getDevisDetail(devisId);
+  if (!devis) return undefined;
+  if (
+    mode === "solde" &&
+    devis.status === "facture" &&
+    devis.linkedFactureId
+  ) {
+    return devis.linkedFactureId;
+  }
+
   const seed = getFactureSeedFromDevis(devisId, mode, acomptePercent);
   if (!seed) return undefined;
 
@@ -868,6 +878,12 @@ export function createFactureFromDevis(
     (acc, l) => acc + l.quantity * l.unitPriceHt,
     0,
   );
+  const soldeTargetTtc =
+    mode === "solde"
+      ? Math.max(0, devis.amountTtc - sumAcompteFactureTtcForDevis(devisId))
+      : computed.totalTtc;
+  const totalTtc =
+    mode === "solde" ? Math.round(soldeTargetTtc) : computed.totalTtc;
 
   const id = addFactureDraft({
     clientName: seed.clientName,
@@ -882,7 +898,7 @@ export function createFactureFromDevis(
       totalHtBrut,
       totalHtNet: computed.totalHtNet,
       tvaByRate: { 20: computed.totalTva },
-      totalTtc: computed.totalTtc,
+      totalTtc,
     },
     sourceDevisId: seed.sourceDevisId,
     sourceDevisNumber: seed.sourceDevisNumber,

@@ -796,8 +796,7 @@ function devisLinesFromInput(input: AddDevisDraftInput): DevisLine[] {
 
 export function getDevisNouveauDocSeed(id: string): DevisNouveauDocSeed | undefined {
   const detail = getDevisDetail(id);
-  const extra = DEVIS_EXTRA[id] ?? USER_DEVIS_EXTRA[id];
-  if (!detail || !extra) return undefined;
+  if (!detail) return undefined;
   const form = detail.draftForm;
   const sections =
     form?.sections && form.sections.length > 0
@@ -820,10 +819,7 @@ export function getDevisNouveauDocSeed(id: string): DevisNouveauDocSeed | undefi
   }
 
   const mentions = form?.mentions;
-  const clientNote =
-    inputClientNoteFromMentions(mentions) ??
-    inputClientNoteFromMentions(extra.draftForm?.mentions) ??
-    "";
+  const clientNote = inputClientNoteFromMentions(mentions) ?? "";
 
   return {
     clientName: detail.clientName,

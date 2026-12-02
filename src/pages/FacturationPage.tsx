@@ -652,36 +652,73 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   /** Pas de titre feuille : alignement du 1er titre de section identique sur les 3 onglets. */
   const sheetTitle = "";
 
-  const openDevisFiche = (id: string) => {
+  const openDevisFiche = useCallback((id: string) => {
     setDevisFicheId(id);
     setDevisFicheOpen(true);
-  };
+  }, []);
 
   /** Même fermeture que `PushPage` `onClose` après le swipe (état `open` → false). */
-  const closeDevisFiche = () => {
+  const closeDevisFiche = useCallback(() => {
     setDevisFicheOpen(false);
     setDevisFicheId(null);
-  };
+  }, []);
 
-  const openFactureFiche = (id: string) => {
+  const openFactureFiche = useCallback((id: string) => {
     setFactureFicheId(id);
     setFactureFicheOpen(true);
-  };
+  }, []);
 
-  const closeFactureFiche = () => {
+  const closeFactureFiche = useCallback(() => {
     setFactureFicheOpen(false);
     setFactureFicheId(null);
-  };
+  }, []);
 
-  const openRelanceFiche = (id: string) => {
+  const openRelanceFiche = useCallback((id: string) => {
     setRelanceFicheId(id);
     setRelanceFicheOpen(true);
-  };
+  }, []);
 
-  const closeRelanceFiche = () => {
+  const closeRelanceFiche = useCallback(() => {
     setRelanceFicheOpen(false);
     setRelanceFicheId(null);
-  };
+  }, []);
+
+  const closeNouveauDoc = useCallback(() => {
+    setNouveauDocOpen(false);
+    setDocLaunch(null);
+  }, []);
+
+  const closeReglages = useCallback(() => setReglagesOpen(false), []);
+
+  const handleFacturerSolde = useCallback(
+    (devisId: string) => {
+      const factureId = createFactureFromDevis(devisId, "solde");
+      if (!factureId) return;
+      const number = getFactureDetail(factureId)?.number ?? "";
+      window.requestAnimationFrame(() => refreshLists());
+      setDevisFicheOpen(false);
+      setDevisFicheId(null);
+      setFactureFicheId(factureId);
+      setFactureFicheOpen(true);
+      setSegment(1);
+      revealHud("Facture créée", number, 0);
+    },
+    [revealHud],
+  );
+
+  const handleFacturerAcompte = useCallback(
+    (devisId: string, percent: number) => {
+      const factureId = createFactureFromDevis(devisId, "acompte", percent);
+      if (!factureId) return;
+      const number = getFactureDetail(factureId)?.number ?? "";
+      window.requestAnimationFrame(() => refreshLists());
+      setFactureFicheId(factureId);
+      setFactureFicheOpen(true);
+      setSegment(1);
+      revealHud("Facture créée", number, 0);
+    },
+    [revealHud],
+  );
 
   const startNewDevis = () => {
     setSegment(0);
@@ -708,8 +745,6 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         docType === "devis" ? getDevisDetail(docId) : getFactureDetail(docId);
       const number = detail?.number ?? "";
 
-      refreshLists();
-
       if (
         docType === "devis" &&
         devisFicheOpen &&
@@ -729,12 +764,17 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       setDocLaunch(null);
 
       if (launch?.mode !== "edit") {
-        setSegment(docType === "facture" ? 1 : 0);
+        setSegment((prev) => {
+          const target = docType === "facture" ? 1 : 0;
+          return prev === target ? prev : target;
+        });
         revealHud(
           docType === "devis" ? "Devis créé" : "Facture créée",
           number,
         );
       }
+
+      window.requestAnimationFrame(() => refreshLists());
     },
     [devisFicheOpen, docLaunch, revealHud],
   );
@@ -781,8 +821,9 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         >
           {devisFicheId ? (
             <DevisFiche
-              key={`${devisFicheId}-${devisFicheTick}`}
+              key={devisFicheId}
               devisId={devisFicheId}
+              detailRevision={devisFicheTick}
               onEditDevis={() =>
                 openNouveauDoc({
                   type: "devis",
@@ -799,41 +840,11 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
                 setDevisFicheTick((t) => t + 1);
                 revealHud("Devis dupliqué", number, 0);
               }}
-              onFacturerSolde={() => {
-                const factureId = createFactureFromDevis(
-                  devisFicheId,
-                  "solde",
-                );
-                if (!factureId) return;
-                const number = getFactureDetail(factureId)?.number ?? "";
-                refreshLists();
-                setDevisFicheTick((t) => t + 1);
-                setDevisFicheOpen(false);
-                setDevisFicheId(null);
-                setFactureFicheId(factureId);
-                setFactureFicheOpen(true);
-                setSegment(1);
-                revealHud("Facture créée", number, 0);
-              }}
-              onFacturerAcompte={(percent) => {
-                const factureId = createFactureFromDevis(
-                  devisFicheId,
-                  "acompte",
-                  percent,
-                );
-                if (!factureId) return;
-                const number = getFactureDetail(factureId)?.number ?? "";
-                refreshLists();
-                setDevisFicheTick((t) => t + 1);
-                setFactureFicheId(factureId);
-                setFactureFicheOpen(true);
-                setSegment(1);
-                revealHud("Facture créée", number, 0);
-              }}
+              onFacturerSolde={handleFacturerSolde}
+              onFacturerAcompte={handleFacturerAcompte}
               onDevisSigned={() => {
                 const number = getDevisDetail(devisFicheId)?.number ?? "";
-                refreshLists();
-                setDevisFicheTick((t) => t + 1);
+                window.requestAnimationFrame(() => refreshLists());
                 revealHud("Devis signé", number, DOC_SHEET_DISMISS_MS);
               }}
               onOpenFacture={(factureId) => {
@@ -897,7 +908,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       {createPortal(
         <PushPage
           open={reglagesOpen}
-          onClose={() => setReglagesOpen(false)}
+          onClose={closeReglages}
           title=""
           transparentHeader
         >
@@ -913,10 +924,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       {createPortal(
         <ModalSheet
           open={nouveauDocOpen}
-          onClose={() => {
-            setNouveauDocOpen(false);
-            setDocLaunch(null);
-          }}
+          onClose={closeNouveauDoc}
           title=""
           headerBackground="#F2F2F7"
         >
@@ -928,10 +936,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
               type={docLaunch?.type ?? nouveauDocType}
               mode={docLaunch?.mode ?? "create"}
               sourceId={docLaunch?.sourceId}
-              onClose={() => {
-                setNouveauDocOpen(false);
-                setDocLaunch(null);
-              }}
+              onClose={closeNouveauDoc}
               onCreated={(id) => {
                 const docType = docLaunch?.type ?? nouveauDocType;
                 finishDocumentCreation(docType, id);

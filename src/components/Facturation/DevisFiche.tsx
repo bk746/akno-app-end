@@ -725,64 +725,57 @@ function FixedPrimaryAction({
   return (
     <div
       style={{
-        position: "fixed",
-        left: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 100,
-        pointerEvents: "none",
+        flex: "none",
+        flexShrink: 0,
+        zIndex: 50,
+        padding: `${FOOTER_PAD_Y}px 16px calc(env(safe-area-inset-bottom, 0px) + ${FOOTER_SAFE_PAD}px)`,
+        background: "rgba(255, 255, 255, 0.72)",
+        WebkitBackdropFilter: "blur(20px) saturate(180%)",
+        backdropFilter: "blur(20px) saturate(180%)",
+        borderTop: "0.5px solid rgba(60, 60, 67, 0.16)",
+        boxSizing: "border-box",
+        pointerEvents: "auto",
       }}
     >
-      <div
+      <button
+        type="button"
+        onClick={() => {
+          if (primary.action === "sign") onSign();
+          else if (primary.action === "facture") onFacturer();
+          else if (devis.linkedFactureId) onViewFacture(devis.linkedFactureId);
+        }}
         style={{
-          padding: `${FOOTER_PAD_Y}px 16px calc(env(safe-area-inset-bottom, 0px) + ${FOOTER_SAFE_PAD}px)`,
-          background: "rgba(255, 255, 255, 0.72)",
-          WebkitBackdropFilter: "blur(20px) saturate(180%)",
-          backdropFilter: "blur(20px) saturate(180%)",
-          borderTop: "0.5px solid rgba(60, 60, 67, 0.16)",
-          boxSizing: "border-box",
-          pointerEvents: "none",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: "100%",
+          height: FOOTER_BTN_H,
+          margin: 0,
+          padding: "0 16px",
+          border: "none",
+          borderRadius: 12,
+          background: "#007aff",
+          color: "#fff",
+          fontSize: 17,
+          fontWeight: 600,
+          cursor: "pointer",
+          WebkitTapHighlightColor: "transparent",
         }}
       >
-        <button
-          type="button"
-          onClick={() => {
-            if (primary.action === "sign") onSign();
-            else if (primary.action === "facture") onFacturer();
-            else if (devis.linkedFactureId) onViewFacture(devis.linkedFactureId);
-          }}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: "100%",
-            height: FOOTER_BTN_H,
-            margin: 0,
-            padding: "0 16px",
-            border: "none",
-            borderRadius: 12,
-            background: "#007aff",
-            color: "#fff",
-            fontSize: 17,
-            fontWeight: 600,
-            cursor: "pointer",
-            pointerEvents: "auto",
-            WebkitTapHighlightColor: "transparent",
-          }}
-        >
-          {primary.label}
-        </button>
-      </div>
+        {primary.label}
+      </button>
     </div>
   );
 }
 
 type DevisFicheProps = {
   devisId: string;
+  /** Incrémenté après édition en feuille — relit le store sans remonter la fiche. */
+  detailRevision?: number;
   onEditDevis: () => void;
   onDuplicateDevis: () => void;
-  onFacturerSolde: () => void;
-  onFacturerAcompte: (percent: number) => void;
+  onFacturerSolde: (devisId: string) => void;
+  onFacturerAcompte: (devisId: string, percent: number) => void;
   onDevisSigned: () => void;
   onOpenFacture: (factureId: string) => void;
   onDevisDeleted: () => void;
@@ -791,6 +784,7 @@ type DevisFicheProps = {
 
 export function DevisFiche({
   devisId,
+  detailRevision = 0,
   onEditDevis,
   onDuplicateDevis,
   onFacturerSolde,
@@ -813,7 +807,7 @@ export function DevisFiche({
 
   const devis = useMemo(
     () => getDevisDetail(devisId),
-    [devisId, detailTick],
+    [devisId, detailTick, detailRevision],
   );
 
   const getMenuAnchor = useCallback(
@@ -1056,7 +1050,7 @@ export function DevisFiche({
       <FixedPrimaryAction
         devis={devis}
         onSign={() => setSignatureOpen(true)}
-        onFacturer={onFacturerSolde}
+        onFacturer={() => onFacturerSolde(devisId)}
         onViewFacture={onOpenFacture}
       />
 
@@ -1088,7 +1082,7 @@ export function DevisFiche({
         onCancel={() => setAcompteAlertOpen(false)}
         onConfirm={() => {
           setAcompteAlertOpen(false);
-          onFacturerAcompte(acomptePercent);
+          onFacturerAcompte(devisId, acomptePercent);
         }}
       />
 
