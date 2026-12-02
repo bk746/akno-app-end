@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -264,6 +265,26 @@ const groupLabel: CSSProperties = {
   letterSpacing: 0.2,
 };
 
+const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
+.sheet-content.chantier-fiche-sheet-scroll-host:not(.sheet-content--locked) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.sheet-content.chantier-fiche-sheet-scroll-host.sheet-content--locked {
+  overflow: hidden;
+  touch-action: none;
+}
+
+.sheet-content.chantier-fiche-sheet-scroll-host.sheet-content--locked .chantier-fiche-sheet-body {
+  overflow: hidden;
+  touch-action: none;
+}
+`;
+
 export type ChantierFicheProps = {
   chantier: Chantier;
   onOpenEmployee: (memberId: string) => void;
@@ -294,7 +315,17 @@ export function ChantierFiche({
   const [customEnd, setCustomEnd] = useState("");
 
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const ficheRootRef = useRef<HTMLDivElement>(null);
   const photosSectionRef = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    const root = ficheRootRef.current;
+    if (!root) return;
+    const scrollHost = root.closest<HTMLElement>(".sheet-content");
+    if (!scrollHost) return;
+    scrollHost.classList.add("chantier-fiche-sheet-scroll-host");
+    return () => scrollHost.classList.remove("chantier-fiche-sheet-scroll-host");
+  }, []);
   const [storageFull, setStorageFull] = useState(false);
   const storageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -397,7 +428,13 @@ export function ChantierFiche({
   ];
 
   return (
-    <div style={{ background: "#F2F2F7", minHeight: "100%" }}>
+  <>
+    <style>{CHANTIER_FICHE_SHEET_SCROLL_CSS}</style>
+    <div
+      ref={ficheRootRef}
+      className="chantier-fiche-sheet-body"
+      style={{ background: "#F2F2F7", minHeight: "100%" }}
+    >
       <input
         ref={photoInputRef}
         type="file"
@@ -789,6 +826,7 @@ export function ChantierFiche({
         />
       ) : null}
     </div>
+  </>
   );
 }
 

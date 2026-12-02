@@ -443,14 +443,6 @@ const SHEET_HOST_CSS = [
   `.${SHEET_HOST} .sheet-header--elevated{background:rgba(242,242,247,.72)}`,
 ].join("");
 
-function resetTopBar(bar: HTMLElement | null) {
-  if (!bar) return;
-  bar.style.transition = "opacity 0.3s ease, transform 0.3s ease";
-  bar.style.opacity = "";
-  bar.style.transform = "";
-  bar.style.pointerEvents = "";
-}
-
 function mapBottomInsetPx() {
   const h = typeof window !== "undefined" ? window.innerHeight : 800;
   return Math.round(h * 0.35 + 96);
@@ -814,6 +806,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const listSheetHostRef = useRef<HTMLDivElement>(null);
   const segmentMotionRef = useRef<HTMLDivElement>(null);
   const pendingOpenChantierRef = useRef<Chantier | null>(null);
+  const listMotionIntentRef = useRef<"to-off" | "to-on" | null>(null);
   const [closing, setClosing] = useState(false);
   const [listHidingForFiche, setListHidingForFiche] = useState(false);
   const [listSheetEpoch, setListSheetEpoch] = useState(0);
@@ -849,19 +842,23 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   }, []);
 
   const handleListSheetMotionComplete = useCallback(() => {
+    const intent = listMotionIntentRef.current;
     if (
+      intent === "to-off" &&
       sheetFlow === "opening-list" &&
       listSheetOffscreen &&
       pendingOpenChantierRef.current
     ) {
       const c = pendingOpenChantierRef.current;
       pendingOpenChantierRef.current = null;
+      listMotionIntentRef.current = null;
       setListHidingForFiche(false);
       openFiche(c.id);
       setSheetFlow("idle");
       return;
     }
-    if (sheetFlow === "showing-list" && !listSheetOffscreen) {
+    if (intent === "to-on" && sheetFlow === "showing-list" && !listSheetOffscreen) {
+      listMotionIntentRef.current = null;
       setSheetFlow("idle");
       setScrollToId(null);
       pendingOpenChantierRef.current = null;
@@ -875,13 +872,88 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     setListHidingForFiche(false);
     closeFiche();
     setClosing(false);
+    listMotionIntentRef.current = "to-on";
     setSheetFlow("showing-list");
     resetListSheetChrome();
   }, [closeFiche, resetListSheetChrome]);
 
+  const ficheUiOpen = Boolean(ficheChantier && !closing);
+
+  useLayoutEffect(() => {
+    if (!active) return;
+    const header = headerRef.current?.closest("header.top-bar") as HTMLElement | null;
+    if (!header) return;
+    const motion = header.querySelector(".top-bar__motion") as HTMLElement | null;
+    if (!ficheUiOpen) return;
+    header.style.opacity = "0";
+    header.style.pointerEvents = "none";
+    if (motion) {
+      motion.style.opacity = "0";
+      motion.style.transform = "translateY(-8px) scale(0.96)";
+      motion.style.pointerEvents = "none";
+    }
+  }, [active, ficheUiOpen, headerRef]);
+
   useEffect(() => {
-    if (active && !ficheChantier) resetTopBar(headerRef.current);
-  }, [active, ficheChantier, headerRef]);
+    if (!active || ficheUiOpen) return undefined;
+    let raf = 0;
+    const keepTopBarVisible = () => {
+      const header = headerRef.current?.closest("header.top-bar") as HTMLElement | null;
+      const motion = header?.querySelector(".top-bar__motion") as HTMLElement | null;
+      if (header) {
+        header.style.opacity = "1";
+        header.style.pointerEvents = "";
+      }
+      if (motion) {
+        motion.style.opacity = "1";
+        motion.style.transform = "";
+        motion.style.pointerEvents = "";
+      }
+      raf = requestAnimationFrame(keepTopBarVisible);
+    };
+    raf = requestAnimationFrame(keepTopBarVisible);
+    return () => cancelAnimationFrame(raf);
+  }, [active, ficheUiOpen, headerRef]);
+
+  useEffect(() => {
+    if (!active) return undefined;
+    const mount = listSheetHostRef.current;
+    if (!mount) return undefined;
+
+    const blockSheetDragFromLineTap = (e: PointerEvent) => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      if (!target.closest("button.chantier-sheet-line__hit")) return;
+      if (sheetTransitionBusy || closing || ficheChantier) {
+        e.preventDefault();
+      }
+      e.stopPropagation();
+    };
+
+    mount.addEventListener("pointerdown", blockSheetDragFromLineTap, true);
+    return () =>
+      mount.removeEventListener("pointerdown", blockSheetDragFromLineTap, true);
+  }, [
+    active,
+    closing,
+    ficheChantier,
+    listSheetEpoch,
+    sheetTransitionBusy,
+  ]);
+
+  useEffect(() => {
+    if (!reduceMotion) return undefined;
+    if (sheetFlow !== "opening-list" || !listHidingForFiche) return undefined;
+    const id = requestAnimationFrame(() => {
+      if (pendingOpenChantierRef.current) handleListSheetMotionComplete();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [
+    handleListSheetMotionComplete,
+    listHidingForFiche,
+    reduceMotion,
+    sheetFlow,
+  ]);
 
   useEffect(() => {
     const header = headerRef.current?.closest("header.top-bar");
@@ -1048,9 +1120,11 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const openChantier = useCallback(
     (c: Chantier) => {
-      if (sheetFlow !== "idle" || closing || listHidingForFiche) return;
-      if (ficheChantier && !closing) return;
+      if (sheetFlow !== "idle" || closing || listHidingForFiche || ficheChantier) {
+        return;
+      }
 
+      listMotionIntentRef.current = "to-off";
       setSheetFlow("opening-list");
       pendingOpenChantierRef.current = c;
       setListHidingForFiche(true);
@@ -1124,11 +1198,9 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
         initial={false}
         animate={{
           y: listSheetOffscreen ? "100%" : 0,
-          opacity: listSheetOffscreen ? 0 : 1,
         }}
         transition={{
           y: listSheetYTransition,
-          opacity: CAROUSEL_FADE,
         }}
         onAnimationComplete={handleListSheetMotionComplete}
         aria-hidden={listSheetOffscreen || undefined}
