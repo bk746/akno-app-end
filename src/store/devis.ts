@@ -505,6 +505,10 @@ export type DevisDetail = Devis & {
   draftForm?: DevisDraftFormData;
   client?: DevisClientSnapshot;
   linkedFactureId?: string;
+  /** ISO 8601 — date de création (indicateur « nouveau »). */
+  createdAt?: string;
+  /** ISO 8601 — première ouverture de la fiche. */
+  seenAt?: string;
 };
 
 export const DEVIS_STATUS_LABEL: Record<DevisStatus, string> = {
@@ -864,7 +868,11 @@ type DevisRuntimePatch = {
   chantierName?: string | null;
   validUntil?: string;
   linkedFactureId?: string;
+  createdAt?: string;
+  seenAt?: string;
 };
+
+const DEVIS_NEW_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 const DEVIS_RUNTIME: Record<string, DevisRuntimePatch> = {};
 const DEVIS_DELETED = new Set<string>();
@@ -912,7 +920,29 @@ export function getDevisDetail(id: string): DevisDetail | undefined {
     totalHt: totalHtPatched,
     tva: tvaPatched,
     linkedFactureId: patch?.linkedFactureId,
+    createdAt: patch?.createdAt ?? extra.createdAt,
+    seenAt: patch?.seenAt ?? extra.seenAt,
   };
+}
+
+export function isDevisUnread(id: string, nowMs = Date.now()): boolean {
+  const detail = getDevisDetail(id);
+  if (!detail?.createdAt || detail.seenAt) return false;
+  const created = Date.parse(detail.createdAt);
+  if (Number.isNaN(created)) return false;
+  return nowMs - created < DEVIS_NEW_MAX_AGE_MS;
+}
+
+/** Marque le devis comme vu à la première ouverture de fiche. */
+export function markDevisSeen(id: string): boolean {
+  const detail = getDevisDetail(id);
+  if (!detail || detail.seenAt) return false;
+  const seenAt = new Date().toISOString();
+  DEVIS_RUNTIME[id] = { ...(DEVIS_RUNTIME[id] ?? {}), seenAt };
+  if (USER_DEVIS_EXTRA[id]) {
+    USER_DEVIS_EXTRA[id] = { ...USER_DEVIS_EXTRA[id]!, seenAt };
+  }
+  return true;
 }
 
 export function signDevisOnSite(
@@ -1343,6 +1373,7 @@ export function addDevisDraft(input: AddDevisDraftInput): string {
     lines: merged.storeLines,
     history: [],
     client: input.client ?? clientSnapshotForName(input.clientName),
+    createdAt: now.toISOString(),
     ...(merged.draftForm ? { draftForm: merged.draftForm } : {}),
   };
 

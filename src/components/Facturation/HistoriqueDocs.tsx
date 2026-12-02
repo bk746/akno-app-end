@@ -19,6 +19,7 @@ import {
   DEVIS_STATUS_LABEL,
   formatDevisAmountTtc,
   getAllDevis,
+  isDevisUnread,
   type Devis,
 } from "../../store/devis";
 import {
@@ -155,6 +156,7 @@ type HistoryRow = {
   statusLabel: string;
   statusColor: string;
   sortDate: Date;
+  showUnreadDot: boolean;
 };
 
 type MonthSection = {
@@ -349,6 +351,14 @@ const STYLES = `
   display: none !important;
 }
 
+.hist-docs__unread-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #007aff;
+}
+
 .hist-docs__row {
   display: flex;
   align-items: center;
@@ -462,12 +472,29 @@ const HistoriqueDocRow = memo(function HistoriqueDocRow({
   item: HistoryRow;
   onOpen: (id: string) => void;
 }) {
+  const reduceMotion = useReducedMotion() ?? false;
   const handleOpen = useCallback(() => {
     onOpen(item.id);
   }, [item.id, onOpen]);
 
   return (
     <button type="button" className="hist-docs__row" onClick={handleOpen}>
+      <motion.span
+        className="hist-docs__unread-dot"
+        aria-label="Nouveau"
+        initial={false}
+        animate={{
+          opacity: item.showUnreadDot ? 1 : 0,
+          width: item.showUnreadDot ? 10 : 0,
+        }}
+        transition={reduceMotion ? MOTION_FADE : { duration: 0.22 }}
+        style={{
+          flexShrink: 0,
+          overflow: "hidden",
+          display: "block",
+          pointerEvents: "none",
+        }}
+      />
       <span className="hist-docs__row-body">
         <span className="hist-docs__row-line1">
           <span className="hist-docs__row-name">{item.clientName}</span>
@@ -588,6 +615,7 @@ export function HistoriqueDocs({
         statusLabel: DEVIS_STATUS_LABEL[d.status],
         statusColor: DEVIS_STATUS_COLOR[d.status],
         sortDate: emissionDateFromLabel(d.dateShort),
+        showUnreadDot: isDevisUnread(d.id),
       }));
     return groupByMonth(rows);
   }, [listTick, query]);
@@ -613,6 +641,7 @@ export function HistoriqueDocs({
             ? FACTURE_AVOIR_STATUS_COLOR
             : FACTURE_STATUS_COLOR[f.status],
           sortDate: emissionDateFromLabel(factureDateLabel(f)),
+          showUnreadDot: false,
         };
       });
     return groupByMonth(rows);

@@ -41,6 +41,7 @@ import {
   formatClientSnapshotAddress,
   formatDevisAmountTtc,
   getDevisDetail,
+  markDevisSeen,
   resolveDocumentClientContactId,
   signDevisOnSite,
   type DevisDetail,
@@ -1211,6 +1212,12 @@ export function DevisFiche({
     el.addEventListener("scroll", update, { passive: true });
     return () => el.removeEventListener("scroll", update);
   }, [devisId]);
+
+  useEffect(() => {
+    if (markDevisSeen(devisId)) {
+      onDocumentsChanged?.();
+    }
+  }, [devisId, onDocumentsChanged]);
 
   const reduceMotion = useReducedMotion() ?? false;
   const pushTransition = motionTransitionStandard(reduceMotion);

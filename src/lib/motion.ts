@@ -23,6 +23,9 @@ export const MOTION_FADE: Transition = {
 
 export const MOTION_APPEAR_OFFSET_Y = 8;
 
+/** Durée d’affichage du HUD après création d’un devis. */
+export const MOTION_HUD_DEVIS_CREATED_MS = 800;
+
 /** Dessin de la coche SuccessHud (~0,3 s). */
 export const MOTION_CHECK_DRAW: Transition = {
   duration: 0.3,

@@ -3,13 +3,21 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { motion, useReducedMotion } from "motion/react";
+import { LayoutGroup, motion, useReducedMotion } from "motion/react";
+import {
+  MOTION_FADE,
+  MOTION_HUD_DEVIS_CREATED_MS,
+  motionAppearEntering,
+  motionTransitionStandard,
+} from "../lib/motion";
 import { Bell, File, FileText, History } from "lucide-react";
 import { MorphMenu } from "../components/MorphMenu/MorphMenu";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
@@ -40,6 +48,7 @@ import {
   formatDevisAmountTtc,
   getAllDevis,
   getDevisDetail,
+  isDevisUnread,
   type Devis,
 } from "../store/devis";
 import {
@@ -151,6 +160,27 @@ const FACTURATION_PAGE_CSS = `
   transition: opacity 0.28s ease-out, transform 0.28s ease-out;
   opacity: 0;
   transform: scale(0.96);
+}
+
+.facturation-devis-unread-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #007aff;
+}
+
+.facturation-devis-row__sep {
+  position: absolute;
+  right: 20px;
+  bottom: 0;
+  left: 72px;
+  height: 0.5px;
+  background: #e5e5ea;
+}
+
+.facturation-devis-row__sep--unread {
+  left: 90px;
 }
 
 .facturation-devis-row:active,
@@ -408,10 +438,12 @@ function sortDevisNewestFirst(items: readonly Devis[]): Devis[] {
   );
 }
 
+type DevisHomeListItem = DocListItem & { showUnreadDot: boolean };
+
 function devisToListItem(
   devis: Devis,
   exitingDevisId: string | null,
-): DocListItem {
+): DevisHomeListItem {
   const statusLabel = DEVIS_STATUS_LABEL[devis.status];
   const amount = formatDevisAmountTtc(devis.amountTtc);
   return {
@@ -427,16 +459,274 @@ function devisToListItem(
     subtitle: devis.subject,
     rightText: devis.dateShort,
     ariaLabel: `${devis.clientName}, ${amount}, ${statusLabel}`,
+    showUnreadDot: isDevisUnread(devis.id),
   };
 }
+
+const DEVIS_LIST_TOP_PAD = 24;
+
+const DevisHomeListRow = memo(function DevisHomeListRow({
+  item,
+  entering,
+  onOpen,
+  onEnteringDone,
+  reduceMotion,
+}: {
+  item: DevisHomeListItem;
+  entering: boolean;
+  onOpen: (id: string) => void;
+  onEnteringDone: () => void;
+  reduceMotion: boolean;
+}) {
+  const appear = motionAppearEntering(reduceMotion, entering);
+  const transition = motionTransitionStandard(reduceMotion);
+
+  return (
+    <motion.li
+      layout={!reduceMotion}
+      transition={transition}
+      initial={appear.initial}
+      animate={appear.animate}
+      onAnimationComplete={() => {
+        if (entering) onEnteringDone();
+      }}
+      style={{ margin: 0, padding: 0, listStyle: "none", contain: "content" }}
+    >
+      <button
+        type="button"
+        className={item.rowClassName}
+        style={{
+          position: "relative",
+          display: "flex",
+          alignItems: "center",
+          gap: 12,
+          boxSizing: "border-box",
+          width: "100%",
+          height: 68,
+          margin: 0,
+          padding: "12px 20px",
+          border: "none",
+          background: "#fff",
+          textAlign: "left",
+          font: "inherit",
+          color: "inherit",
+          cursor: "pointer",
+          WebkitTapHighlightColor: "transparent",
+        }}
+        aria-label={item.ariaLabel}
+        onClick={() => onOpen(item.id)}
+      >
+        <motion.span
+          className="facturation-devis-unread-dot"
+          aria-label="Nouveau"
+          initial={false}
+          animate={{
+            opacity: item.showUnreadDot ? 1 : 0,
+            width: item.showUnreadDot ? 10 : 0,
+          }}
+          transition={reduceMotion ? MOTION_FADE : { duration: 0.22 }}
+          style={{ flexShrink: 0, overflow: "hidden", display: "block" }}
+        />
+        <span
+          style={{
+            display: "flex",
+            flexShrink: 0,
+            alignItems: "center",
+            justifyContent: "center",
+            width: 40,
+            height: 40,
+            borderRadius: "50%",
+            color: "#fff",
+            fontSize: 15,
+            fontWeight: 600,
+            background: item.avatarBackground,
+          }}
+          aria-hidden
+        >
+          {item.initials}
+        </span>
+        <span
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+          }}
+        >
+          <span
+            style={{
+              display: "flex",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              gap: 12,
+              minWidth: 0,
+            }}
+          >
+            <span
+              style={{
+                margin: 0,
+                overflow: "hidden",
+                color: "#000",
+                fontSize: 17,
+                fontWeight: 600,
+                lineHeight: 1.2,
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {item.name}
+            </span>
+            <span
+              style={{
+                flexShrink: 0,
+                color: "#000",
+                fontSize: 17,
+                fontWeight: 600,
+                fontVariantNumeric: "tabular-nums",
+                lineHeight: 1.2,
+              }}
+            >
+              {item.amount}
+            </span>
+          </span>
+          <span
+            style={{
+              display: "flex",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              gap: 12,
+              minWidth: 0,
+            }}
+          >
+            <span
+              style={{
+                margin: 0,
+                flex: 1,
+                minWidth: 0,
+                overflow: "hidden",
+                color: "#8e8e93",
+                fontSize: 15,
+                fontWeight: 400,
+                lineHeight: 1.2,
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {item.subtitle}
+            </span>
+            <span
+              style={{
+                flexShrink: 0,
+                color: item.rightAccentColor ?? "#8e8e93",
+                fontSize: 15,
+                fontWeight: 400,
+                lineHeight: 1.2,
+              }}
+            >
+              {item.rightText}
+            </span>
+          </span>
+        </span>
+        <span
+          className={
+            item.showUnreadDot
+              ? "facturation-devis-row__sep facturation-devis-row__sep--unread"
+              : "facturation-devis-row__sep"
+          }
+          aria-hidden
+        />
+      </button>
+    </motion.li>
+  );
+});
+
+const DevisHomeDocList = memo(function DevisHomeDocList({
+  sections,
+  enteringDevisId,
+  onOpenItem,
+  onEnteringAnimationDone,
+}: {
+  sections: DocListSection[];
+  enteringDevisId: string | null;
+  onOpenItem: (id: string) => void;
+  onEnteringAnimationDone: () => void;
+}) {
+  const reduceMotion = useReducedMotion() ?? false;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const visible = sections.filter((s) => s.items.length > 0);
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const scrollHost = root.closest<HTMLElement>(".sheet-content");
+    if (!scrollHost) return;
+    scrollHost.classList.add("doc-list-scroll-host");
+    return () => {
+      scrollHost.classList.remove("doc-list-scroll-host");
+    };
+  }, []);
+
+  return (
+    <div
+      ref={rootRef}
+      className="doc-list-root facturation-doc-list"
+      style={{
+        margin: 0,
+        paddingTop: DEVIS_LIST_TOP_PAD,
+        paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 120px)",
+        background: "#fff",
+        overflow: "visible",
+        overscrollBehavior: "contain",
+      }}
+    >
+      <LayoutGroup>
+        {visible.map((section, index) => (
+          <section key={section.title}>
+            <h3
+              style={{
+                margin: 0,
+                marginTop: index === 0 ? 0 : 36,
+                padding: "0 20px 10px",
+                color: section.titleColor ?? "#000",
+                fontSize: 20,
+                fontWeight: 700,
+                lineHeight: 1.2,
+                letterSpacing: -0.02,
+              }}
+            >
+              {section.title}
+            </h3>
+            <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
+              {(section.items as DevisHomeListItem[]).map((item) => (
+                <DevisHomeListRow
+                  key={item.id}
+                  item={item}
+                  entering={item.id === enteringDevisId}
+                  onOpen={onOpenItem}
+                  onEnteringDone={onEnteringAnimationDone}
+                  reduceMotion={reduceMotion}
+                />
+              ))}
+            </ul>
+          </section>
+        ))}
+      </LayoutGroup>
+    </div>
+  );
+});
 
 const FacturationDevisList = memo(function FacturationDevisList({
   listTick,
   exitingDevisId,
+  enteringDevisId,
+  onEnteringAnimationDone,
   onOpenDevis,
 }: {
   listTick: number;
   exitingDevisId: string | null;
+  enteringDevisId: string | null;
+  onEnteringAnimationDone: () => void;
   onOpenDevis: (id: string) => void;
 }) {
   const sections = useMemo((): DocListSection[] => {
@@ -474,7 +764,14 @@ const FacturationDevisList = memo(function FacturationDevisList({
     [onOpenDevis],
   );
 
-  return <DocList sections={sections} onOpenItem={handleOpen} />;
+  return (
+    <DevisHomeDocList
+      sections={sections}
+      enteringDevisId={enteringDevisId}
+      onOpenItem={handleOpen}
+      onEnteringAnimationDone={onEnteringAnimationDone}
+    />
+  );
 });
 
 const FACTURE_SECTION_COLOR: Record<FactureStatus, string> = {
@@ -652,6 +949,12 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [listTick, setListTick] = useState(0);
   const [devisFicheTick, setDevisFicheTick] = useState(0);
   const [exitingDevisId, setExitingDevisId] = useState<string | null>(null);
+  const [enteringDevisId, setEnteringDevisId] = useState<string | null>(null);
+  const [deferNouveauDocCloseAfterHud, setDeferNouveauDocCloseAfterHud] =
+    useState(false);
+  const [successHudAutoHideMs, setSuccessHudAutoHideMs] = useState<
+    number | undefined
+  >(undefined);
   const [successHud, setSuccessHud] = useState<{
     title: string;
     subtitle: string;
@@ -805,7 +1108,21 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       ) {
         setDevisFicheId(docId);
         setDevisFicheTick((t) => t + 1);
-      } else if (docType === "devis") {
+        setNouveauDocOpen(false);
+        setDocLaunch(null);
+        return;
+      }
+
+      if (docType === "devis" && launch?.mode !== "edit") {
+        setEnteringDevisId(docId);
+        setDeferNouveauDocCloseAfterHud(true);
+        setSuccessHudAutoHideMs(MOTION_HUD_DEVIS_CREATED_MS);
+        setSuccessHud({ title: "Devis créé", subtitle: number });
+        setSegment((prev) => (prev === 0 ? prev : 0));
+        return;
+      }
+
+      if (docType === "devis") {
         setDevisFicheId(docId);
         setDevisFicheOpen(true);
       } else if (docType === "facture") {
@@ -833,7 +1150,18 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   );
 
   const handleSuccessHudHidden = useCallback(() => {
+    if (deferNouveauDocCloseAfterHud) {
+      setNouveauDocOpen(false);
+      setDocLaunch(null);
+      setDeferNouveauDocCloseAfterHud(false);
+      setSuccessHudAutoHideMs(undefined);
+      window.requestAnimationFrame(() => refreshLists());
+    }
     setSuccessHud(null);
+  }, [deferNouveauDocCloseAfterHud]);
+
+  const handleDevisEnteringAnimationDone = useCallback(() => {
+    setEnteringDevisId(null);
   }, []);
 
   return (
@@ -852,6 +1180,8 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
               <FacturationDevisList
                 listTick={listTick}
                 exitingDevisId={exitingDevisId}
+                enteringDevisId={enteringDevisId}
+                onEnteringAnimationDone={handleDevisEnteringAnimationDone}
                 onOpenDevis={openDevisFiche}
               />
             ) : segment === 1 ? (
@@ -1030,6 +1360,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         open={successHud != null}
         title={successHud?.title ?? ""}
         subtitle={successHud?.subtitle}
+        autoHideMs={successHudAutoHideMs}
         onHidden={handleSuccessHudHidden}
       />
       <MorphMenu
