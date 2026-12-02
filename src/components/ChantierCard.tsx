@@ -15,19 +15,18 @@ import { memberInitials, useTeam } from "../store/team";
 
 export const CHANTIER_CARD_MIN_HEIGHT_PX = 140;
 
-function statusAccentColor(status: ReturnType<typeof getStatus>): string {
-  if (status === "En retard") return "#FF3B30";
-  if (status === "En cours") return "#FF9500";
-  if (status === "Terminé") return "#34C759";
-  if (status === "À venir") return "#8E8E93";
-  return (
-    CHANTIER_STATUS_COLOR_EXTENDED[status] ??
-    CHANTIER_STATUS_COLOR_EXTENDED["En cours"]
-  );
-}
+const IOS_SECONDARY_LABEL =
+  "light-dark(rgba(60, 60, 67, 0.6), rgba(235, 235, 245, 0.6))";
 
-function progressBarColor(status: ReturnType<typeof getStatus>): string {
-  return statusAccentColor(status);
+const IOS_SYSTEM_FILL =
+  "light-dark(rgba(120, 120, 128, 0.2), rgba(120, 120, 128, 0.36))";
+
+function progressBarFillColor(status: ReturnType<typeof getStatus>): string {
+  if (status === "En retard") return "light-dark(#FF3B30, #FF453A)";
+  if (status === "En cours") return "light-dark(#FF9500, #FF9F0A)";
+  if (status === "À venir") return "light-dark(#8E8E93, #8E8E93)";
+  if (status === "Terminé") return "light-dark(#34C759, #30D158)";
+  return "light-dark(#8E8E93, #8E8E93)";
 }
 
 function formatCardDates(start: string, end: string) {
@@ -111,7 +110,7 @@ function ChantierRecallRow({
   const { members } = useTeam();
   const [barPct, setBarPct] = useState(0);
   const status = getStatus(chantier);
-  const accent = statusAccentColor(status);
+  const barFill = progressBarFillColor(status);
   const clientLine = distanceLabel
     ? `${chantier.client} · ${distanceLabel}`
     : chantier.client;
@@ -134,7 +133,10 @@ function ChantierRecallRow({
         <span className="chantier-sheet-line__content">
           <span className="chantier-sheet-line__row1">
             <span className="chantier-sheet-line__name">{chantier.title}</span>
-            <span className="chantier-sheet-line__status" style={{ color: accent }}>
+            <span
+              className="chantier-sheet-line__status"
+              style={{ color: IOS_SECONDARY_LABEL }}
+            >
               {chantier.status}
             </span>
           </span>
@@ -145,11 +147,15 @@ function ChantierRecallRow({
             <ChantierRowTeamAvatars memberIds={memberIds} members={members} />
           </span>
           <span className="chantier-sheet-line__progress">
-            <span className="chantier-sheet-line__track" aria-hidden>
+            <span
+              className="chantier-sheet-line__track"
+              style={{ background: IOS_SYSTEM_FILL }}
+              aria-hidden
+            >
               {chantier.progress >= 3 ? (
                 <span
                   className="chantier-sheet-line__fill"
-                  style={{ width: `${barPct}%`, background: accent }}
+                  style={{ width: `${barPct}%`, background: barFill }}
                 />
               ) : null}
             </span>
@@ -207,7 +213,7 @@ export function ChantierCard({
   const { members } = useTeam();
   const [barPct, setBarPct] = useState(0);
 
-  const barColor = progressBarColor(getStatus(chantier));
+  const barColor = progressBarFillColor(getStatus(chantier));
 
   const teamMembers = useMemo(
     () =>
@@ -370,7 +376,7 @@ export function ChantierCard({
             flex: 1,
             height: 4,
             borderRadius: 2,
-            background: "rgba(120, 120, 128, 0.2)",
+            background: IOS_SYSTEM_FILL,
             overflow: "hidden",
           }}
         >

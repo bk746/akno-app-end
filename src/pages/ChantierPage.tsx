@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { History, Navigation, Search, X } from "lucide-react";
+import { History, Navigation } from "lucide-react";
 import { motion, useReducedMotion, useSpring } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { MOTION_FADE, MOTION_SPRING_STANDARD } from "../lib/motion";
@@ -61,27 +61,24 @@ const CAROUSEL_FADE = { duration: 0.22, ease: "easeOut" } as const;
 const MAP_CONTROLS_TOP =
   "calc(env(safe-area-inset-top, 0px) + 6px + 44px + 8px)";
 
-type ListSheetSegment = "En cours" | "En retard" | "Terminé" | "Tous";
+type ListSheetSegment = "En cours" | "En retard" | "À venir";
 
 const LIST_SHEET_SEGMENTS: ListSheetSegment[] = [
   "En cours",
   "En retard",
-  "Terminé",
-  "Tous",
+  "À venir",
 ];
 
 const LIST_SHEET_SEGMENT_LABELS: Record<ListSheetSegment, string> = {
   "En cours": "En cours",
   "En retard": "En retard",
-  Terminé: "Terminés",
-  Tous: "Tous",
+  "À venir": "À venir",
 };
 
 const LIST_SHEET_TITLE: Record<ListSheetSegment, string> = {
   "En cours": "Chantiers en cours",
   "En retard": "Chantiers en retard",
-  Terminé: "Chantiers terminés",
-  Tous: "Tous les chantiers",
+  "À venir": "Chantiers à venir",
 };
 
 /** Aligné sur `AgendaPage.css` / `AgendaSegmented` (lecture seule). */
@@ -142,56 +139,6 @@ const CHANTIER_MAP_SEG_CSS = `
 .agenda-seg__btn--active {
   color: #000;
   font-weight: 600;
-}
-`;
-
-const LIST_SHEET_TOOLBAR_CSS = `
-.chantier-list-sheet__search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  margin: 0 16px 10px;
-  padding: 0 10px;
-  border-radius: 10px;
-  background: rgba(118, 118, 128, 0.12);
-  box-sizing: border-box;
-}
-.chantier-list-sheet__search-icon {
-  flex: none;
-  color: #8e8e93;
-}
-.chantier-list-sheet__search input {
-  flex: 1;
-  border: none;
-  background: transparent;
-  font-size: 17px;
-  outline: none;
-  min-width: 0;
-  color: #000;
-  font-family: inherit;
-}
-.chantier-list-sheet__search input::placeholder {
-  color: rgba(60, 60, 67, 0.4);
-}
-.chantier-list-sheet__search input::-webkit-search-cancel-button {
-  display: none;
-}
-.chantier-list-sheet__search-clear {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  margin: 0;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: rgba(120, 120, 128, 0.35);
-  color: rgba(60, 60, 67, 0.75);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
 }
 `;
 
@@ -290,23 +237,7 @@ function chantiersForListSegment(
   list: Chantier[],
   segment: ListSheetSegment,
 ): Chantier[] {
-  if (segment === "Tous") return list;
   return list.filter((c) => getStatus(c) === segment);
-}
-
-function chantierMatchesSearch(c: Chantier, query: string): boolean {
-  const q = query.trim().toLocaleLowerCase("fr");
-  if (!q) return true;
-  const hay = [c.title, c.client, c.adresse, c.address]
-    .filter(Boolean)
-    .join(" ")
-    .toLocaleLowerCase("fr");
-  return hay.includes(q);
-}
-
-function filterChantiersSearch(list: Chantier[], query: string): Chantier[] {
-  if (!query.trim()) return list;
-  return list.filter((c) => chantierMatchesSearch(c, query));
 }
 
 function ChantierMapSegmented({
@@ -367,48 +298,6 @@ function ChantierMapSegmented({
         })}
       </div>
     </div>
-  );
-}
-
-function ChantierListSheetSearch({
-  query,
-  onQueryChange,
-}: {
-  query: string;
-  onQueryChange: (q: string) => void;
-}) {
-  return (
-    <>
-      <style>{LIST_SHEET_TOOLBAR_CSS}</style>
-      <label className="chantier-list-sheet__search">
-        <Search
-          size={17}
-          strokeWidth={2.2}
-          className="chantier-list-sheet__search-icon"
-          aria-hidden
-        />
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => onQueryChange(e.target.value)}
-          placeholder="Rechercher"
-          autoComplete="off"
-          autoCorrect="off"
-          spellCheck={false}
-          enterKeyHint="search"
-        />
-        {query.length > 0 ? (
-          <button
-            type="button"
-            className="chantier-list-sheet__search-clear"
-            aria-label="Effacer la recherche"
-            onClick={() => onQueryChange("")}
-          >
-            <X size={12} strokeWidth={2.5} aria-hidden />
-          </button>
-        ) : null}
-      </label>
-    </>
   );
 }
 
@@ -764,7 +653,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const [reglagesOpen, setReglagesOpen] = useState(false);
   const [topBarPill, setTopBarPill] = useState<HTMLElement | null>(null);
   const [listSegment, setListSegment] = useState<ListSheetSegment>("En cours");
-  const [listSearch, setListSearch] = useState("");
   const [listResetKey, setListResetKey] = useState(0);
   const [userLoc, setUserLoc] = useState<UserLoc | null>(null);
   const [locDenied, setLocDenied] = useState(false);
@@ -777,10 +665,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     [chantiers, listSegment],
   );
 
-  const listChantiers = useMemo(
-    () => filterChantiersSearch(visibleChantiers, listSearch),
-    [visibleChantiers, listSearch],
-  );
+  const listChantiers = visibleChantiers;
   const [scrollToId, setScrollToId] = useState<string | null>(null);
   const employeeMember = useMemo(
     () =>
@@ -896,11 +781,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     },
     [chantiers, fitVisible],
   );
-
-  const handleListSearchChange = useCallback((q: string) => {
-    setListSearch(q);
-    setListResetKey((k) => k + 1);
-  }, []);
 
   useEffect(() => {
     const toFit = chantiersForListSegment(chantiers, listSegment);
@@ -1206,10 +1086,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           title={LIST_SHEET_TITLE[listSegment]}
           headerRef={headerRef}
         >
-          <ChantierListSheetSearch
-            query={listSearch}
-            onQueryChange={handleListSearchChange}
-          />
           <ChantierInsetList
             chantiers={listChantiers}
             resetKey={listResetKey}
