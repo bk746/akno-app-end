@@ -126,7 +126,10 @@ function ChantierRecallRow({
         ref={rowRef}
         type="button"
         className="chantier-sheet-line__hit"
-        onClick={onClick}
+        onPointerUp={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
       >
         <span className="chantier-sheet-line__content">
           <span className="chantier-sheet-line__row1">

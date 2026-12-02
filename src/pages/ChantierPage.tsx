@@ -7,12 +7,13 @@ import {
   useRef,
   useState,
   type RefObject,
+  type TransitionEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import { History, Navigation } from "lucide-react";
 import { motion, useReducedMotion, useSpring } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
-import { MOTION_FADE, MOTION_SPRING_STANDARD } from "../lib/motion";
+import { MOTION_FADE } from "../lib/motion";
 import { ChantierCard } from "../components/ChantierCard";
 import ChMap, {
   TILES,
@@ -53,52 +54,10 @@ import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/ChantierMap/ChantierMap.css";
 import "./ChantierPage.css";
 
-/** Monte la liste dans `.app-pages` : même parent que Réception pour AppleSheet. */
-const APP_PAGES_LIST_SHEET_MOUNT = "chantier-page-list-sheet-mount";
-
-const APP_PAGES_LIST_SHEET_CSS = `
-.${APP_PAGES_LIST_SHEET_MOUNT} {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  pointer-events: none;
-}
-.${APP_PAGES_LIST_SHEET_MOUNT} .agenda-seg {
-  pointer-events: auto;
-}
-.${APP_PAGES_LIST_SHEET_MOUNT} .sheet {
-  pointer-events: auto;
-}
-.${APP_PAGES_LIST_SHEET_MOUNT}--pushed {
-  pointer-events: none;
-}
-.${APP_PAGES_LIST_SHEET_MOUNT}--pushed .sheet,
-.${APP_PAGES_LIST_SHEET_MOUNT}--pushed .sheet-veil {
-  pointer-events: none;
-}
-.${APP_PAGES_LIST_SHEET_MOUNT}--pushed .sheet-veil {
-  opacity: 0 !important;
-}
-`;
-
-function useAppPagesMount() {
-  const [node, setNode] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    const el = document.querySelector(".app-pages");
-    setNode(el instanceof HTMLElement ? el : null);
-  }, []);
-  return node;
-}
-
 /** Bord haut de la feuille détail à l'ouverture (fraction de l'écran). */
 const DETAIL_HALF_RATIO = 0.5;
 const CAROUSEL_FADE = { duration: 0.22, ease: "easeOut" } as const;
-/** Pas de spring sur Y : évite un overshoot vers le haut sur la feuille liste. */
-const LIST_SHEET_Y_TRANSITION = {
-  type: "tween" as const,
-  duration: 0.45,
-  ease: [0.32, 0.72, 0, 1] as const,
-};
+const LIST_LAYER_Y_MS = 450;
 const MAP_CONTROLS_TOP =
   "calc(env(safe-area-inset-top, 0px) + 6px + 44px + 8px)";
 
@@ -124,65 +83,6 @@ const LIST_SHEET_TITLE: Record<ListSheetSegment, string> = {
 
 /** Aligné sur `AgendaPage.css` / `AgendaSegmented` (lecture seule). */
 const CHANTIER_MAP_SEG_SPRING = { stiffness: 400, damping: 32 } as const;
-
-/** Même ancrage qu’Agenda : enfant de `.app-pages`, `bottom: calc(35% + 10px)`. */
-const CHANTIER_MAP_SEG_CSS = `
-.agenda-seg {
-  position: absolute;
-  z-index: 1;
-  left: 20px;
-  right: 20px;
-  bottom: calc(35% + 10px);
-  box-sizing: border-box;
-  height: 36px;
-  padding: 3px;
-  border-radius: 18px;
-  border: 0.5px solid rgba(255, 255, 255, 0.1);
-  background: #1c1c1e;
-  touch-action: manipulation;
-}
-.agenda-seg__track {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-  width: 100%;
-  height: 100%;
-}
-.agenda-seg__capsule {
-  position: absolute;
-  top: 0;
-  left: 0;
-  height: 100%;
-  border-radius: 15px;
-  background: #fff;
-  pointer-events: none;
-}
-.agenda-seg__btn {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  margin: 0;
-  padding: 0 4px;
-  border: none;
-  background: transparent;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  font-family: inherit;
-}
-.agenda-seg__btn--active {
-  color: #000;
-  font-weight: 600;
-}
-`;
 
 /** Échelle du pin quand la fiche chantier est ouverte (carte MapKit). */
 const MAP_PIN_FICHE_SCALE = 1.2;
@@ -282,89 +182,45 @@ function chantiersForListSegment(
   return list.filter((c) => getStatus(c) === segment);
 }
 
-/** Même lecture que `useSheetGesture` (feuille verrouillée). */
-function readSheetTranslateY(transform: string): number {
-  if (!transform || transform === "none") return 0;
-  const match3d = transform.match(/^matrix3d\((.+)\)$/);
-  if (match3d) {
-    const parts = match3d[1].split(",").map((v) => parseFloat(v.trim()));
-    return Number.isFinite(parts[13]) ? parts[13] : 0;
-  }
-  const match2d = transform.match(/^matrix\((.+)\)$/);
-  if (match2d) {
-    const parts = match2d[1].split(",").map((v) => parseFloat(v.trim()));
-    return Number.isFinite(parts[5]) ? parts[5] : 0;
-  }
-  const matchY = transform.match(/translate3d\([^,]+,\s*([^,]+)/);
-  if (matchY) {
-    const y = parseFloat(matchY[1]);
-    return Number.isFinite(y) ? y : 0;
-  }
-  return 0;
-}
-
-/**
- * Agenda : le sélecteur a `bottom: calc(35% + 10px)` et partage le déplacement
- * vertical de la feuille via le même `transform` (collé au bord haut, 10 px).
- */
-function useChantierSegmentSheetSync(
-  mountRef: RefObject<HTMLDivElement | null>,
+function useChantierListSheetChrome(
+  hostRef: RefObject<HTMLDivElement | null>,
   segmentRef: RefObject<HTMLDivElement | null>,
-  enabled: boolean,
+  active: boolean,
 ) {
+  useLayoutEffect(() => {
+    if (!active) return undefined;
+    const host = hostRef.current;
+    if (!host) return undefined;
+    const sheet = host.querySelector<HTMLElement>(".sheet");
+    sheet?.classList.add("sheet--overflow-top");
+    return () => sheet?.classList.remove("sheet--overflow-top");
+  }, [active, hostRef]);
+
   useEffect(() => {
-    if (!enabled) return undefined;
-    const mount = mountRef.current;
+    if (!active) return undefined;
+    const host = hostRef.current;
     const seg = segmentRef.current;
-    if (!mount || !seg) return undefined;
+    if (!host || !seg) return undefined;
 
-    let rafId = 0;
-    let sheetObs: MutationObserver | null = null;
-
-    const apply = () => {
-      const sheet = mount.querySelector<HTMLElement>(".sheet");
-      if (!sheet) return;
-      const y = readSheetTranslateY(getComputedStyle(sheet).transform);
-      const sheetTransition =
-        sheet.style.transition || getComputedStyle(sheet).transition;
-      const matchTransform = sheetTransition.match(/transform\s+([^,]+)/);
-      seg.style.transform = `translate3d(0, ${y}px, 0)`;
-      seg.style.transition =
-        sheetTransition === "none" || !matchTransform
-          ? "none"
-          : `transform ${matchTransform[1]}`;
-    };
-
-    const bindSheet = () => {
-      sheetObs?.disconnect();
-      const sheet = mount.querySelector<HTMLElement>(".sheet");
-      if (!sheet) return;
-      sheetObs = new MutationObserver(apply);
-      sheetObs.observe(sheet, {
-        attributes: true,
-        attributeFilter: ["style", "class"],
-      });
-      apply();
-    };
-
-    bindSheet();
-    const mountObs = new MutationObserver(bindSheet);
-    mountObs.observe(mount, { childList: true, subtree: true });
-
+    let raf = 0;
     const tick = () => {
-      apply();
-      rafId = requestAnimationFrame(tick);
+      const veil = host.querySelector<HTMLElement>(".sheet-veil");
+      const veilOpacity = veil
+        ? parseFloat(getComputedStyle(veil).opacity)
+        : 0;
+      const visible = Math.max(0, Math.min(1, 1 - veilOpacity));
+      seg.style.opacity = String(visible);
+      seg.style.pointerEvents = visible < 0.05 ? "none" : "";
+      raf = requestAnimationFrame(tick);
     };
-    rafId = requestAnimationFrame(tick);
+    raf = requestAnimationFrame(tick);
 
     return () => {
-      cancelAnimationFrame(rafId);
-      mountObs.disconnect();
-      sheetObs?.disconnect();
-      seg.style.transform = "";
-      seg.style.transition = "";
+      cancelAnimationFrame(raf);
+      seg.style.opacity = "";
+      seg.style.pointerEvents = "";
     };
-  }, [enabled, mountRef, segmentRef]);
+  }, [active, hostRef, segmentRef]);
 }
 
 function ChantierMapSegmented({
@@ -403,13 +259,13 @@ function ChantierMapSegmented({
   return (
     <div
       ref={motionRef}
-      className="agenda-seg"
+      className="chantier-sheet-seg"
       role="tablist"
       aria-label="Filtrer les chantiers"
     >
-      <div ref={trackRef} className="agenda-seg__track">
+      <div ref={trackRef} className="chantier-sheet-seg__track">
         <motion.div
-          className="agenda-seg__capsule"
+          className="chantier-sheet-seg__capsule"
           style={{
             width: seg || `${100 / count}%`,
             x,
@@ -423,7 +279,7 @@ function ChantierMapSegmented({
               type="button"
               role="tab"
               aria-selected={isActive}
-              className={`agenda-seg__btn${isActive ? " agenda-seg__btn--active" : ""}`}
+              className={`chantier-sheet-seg__btn${isActive ? " chantier-sheet-seg__btn--active" : ""}`}
               onClick={() => onChange(index)}
             >
               {LIST_SHEET_SEGMENT_LABELS[id]}
@@ -803,79 +659,44 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const [attribOpen, setAttribOpen] = useState(false);
   const [mapkitFailed, setMapkitFailed] = useState(false);
   const fittedRef = useRef(false);
-  const listSheetHostRef = useRef<HTMLDivElement>(null);
-  const segmentMotionRef = useRef<HTMLDivElement>(null);
+  const listLayerRef = useRef<HTMLDivElement>(null);
+  const segmentRef = useRef<HTMLDivElement>(null);
   const pendingOpenChantierRef = useRef<Chantier | null>(null);
-  const listMotionIntentRef = useRef<"to-off" | "to-on" | null>(null);
   const [closing, setClosing] = useState(false);
-  const [listHidingForFiche, setListHidingForFiche] = useState(false);
-  const [listSheetEpoch, setListSheetEpoch] = useState(0);
-  const [sheetFlow, setSheetFlow] = useState<
-    "idle" | "opening-list" | "closing-fiche" | "showing-list"
-  >("idle");
+  const [listSlideForOpen, setListSlideForOpen] = useState(false);
   const reduceMotion = useReducedMotion() ?? false;
-  const listSheetOffscreen =
-    listHidingForFiche || Boolean(ficheChantier && !closing);
-  const listSheetYTransition = reduceMotion ? MOTION_FADE : LIST_SHEET_Y_TRANSITION;
-  const sheetTransitionBusy = sheetFlow !== "idle";
-  const appPagesMount = useAppPagesMount();
+  const listLayerAway =
+    listSlideForOpen || Boolean(ficheChantier && !closing);
+  const listInteractionLocked = listLayerAway || closing || listSlideForOpen;
   const mapPinSelectedId =
     ficheChantier && !closing ? ficheChantier.id : null;
 
-  useChantierSegmentSheetSync(
-    listSheetHostRef,
-    segmentMotionRef,
-    active && !listSheetOffscreen && sheetFlow === "idle",
+  useChantierListSheetChrome(listLayerRef, segmentRef, active);
+
+  const finishListSlideOpen = useCallback(() => {
+    const pending = pendingOpenChantierRef.current;
+    if (!pending || !listSlideForOpen) return;
+    pendingOpenChantierRef.current = null;
+    setListSlideForOpen(false);
+    openFiche(pending.id);
+  }, [listSlideForOpen, openFiche]);
+
+  const handleListLayerTransitionEnd = useCallback(
+    (e: TransitionEvent<HTMLDivElement>) => {
+      if (e.propertyName !== "transform") return;
+      if (e.currentTarget !== listLayerRef.current) return;
+      if (listSlideForOpen && listLayerAway) finishListSlideOpen();
+    },
+    [finishListSlideOpen, listLayerAway, listSlideForOpen],
   );
-
-  const resetListSheetChrome = useCallback(() => {
-    const seg = segmentMotionRef.current;
-    if (seg) {
-      seg.style.transform = "";
-      seg.style.transition = "";
-    }
-    const mount = listSheetHostRef.current;
-    const sheet = mount?.querySelector<HTMLElement>(".sheet");
-    if (sheet && sheet.style.transition === "none") {
-      sheet.style.transition = "";
-    }
-  }, []);
-
-  const handleListSheetMotionComplete = useCallback(() => {
-    const intent = listMotionIntentRef.current;
-    if (
-      intent === "to-off" &&
-      sheetFlow === "opening-list" &&
-      listSheetOffscreen &&
-      pendingOpenChantierRef.current
-    ) {
-      const c = pendingOpenChantierRef.current;
-      pendingOpenChantierRef.current = null;
-      listMotionIntentRef.current = null;
-      setListHidingForFiche(false);
-      openFiche(c.id);
-      setSheetFlow("idle");
-      return;
-    }
-    if (intent === "to-on" && sheetFlow === "showing-list" && !listSheetOffscreen) {
-      listMotionIntentRef.current = null;
-      setSheetFlow("idle");
-      setScrollToId(null);
-      pendingOpenChantierRef.current = null;
-      setListSheetEpoch((k) => k + 1);
-      resetListSheetChrome();
-    }
-  }, [listSheetOffscreen, openFiche, resetListSheetChrome, sheetFlow]);
 
   const handleSheetDismissed = useCallback(() => {
     pendingOpenChantierRef.current = null;
-    setListHidingForFiche(false);
     closeFiche();
     setClosing(false);
-    listMotionIntentRef.current = "to-on";
-    setSheetFlow("showing-list");
-    resetListSheetChrome();
-  }, [closeFiche, resetListSheetChrome]);
+    setScrollToId(null);
+    setListSlideForOpen(false);
+  }, [closeFiche]);
 
   const ficheUiOpen = Boolean(ficheChantier && !closing);
 
@@ -916,44 +737,10 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   }, [active, ficheUiOpen, headerRef]);
 
   useEffect(() => {
-    if (!active) return undefined;
-    const mount = listSheetHostRef.current;
-    if (!mount) return undefined;
-
-    const blockSheetDragFromLineTap = (e: PointerEvent) => {
-      const target = e.target;
-      if (!(target instanceof Element)) return;
-      if (!target.closest("button.chantier-sheet-line__hit")) return;
-      if (sheetTransitionBusy || closing || ficheChantier) {
-        e.preventDefault();
-      }
-      e.stopPropagation();
-    };
-
-    mount.addEventListener("pointerdown", blockSheetDragFromLineTap, true);
-    return () =>
-      mount.removeEventListener("pointerdown", blockSheetDragFromLineTap, true);
-  }, [
-    active,
-    closing,
-    ficheChantier,
-    listSheetEpoch,
-    sheetTransitionBusy,
-  ]);
-
-  useEffect(() => {
-    if (!reduceMotion) return undefined;
-    if (sheetFlow !== "opening-list" || !listHidingForFiche) return undefined;
-    const id = requestAnimationFrame(() => {
-      if (pendingOpenChantierRef.current) handleListSheetMotionComplete();
-    });
+    if (!reduceMotion || !listSlideForOpen) return undefined;
+    const id = requestAnimationFrame(() => finishListSlideOpen());
     return () => cancelAnimationFrame(id);
-  }, [
-    handleListSheetMotionComplete,
-    listHidingForFiche,
-    reduceMotion,
-    sheetFlow,
-  ]);
+  }, [finishListSlideOpen, listSlideForOpen, reduceMotion]);
 
   useEffect(() => {
     const header = headerRef.current?.closest("header.top-bar");
@@ -978,7 +765,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     }
     return {
       topBar: headerRef.current,
-      carousel: listSheetHostRef.current,
+      carousel: listLayerRef.current,
     };
   }, [ficheChantier, headerRef]);
 
@@ -1120,14 +907,10 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const openChantier = useCallback(
     (c: Chantier) => {
-      if (sheetFlow !== "idle" || closing || listHidingForFiche || ficheChantier) {
-        return;
-      }
+      if (listInteractionLocked || ficheChantier) return;
 
-      listMotionIntentRef.current = "to-off";
-      setSheetFlow("opening-list");
       pendingOpenChantierRef.current = c;
-      setListHidingForFiche(true);
+      setListSlideForOpen(true);
       placedIdRef.current = c.id;
       setScrollToId(c.id);
       const offsetY = detailOffsetY();
@@ -1141,14 +924,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
         mapRef.current?.flyTo(c.lat, c.lng, { offsetY });
       }
     },
-    [
-      closing,
-      ficheChantier,
-      headerRef,
-      listHidingForFiche,
-      mapkitFailed,
-      sheetFlow,
-    ],
+    [ficheChantier, headerRef, listInteractionLocked, mapkitFailed],
   );
 
   const onCarouselCentered = useCallback(
@@ -1163,12 +939,10 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const closeNew = useCallback(() => setNewOpen(false), []);
   const closeHistory = useCallback(() => setHistoryOpen(false), []);
   const startClosingFiche = useCallback(() => {
-    if (sheetFlow === "closing-fiche" || sheetFlow === "opening-list") return;
+    if (closing || listSlideForOpen) return;
     pendingOpenChantierRef.current = null;
-    setListHidingForFiche(false);
-    setSheetFlow("closing-fiche");
     setClosing(true);
-  }, [sheetFlow]);
+  }, [closing, listSlideForOpen]);
   const selectFromHistory = useCallback(
     (c: Chantier) => {
       setHistoryOpen(false);
@@ -1186,51 +960,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   );
 
   const attributionText = TILES.sat.attr;
-
-  const listAppleSheet =
-    active && appPagesMount ? (
-      <motion.div
-        key={listSheetEpoch}
-        ref={listSheetHostRef}
-        className={`${APP_PAGES_LIST_SHEET_MOUNT}${
-          listSheetOffscreen ? ` ${APP_PAGES_LIST_SHEET_MOUNT}--pushed` : ""
-        }`}
-        initial={false}
-        animate={{
-          y: listSheetOffscreen ? "100%" : 0,
-        }}
-        transition={{
-          y: listSheetYTransition,
-        }}
-        onAnimationComplete={handleListSheetMotionComplete}
-        aria-hidden={listSheetOffscreen || undefined}
-      >
-        <style>{APP_PAGES_LIST_SHEET_CSS}</style>
-        <style>{CHANTIER_MAP_SEG_CSS}</style>
-        <ChantierMapSegmented
-          motionRef={segmentMotionRef}
-          active={Math.max(0, LIST_SHEET_SEGMENTS.indexOf(listSegment))}
-          onChange={(index) => {
-            const next = LIST_SHEET_SEGMENTS[index];
-            if (next) handleListSegmentChange(next);
-          }}
-        />
-        <AppleSheet
-          title={LIST_SHEET_TITLE[listSegment]}
-          headerRef={headerRef}
-        >
-          <ChantierInsetList
-            chantiers={listChantiers}
-            resetKey={listResetKey}
-            userLoc={userLoc}
-            onSelect={openChantier}
-            onCentered={onCarouselCentered}
-            interactive={!ficheChantier && !sheetTransitionBusy}
-            scrollToId={scrollToId}
-          />
-        </AppleSheet>
-      </motion.div>
-    ) : null;
 
   const reglagesButton =
     topBarPill &&
@@ -1255,9 +984,45 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   return (
     <>
       {reglagesButton}
-      {listAppleSheet && appPagesMount
-        ? createPortal(listAppleSheet, appPagesMount)
-        : null}
+      {active ? (
+        <div
+          ref={listLayerRef}
+          className={`chantier-list-layer${
+            listLayerAway ? " chantier-list-layer--away" : ""
+          }`}
+          style={{
+            transition: reduceMotion
+              ? "none"
+              : `transform ${LIST_LAYER_Y_MS}ms cubic-bezier(0.32, 0.72, 0, 1)`,
+          }}
+          onTransitionEnd={handleListLayerTransitionEnd}
+          aria-hidden={listLayerAway || undefined}
+        >
+          <AppleSheet title={LIST_SHEET_TITLE[listSegment]} headerRef={headerRef}>
+            <div className="chantier-sheet-body">
+              <ChantierMapSegmented
+                motionRef={segmentRef}
+                active={Math.max(0, LIST_SHEET_SEGMENTS.indexOf(listSegment))}
+                onChange={(index) => {
+                  const next = LIST_SHEET_SEGMENTS[index];
+                  if (next) handleListSegmentChange(next);
+                }}
+              />
+              <div className="chantier-sheet-inner">
+                <ChantierInsetList
+                  chantiers={listChantiers}
+                  resetKey={listResetKey}
+                  userLoc={userLoc}
+                  onSelect={openChantier}
+                  onCentered={onCarouselCentered}
+                  interactive={!listInteractionLocked}
+                  scrollToId={scrollToId}
+                />
+              </div>
+            </div>
+          </AppleSheet>
+        </div>
+      ) : null}
       <div className="chantier-map-root" style={{ background: "#E5E5EA" }}>
         {mapkitFailed ? (
           <ChMap

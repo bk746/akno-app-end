@@ -17,36 +17,104 @@
   opacity: 0.35;
 }
 
-.chantier-list-sheet-host {
-  position: fixed;
-  top: 0;
-  right: 0;
-  left: 0;
-  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
-  z-index: 4;
+.chantier-list-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   pointer-events: none;
 }
 
-.chantier-list-sheet-host .sheet {
+.chantier-list-layer .sheet,
+.chantier-list-layer .sheet-veil {
   pointer-events: auto;
 }
 
-.chantier-list-sheet-host--pushed {
+.chantier-list-layer--away {
   pointer-events: none;
 }
 
-.chantier-list-sheet-host--pushed .sheet,
-.chantier-list-sheet-host--pushed .sheet-veil {
+.chantier-list-layer--away .sheet,
+.chantier-list-layer--away .sheet-veil {
   pointer-events: none;
 }
 
-.chantier-list-sheet-host--pushed .sheet-veil {
+.chantier-list-layer--away .sheet-veil {
   opacity: 0 !important;
 }
 
-.chantier-list-sheet-host .recall-title {
+.chantier-list-layer .recall-title {
   padding-right: 16px;
   padding-left: 16px;
+}
+
+.chantier-sheet-body {
+  position: relative;
+  min-height: 100%;
+}
+
+.chantier-sheet-inner {
+  overflow: hidden;
+}
+
+.chantier-sheet-seg {
+  position: absolute;
+  z-index: 3;
+  left: 20px;
+  right: 20px;
+  top: calc(-10px - 36px - var(--sheet-header-height, 94px));
+  box-sizing: border-box;
+  height: 36px;
+  padding: 3px;
+  border-radius: 18px;
+  border: 0.5px solid rgba(255, 255, 255, 0.1);
+  background: #1c1c1e;
+  touch-action: manipulation;
+  transition: opacity 0.45s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.chantier-sheet-seg__track {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+}
+
+.chantier-sheet-seg__capsule {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-radius: 15px;
+  background: #fff;
+  pointer-events: none;
+}
+
+.chantier-sheet-seg__btn {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: #fff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chantier-sheet-seg__btn--active {
+  color: #000;
+  font-weight: 600;
 }
 
 .chantier-sheet-list {

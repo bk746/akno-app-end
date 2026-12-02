@@ -27,6 +27,10 @@
   touch-action: none;
 }
 
+.sheet.sheet--overflow-top {
+  overflow: visible;
+}
+
 .sheet::after {
   content: "";
   position: absolute;
