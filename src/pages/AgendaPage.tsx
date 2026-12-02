@@ -10,7 +10,7 @@ import {
 } from "react";
 import { motion, useSpring } from "motion/react";
 import { createPortal } from "react-dom";
-import { Search, Settings } from "lucide-react";
+import { Search } from "lucide-react";
 import { PushPage } from "../components/PushPage/PushPage";
 import { ReglagesAgenda } from "../ReglagesAgenda";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
@@ -331,10 +331,8 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
           setReglagesOpen(true);
         }}
       >
-        <Settings
-          className="top-bar__icon"
-          size={22}
-          strokeWidth={2.2}
+        <EllipsisIcon
+          className="top-bar__icon top-bar__icon--ellipsis"
           aria-hidden
         />
       </button>,

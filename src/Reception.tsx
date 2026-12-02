@@ -1,6 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Settings } from "lucide-react";
+import EllipsisIcon from "./assets/icons/ellipsis.svg?react";
 import { AppleSheet } from "./components/AppleSheet/AppleSheet";
 import { BotHeader } from "./components/BotHeader/BotHeader";
 import ClientFiche, { clientFromRow } from "./components/ClientFiche/ClientFiche";
@@ -209,10 +209,8 @@ export function Reception({ headerRef }: ReceptionProps) {
           setReglagesOpen(true);
         }}
       >
-        <Settings
-          className="top-bar__icon"
-          size={22}
-          strokeWidth={2.2}
+        <EllipsisIcon
+          className="top-bar__icon top-bar__icon--ellipsis"
           aria-hidden
         />
       </button>,

@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { History, Navigation, Settings } from "lucide-react";
+import { History, Navigation } from "lucide-react";
 import { motion } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { ChantierCard } from "../components/ChantierCard";
@@ -828,10 +828,8 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           setReglagesOpen(true);
         }}
       >
-        <Settings
-          className="top-bar__icon"
-          size={22}
-          strokeWidth={2.2}
+        <EllipsisIcon
+          className="top-bar__icon top-bar__icon--ellipsis"
           aria-hidden
         />
       </button>,
