@@ -18,6 +18,7 @@ import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { clientFromRow } from "../ClientFiche/demo";
 import { formatPhonePairs } from "../ClientFiche/phone";
 import type { NewClientDraft } from "../NewClient/NewClient";
+import { SuccessHud } from "../SuccessHud";
 import { ApercuDoc, type ApercuPaymentForm, type DocPhoto } from "./ApercuDoc";
 import {
   addDevisDraft,
@@ -3464,6 +3465,7 @@ export function NouveauDoc({
   const [remiseOpen, setRemiseOpen] = useState(false);
   const [acompteOpen, setAcompteOpen] = useState(false);
   const [pushScreen, setPushScreen] = useState<PushScreen | null>(null);
+  const [successHud, setSuccessHud] = useState<{ title: string } | null>(null);
 
   useEffect(() => {
     if (!pushScreen) return;
@@ -3892,6 +3894,7 @@ export function NouveauDoc({
       }));
       setClientSnapshot(snapshot);
       setClientName(name);
+      setSuccessHud({ title: "Client créé" });
     } else if (pushScreen.kind === "library") {
       const catalog = readPrixCatalog();
       const byId = new Map(catalog.articles.map((a) => [a.id, a]));
@@ -4155,7 +4158,7 @@ export function NouveauDoc({
           <p className="nouveau-doc__section-label">Client</p>
           {selectedClientDisplay ? (
             <motion.div
-              key={selectedClientDisplay.name}
+              key={clientSnapshot?.contactId ?? selectedClientDisplay.name}
               className="nouveau-doc__client-selected"
               initial={{ opacity: 0, scale: 0.96 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -5008,6 +5011,11 @@ export function NouveauDoc({
         </ModalSheet>
       </NouveauDocBodyPortal>
 
+      <SuccessHud
+        open={successHud != null}
+        title={successHud?.title ?? ""}
+        onHidden={() => setSuccessHud(null)}
+      />
     </>
   );
 }

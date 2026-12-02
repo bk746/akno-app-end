@@ -17,7 +17,11 @@ const APPLE_SPRING = {
   mass: 0.85,
 };
 
-const ALLOWED_HUD_TITLES = new Set(["Devis créé", "Facture créée"]);
+const ALLOWED_HUD_TITLES = new Set([
+  "Devis créé",
+  "Facture créée",
+  "Client créé",
+]);
 
 function AnimatedCheck() {
   return (
