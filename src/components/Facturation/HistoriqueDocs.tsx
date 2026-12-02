@@ -17,6 +17,8 @@ import {
   type Devis,
 } from "../../store/devis";
 import {
+  FACTURE_AVOIR_STATUS_COLOR,
+  FACTURE_AVOIR_STATUS_LABEL,
   FACTURE_STATUS_COLOR,
   FACTURE_STATUS_LABEL,
   formatFactureAmountTtc,
@@ -596,16 +598,23 @@ export function HistoriqueDocs({
       .filter((f) =>
         matchesQuery(query, f.clientName, f.number, f.amountTtc, formatFactureAmountTtc),
       )
-      .map((f) => ({
-        id: f.id,
-        clientName: f.clientName,
-        number: f.number,
-        dateLabel: factureDateLabel(f),
-        amountLabel: formatFactureAmountTtc(f.amountTtc),
-        statusLabel: FACTURE_STATUS_LABEL[f.status],
-        statusColor: FACTURE_STATUS_COLOR[f.status],
-        sortDate: emissionDateFromLabel(factureDateLabel(f)),
-      }));
+      .map((f) => {
+        const isAvoir = f.factureType === "avoir";
+        return {
+          id: f.id,
+          clientName: f.clientName,
+          number: f.number,
+          dateLabel: factureDateLabel(f),
+          amountLabel: formatFactureAmountTtc(f.amountTtc),
+          statusLabel: isAvoir
+            ? FACTURE_AVOIR_STATUS_LABEL
+            : FACTURE_STATUS_LABEL[f.status],
+          statusColor: isAvoir
+            ? FACTURE_AVOIR_STATUS_COLOR
+            : FACTURE_STATUS_COLOR[f.status],
+          sortDate: emissionDateFromLabel(factureDateLabel(f)),
+        };
+      });
     return groupByMonth(rows);
   }, [listTick, query]);
 

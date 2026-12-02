@@ -11,7 +11,7 @@ import {
 
 export type FactureStatus = "en_retard" | "a_encaisser" | "payee";
 
-export type FactureType = "acompte" | "situation" | "solde";
+export type FactureType = "acompte" | "situation" | "solde" | "avoir";
 
 export type Facture = {
   id: string;
@@ -81,7 +81,23 @@ export type FactureDetail = Facture & {
   history: readonly FactureHistoryEntry[];
   sourceDevisId?: string;
   situation?: FactureSituationData;
+  linkedAvoirId?: string;
+  avoir?: FactureAvoirData;
 };
+
+export type FactureAvoirData = {
+  sourceFactureId: string;
+  sourceFactureNumber: string;
+  motif?: string;
+  isTotal: boolean;
+  totalHt: number;
+  tva: number;
+  totalTtc: number;
+};
+
+/** Libellé statut liste historique pour les avoirs. */
+export const FACTURE_AVOIR_STATUS_LABEL = "Avoir";
+export const FACTURE_AVOIR_STATUS_COLOR = "#8e8e93";
 
 export const FACTURE_STATUS_LABEL: Record<FactureStatus, string> = {
   en_retard: "En retard",
@@ -203,6 +219,7 @@ const FACTURE_EXTRA: Record<
   > & {
     lines: readonly FactureLine[];
     draftForm?: FactureDraftFormData;
+    linkedAvoirIds?: string[];
   }
 > = {
   "f-037": {
@@ -399,11 +416,18 @@ export function getFactureDetail(id: string): FactureDetail | undefined {
     USER_FACTURES.find((f) => f.id === id);
   const extra = FACTURE_EXTRA[id] ?? USER_FACTURE_EXTRA[id];
   if (!base || !extra) return undefined;
+  const patch = FACTURE_ORIGIN_PATCHES[id];
   const totalHt = sumLinesHt(extra.lines);
-  const tva = Math.max(0, base.amountTtc - totalHt);
+  const tva = base.amountTtc - totalHt;
   return {
     ...base,
     ...extra,
+    statusHeader: patch?.statusHeader ?? extra.statusHeader,
+    remainingToPay: patch?.remainingToPay ?? extra.remainingToPay,
+    linkedAvoirId:
+      patch?.linkedAvoirId ??
+      extra.linkedAvoirId ??
+      (patch?.linkedAvoirIds ?? extra.linkedAvoirIds)?.at(-1),
     totalHt,
     tva,
   };
@@ -411,9 +435,10 @@ export function getFactureDetail(id: string): FactureDetail | undefined {
 
 export function formatFactureAmountTtc(amount: number): string {
   const rounded = Math.round(amount);
-  const digits = rounded.toString();
+  const sign = rounded < 0 ? "−" : "";
+  const digits = Math.abs(rounded).toString();
   const spaced = digits.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-  return `${spaced} €`;
+  return `${sign}${spaced} €`;
 }
 
 const USER_FACTURES: Facture[] = [];
@@ -427,6 +452,19 @@ const USER_FACTURE_EXTRA: Record<
     draftForm?: FactureDraftFormData;
     sourceDevisId?: string;
     situation?: FactureSituationData;
+    linkedAvoirId?: string;
+    linkedAvoirIds?: string[];
+    avoir?: FactureAvoirData;
+  }
+> = {};
+
+const FACTURE_ORIGIN_PATCHES: Record<
+  string,
+  {
+    statusHeader?: string;
+    remainingToPay?: number;
+    linkedAvoirId?: string;
+    linkedAvoirIds?: string[];
   }
 > = {};
 
@@ -570,6 +608,8 @@ function factureTypeFromKind(kind: FactureDocKind): {
       return { factureType: "solde", typeLabel: "Solde" };
     case "simple":
       return { factureType: "acompte", typeLabel: "Facture simple" };
+    case "avoir":
+      return { factureType: "avoir", typeLabel: "Avoir" };
   }
 }
 
@@ -1203,9 +1243,264 @@ export function getFactureSeedFromDevis(
   };
 }
 
+export function canCreateAvoirFromFacture(factureId: string): boolean {
+  const detail = getFactureDetail(factureId);
+  if (!detail) return false;
+  if (detail.factureType === "avoir") return false;
+  if (detail.statusHeader === "Annulée") return false;
+  return true;
+}
+
+export type AvoirBillableLine = {
+  key: string;
+  designation: string;
+  quantity: number;
+  maxUnitPriceHt: number;
+  tvaRate: number;
+};
+
+export function getAvoirBillableLinesForFacture(
+  factureId: string,
+): AvoirBillableLine[] {
+  const detail = getFactureDetail(factureId);
+  const extra = FACTURE_EXTRA[factureId] ?? USER_FACTURE_EXTRA[factureId];
+  if (!detail) return [];
+  const editorLines = extra?.draftForm?.editorLines;
+  if (editorLines?.length) {
+    return editorLines.map((line, index) => ({
+      key: line.id || `line-${index}`,
+      designation: line.designation,
+      quantity: line.quantity,
+      maxUnitPriceHt: roundCents(line.quantity * line.unitPriceHt),
+      tvaRate: line.tvaRate,
+    }));
+  }
+  const defaultTva =
+    detail.totalHt > 0.004
+      ? roundCents((detail.tva / detail.totalHt) * 100)
+      : 20;
+  return detail.lines.map((line, index) => ({
+    key: `line-${index}`,
+    designation: line.designation,
+    quantity: line.quantity,
+    maxUnitPriceHt: roundCents(line.quantity * line.unitPriceHt),
+    tvaRate: defaultTva,
+  }));
+}
+
+export type PartialAvoirLineSelection = {
+  key: string;
+  enabled: boolean;
+  amountHt: number;
+};
+
+export type AvoirPreview = {
+  lines: FactureLine[];
+  totalHt: number;
+  tva: number;
+  totalTtc: number;
+  invalid: boolean;
+};
+
+function buildAvoirFromPositiveAmounts(
+  items: { designation: string; quantity: number; amountHt: number; tvaRate: number }[],
+): AvoirPreview {
+  if (items.length === 0) {
+    return { lines: [], totalHt: 0, tva: 0, totalTtc: 0, invalid: true };
+  }
+  let posHt = 0;
+  let posTva = 0;
+  const lines: FactureLine[] = [];
+  for (const item of items) {
+    const ht = roundCents(item.amountHt);
+    if (ht <= 0) continue;
+    const tva = roundCents(ht * (item.tvaRate / 100));
+    posHt += ht;
+    posTva += tva;
+    lines.push({
+      designation: item.designation,
+      quantity: item.quantity,
+      unitPriceHt: roundCents(-ht / Math.max(item.quantity, 1)),
+    });
+  }
+  if (lines.length === 0) {
+    return { lines: [], totalHt: 0, tva: 0, totalTtc: 0, invalid: true };
+  }
+  posHt = roundCents(posHt);
+  posTva = roundCents(posTva);
+  const posTtc = roundCents(posHt + posTva);
+  return {
+    lines,
+    totalHt: roundCents(-posHt),
+    tva: roundCents(-posTva),
+    totalTtc: roundCents(-posTtc),
+    invalid: false,
+  };
+}
+
+export function previewPartialAvoir(
+  factureId: string,
+  selection: PartialAvoirLineSelection[],
+): AvoirPreview | null {
+  const billable = getAvoirBillableLinesForFacture(factureId);
+  if (!billable.length) return null;
+  const byKey = new Map(selection.map((s) => [s.key, s]));
+  let invalid = false;
+  const items = billable
+    .map((line) => {
+      const pick = byKey.get(line.key);
+      if (!pick?.enabled) return null;
+      const amountHt = roundCents(pick.amountHt);
+      if (amountHt <= 0 || amountHt > line.maxUnitPriceHt + 0.001) {
+        invalid = true;
+      }
+      return {
+        designation: line.designation,
+        quantity: line.quantity,
+        amountHt: Math.min(line.maxUnitPriceHt, Math.max(0, amountHt)),
+        tvaRate: line.tvaRate,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => x != null && x.amountHt > 0);
+  const preview = buildAvoirFromPositiveAmounts(items);
+  return { ...preview, invalid: preview.invalid || invalid };
+}
+
+function patchSourceFactureAfterAvoir(
+  sourceFactureId: string,
+  avoirId: string,
+  isTotal: boolean,
+  avoirTtc: number,
+): void {
+  const source = getFactureDetail(sourceFactureId);
+  if (!source) return;
+  const avoirAbs = Math.abs(avoirTtc);
+  const prevIds =
+    USER_FACTURE_EXTRA[sourceFactureId]?.linkedAvoirIds ??
+    FACTURE_ORIGIN_PATCHES[sourceFactureId]?.linkedAvoirIds ??
+    [];
+  const linkedAvoirIds = [...prevIds, avoirId];
+  const patch = {
+    linkedAvoirIds,
+    linkedAvoirId: avoirId,
+    remainingToPay: isTotal
+      ? 0
+      : Math.max(0, roundCents(source.remainingToPay - avoirAbs)),
+    statusHeader: isTotal ? "Annulée" : source.statusHeader,
+  };
+  if (USER_FACTURE_EXTRA[sourceFactureId]) {
+    USER_FACTURE_EXTRA[sourceFactureId] = {
+      ...USER_FACTURE_EXTRA[sourceFactureId],
+      ...patch,
+    };
+  } else {
+    FACTURE_ORIGIN_PATCHES[sourceFactureId] = {
+      ...FACTURE_ORIGIN_PATCHES[sourceFactureId],
+      ...patch,
+    };
+  }
+}
+
+function addAvoirRecord(
+  source: FactureDetail,
+  preview: AvoirPreview,
+  isTotal: boolean,
+  motif?: string,
+): string {
+  const now = new Date();
+  userFactureSeq += 1;
+  const id = `f-user-${userFactureSeq}`;
+  const number = allocateNextDocumentNumber("avoir", now.getFullYear());
+
+  USER_FACTURES.push({
+    id,
+    number,
+    clientName: source.clientName,
+    initials: source.initials,
+    amountTtc: preview.totalTtc,
+    status: "a_encaisser",
+    factureType: "avoir",
+    typeLabel: "Avoir",
+    devisNumber: source.devisNumber,
+    dateLine: formatFactureDateShort(now),
+  });
+
+  USER_FACTURE_EXTRA[id] = {
+    statusHeader: FACTURE_AVOIR_STATUS_LABEL,
+    issuedAt: formatFactureDateLong(now),
+    dueAt: "—",
+    paidAt: null,
+    chantierName: source.chantierName,
+    paymentMode: "—",
+    alreadyPaid: 0,
+    remainingToPay: 0,
+    lines: preview.lines,
+    history: [
+      {
+        kind: "emise",
+        label: "Émis",
+        date: formatFactureHistoryStamp(now),
+      },
+    ],
+    sourceDevisId: source.sourceDevisId,
+    avoir: {
+      sourceFactureId: source.id,
+      sourceFactureNumber: source.number,
+      motif: motif?.trim() || undefined,
+      isTotal,
+      totalHt: preview.totalHt,
+      tva: preview.tva,
+      totalTtc: preview.totalTtc,
+    },
+  };
+
+  patchSourceFactureAfterAvoir(
+    source.id,
+    id,
+    isTotal,
+    preview.totalTtc,
+  );
+  return id;
+}
+
+export function createTotalAvoirFromFacture(
+  sourceFactureId: string,
+  motif?: string,
+): string | undefined {
+  if (!canCreateAvoirFromFacture(sourceFactureId)) return undefined;
+  const source = getFactureDetail(sourceFactureId);
+  if (!source) return undefined;
+  const billable = getAvoirBillableLinesForFacture(sourceFactureId);
+  const items = billable.map((line) => ({
+    designation: line.designation,
+    quantity: line.quantity,
+    amountHt: line.maxUnitPriceHt,
+    tvaRate: line.tvaRate,
+  }));
+  const preview = buildAvoirFromPositiveAmounts(items);
+  if (preview.invalid || preview.totalTtc >= 0) return undefined;
+  return addAvoirRecord(source, preview, true, motif);
+}
+
+export function createPartialAvoirFromFacture(
+  sourceFactureId: string,
+  selection: PartialAvoirLineSelection[],
+  motif?: string,
+): string | undefined {
+  if (!canCreateAvoirFromFacture(sourceFactureId)) return undefined;
+  const source = getFactureDetail(sourceFactureId);
+  if (!source) return undefined;
+  const preview = previewPartialAvoir(sourceFactureId, selection);
+  if (!preview || preview.invalid || preview.totalTtc >= 0) return undefined;
+  return addAvoirRecord(source, preview, false, motif);
+}
+
 export function factureDeletionBlockedReason(id: string): string | null {
   const detail = getFactureDetail(id);
   if (!detail) return null;
+  if (detail.factureType === "avoir") {
+    return "Un avoir ne peut pas être supprimé.";
+  }
   if (detail.statusHeader !== "Brouillon") {
     return "Une facture émise ne peut pas être supprimée. Crée un avoir pour l'annuler.";
   }
@@ -1378,4 +1673,4 @@ export function listFactureNumbers(): string[] {
   return getAllFactures().map((f) => f.number);
 }
 
-seedNumerotationFromExisting([...DEMO_FACTURES].map((f) => f.number));
+seedNumerotationFromExisting(listFactureNumbers());

@@ -1,11 +1,11 @@
-export type NumerotationDocKind = "devis" | "facture";
+export type NumerotationDocKind = "devis" | "facture" | "avoir";
 
 const STORAGE_KEY = "akno.facturation.numerotation.v1";
 
 type CounterBag = Record<string, number>;
 
 function counterKey(kind: NumerotationDocKind, year: number): string {
-  const letter = kind === "devis" ? "D" : "F";
+  const letter = kind === "devis" ? "D" : kind === "avoir" ? "A" : "F";
   return `${letter}-${year}`;
 }
 
@@ -27,9 +27,11 @@ function writeCounters(counters: CounterBag): void {
 function parseDocumentNumber(
   number: string,
 ): { kind: NumerotationDocKind; year: number; seq: number } | null {
-  const m = /^(D|F)-(\d{4})-(\d+)$/i.exec(number.trim());
+  const m = /^(D|F|A)-(\d{4})-(\d+)$/i.exec(number.trim());
   if (!m) return null;
-  const kind = m[1]!.toUpperCase() === "D" ? "devis" : "facture";
+  const letter = m[1]!.toUpperCase();
+  const kind: NumerotationDocKind =
+    letter === "D" ? "devis" : letter === "A" ? "avoir" : "facture";
   const year = Number.parseInt(m[2]!, 10);
   const seq = Number.parseInt(m[3]!, 10);
   if (!Number.isFinite(year) || !Number.isFinite(seq) || seq < 1) return null;
@@ -63,6 +65,6 @@ export function allocateNextDocumentNumber(
   const next = (counters[key] ?? 0) + 1;
   counters[key] = next;
   writeCounters(counters);
-  const letter = kind === "devis" ? "D" : "F";
+  const letter = kind === "devis" ? "D" : kind === "avoir" ? "A" : "F";
   return `${letter}-${year}-${String(next).padStart(3, "0")}`;
 }

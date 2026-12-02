@@ -8,19 +8,35 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
-import { BellRing, Copy, FileText, Send, Undo2 } from "lucide-react";
+import {
+  BellRing,
+  ChevronLeft,
+  Copy,
+  FileText,
+  Send,
+  Undo2,
+} from "lucide-react";
+import { SuccessHud } from "../SuccessHud";
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
 import { MorphMenu } from "../MorphMenu/MorphMenu";
 import type { NouveauDocLaunch } from "./NouveauDoc";
 import { findDevisIdByNumber } from "../../store/devis";
 import {
+  FACTURE_AVOIR_STATUS_COLOR,
+  FACTURE_AVOIR_STATUS_LABEL,
   FACTURE_STATUS_COLOR,
+  canCreateAvoirFromFacture,
+  createPartialAvoirFromFacture,
+  createTotalAvoirFromFacture,
   deleteFacture,
   factureDeletionBlockedReason,
   formatFactureAmountTtc,
+  getAvoirBillableLinesForFacture,
   getFactureDetail,
+  previewPartialAvoir,
   type FactureDetail,
   type FactureLine,
+  type PartialAvoirLineSelection,
 } from "../../store/factures";
 
 const BG = "#f2f2f7";
@@ -244,7 +260,396 @@ function IosAlert({
   );
 }
 
+function AvoirChoiceAlert({
+  open,
+  onCancel,
+  onTotal,
+  onPartial,
+}: {
+  open: boolean;
+  onCancel: () => void;
+  onTotal: () => void;
+  onPartial: () => void;
+}) {
+  if (!open) return null;
+  return (
+    <div
+      role="alertdialog"
+      aria-modal
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 3000,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+        background: "rgba(0, 0, 0, 0.4)",
+        boxSizing: "border-box",
+      }}
+      onClick={onCancel}
+    >
+      <div
+        style={{
+          width: "min(270px, 100%)",
+          borderRadius: 14,
+          background: "rgba(255, 255, 255, 0.96)",
+          overflow: "hidden",
+          textAlign: "center",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div style={{ padding: "20px 16px 16px" }}>
+          <p
+            style={{
+              margin: "0 0 6px",
+              fontSize: 17,
+              fontWeight: 600,
+              lineHeight: 1.25,
+            }}
+          >
+            Créer un avoir
+          </p>
+          <p
+            style={{
+              margin: 0,
+              fontSize: 13,
+              lineHeight: 1.35,
+              color: "rgba(60, 60, 67, 0.85)",
+            }}
+          >
+            Choisissez le type d&apos;avoir à émettre.
+          </p>
+        </div>
+        <div style={{ borderTop: "0.5px solid rgba(60, 60, 67, 0.16)" }}>
+          <button
+            type="button"
+            onClick={onTotal}
+            style={{
+              display: "block",
+              width: "100%",
+              margin: 0,
+              padding: "12px 8px",
+              border: "none",
+              borderBottom: "0.5px solid rgba(60, 60, 67, 0.16)",
+              background: "transparent",
+              font: "inherit",
+              fontSize: 17,
+              fontWeight: 600,
+              color: "#007aff",
+              cursor: "pointer",
+            }}
+          >
+            Avoir total
+          </button>
+          <button
+            type="button"
+            onClick={onPartial}
+            style={{
+              display: "block",
+              width: "100%",
+              margin: 0,
+              padding: "12px 8px",
+              border: "none",
+              borderBottom: "0.5px solid rgba(60, 60, 67, 0.16)",
+              background: "transparent",
+              font: "inherit",
+              fontSize: 17,
+              fontWeight: 600,
+              color: "#007aff",
+              cursor: "pointer",
+            }}
+          >
+            Avoir partiel
+          </button>
+          <button
+            type="button"
+            onClick={onCancel}
+            style={{
+              display: "block",
+              width: "100%",
+              margin: 0,
+              padding: "12px 8px",
+              border: "none",
+              background: "transparent",
+              font: "inherit",
+              fontSize: 17,
+              fontWeight: 600,
+              color: "#007aff",
+              cursor: "pointer",
+            }}
+          >
+            Annuler
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PartialAvoirEditor({
+  factureId,
+  onBack,
+  onCreated,
+}: {
+  factureId: string;
+  onBack: () => void;
+  onCreated: (avoirId: string, avoirNumber: string) => void;
+}) {
+  const billable = useMemo(
+    () => getAvoirBillableLinesForFacture(factureId),
+    [factureId],
+  );
+  const [selection, setSelection] = useState<PartialAvoirLineSelection[]>(() =>
+    billable.map((line) => ({
+      key: line.key,
+      enabled: false,
+      amountHt: line.maxUnitPriceHt,
+    })),
+  );
+
+  const preview = useMemo(
+    () => previewPartialAvoir(factureId, selection),
+    [factureId, selection],
+  );
+
+  const canCreate =
+    preview != null &&
+    !preview.invalid &&
+    preview.totalTtc < 0 &&
+    preview.lines.length > 0;
+
+  const toggleLine = (key: string, enabled: boolean) => {
+    setSelection((prev) =>
+      prev.map((row) => (row.key === key ? { ...row, enabled } : row)),
+    );
+  };
+
+  const setLineAmount = (key: string, raw: string) => {
+    const n = Number.parseFloat(raw.replace(",", "."));
+    setSelection((prev) =>
+      prev.map((row) =>
+        row.key === key
+          ? { ...row, amountHt: Number.isFinite(n) ? n : 0 }
+          : row,
+      ),
+    );
+  };
+
+  const handleCreate = () => {
+    if (!canCreate) return;
+    const id = createPartialAvoirFromFacture(factureId, selection);
+    if (!id) return;
+    const number = getFactureDetail(id)?.number ?? "";
+    onCreated(id, number);
+  };
+
+  return (
+    <div style={SHELL}>
+      <header
+        style={{
+          position: "absolute",
+          top: NAV_TOP,
+          right: 0,
+          left: 0,
+          zIndex: NAV_Z,
+          display: "flex",
+          alignItems: "center",
+          height: NAV_H,
+          padding: "0 16px",
+          boxSizing: "border-box",
+        }}
+      >
+        <button
+          type="button"
+          aria-label="Retour"
+          style={{ ...GLASS_MORE_BTN, color: "#000" }}
+          onClick={onBack}
+        >
+          <ChevronLeft size={20} strokeWidth={2.4} />
+        </button>
+        <h1
+          style={{
+            flex: 1,
+            margin: 0,
+            padding: "0 8px",
+            fontSize: 17,
+            fontWeight: 600,
+            textAlign: "center",
+            color: "#000",
+          }}
+        >
+          Avoir
+        </h1>
+        <button
+          type="button"
+          style={{
+            border: "none",
+            background: "transparent",
+            padding: "0 4px",
+            fontSize: 17,
+            fontWeight: 600,
+            color: canCreate ? "#007aff" : "rgba(60, 60, 67, 0.3)",
+            cursor: canCreate ? "pointer" : "default",
+          }}
+          disabled={!canCreate}
+          onClick={handleCreate}
+        >
+          Créer
+        </button>
+      </header>
+
+      <div
+        style={{
+          ...SCROLL,
+          paddingTop: `calc(${NAV_TOP} + ${NAV_H}px + 16px)`,
+        }}
+      >
+        <p style={SECTION_TITLE}>Lignes de la facture</p>
+        <section style={CARD} aria-label="Sélection des lignes">
+          {billable.map((line, index) => {
+            const row = selection.find((s) => s.key === line.key);
+            const enabled = row?.enabled ?? false;
+            const over =
+              (row?.amountHt ?? 0) > line.maxUnitPriceHt + 0.001 ||
+              (row?.amountHt ?? 0) <= 0;
+            return (
+              <div key={line.key}>
+                {index > 0 ? (
+                  <span
+                    aria-hidden
+                    style={{
+                      display: "block",
+                      height: 0.5,
+                      marginLeft: 16,
+                      background: "rgba(60, 60, 67, 0.12)",
+                    }}
+                  />
+                ) : null}
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    padding: "12px 16px",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={enabled}
+                    onClick={() => toggleLine(line.key, !enabled)}
+                    style={{
+                      flex: "none",
+                      width: 51,
+                      height: 31,
+                      margin: 0,
+                      padding: 2,
+                      border: "none",
+                      borderRadius: 16,
+                      background: enabled ? "#34C759" : "rgba(120, 120, 128, 0.16)",
+                      cursor: "pointer",
+                      transition: "background 0.2s ease",
+                    }}
+                  >
+                    <span
+                      style={{
+                        display: "block",
+                        width: 27,
+                        height: 27,
+                        borderRadius: "50%",
+                        background: "#fff",
+                        boxShadow: "0 2px 4px rgba(0, 0, 0, 0.18)",
+                        transform: enabled ? "translateX(20px)" : "translateX(0)",
+                        transition: "transform 0.2s ease",
+                      }}
+                    />
+                  </button>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: 17,
+                        lineHeight: 1.25,
+                        color: "#000",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {line.designation}
+                    </p>
+                    <p
+                      style={{
+                        margin: "4px 0 0",
+                        fontSize: 15,
+                        color: "#8e8e93",
+                      }}
+                    >
+                      Max {formatFactureAmountTtc(line.maxUnitPriceHt)} HT
+                    </p>
+                  </div>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    disabled={!enabled}
+                    value={enabled ? (row?.amountHt ?? "") : ""}
+                    onChange={(e) => setLineAmount(line.key, e.target.value)}
+                    style={{
+                      width: 72,
+                      margin: 0,
+                      padding: 0,
+                      border: "none",
+                      background: "transparent",
+                      textAlign: "right",
+                      font: "inherit",
+                      fontSize: 17,
+                      fontWeight: 600,
+                      color:
+                        !enabled || over ? "rgba(60, 60, 67, 0.35)" : "#000",
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </section>
+
+        <p style={SECTION_TITLE}>Récapitulatif</p>
+        <section style={CARD} aria-label="Récapitulatif avoir partiel">
+          <GroupedRow
+            label="Total HT"
+            value={
+              preview
+                ? formatFactureAmountTtc(preview.totalHt)
+                : "—"
+            }
+          />
+          <GroupedRow
+            label="TVA"
+            value={
+              preview ? formatFactureAmountTtc(preview.tva) : "—"
+            }
+          />
+          <GroupedRow
+            label="Total TTC"
+            value={
+              preview
+                ? formatFactureAmountTtc(preview.totalTtc)
+                : "—"
+            }
+            last
+          />
+        </section>
+      </div>
+    </div>
+  );
+}
+
 function statusDotColor(facture: FactureDetail): string {
+  if (facture.factureType === "avoir") return FACTURE_AVOIR_STATUS_COLOR;
+  if (facture.statusHeader === "Annulée") return FACTURE_AVOIR_STATUS_COLOR;
   return FACTURE_STATUS_COLOR[facture.status];
 }
 
@@ -647,13 +1052,21 @@ export function FactureFiche({
   onOpenNouveauDoc,
   onOpenDevis,
   onFactureDeleted,
+  onDocumentsChanged,
 }: FactureFicheProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const menuBtnRef = useRef<HTMLButtonElement>(null);
+  const [displayFactureId, setDisplayFactureId] = useState(factureId);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = useState(false);
   const [blockedAlertOpen, setBlockedAlertOpen] = useState(false);
+  const [avoirChoiceOpen, setAvoirChoiceOpen] = useState(false);
+  const [partialAvoirOpen, setPartialAvoirOpen] = useState(false);
+  const [successHud, setSuccessHud] = useState<{
+    title: string;
+    subtitle?: string;
+  } | null>(null);
   const [detailTick, setDetailTick] = useState(0);
   const deferredDocTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
@@ -682,9 +1095,30 @@ export function FactureFiche({
     [],
   );
 
+  useEffect(() => {
+    setDisplayFactureId(factureId);
+    setPartialAvoirOpen(false);
+    setAvoirChoiceOpen(false);
+  }, [factureId]);
+
   const facture = useMemo(
-    () => getFactureDetail(factureId),
-    [detailTick, factureId],
+    () => getFactureDetail(displayFactureId),
+    [detailTick, displayFactureId],
+  );
+
+  const linkedAvoir = useMemo(() => {
+    if (!facture?.linkedAvoirId) return undefined;
+    return getFactureDetail(facture.linkedAvoirId);
+  }, [detailTick, facture?.linkedAvoirId]);
+
+  const finishAvoirCreation = useCallback(
+    (avoirId: string, avoirNumber: string) => {
+      setDetailTick((t) => t + 1);
+      onDocumentsChanged?.();
+      setDisplayFactureId(avoirId);
+      setSuccessHud({ title: "Avoir créé", subtitle: avoirNumber });
+    },
+    [onDocumentsChanged],
   );
 
   const getMenuAnchor = useCallback(() => menuBtnRef.current, []);
@@ -699,7 +1133,28 @@ export function FactureFiche({
     update();
     el.addEventListener("scroll", update, { passive: true });
     return () => el.removeEventListener("scroll", update);
-  }, [factureId, detailTick]);
+  }, [displayFactureId, detailTick]);
+
+  if (partialAvoirOpen) {
+    return (
+      <>
+        <PartialAvoirEditor
+          factureId={displayFactureId}
+          onBack={() => setPartialAvoirOpen(false)}
+          onCreated={(avoirId, avoirNumber) => {
+            setPartialAvoirOpen(false);
+            finishAvoirCreation(avoirId, avoirNumber);
+          }}
+        />
+        <SuccessHud
+          open={successHud != null}
+          title={successHud?.title ?? ""}
+          subtitle={successHud?.subtitle}
+          onHidden={() => setSuccessHud(null)}
+        />
+      </>
+    );
+  }
 
   if (!facture) {
     return (
@@ -715,11 +1170,15 @@ export function FactureFiche({
 
   const dotColor = statusDotColor(facture);
   const typeDisplay =
-    facture.factureType === "acompte"
-      ? facture.typeLabel
-      : facture.factureType === "situation"
+    facture.factureType === "avoir"
+      ? "Avoir"
+      : facture.factureType === "acompte"
         ? facture.typeLabel
-        : "Solde";
+        : facture.factureType === "situation"
+          ? facture.typeLabel
+          : "Solde";
+  const canCreateAvoir = canCreateAvoirFromFacture(displayFactureId);
+  const isAvoir = facture.factureType === "avoir";
 
   const sourceDevisId =
     facture.sourceDevisId ?? findDevisIdByNumber(facture.devisNumber);
@@ -740,11 +1199,18 @@ export function FactureFiche({
         onClose={() => setMenuOpen(false)}
         getAnchor={getMenuAnchor}
         lightItems={[
-          {
-            label: "Créer un avoir",
-            icon: <Undo2 size={20} strokeWidth={2} />,
-            onSelect: () => logAction("Créer un avoir", facture),
-          },
+          ...(canCreateAvoir
+            ? [
+                {
+                  label: "Créer un avoir",
+                  icon: <Undo2 size={20} strokeWidth={2} />,
+                  onSelect: () => {
+                    setMenuOpen(false);
+                    setAvoirChoiceOpen(true);
+                  },
+                },
+              ]
+            : []),
           {
             label: "Dupliquer",
             icon: <Copy size={20} strokeWidth={2} />,
@@ -753,7 +1219,7 @@ export function FactureFiche({
                 {
                   type: "facture",
                   mode: "duplicate",
-                  sourceId: factureId,
+                  sourceId: displayFactureId,
                 },
                 () => setMenuOpen(false),
               ),
@@ -791,6 +1257,20 @@ export function FactureFiche({
           >
             {formatFactureAmountTtc(facture.amountTtc)}
           </p>
+          {isAvoir ? (
+            <p
+              style={{
+                margin: "0 0 6px",
+                fontSize: 17,
+                fontWeight: 600,
+                letterSpacing: -0.01,
+                lineHeight: 1.2,
+                color: "#000",
+              }}
+            >
+              Avoir
+            </p>
+          ) : null}
           <p
             style={{
               margin: "0 0 6px",
@@ -813,7 +1293,10 @@ export function FactureFiche({
           >
             <span style={{ color: "#8e8e93" }}>{facture.number}</span>
             <span style={{ color: "#8e8e93" }}> · </span>
-            <span style={{ color: dotColor }}>● {facture.statusHeader}</span>
+            <span style={{ color: dotColor }}>● </span>
+            <span style={{ color: isAvoir ? FACTURE_AVOIR_STATUS_COLOR : dotColor }}>
+              {isAvoir ? FACTURE_AVOIR_STATUS_LABEL : facture.statusHeader}
+            </span>
           </p>
         </header>
 
@@ -825,26 +1308,48 @@ export function FactureFiche({
             boxSizing: "border-box",
           }}
         >
-          <ActionChip
-            icon={BellRing}
-            label="Relancer"
-            onPress={() => logAction("Relancer", facture)}
-          />
-          <ActionChip
-            icon={Send}
-            label="Envoyer"
-            onPress={() => logAction("Envoyer", facture)}
-          />
-          <ActionChip
-            icon={FileText}
-            label="PDF"
-            onPress={() => logAction("PDF", facture)}
-          />
+          {!isAvoir ? (
+            <ActionChip
+              icon={BellRing}
+              label="Relancer"
+              onPress={() => logAction("Relancer", facture)}
+            />
+          ) : null}
+          {!isAvoir ? (
+            <>
+              <ActionChip
+                icon={Send}
+                label="Envoyer"
+                onPress={() => logAction("Envoyer", facture)}
+              />
+              <ActionChip
+                icon={FileText}
+                label="PDF"
+                onPress={() => logAction("PDF", facture)}
+              />
+            </>
+          ) : null}
         </div>
 
         <p style={SECTION_TITLE}>Informations</p>
         <section style={CARD} aria-label="Informations">
           <GroupedRow label="Type" value={typeDisplay} />
+          {isAvoir && facture.avoir ? (
+            <GroupedRow
+              label="Facture d'origine"
+              value={facture.avoir.sourceFactureNumber}
+              onPress={() =>
+                setDisplayFactureId(facture.avoir!.sourceFactureId)
+              }
+            />
+          ) : null}
+          {!isAvoir && facture.linkedAvoirId ? (
+            <GroupedRow
+              label="Avoir"
+              value={linkedAvoir?.number ?? facture.linkedAvoirId}
+              onPress={() => setDisplayFactureId(facture.linkedAvoirId!)}
+            />
+          ) : null}
           <GroupedRow
             label="Devis d'origine"
             value={facture.devisNumber}
@@ -1048,12 +1553,39 @@ export function FactureFiche({
         </section>
       </div>
 
-      <FixedPrimaryAction facture={facture} />
+      {!isAvoir ? <FixedPrimaryAction facture={facture} /> : null}
+
+      <AvoirChoiceAlert
+        open={avoirChoiceOpen}
+        onCancel={() => setAvoirChoiceOpen(false)}
+        onTotal={() => {
+          const id = createTotalAvoirFromFacture(displayFactureId);
+          setAvoirChoiceOpen(false);
+          if (!id) return;
+          const number = getFactureDetail(id)?.number ?? "";
+          finishAvoirCreation(id, number);
+        }}
+        onPartial={() => {
+          setAvoirChoiceOpen(false);
+          setPartialAvoirOpen(true);
+        }}
+      />
+
+      <SuccessHud
+        open={successHud != null}
+        title={successHud?.title ?? ""}
+        subtitle={successHud?.subtitle}
+        onHidden={() => setSuccessHud(null)}
+      />
 
       <IosAlert
         open={blockedAlertOpen}
         title="Suppression impossible"
-        message="Une facture émise ne peut pas être supprimée. Crée un avoir pour l'annuler."
+        message={
+          isAvoir
+            ? "Un avoir ne peut pas être supprimé."
+            : "Une facture émise ne peut pas être supprimée. Crée un avoir pour l'annuler."
+        }
         confirmLabel="OK"
         onCancel={() => setBlockedAlertOpen(false)}
         onConfirm={() => setBlockedAlertOpen(false)}
@@ -1068,7 +1600,7 @@ export function FactureFiche({
         onCancel={() => setDeleteAlertOpen(false)}
         onConfirm={() => {
           setDeleteAlertOpen(false);
-          if (deleteFacture(factureId)) {
+          if (deleteFacture(displayFactureId)) {
             onFactureDeleted();
           }
         }}
