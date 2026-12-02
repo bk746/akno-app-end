@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -27,7 +28,15 @@ import {
   motionPushUnderTarget,
   motionTransitionStandard,
 } from "../../lib/motion";
-import { ChevronRight, Plus, Search, Trash2, X } from "lucide-react";
+import {
+  AlignLeft,
+  ChevronRight,
+  Library,
+  Plus,
+  Search,
+  SquarePen,
+  X,
+} from "lucide-react";
 import ChevronLeftIcon from "../PushPage/chevron.left.svg?react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { clientFromRow } from "../ClientFiche/demo";
@@ -988,12 +997,128 @@ const STYLES = `
   background: rgba(242, 242, 247, 0.65);
 }
 
+.nouveau-doc__section-head--group {
+  padding: 12px 16px 4px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #000;
+  background: transparent;
+}
+
 .nouveau-doc__section-sub {
   padding: 8px 16px 10px;
   font-size: 15px;
   color: rgba(60, 60, 67, 0.6);
   text-align: right;
   background: rgba(242, 242, 247, 0.4);
+}
+
+.nouveau-doc__section-sub--below-card {
+  margin: 0 0 10px;
+  padding: 4px 16px 0;
+  background: transparent;
+}
+
+.nouveau-doc__add-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 16px;
+  border: none;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__add-line:active {
+  background: rgba(60, 60, 67, 0.08);
+}
+
+.nouveau-doc__add-line-plus {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #34c759;
+  color: #fff;
+}
+
+.nouveau-doc__add-line-plus svg {
+  width: 14px;
+  height: 14px;
+}
+
+.nouveau-doc__add-line-label {
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.2;
+  color: #000;
+}
+
+.nouveau-doc__lines-menu-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+}
+
+.nouveau-doc__lines-menu-popover {
+  position: fixed;
+  z-index: 1201;
+  min-width: 260px;
+  max-width: calc(100vw - 24px);
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.04),
+    0 8px 24px rgba(0, 0, 0, 0.16);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+
+.nouveau-doc__lines-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 12px 16px;
+  border: none;
+  border-top: 0.5px solid rgba(60, 60, 67, 0.12);
+  background: transparent;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.2;
+  color: #000;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nouveau-doc__lines-menu-item:first-child {
+  border-top: none;
+}
+
+.nouveau-doc__lines-menu-item:active {
+  background: rgba(60, 60, 67, 0.08);
+}
+
+.nouveau-doc__lines-menu-item-icon {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  color: #007aff;
 }
 
 .nouveau-doc__swipe {
@@ -1005,7 +1130,7 @@ const STYLES = `
   position: absolute;
   inset: 0 0 0 auto;
   display: flex;
-  width: 88px;
+  width: 108px;
 }
 
 .nouveau-doc__swipe-delete {
@@ -1016,6 +1141,7 @@ const STYLES = `
   font-size: 17px;
   font-weight: 600;
   cursor: pointer;
+  padding: 0 8px;
 }
 
 .nouveau-doc__swipe-content {
@@ -1046,7 +1172,7 @@ const STYLES = `
 .nouveau-doc__line-meta {
   display: block;
   margin-top: 2px;
-  font-size: 15px;
+  font-size: 13px;
   color: rgba(60, 60, 67, 0.6);
 }
 
@@ -2794,6 +2920,108 @@ const SubjectInput = memo(function SubjectInput({
   );
 });
 
+type LinesAddMenuAnchor = {
+  top: number;
+  left: number;
+  width: number;
+};
+
+const LinesAddAnchorMenu = memo(function LinesAddAnchorMenu({
+  anchor,
+  onClose,
+  onLibrary,
+  onFreeLine,
+  onAddSection,
+}: {
+  anchor: LinesAddMenuAnchor;
+  onClose: () => void;
+  onLibrary: () => void;
+  onFreeLine: () => void;
+  onAddSection: () => void;
+}) {
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ top: anchor.top + 8, left: anchor.left });
+
+  useLayoutEffect(() => {
+    const el = popoverRef.current;
+    if (!el) return;
+    const h = el.offsetHeight;
+    const w = el.offsetWidth;
+    const margin = 12;
+    let top = anchor.top + 8;
+    let left = Math.min(
+      anchor.left,
+      window.innerWidth - w - margin,
+    );
+    left = Math.max(margin, left);
+    if (top + h > window.innerHeight - margin) {
+      top = Math.max(margin, anchor.top - h - 8);
+    }
+    setPos({ top, left });
+  }, [anchor.left, anchor.top]);
+
+  return createPortal(
+    <>
+      <div
+        className="nouveau-doc__lines-menu-veil"
+        role="presentation"
+        onClick={onClose}
+      />
+      <div
+        ref={popoverRef}
+        className="nouveau-doc__lines-menu-popover"
+        style={{ top: pos.top, left: pos.left }}
+        role="menu"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          className="nouveau-doc__lines-menu-item"
+          role="menuitem"
+          onClick={() => {
+            onClose();
+            onLibrary();
+          }}
+        >
+          <span className="nouveau-doc__lines-menu-item-icon" aria-hidden>
+            <Library size={20} strokeWidth={2} />
+          </span>
+          Depuis la bibliothèque
+        </button>
+        <button
+          type="button"
+          className="nouveau-doc__lines-menu-item"
+          role="menuitem"
+          onClick={() => {
+            onClose();
+            onFreeLine();
+          }}
+        >
+          <span className="nouveau-doc__lines-menu-item-icon" aria-hidden>
+            <SquarePen size={20} strokeWidth={2} />
+          </span>
+          Ligne libre
+        </button>
+        <button
+          type="button"
+          className="nouveau-doc__lines-menu-item"
+          role="menuitem"
+          onClick={() => {
+            onClose();
+            onAddSection();
+          }}
+        >
+          <span className="nouveau-doc__lines-menu-item-icon" aria-hidden>
+            <AlignLeft size={20} strokeWidth={2} />
+          </span>
+          Section
+        </button>
+      </div>
+    </>,
+    document.body,
+  );
+});
+
 const SwipeableLine = memo(function SwipeableLine({
   line,
   onEdit,
@@ -2806,7 +3034,7 @@ const SwipeableLine = memo(function SwipeableLine({
   const [offset, setOffset] = useState(0);
   const startX = useRef(0);
   const dragging = useRef(false);
-  const maxReveal = 88;
+  const maxReveal = 108;
 
   const onPointerDown = (e: ReactPointerEvent) => {
     if ((e.target as HTMLElement).closest("input")) return;
@@ -2837,7 +3065,7 @@ const SwipeableLine = memo(function SwipeableLine({
             onDelete();
           }}
         >
-          <Trash2 size={20} strokeWidth={2} aria-hidden />
+          Supprimer
         </button>
       </div>
       <div
@@ -2861,8 +3089,7 @@ const SwipeableLine = memo(function SwipeableLine({
               {new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(
                 line.quantity,
               )}{" "}
-              × {formatPrixHt(line.unitPriceHt)}/{UNIT_LABEL[line.unite]} · TVA{" "}
-              {line.tva} %
+              × {formatPrixHt(line.unitPriceHt)} HT
             </span>
           </div>
           <span className="nouveau-doc__line-total">
@@ -3923,6 +4150,9 @@ export function NouveauDoc({
 
   const [docPhotos, setDocPhotos] = useState<DocPhoto[]>([]);
   const [photoMenuId, setPhotoMenuId] = useState<string | null>(null);
+  const [linesAddMenuAnchor, setLinesAddMenuAnchor] =
+    useState<LinesAddMenuAnchor | null>(null);
+  const addLineRowRef = useRef<HTMLButtonElement>(null);
   const [photoCaptionId, setPhotoCaptionId] = useState<string | null>(null);
   const [photoCaptionDraft, setPhotoCaptionDraft] = useState("");
 
@@ -4154,6 +4384,44 @@ export function NouveauDoc({
       const next = new Set(prev);
       next.delete(lineId);
       return next;
+    });
+  }, []);
+
+  const openLinesFromLibrary = useCallback(() => {
+    blurActiveElement();
+    setPushScreen({ kind: "library", selectedIds: [] });
+  }, []);
+
+  const openNewFreeLine = useCallback(() => {
+    setPushScreen({
+      kind: "line",
+      isNew: true,
+      line: {
+        id: newLineId(),
+        sectionId: activeSectionId,
+        articleId: null,
+        designation: "",
+        quantity: 1,
+        unitPriceHt: 0,
+        tva: 20,
+        unite: "u",
+      },
+    });
+  }, [activeSectionId]);
+
+  const openNewSectionEditor = useCallback(() => {
+    setPushScreen({ kind: "section", draft: "" });
+  }, []);
+
+  const openLinesAddMenu = useCallback(() => {
+    blurActiveElement();
+    const el = addLineRowRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    setLinesAddMenuAnchor({
+      top: rect.top,
+      left: rect.left,
+      width: rect.width,
     });
   }, []);
 
@@ -4783,50 +5051,53 @@ export function NouveauDoc({
 
           <p className="nouveau-doc__section-label">Lignes</p>
           <div className="nouveau-doc__card">
-            <button
-              type="button"
-              className="nouveau-doc__link nouveau-doc__link--action"
-              onClick={() => {
-                blurActiveElement();
-                setPushScreen({ kind: "library", selectedIds: [] });
-              }}
-            >
-              Depuis la bibliothèque
-            </button>
-            <div className="nouveau-doc__sep" />
-            <button
-              type="button"
-              className="nouveau-doc__link nouveau-doc__link--action"
-              onClick={() =>
-                setPushScreen({
-                  kind: "line",
-                  isNew: true,
-                  line: {
-                    id: newLineId(),
-                    sectionId: activeSectionId,
-                    articleId: null,
-                    designation: "",
-                    quantity: 1,
-                    unitPriceHt: 0,
-                    tva: 20,
-                    unite: "u",
-                  },
-                })
+            {(() => {
+              let needSep = false;
+              const nodes: ReactNode[] = [];
+              for (const { section, lines: secLines } of sectionBlocks) {
+                if (section.title.trim() && secLines.length > 0) {
+                  if (needSep) {
+                    nodes.push(
+                      <div
+                        key={`sep-head-${section.id}`}
+                        className="nouveau-doc__sep"
+                      />,
+                    );
+                  }
+                  nodes.push(
+                    <div
+                      key={`head-${section.id}`}
+                      className="nouveau-doc__section-head nouveau-doc__section-head--group"
+                    >
+                      {section.title}
+                    </div>,
+                  );
+                  needSep = true;
+                }
+                for (const line of secLines) {
+                  if (needSep) {
+                    nodes.push(
+                      <div key={`sep-${line.id}`} className="nouveau-doc__sep" />,
+                    );
+                  }
+                  nodes.push(
+                    <NouveauDocLineItem
+                      key={line.id}
+                      line={line}
+                      isEntering={enteringLineIds.has(line.id)}
+                      onEditLine={handleEditLine}
+                      onDeleteLine={handleDeleteLine}
+                      onEnterAnimationComplete={handleLineEnterAnimationComplete}
+                    />,
+                  );
+                  needSep = true;
+                }
               }
-            >
-              Ligne libre
-            </button>
-            <div className="nouveau-doc__sep" />
-            <button
-              type="button"
-              className="nouveau-doc__link nouveau-doc__link--action"
-              onClick={() => setPushScreen({ kind: "section", draft: "" })}
-            >
-              Ajouter une section
-            </button>
+              return nodes;
+            })()}
             {sections.filter((s) => s.title).length > 0 ? (
               <>
-                <div className="nouveau-doc__sep" />
+                {lines.length > 0 ? <div className="nouveau-doc__sep" /> : null}
                 <button
                   type="button"
                   className="nouveau-doc__row"
@@ -4844,32 +5115,32 @@ export function NouveauDoc({
                 </button>
               </>
             ) : null}
+            {lines.length > 0 ||
+            sections.filter((s) => s.title).length > 0 ? (
+              <div className="nouveau-doc__sep" />
+            ) : null}
+            <button
+              ref={addLineRowRef}
+              type="button"
+              className="nouveau-doc__add-line"
+              onClick={openLinesAddMenu}
+            >
+              <span className="nouveau-doc__add-line-plus" aria-hidden>
+                <Plus size={14} strokeWidth={3} />
+              </span>
+              <span className="nouveau-doc__add-line-label">Ajouter une ligne</span>
+            </button>
           </div>
-
-          {sectionBlocks.map(({ section, lines: secLines, subtotalHt }) => (
-            <div key={section.id} className="nouveau-doc__card">
-              {section.title ? (
-                <div className="nouveau-doc__section-head">{section.title}</div>
-              ) : null}
-              {secLines.map((line, index) => (
-                <div key={line.id}>
-                  {index > 0 ? <div className="nouveau-doc__sep" /> : null}
-                  <NouveauDocLineItem
-                    line={line}
-                    isEntering={enteringLineIds.has(line.id)}
-                    onEditLine={handleEditLine}
-                    onDeleteLine={handleDeleteLine}
-                    onEnterAnimationComplete={handleLineEnterAnimationComplete}
-                  />
-                </div>
-              ))}
-              {secLines.length > 0 ? (
-                <div className="nouveau-doc__section-sub">
-                  Sous-total HT {formatMontantFr(subtotalHt)}
-                </div>
-              ) : null}
-            </div>
-          ))}
+          {sectionBlocks.map(({ section, lines: secLines, subtotalHt }) =>
+            secLines.length > 0 ? (
+              <div
+                key={`sub-${section.id}`}
+                className="nouveau-doc__section-sub nouveau-doc__section-sub--below-card"
+              >
+                Sous-total HT {formatMontantFr(subtotalHt)}
+              </div>
+            ) : null,
+          )}
 
           <p className="nouveau-doc__section-label">Photos</p>
           <div className="nouveau-doc__card">
@@ -5398,6 +5669,16 @@ export function NouveauDoc({
         ) : null}
       </ModalSheet>
       </NouveauDocBodyPortal>
+
+      {linesAddMenuAnchor ? (
+        <LinesAddAnchorMenu
+          anchor={linesAddMenuAnchor}
+          onClose={() => setLinesAddMenuAnchor(null)}
+          onLibrary={openLinesFromLibrary}
+          onFreeLine={openNewFreeLine}
+          onAddSection={openNewSectionEditor}
+        />
+      ) : null}
 
       {photoMenuId ? (
         <div
