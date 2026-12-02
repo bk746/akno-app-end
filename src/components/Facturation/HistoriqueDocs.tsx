@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { motion, useMotionValue, useSpring, useTransform } from "motion/react";
+import { motion } from "motion/react";
 import { ChevronRight, Search } from "lucide-react";
 import { hapticTap } from "../ClientFiche/haptics";
 import {
@@ -524,35 +524,29 @@ export function HistoriqueDocs({
   const [query, setQuery] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
+  const [showCompactTitle, setShowCompactTitle] = useState(false);
 
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const update = () => {
-      const p = Math.min(1, Math.max(0, el.scrollTop / COLLAPSE_PX));
+      const top = el.scrollTop;
+      const p = Math.min(1, Math.max(0, top / COLLAPSE_PX));
       setScrollProgress(p);
+      setShowCompactTitle(top >= COLLAPSE_PX);
     };
     update();
     el.addEventListener("scroll", update, { passive: true });
     return () => el.removeEventListener("scroll", update);
   }, []);
 
-  const progressMV = useMotionValue(0);
-  const compactOpacity = useSpring(progressMV, APPLE_SPRING);
-  const largeOpacity = useTransform(compactOpacity, (v) => 1 - v);
-  const largeScale = useTransform(compactOpacity, (v) => 1 - v * 0.06);
-
-  useEffect(() => {
-    progressMV.set(scrollProgress);
-  }, [progressMV, scrollProgress]);
-
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     el.scrollTop = 0;
     setScrollProgress(0);
-    progressMV.set(0);
-  }, [progressMV, segment]);
+    setShowCompactTitle(false);
+  }, [segment]);
 
   const devisSections = useMemo((): MonthSection[] => {
     void listTick;
@@ -606,12 +600,21 @@ export function HistoriqueDocs({
     <>
       <style>{STYLES}</style>
       <div className="hist-docs">
-        <header className="hist-docs__compact-nav" aria-hidden={scrollProgress < 0.35}>
+        <header
+          className="hist-docs__compact-nav"
+          aria-hidden={!showCompactTitle}
+        >
           <div className="hist-docs__compact-nav-inner">
             <span style={{ width: PUSH_BACK_GUTTER, flexShrink: 0 }} aria-hidden />
             <motion.h1
               className="hist-docs__compact-title"
-              style={{ opacity: compactOpacity }}
+              initial={false}
+              animate={{ opacity: showCompactTitle ? 1 : 0 }}
+              transition={
+                showCompactTitle
+                  ? APPLE_SPRING
+                  : { duration: 0, opacity: { duration: 0 } }
+              }
             >
               Historique
             </motion.h1>
@@ -620,15 +623,15 @@ export function HistoriqueDocs({
         </header>
 
         <div ref={scrollRef} className="hist-docs__scroll">
-          <motion.h1
+          <h1
             className="hist-docs__large-title"
             style={{
-              opacity: largeOpacity,
-              scale: largeScale,
+              opacity: 1 - scrollProgress,
+              transform: `scale(${1 - scrollProgress * 0.06})`,
             }}
           >
             Historique
-          </motion.h1>
+          </h1>
 
           <div className="hist-docs__search">
             <Search
