@@ -9,7 +9,10 @@ import {
   type RefObject,
 } from "react";
 import { motion, useSpring } from "motion/react";
-import { Search } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Search, Settings } from "lucide-react";
+import { PushPage } from "../components/PushPage/PushPage";
+import { ReglagesAgenda } from "../ReglagesAgenda";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import AgendaBot from "../components/BotHeader/AgendaBot";
 import "../components/BotHeader/BotHeader.css";
@@ -251,6 +254,8 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
   const [appointmentOpen, setAppointmentOpen] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [reglagesOpen, setReglagesOpen] = useState(false);
+  const [topBarPill, setTopBarPill] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
     return registerAgendaPlusOpenHandler(() => {
@@ -263,6 +268,19 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
       setSearchOpen(true);
     });
   }, []);
+
+  useEffect(() => {
+    const header = headerRef.current?.closest("header.top-bar");
+    if (!header) return;
+    const ellipsis = header.querySelector(".top-bar__pill")?.lastElementChild;
+    if (ellipsis instanceof HTMLElement) ellipsis.style.display = "none";
+    const pill = header.querySelector(".top-bar__pill");
+    if (pill instanceof HTMLElement) setTopBarPill(pill);
+    return () => {
+      if (ellipsis instanceof HTMLElement) ellipsis.style.display = "";
+      setTopBarPill(null);
+    };
+  }, [headerRef]);
   const today = useMemo(() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -301,8 +319,31 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
     };
   }, []);
 
+  const reglagesButton =
+    topBarPill &&
+    createPortal(
+      <button
+        type="button"
+        className="top-bar__btn"
+        aria-label="Réglages"
+        onPointerUp={(e) => {
+          e.stopPropagation();
+          setReglagesOpen(true);
+        }}
+      >
+        <Settings
+          className="top-bar__icon"
+          size={22}
+          strokeWidth={2.2}
+          aria-hidden
+        />
+      </button>,
+      topBarPill,
+    );
+
   return (
     <>
+      {reglagesButton}
       <style>{AGENDA_SHEET_SCROLL_CSS}</style>
       <AgendaBotHeader
         label="Agenda"
@@ -365,6 +406,14 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
       >
         {taskOpen ? <NewTask onClose={() => setTaskOpen(false)} /> : null}
       </ModalSheet>
+      <PushPage
+        open={reglagesOpen}
+        onClose={() => setReglagesOpen(false)}
+        title=""
+        transparentHeader
+      >
+        {reglagesOpen ? <ReglagesAgenda /> : null}
+      </PushPage>
     </>
   );
 }
