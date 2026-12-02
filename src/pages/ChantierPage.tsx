@@ -2,6 +2,7 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -10,10 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { History } from "lucide-react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
-import ChMap, {
-  TILES,
-  type MapApi,
-} from "../components/ChantierMap/ChMap";
+import ChMap, { type MapApi } from "../components/ChantierMap/ChMap";
 import AppleMap, {
   bootstrapMapkitEarly,
   type AppleMapApi,
@@ -64,6 +62,15 @@ const CHANTIER_SHEET_RECALL_ROWS = [
 
 /** Même hauteur que `RECENT_CALLS` dans Reception.tsx (lecture seule). */
 const CHANTIER_SHEET_RECENT_ROWS = ["a", "b", "c", "d", "e", "f"] as const;
+
+function useAppPagesMount() {
+  const [node, setNode] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const el = document.querySelector(".app-pages");
+    setNode(el instanceof HTMLElement ? el : null);
+  }, []);
+  return node;
+}
 
 function geocodeAddress(address: string): Promise<{ lat: number; lng: number }> {
   return new Promise((resolve) => {
@@ -165,6 +172,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const [mapkitFailed, setMapkitFailed] = useState(false);
   const mapRef = useRef<MapApi>(null);
   const appleMapRef = useRef<AppleMapApi>(null);
+  const appPagesMount = useAppPagesMount();
 
   useEffect(() => {
     openNewChantierHandler = () => setNewOpen(true);
@@ -220,6 +228,25 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     setHistoryOpen(false);
   }, []);
 
+  const chantierAppleSheet =
+    active && appPagesMount ? (
+      <AppleSheet title="Chantiers" headerRef={headerRef}>
+        <ul className="recall-list">
+          {CHANTIER_SHEET_RECALL_ROWS.map((key) => (
+            <li key={key} className="recall-row" aria-hidden />
+          ))}
+        </ul>
+        <h3 className="recall-section-title" aria-hidden>
+          {"\u00a0"}
+        </h3>
+        <ul className="recall-list">
+          {CHANTIER_SHEET_RECENT_ROWS.map((key) => (
+            <li key={key} className="recall-row" aria-hidden />
+          ))}
+        </ul>
+      </AppleSheet>
+    ) : null;
+
   const reglagesButton =
     topBarPill &&
     createPortal(
@@ -268,21 +295,9 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           />
         )}
       </div>
-      <AppleSheet title="Chantiers" headerRef={headerRef}>
-        <ul className="recall-list">
-          {CHANTIER_SHEET_RECALL_ROWS.map((key) => (
-            <li key={key} className="recall-row" aria-hidden />
-          ))}
-        </ul>
-        <h3 className="recall-section-title" aria-hidden>
-          {"\u00a0"}
-        </h3>
-        <ul className="recall-list">
-          {CHANTIER_SHEET_RECENT_ROWS.map((key) => (
-            <li key={key} className="recall-row" aria-hidden />
-          ))}
-        </ul>
-      </AppleSheet>
+      {chantierAppleSheet && appPagesMount
+        ? createPortal(chantierAppleSheet, appPagesMount)
+        : null}
       <ModalSheet
         open={newOpen}
         onClose={() => setNewOpen(false)}
