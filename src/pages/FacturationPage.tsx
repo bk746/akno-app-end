@@ -9,7 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
-import { Bell, File, FileText } from "lucide-react";
+import { Bell, File, FileText, History } from "lucide-react";
 import { MorphMenu } from "../components/MorphMenu/MorphMenu";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { AnimatedNumber } from "../components/Facturation/AnimatedNumber";
@@ -30,6 +30,7 @@ import {
   NouveauDoc,
   type NouveauDocLaunch,
 } from "../components/Facturation/NouveauDoc";
+import { HistoriqueDocs } from "../components/Facturation/HistoriqueDocs";
 import {
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
@@ -77,12 +78,22 @@ const METRIC_VALUE_STRINGS = DEMO_METRICS.map((m) => m.value);
 let openFacturationReglagesHandler: (() => void) | null = null;
 
 let facturationPlusOpenHandler: (() => void) | undefined;
+let facturationHistoryOpenHandler: (() => void) | undefined;
 let facturationPlusButtonEl: HTMLButtonElement | null = null;
 
 function registerFacturationPlusOpenHandler(handler: () => void) {
   facturationPlusOpenHandler = handler;
   return () => {
     if (facturationPlusOpenHandler === handler) facturationPlusOpenHandler = undefined;
+  };
+}
+
+function registerFacturationHistoryOpenHandler(handler: () => void) {
+  facturationHistoryOpenHandler = handler;
+  return () => {
+    if (facturationHistoryOpenHandler === handler) {
+      facturationHistoryOpenHandler = undefined;
+    }
   };
 }
 
@@ -149,6 +160,11 @@ const FACTURATION_PAGE_CSS = `
 
 .facturation-page__dot--inactive {
   background: #8e8e93;
+}
+
+.top-bar__icon--history {
+  width: 18px;
+  height: 18px;
 }
 
 body[data-akno-facturation-nouveau-doc] > .modal-sheet-portal {
@@ -288,6 +304,21 @@ export const FacturationTopBar = forwardRef<HTMLDivElement>(
         <h1 className="top-bar__title">Facturation</h1>
         <div ref={ref} className="top-bar__motion">
         <div className="top-bar__pill">
+          <button
+            type="button"
+            className="top-bar__btn"
+            aria-label="Historique"
+            onClick={(e) => {
+              e.stopPropagation();
+              facturationHistoryOpenHandler?.();
+            }}
+          >
+            <History
+              className="top-bar__icon top-bar__icon--history"
+              aria-hidden
+              strokeWidth={2.2}
+            />
+          </button>
           <button
             ref={(node) => registerFacturationPlusButton(node)}
             type="button"
@@ -597,6 +628,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [relanceFicheId, setRelanceFicheId] = useState<string | null>(null);
   const [reglagesOpen, setReglagesOpen] = useState(false);
   const [plusOpen, setPlusOpen] = useState(false);
+  const [historiqueOpen, setHistoriqueOpen] = useState(false);
   const [nouveauDocOpen, setNouveauDocOpen] = useState(false);
   const [nouveauDocType, setNouveauDocType] = useState<"devis" | "facture">(
     "devis",
@@ -631,6 +663,12 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
 
   useEffect(
     () => registerFacturationPlusOpenHandler(() => setPlusOpen(true)),
+    [],
+  );
+
+  useEffect(
+    () =>
+      registerFacturationHistoryOpenHandler(() => setHistoriqueOpen(true)),
     [],
   );
 
@@ -812,6 +850,28 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
           </div>
         </AppleSheet>
       </div>
+      {createPortal(
+        <PushPage
+          open={historiqueOpen}
+          onClose={() => setHistoriqueOpen(false)}
+          title=""
+          transparentHeader
+        >
+          <HistoriqueDocs
+            listTick={listTick}
+            onOpenDevis={(id) => {
+              setHistoriqueOpen(false);
+              openDevisFiche(id);
+            }}
+            onOpenFacture={(id) => {
+              setHistoriqueOpen(false);
+              setSegment(1);
+              openFactureFiche(id);
+            }}
+          />
+        </PushPage>,
+        document.body,
+      )}
       {createPortal(
         <PushPage
           open={devisFicheOpen}
