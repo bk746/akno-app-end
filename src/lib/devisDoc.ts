@@ -1,4 +1,11 @@
 import type { DevisDetail } from "../store/devis";
+import {
+  AUTO_LIQUIDATION_LEGAL_MENTION,
+  clampRetenueRatePercent,
+  computeRetenueGarantieAmount,
+  type DocumentBillingOptions,
+} from "../store/devis";
+import type { FactureDetail } from "../store/factures";
 
 /* Données d'entreprise : remplies depuis le profil artisan (table artisans) au chargement.
    update44 : plus aucune donnée de démonstration ; seules les mentions renseignées s'impriment. */
@@ -159,6 +166,32 @@ export type DLine = {
   d?: string;
 };
 
+export type DDocKind = "devis" | "facture" | "situation" | "avoir";
+
+export type DDocBillingMeta = {
+  retenueGarantieEnabled: boolean;
+  retenueGarantieRatePercent: number;
+  autoliquidationTva: boolean;
+};
+
+export type DDocSituationMeta = {
+  situationNumber: number;
+  lines: {
+    designation: string;
+    lineHt: number;
+    cumulativePercent: number;
+  }[];
+  cumulativeHt: number;
+  alreadyInvoicedHt: number;
+  situationHt: number;
+  situationTva: number;
+  situationTtc: number;
+};
+
+export type DDocAvoirMeta = {
+  sourceFactureNumber: string;
+};
+
 export type DDoc = {
   num: number;
   date: string;
@@ -176,15 +209,40 @@ export type DDoc = {
   acompte: number;
   conditions: string;
   notes?: string;
+  docKind?: DDocKind;
+  /** Numéro complet affiché (F-2026-001, A-2026-001, …). */
+  docNumber?: string;
+  billing?: DDocBillingMeta;
+  situation?: DDocSituationMeta;
+  avoir?: DDocAvoirMeta;
 };
 
-export const e2 = (n: number) =>
-  n
+export const docNumberLabel = (d: DDoc) =>
+  (d.docNumber && String(d.docNumber).trim()) || String(d.num);
+
+export const docHeaderCap = (d: DDoc) => {
+  const k = d.docKind ?? "devis";
+  if (k === "avoir") return "Avoir";
+  if (k === "situation") return "Facture";
+  if (k === "facture") return "Facture";
+  return "Devis";
+};
+
+export const docSituationTitle = (d: DDoc) =>
+  d.situation
+    ? `Facture de situation n°${d.situation.situationNumber}`
+    : undefined;
+
+export const e2 = (n: number) => {
+  const sign = n < 0 ? "−" : "";
+  const abs = Math.abs(n)
     .toLocaleString("fr-FR", {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })
-    .replace(/[\u202f\u00a0]/g, " ") + " €";
+    .replace(/[\u202f\u00a0]/g, " ");
+  return `${sign}${abs} €`;
+};
 
 export const pct = (n: number) => String(n).replace(".", ",") + " %";
 
@@ -293,32 +351,80 @@ export function buildDoc(
   };
 }
 
+function resolveDocBilling(d: DDoc): DDocBillingMeta | undefined {
+  if (d.billing) return d.billing;
+  return undefined;
+}
+
+function billingFromOptions(
+  opts: DocumentBillingOptions | undefined,
+): DDocBillingMeta | undefined {
+  if (!opts) return undefined;
+  if (!opts.retenueGarantieEnabled && !opts.autoliquidationTva) return undefined;
+  return {
+    retenueGarantieEnabled: opts.retenueGarantieEnabled,
+    retenueGarantieRatePercent: clampRetenueRatePercent(
+      opts.retenueGarantieRatePercent,
+    ),
+    autoliquidationTva: opts.autoliquidationTva,
+  };
+}
+
 export function totals(d: DDoc) {
+  const situation = d.situation;
+  const useSituation = (d.docKind === "situation" || situation) && situation;
+
   const lines = d.lines.filter((x) => x.k !== "sec");
-  const ht = lines.reduce((a, x) => a + x.q * x.pu, 0);
+  const ht = useSituation
+    ? situation.situationHt
+    : lines.reduce((a, x) => a + x.q * x.pu, 0);
   const by: Record<string, { base: number; tva: number }> = {};
-  lines.forEach((x) => {
-    const k = String(x.tv);
-    by[k] ??= { base: 0, tva: 0 };
-    by[k].base += x.q * x.pu;
-    by[k].tva += (x.q * x.pu * x.tv) / 100;
-  });
-  const rates = Object.entries(by)
-    .filter(([r, v]) => (!CO.tvaNA || +r > 0) && Math.abs(v.base) > 0.004)
-    .map(([r, v]) => ({
-      r: +r,
-      base: Math.round(v.base * 100) / 100,
-      tva: Math.round(v.tva * 100) / 100,
-    }))
-    .sort((a, b) => a.r - b.r);
-  const brut = lines
-    .filter((x) => x.k !== "rem")
-    .reduce((a, x) => a + x.q * x.pu, 0);
-  const remise = -lines
-    .filter((x) => x.k === "rem")
-    .reduce((a, x) => a + x.q * x.pu, 0);
-  const tva = rates.reduce((a, x) => a + x.tva, 0);
-  const ttc = ht + tva;
+  if (!useSituation) {
+    lines.forEach((x) => {
+      const k = String(x.tv);
+      by[k] ??= { base: 0, tva: 0 };
+      by[k].base += x.q * x.pu;
+      by[k].tva += (x.q * x.pu * x.tv) / 100;
+    });
+  }
+  const rates = useSituation
+    ? []
+    : Object.entries(by)
+        .filter(([r, v]) => (!CO.tvaNA || +r > 0) && Math.abs(v.base) > 0.004)
+        .map(([r, v]) => ({
+          r: +r,
+          base: Math.round(v.base * 100) / 100,
+          tva: Math.round(v.tva * 100) / 100,
+        }))
+        .sort((a, b) => a.r - b.r);
+  const brut = useSituation
+    ? situation.situationHt
+    : lines
+        .filter((x) => x.k !== "rem")
+        .reduce((a, x) => a + x.q * x.pu, 0);
+  const remise = useSituation
+    ? 0
+    : -lines
+        .filter((x) => x.k === "rem")
+        .reduce((a, x) => a + x.q * x.pu, 0);
+  const tva = useSituation ? situation.situationTva : rates.reduce((a, x) => a + x.tva, 0);
+  const ttc = useSituation ? situation.situationTtc : ht + tva;
+
+  const billing = resolveDocBilling(d);
+  const showAutoliquidation = billing?.autoliquidationTva === true;
+  const displayRates = showAutoliquidation ? [] : rates;
+  const displayTva = showAutoliquidation ? 0 : tva;
+  const retenueRate = billing?.retenueGarantieEnabled
+    ? clampRetenueRatePercent(billing.retenueGarantieRatePercent)
+    : 0;
+  const retenueAmount = billing?.retenueGarantieEnabled
+    ? computeRetenueGarantieAmount(ttc, retenueRate)
+    : 0;
+  const acompte = d.acompte > 0 ? Math.round((ttc * d.acompte) / 100) : 0;
+  const netAPayer =
+    Math.round((ttc - retenueAmount - (d.docKind === "devis" ? acompte : 0)) * 100) /
+    100;
+
   return {
     ht,
     brut,
@@ -326,9 +432,20 @@ export function totals(d: DDoc) {
     rates,
     tva,
     ttc,
-    acompte: Math.round((ttc * d.acompte) / 100),
+    acompte,
+    situation: useSituation ? situation : undefined,
+    billingActive: Boolean(billing),
+    showAutoliquidation,
+    showRetenue: billing?.retenueGarantieEnabled === true,
+    retenueRatePercent: retenueRate,
+    retenueAmount,
+    displayRates,
+    displayTva,
+    netAPayer,
   };
 }
+
+export const AUTO_LIQUIDATION_DOC_MENTION = AUTO_LIQUIDATION_LEGAL_MENTION;
 
 export const devisGratuitLabel = () =>
   CO.devisGratuit === false ? "Devis payant" : "Devis gratuit";
@@ -394,32 +511,155 @@ export const tvaReduiteFacture = (energie: boolean) =>
 export function devisDetailToDDoc(d: DevisDetail): DDoc {
   const numMatch = d.number.match(/(\d+)\s*$/);
   const num = numMatch ? Number.parseInt(numMatch[1]!, 10) : 0;
-  const tvRate =
-    d.totalHt > 0.004
-      ? Math.round((d.tva / d.totalHt) * 1000) / 10
-      : 20;
-  const conditions = CO.conditions || DEFAULT_COND;
-  const acompte = (() => {
-    const m = conditions.match(/acompte\s+de\s+(\d{1,3}(?:[.,]\d+)?)\s*%/i);
-    return m ? Number(m[1].replace(",", ".")) : 30;
-  })();
+  const form = d.draftForm;
+  const billing = billingFromOptions(form?.billingOptions);
+  const autoliq = billing?.autoliquidationTva === true;
+  const defaultTv =
+    autoliq
+      ? 0
+      : d.totalHt > 0.004
+        ? Math.round((d.tva / d.totalHt) * 1000) / 10
+        : 20;
+  const conditions =
+    form?.mentions?.paymentConditions?.trim() || CO.conditions || DEFAULT_COND;
+  const acompte =
+    form?.acomptePercent ??
+    (() => {
+      const m = conditions.match(/acompte\s+de\s+(\d{1,3}(?:[.,]\d+)?)\s*%/i);
+      return m ? Number(m[1].replace(",", ".")) : 30;
+    })();
+
+  const editorLines = form?.editorLines;
+  const lines: DLine[] = editorLines?.length
+    ? editorLines.map((line) => ({
+        l: line.designation,
+        q: line.quantity,
+        pu: line.unitPriceHt,
+        u: line.unite || "u",
+        tv: autoliq ? 0 : line.tvaRate,
+      }))
+    : d.lines.map((line) => ({
+        l: line.designation,
+        q: line.quantity,
+        pu: line.unitPriceHt,
+        u: "u",
+        tv: defaultTv,
+      }));
 
   return {
     num,
+    docNumber: d.number,
+    docKind: "devis",
     date: d.issuedAt,
     valid: d.validUntil,
-    validite: CO.validite || 30,
+    validite: form?.validityDays ?? (CO.validite || 30),
     client: { name: d.clientName },
     site: d.chantierName ?? "Adresse du chantier à préciser",
-    objet: d.subject,
+    objet: form?.subject ?? d.subject,
     conditions,
-    lines: d.lines.map((line) => ({
+    notes: form?.mentions?.clientNote?.trim() || undefined,
+    lines,
+    acompte,
+    billing,
+  };
+}
+
+/** Convertit une facture (store) vers le modèle document PDF / aperçu. */
+export function factureDetailToDDoc(f: FactureDetail): DDoc {
+  const numMatch = f.number.match(/(\d+)\s*$/);
+  const num = numMatch ? Number.parseInt(numMatch[1]!, 10) : 0;
+  const billing = billingFromOptions(f.billingOptions);
+  const autoliq = billing?.autoliquidationTva === true;
+  const defaultTv =
+    autoliq
+      ? 0
+      : f.totalHt > 0.004
+        ? Math.round((f.tva / f.totalHt) * 1000) / 10
+        : 20;
+
+  if (f.factureType === "avoir" && f.avoir) {
+    return {
+      num,
+      docNumber: f.number,
+      docKind: "avoir",
+      date: f.issuedAt,
+      valid: f.dueAt,
+      validite: 0,
+      client: { name: f.clientName },
+      site: f.chantierName ?? "—",
+      objet: "Avoir",
+      conditions: CO.conditions || DEFAULT_COND,
+      lines: f.lines.map((line) => ({
+        l: line.designation,
+        q: line.quantity,
+        pu: line.unitPriceHt,
+        u: "u",
+        tv: autoliq ? 0 : defaultTv,
+      })),
+      acompte: 0,
+      avoir: { sourceFactureNumber: f.avoir.sourceFactureNumber },
+      billing,
+    };
+  }
+
+  if (f.factureType === "situation" && f.situation) {
+    const sit = f.situation;
+    return {
+      num,
+      docNumber: f.number,
+      docKind: "situation",
+      date: f.issuedAt,
+      valid: f.dueAt,
+      validite: 0,
+      client: { name: f.clientName },
+      site: f.chantierName ?? "—",
+      objet: f.typeLabel,
+      conditions: CO.conditions || DEFAULT_COND,
+      lines: sit.lines.map((line) => ({
+        l: line.designation,
+        q: 1,
+        pu: line.lineHt,
+        u: "u",
+        tv: line.tvaRate,
+        d: `Avancement cumulé ${line.cumulativePercent} %`,
+      })),
+      acompte: 0,
+      situation: {
+        situationNumber: sit.situationNumber,
+        lines: sit.lines.map((line) => ({
+          designation: line.designation,
+          lineHt: line.lineHt,
+          cumulativePercent: line.cumulativePercent,
+        })),
+        cumulativeHt: sit.cumulativeHt,
+        alreadyInvoicedHt: sit.alreadyInvoicedHt,
+        situationHt: sit.situationHt,
+        situationTva: sit.situationTva,
+        situationTtc: sit.situationTtc,
+      },
+      billing,
+    };
+  }
+
+  return {
+    num,
+    docNumber: f.number,
+    docKind: "facture",
+    date: f.issuedAt,
+    valid: f.dueAt,
+    validite: 0,
+    client: { name: f.clientName },
+    site: f.chantierName ?? "—",
+    objet: f.lines[0]?.designation ?? f.typeLabel,
+    conditions: CO.conditions || DEFAULT_COND,
+    lines: f.lines.map((line) => ({
       l: line.designation,
       q: line.quantity,
       pu: line.unitPriceHt,
       u: "u",
-      tv: tvRate,
+      tv: defaultTv,
     })),
-    acompte,
+    acompte: 0,
+    billing,
   };
 }

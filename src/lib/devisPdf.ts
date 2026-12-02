@@ -1,6 +1,23 @@
 import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
-import { CO, MENTIONS, accentRgb, contactLine, devisGratuitLabel, e2, legalLine, legalName, pct, qty, totals, type DDoc } from "./devisDoc"
+import {
+  AUTO_LIQUIDATION_DOC_MENTION,
+  CO,
+  MENTIONS,
+  accentRgb,
+  contactLine,
+  devisGratuitLabel,
+  docHeaderCap,
+  docNumberLabel,
+  docSituationTitle,
+  e2,
+  legalLine,
+  legalName,
+  pct,
+  qty,
+  totals,
+  type DDoc,
+} from "./devisDoc"
 import type { DocPhoto } from "../components/Facturation/ApercuDoc"
 import { resolveOnSiteSignForDDoc } from "../store/devis"
 
@@ -26,7 +43,13 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
     (onsite
       ? { nom: onsite.nom, at: onsite.at, png: onsite.png, hash: "" }
       : undefined)
-  const t = totals(d), pdf = new jsPDF({ unit: "mm", format: "a4" }), W = 210, M = 16, CW = W - 2 * M, BOT = 278
+  const t = totals(d)
+  const kind = d.docKind ?? "devis"
+  const headerCap = docHeaderCap(d)
+  const numberLabel = docNumberLabel(d)
+  const situationTitle = docSituationTitle(d)
+  const isSituation = kind === "situation" && d.situation
+  const pdf = new jsPDF({ unit: "mm", format: "a4" }), W = 210, M = 16, CW = W - 2 * M, BOT = 278
   const ACC: [number, number, number] = accentRgb(), INK: [number, number, number] = [22, 22, 26], MUT: [number, number, number] = [108, 108, 116], LINE: [number, number, number] = [228, 228, 233], SOFT: [number, number, number] = [247, 247, 249]
   const font = (sz: number, b = false, c: number[] = INK) => { pdf.setFont("helvetica", b ? "bold" : "normal"); pdf.setFontSize(sz); pdf.setTextColor(...(c as [number, number, number])) }
   const lh = (sz: number) => sz * .3528 * 1.38 // hauteur de ligne en mm
@@ -46,15 +69,22 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
   hy += txt(legalName() || "Votre entreprise", lx, hy, { sz: 13, b: true, w: lw }) - lh(13) + 5.2
   for (const s of [[CO.form, CO.owner].filter(Boolean).join(" · "), cl1, cl2].filter(Boolean) as string[]) hy += txt(s, lx, hy, { sz: 8.3, c: MUT, w: lw })
   const legal = legalLine(); if (legal) hy += 1 + txt(legal, lx, hy + 1, { sz: 7, c: MUT, w: lw })
-  txt("DEVIS", W - M, 18.5, { sz: 9, b: true, c: ACC, al: "right" })
-  txt(`N° ${d.num}`, W - M, 27, { sz: 18, b: true, al: "right" })
+  txt(headerCap.toUpperCase(), W - M, 18.5, { sz: 9, b: true, c: ACC, al: "right" })
+  txt(`N° ${numberLabel}`, W - M, 27, { sz: 18, b: true, al: "right" })
   y = Math.max(hy, 34) + 3
 
   // 2. une seule ligne : numéro · date · validité
   pdf.setFillColor(...SOFT); pdf.roundedRect(M, y, CW, 9, 1.6, 1.6, "F")
-  const meta: [string, string][] = [["Devis n°", String(d.num)], ["Émis le", d.date], ["Valable jusqu'au", `${d.valid} (${d.validite} jours)`]]
+  const meta: [string, string][] =
+    kind === "devis"
+      ? [[`${headerCap} n°`, numberLabel], ["Émis le", d.date], ["Valable jusqu'au", `${d.valid} (${d.validite} jours)`]]
+      : [[`${headerCap} n°`, numberLabel], ["Émis le", d.date], ["Échéance", d.valid]]
   let mx = M + 4; meta.forEach(([a, b]) => { txt(a, mx, y + 5.8, { sz: 7.6, c: MUT }); font(7.6); const aw = pdf.getTextWidth(a) + 1.8; txt(b, mx + aw, y + 5.8, { sz: 8.4, b: true }); font(8.4, true); mx += aw + pdf.getTextWidth(b) + 9 })
   y += 13
+  if (d.avoir) {
+    txt(`Facture d'origine : ${d.avoir.sourceFactureNumber}`, M, y + 2, { sz: 8.4, b: true })
+    y += 6
+  }
 
   // 3. blocs Client / Chantier (hauteur = contenu le plus long)
   const bw = (CW - 6) / 2
@@ -69,73 +99,116 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
 
   // 4. objet des travaux
   const obj = wrap(d.objet || "Travaux", CW, 12, true); ensure(8 + obj.length * lh(12))
-  cap("Objet des travaux", M, y); y += 5.2; y += txt(obj, M, y, { sz: 12, b: true }) + 1
+  cap(kind === "devis" ? "Objet des travaux" : "Objet", M, y); y += 5.2; y += txt(obj, M, y, { sz: 12, b: true }) + 1
+  if (situationTitle) {
+    txt(situationTitle, M, y, { sz: 10, b: true })
+    y += 5
+  }
 
   // 5. lignes (sections, description en dessous du libellé, en-tête répété à chaque page)
-  autoTable(pdf, { theme: "plain", startY: y, margin: { left: M, right: M, top: 18, bottom: 300 - BOT }, showHead: "everyPage", rowPageBreak: "avoid",
-    head: [["Désignation", "Qté", "Unité", "PU HT", "TVA", "Total HT"]],
-    body: d.lines.map(x => x.k === "sec"
-      ? [{ content: x.l, colSpan: 6, styles: { fontStyle: "bold", fontSize: 9.2, textColor: ACC, cellPadding: { top: 5, bottom: 2.2, left: 2.5, right: 2.5 } } }] as any
-      : x.k === "rem" ? [{ content: x.l, styles: { fontStyle: "italic" } }, "", "", "", pct(x.tv), e2(x.q * x.pu)] as any
-      : [{ content: x.d ? `${x.l}\n${x.d}` : x.l, _desc: !!x.d } as any, qty(x.q), x.u, e2(x.pu), pct(x.tv), e2(x.q * x.pu)]),
-    styles: { font: "helvetica", fontSize: 8.8, textColor: INK, valign: "top", overflow: "linebreak", cellPadding: { top: 2.8, bottom: 2.8, left: 2.5, right: 2.5 }, lineColor: LINE, lineWidth: { bottom: .2 } as any },
-    headStyles: { fillColor: SOFT, textColor: MUT, fontStyle: "bold", fontSize: 7.4, cellPadding: { top: 2.6, bottom: 2.6, left: 2.5, right: 2.5 } },
-    columnStyles: { 0: { cellWidth: "auto" }, 1: { halign: "right", cellWidth: 14 }, 2: { halign: "center", cellWidth: 15 }, 3: { halign: "right", cellWidth: 25 }, 4: { halign: "right", cellWidth: 15 }, 5: { halign: "right", cellWidth: 27, fontStyle: "bold" } },
-    didParseCell: (h: any) => { if (h.section === "head" && h.column.index > 0) h.cell.styles.halign = h.column.index === 2 ? "center" : "right" },
-    // description : 2e ligne et suivantes en gris, plus petites (le libellé reste en noir)
-    willDrawCell: (h: any) => { if (h.section === "body" && h.column.index === 0 && h.cell.raw?._desc) { const [first] = String(h.cell.raw.content).split("\n"); h.cell.__first = first } },
-    didDrawCell: (h: any) => {
-      if (h.section !== "body" || h.column.index !== 0 || !h.cell.__first) return
-      const c = h.cell, pad = 2.5, x = c.x + pad, w = c.width - 2 * pad
-      pdf.setFillColor(255, 255, 255); pdf.rect(c.x + .1, c.y + .1, c.width - .2, c.height - .4, "F")
-      let yy = c.y + 2.8 + lh(8.8) * .72
-      const l1 = wrap(c.__first, w, 8.8); txt(l1, x, yy, { sz: 8.8 }); yy += l1.length * lh(8.8) + .4
-      const desc = String(c.raw.content).split("\n").slice(1).join("\n"); txt(wrap(desc, w, 7.8), x, yy, { sz: 7.8, c: MUT })
-    },
-  } as any)
+  if (isSituation && d.situation) {
+    autoTable(pdf, { theme: "plain", startY: y, margin: { left: M, right: M, top: 18, bottom: 300 - BOT }, showHead: "everyPage", rowPageBreak: "avoid",
+      head: [["Désignation", "% cumulé", "Montant HT"]],
+      body: d.situation.lines.map((line) => [line.designation, pct(line.cumulativePercent), e2(line.lineHt)]),
+      styles: { font: "helvetica", fontSize: 8.8, textColor: INK, valign: "top", overflow: "linebreak", cellPadding: { top: 2.8, bottom: 2.8, left: 2.5, right: 2.5 }, lineColor: LINE, lineWidth: { bottom: .2 } as any },
+      headStyles: { fillColor: SOFT, textColor: MUT, fontStyle: "bold", fontSize: 7.4, cellPadding: { top: 2.6, bottom: 2.6, left: 2.5, right: 2.5 } },
+      columnStyles: { 0: { cellWidth: "auto" }, 1: { halign: "right", cellWidth: 22 }, 2: { halign: "right", cellWidth: 32, fontStyle: "bold" } },
+    } as any)
+  } else {
+    autoTable(pdf, { theme: "plain", startY: y, margin: { left: M, right: M, top: 18, bottom: 300 - BOT }, showHead: "everyPage", rowPageBreak: "avoid",
+      head: [["Désignation", "Qté", "Unité", "PU HT", "TVA", "Total HT"]],
+      body: d.lines.map(x => x.k === "sec"
+        ? [{ content: x.l, colSpan: 6, styles: { fontStyle: "bold", fontSize: 9.2, textColor: ACC, cellPadding: { top: 5, bottom: 2.2, left: 2.5, right: 2.5 } } }] as any
+        : x.k === "rem" ? [{ content: x.l, styles: { fontStyle: "italic" } }, "", "", "", pct(x.tv), e2(x.q * x.pu)] as any
+        : [{ content: x.d ? `${x.l}\n${x.d}` : x.l, _desc: !!x.d } as any, qty(x.q), x.u, e2(x.pu), pct(x.tv), e2(x.q * x.pu)]),
+      styles: { font: "helvetica", fontSize: 8.8, textColor: INK, valign: "top", overflow: "linebreak", cellPadding: { top: 2.8, bottom: 2.8, left: 2.5, right: 2.5 }, lineColor: LINE, lineWidth: { bottom: .2 } as any },
+      headStyles: { fillColor: SOFT, textColor: MUT, fontStyle: "bold", fontSize: 7.4, cellPadding: { top: 2.6, bottom: 2.6, left: 2.5, right: 2.5 } },
+      columnStyles: { 0: { cellWidth: "auto" }, 1: { halign: "right", cellWidth: 14 }, 2: { halign: "center", cellWidth: 15 }, 3: { halign: "right", cellWidth: 25 }, 4: { halign: "right", cellWidth: 15 }, 5: { halign: "right", cellWidth: 27, fontStyle: "bold" } },
+      didParseCell: (h: any) => { if (h.section === "head" && h.column.index > 0) h.cell.styles.halign = h.column.index === 2 ? "center" : "right" },
+      willDrawCell: (h: any) => { if (h.section === "body" && h.column.index === 0 && h.cell.raw?._desc) { const [first] = String(h.cell.raw.content).split("\n"); h.cell.__first = first } },
+      didDrawCell: (h: any) => {
+        if (h.section !== "body" || h.column.index !== 0 || !h.cell.__first) return
+        const c = h.cell, pad = 2.5, x = c.x + pad, w = c.width - 2 * pad
+        pdf.setFillColor(255, 255, 255); pdf.rect(c.x + .1, c.y + .1, c.width - .2, c.height - .4, "F")
+        let yy = c.y + 2.8 + lh(8.8) * .72
+        const l1 = wrap(c.__first, w, 8.8); txt(l1, x, yy, { sz: 8.8 }); yy += l1.length * lh(8.8) + .4
+        const desc = String(c.raw.content).split("\n").slice(1).join("\n"); txt(wrap(desc, w, 7.8), x, yy, { sz: 7.8, c: MUT })
+      },
+    } as any)
+  }
   y = (pdf as any).lastAutoTable.finalY + 5
 
   // 6. totaux (à droite) + conditions de paiement (à gauche), gardés ensemble
+  const rateRows = t.billingActive && t.showAutoliquidation
+    ? ([["TVA", e2(0)]] as [string, string][])
+    : (t.billingActive ? t.displayRates : t.rates).map((r) => [`TVA ${pct(r.r)} sur ${e2(r.base)}`, e2(r.tva)] as [string, string])
+  const situationHtRows: [string, string][] =
+    isSituation && t.situation
+      ? [
+          ["Cumul HT", e2(t.situation.cumulativeHt)],
+          ["Déjà facturé", e2(t.situation.alreadyInvoicedHt)],
+          ["Montant de la situation HT", e2(t.situation.situationHt)],
+        ]
+      : [["Total HT", e2(t.ht)]]
   const rows: [string, string, number?][] = [
     ...(t.remise > 0.004 ? [["Total HT avant remise", e2(t.brut)], ["Remise", `- ${e2(t.remise)}`]] as [string, string][] : []),
-    ["Total HT", e2(t.ht)],
-    ...(CO.tvaNA ? [] : t.rates.map(r => [`TVA ${pct(r.r)} sur ${e2(r.base)}`, e2(r.tva)] as [string, string])),
+    ...situationHtRows,
+    ...(CO.tvaNA ? [] : rateRows),
     ["Total TTC", e2(t.ttc), 1],
+    ...(t.billingActive && t.showRetenue
+      ? [[`Retenue de garantie (${String(t.retenueRatePercent).replace(".", ",")} %)`, e2(-t.retenueAmount), 2] as [string, string, number]]
+      : []),
+    ...(t.billingActive && t.showRetenue
+      ? [["Net à payer", e2(t.netAPayer), 3] as [string, string, number]]
+      : []),
     ...(d.acompte > 0 ? [[`Acompte à la signature (${String(d.acompte).replace(".", ",")} %)`, e2(t.acompte), 2]] as [string, string, number][] : []),
   ]
   const TW = 82, tx = W - M - TW, condW = CW - TW - 10, cond = wrap(conditionsText(d), condW, 8), notes = d.notes ? wrap(d.notes, condW, 8) : []
-  const totH = rows.reduce((h, r) => h + (r[2] === 1 ? 11 : 6), 0) + 2, leftH = 6 + cond.length * lh(8) + (notes.length ? 8 + notes.length * lh(8) : 0)
+  const autoMentionH = t.billingActive && t.showAutoliquidation ? lh(7) * wrap(AUTO_LIQUIDATION_DOC_MENTION, TW - 8, 7).length + 2 : 0
+  const totH = rows.reduce((h, r) => h + (r[2] === 1 ? 11 : r[2] === 3 ? 10 : 6), 0) + 2 + autoMentionH, leftH = 6 + cond.length * lh(8) + (notes.length ? 8 + notes.length * lh(8) : 0)
   ensure(Math.max(totH, leftH) + 2)
   let ty = y + 1
   rows.forEach(([a, b, k]) => {
     if (k === 1) { pdf.setFillColor(...ACC); pdf.roundedRect(tx, ty - .5, TW, 9.5, 1.6, 1.6, "F"); txt(a, tx + 4, ty + 5.7, { sz: 10.5, b: true, c: [255, 255, 255] }); txt(b, W - M - 4, ty + 5.7, { sz: 10.5, b: true, c: [255, 255, 255], al: "right" }); ty += 11; return }
+    if (k === 3) {
+      pdf.setDrawColor(...LINE); pdf.setLineWidth(.3); pdf.roundedRect(tx, ty - .5, TW, 9.5, 1.6, 1.6, "S")
+      txt(a, tx + 4, ty + 5.7, { sz: 10.2, b: true }); txt(b, W - M - 4, ty + 5.7, { sz: 10.2, b: true, al: "right" }); ty += 11
+      return
+    }
     txt(a, tx + 4, ty + 4, { sz: 8.4, c: k === 2 ? INK : MUT, b: k === 2 }); txt(b, W - M - 4, ty + 4, { sz: 8.6, b: k === 2, al: "right" })
     if (k !== 2) { pdf.setDrawColor(...LINE); pdf.setLineWidth(.2); pdf.line(tx + 4, ty + 6, W - M - 4, ty + 6) }
     ty += 6
   })
+  if (t.billingActive && t.showAutoliquidation) {
+    ty += 1
+    txt(wrap(AUTO_LIQUIDATION_DOC_MENTION, TW - 8, 7), tx + 4, ty + 2, { sz: 7, c: MUT, w: TW - 8 })
+    ty += autoMentionH
+  }
   let ly = y + 4; cap("Conditions de paiement", M, ly); ly += 4.6; ly += txt(cond, M, ly, { sz: 8, c: INK })
   if (notes.length) { ly += 3; cap("Remarques", M, ly); ly += 4.6; ly += txt(notes, M, ly, { sz: 8 }) }
   y = Math.max(ty, ly) + 4
 
-  // 7. signature (bloc gardé entier)
-  ensure(34)
-  const sx = W - M - 86
-  txt(devisGratuitLabel(), M, y + 5, { sz: 9, b: true, c: ACC })
-  txt("Le client reconnaît avoir pris connaissance du présent devis et en accepte les conditions.", M, y + 10, { sz: 8, c: MUT, w: sx - M - 8 })
-  pdf.setDrawColor(200, 200, 206); pdf.setLineWidth(.3); pdf.roundedRect(sx, y, 86, 30, 2, 2, "S")
-  txt("Bon pour accord", sx + 5, y + 6.5, { sz: 9.5, b: true })
-  if (sigInk) {
-    const who = sig && sig.hash
-      ? `Signé électroniquement par ${sigInk.nom}`
-      : `Signé par ${sigInk.nom}`
-    txt(who, sx + 5, y + 12, { sz: 8, b: true, w: 76 })
-    txt(`le ${frDT(sigInk.at)}`, sx + 5, y + 16.2, { sz: 7, c: MUT, w: 76 })
-    if (sigInk.png) { try { pdf.addImage(sigInk.png, "PNG", sx + 48, y + 3, 34, 12, undefined, "FAST") } catch { /* image facultative */ } }
-  } else {
-    txt("Date :  ____ / ____ / ________", sx + 5, y + 13, { sz: 8, c: MUT })
-    txt("Signature précédée de la mention « Devis reçu avant l'exécution des travaux, bon pour accord »", sx + 5, y + 23.5, { sz: 6.6, c: MUT, w: 76 })
+  // 7. signature (bloc gardé entier, devis uniquement)
+  if (kind === "devis") {
+    ensure(34)
+    const sx = W - M - 86
+    txt(devisGratuitLabel(), M, y + 5, { sz: 9, b: true, c: ACC })
+    txt("Le client reconnaît avoir pris connaissance du présent devis et en accepte les conditions.", M, y + 10, { sz: 8, c: MUT, w: sx - M - 8 })
+    pdf.setDrawColor(200, 200, 206); pdf.setLineWidth(.3); pdf.roundedRect(sx, y, 86, 30, 2, 2, "S")
+    txt("Bon pour accord", sx + 5, y + 6.5, { sz: 9.5, b: true })
+    if (sigInk) {
+      const who = sig && sig.hash
+        ? `Signé électroniquement par ${sigInk.nom}`
+        : `Signé par ${sigInk.nom}`
+      txt(who, sx + 5, y + 12, { sz: 8, b: true, w: 76 })
+      txt(`le ${frDT(sigInk.at)}`, sx + 5, y + 16.2, { sz: 7, c: MUT, w: 76 })
+      if (sigInk.png) { try { pdf.addImage(sigInk.png, "PNG", sx + 48, y + 3, 34, 12, undefined, "FAST") } catch { /* image facultative */ } }
+    } else {
+      txt("Date :  ____ / ____ / ________", sx + 5, y + 13, { sz: 8, c: MUT })
+      txt("Signature précédée de la mention « Devis reçu avant l'exécution des travaux, bon pour accord »", sx + 5, y + 23.5, { sz: 6.6, c: MUT, w: 76 })
+    }
+    y += 36
   }
-  y += 36
 
   // 8. mentions légales : conservées, mais discrètes (petites, grises, sur deux colonnes, à la fin)
   const ms = MENTIONS(d).filter(([h]) => h !== "Conditions de paiement")
@@ -204,10 +277,14 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
 
   if (sig) certificate(pdf, d, sig, (s, x, yy, o) => Math.round(txt(s, x, yy, o) / lh(o?.sz || 9)), { W, M, ACC, MUT })
   const n = pdf.getNumberOfPages()
-  for (let i = 1; i <= n; i++) { pdf.setPage(i); pdf.setDrawColor(...LINE); pdf.setLineWidth(.2); pdf.line(M, 285, W - M, 285); txt(CO.pied || [legalName(), CO.siret && `SIRET ${CO.siret}`, CO.rm].filter(Boolean).join(" · "), M, 289, { sz: 6.5, c: MUT, w: CW - 26 }); txt(`Devis n° ${d.num} · page ${i} / ${n}`, W - M, 289, { sz: 6.5, c: MUT, al: "right" }) }
+  for (let i = 1; i <= n; i++) { pdf.setPage(i); pdf.setDrawColor(...LINE); pdf.setLineWidth(.2); pdf.line(M, 285, W - M, 285); txt(CO.pied || [legalName(), CO.siret && `SIRET ${CO.siret}`, CO.rm].filter(Boolean).join(" · "), M, 289, { sz: 6.5, c: MUT, w: CW - 26 }); txt(`${headerCap} n° ${numberLabel} · page ${i} / ${n}`, W - M, 289, { sz: 6.5, c: MUT, al: "right" }) }
   return pdf
 }
-export const downloadPdf = (d: DDoc, sig?: SignProof) => makePdf(d, sig).save(`Devis-${d.num}${sig ? "-signe" : ""}.pdf`)
+export const downloadPdf = (d: DDoc, sig?: SignProof) => {
+  const cap = docHeaderCap(d)
+  const num = docNumberLabel(d).replace(/\s+/g, "")
+  makePdf(d, sig).save(`${cap}-${num}${sig ? "-signe" : ""}.pdf`)
+}
 
 type Txt = (s: string, x: number, y: number, o?: { sz?: number; b?: boolean; c?: number[]; al?: "right" | "left" | "center"; w?: number }) => number
 /** Page « Certificat de signature électronique » : identité déclarée, horodatage, IP, navigateur, empreinte SHA-256, journal chaîné. */

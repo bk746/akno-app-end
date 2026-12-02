@@ -10,6 +10,10 @@ import {
   pct,
   qty,
   totals,
+  AUTO_LIQUIDATION_DOC_MENTION,
+  docHeaderCap,
+  docNumberLabel,
+  docSituationTitle,
   type DDoc,
 } from "../../lib/devisDoc";
 import type { DocPhoto } from "./ApercuDoc";
@@ -73,7 +77,11 @@ const PAPER_CSS = `
 .devis-paper-totals { font-variant-numeric: tabular-nums; }
 .devis-paper-tot-row { display: flex; justify-content: space-between; border-bottom: 1px solid #ececf0; padding-bottom: 6px; margin-bottom: 6px; }
 .devis-paper-ttc { display: flex; justify-content: space-between; border-radius: 6px; padding: 10px 14px; font-size: 16px; font-weight: 600; color: #fff; }
+.devis-paper-net { display: flex; justify-content: space-between; border-radius: 6px; padding: 10px 14px; margin-top: 6px; font-size: 16px; font-weight: 700; border: 1px solid #e4e4e9; }
+.devis-paper-auto-mention { margin-top: 6px; font-size: 10.5px; line-height: 1.35; color: #6c6c74; text-align: right; }
 .devis-paper-acompte { display: flex; justify-content: space-between; padding-top: 4px; font-weight: 600; }
+.devis-paper-origin-line { margin-top: 8px; font-size: 12px; }
+.devis-paper-situation-title { margin-top: 4px; font-size: 15px; font-weight: 600; }
 .devis-paper-sign-wrap { margin-top: 32px; display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; font-size: 12px; }
 .devis-paper-sign-box { min-height: 112px; width: 326px; border-radius: 8px; border: 1px solid #d0d0d6; padding: 14px; font-size: 11px; }
 .devis-paper-sign-title { font-size: 13px; font-weight: 600; }
@@ -123,6 +131,11 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
   }, []);
 
   const t = totals(d);
+  const kind = d.docKind ?? "devis";
+  const headerCap = docHeaderCap(d);
+  const numberLabel = docNumberLabel(d);
+  const situationTitle = docSituationTitle(d);
+  const isSituation = kind === "situation" && d.situation;
   const cond =
     MENTIONS(d).find(([head]) => head === "Conditions de paiement")?.[1] || "";
   const ms = MENTIONS(d).filter(([head]) => head !== "Conditions de paiement");
@@ -176,26 +189,40 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
               </div>
               <div className="devis-paper-head-right">
                 <div className="devis-paper-cap" style={{ color: TEAL }}>
-                  Devis
+                  {headerCap}
                 </div>
-                <div className="devis-paper-num">N° {d.num}</div>
+                <div className="devis-paper-num">N° {numberLabel}</div>
               </div>
             </div>
 
             <div className="devis-paper-meta">
               <span>
-                <span className="devis-paper-mut">Devis n°</span> <b>{d.num}</b>
+                <span className="devis-paper-mut">{headerCap} n°</span>{" "}
+                <b>{numberLabel}</b>
               </span>
               <span>
                 <span className="devis-paper-mut">Émis le</span> <b>{d.date}</b>
               </span>
-              <span>
-                <span className="devis-paper-mut">Valable jusqu&apos;au</span>{" "}
-                <b>
-                  {d.valid} ({d.validite} jours)
-                </b>
-              </span>
+              {kind === "devis" ? (
+                <span>
+                  <span className="devis-paper-mut">Valable jusqu&apos;au</span>{" "}
+                  <b>
+                    {d.valid} ({d.validite} jours)
+                  </b>
+                </span>
+              ) : (
+                <span>
+                  <span className="devis-paper-mut">Échéance</span>{" "}
+                  <b>{d.valid}</b>
+                </span>
+              )}
             </div>
+            {d.avoir ? (
+              <p className="devis-paper-origin-line">
+                <span className="devis-paper-mut">Facture d&apos;origine : </span>
+                <b>{d.avoir.sourceFactureNumber}</b>
+              </p>
+            ) : null}
 
             <div className="devis-paper-grid2">
               <div className="devis-paper-box">
@@ -228,33 +255,62 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
                 Objet des travaux
               </div>
               <div className="devis-paper-objet">{d.objet}</div>
+              {situationTitle ? (
+                <p className="devis-paper-situation-title">{situationTitle}</p>
+              ) : null}
             </div>
 
             <table className="devis-paper-table">
               <colgroup>
                 <col />
-                <col className="col-qty" />
-                <col className="col-u" />
-                <col className="col-pu" />
-                <col className="col-tva" />
+                {!isSituation ? (
+                  <>
+                    <col className="col-qty" />
+                    <col className="col-u" />
+                    <col className="col-pu" />
+                    <col className="col-tva" />
+                  </>
+                ) : (
+                  <col className="col-tva" />
+                )}
                 <col className="col-tot" />
               </colgroup>
               <thead>
                 <tr>
-                  {[
-                    "Désignation",
-                    "Qté",
-                    "Unité",
-                    "PU HT",
-                    "TVA",
-                    "Total HT",
-                  ].map((x) => (
+                  {(isSituation
+                    ? ["Désignation", "% cumulé", "Montant HT"]
+                    : [
+                        "Désignation",
+                        "Qté",
+                        "Unité",
+                        "PU HT",
+                        "TVA",
+                        "Total HT",
+                      ]
+                  ).map((x) => (
                     <th key={x}>{x}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {d.lines.map((x, i) =>
+                {isSituation && d.situation
+                  ? d.situation.lines.map((line, i) => (
+                      <tr key={i}>
+                        <td>{line.designation}</td>
+                        <td className="devis-paper-tabular">
+                          {pct(line.cumulativePercent)}
+                        </td>
+                        <td
+                          className="devis-paper-tabular"
+                          style={{ fontWeight: 600 }}
+                        >
+                          {e2(line.lineHt)}
+                        </td>
+                      </tr>
+                    ))
+                  : null}
+                {!isSituation
+                  ? d.lines.map((x, i) =>
                   x.k === "sec" ? (
                     <tr key={i} className="devis-paper-sec">
                       <td colSpan={6} style={{ color: TEAL }}>
@@ -294,7 +350,8 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
                       </td>
                     </tr>
                   ),
-                )}
+                    )
+                  : null}
               </tbody>
             </table>
 
@@ -331,19 +388,49 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
                     </div>
                   </>
                 )}
-                <div className="devis-paper-tot-row devis-paper-mut">
-                  <span>Total HT</span>
-                  <span>{e2(t.ht)}</span>
-                </div>
-                {!CO.tvaNA &&
-                  t.rates.map((r) => (
-                    <div key={r.r} className="devis-paper-tot-row devis-paper-mut">
-                      <span>
-                        TVA {pct(r.r)} sur {e2(r.base)}
-                      </span>
-                      <span>{e2(r.tva)}</span>
+                {isSituation && t.situation ? (
+                  <>
+                    <div className="devis-paper-tot-row devis-paper-mut">
+                      <span>Cumul HT</span>
+                      <span>{e2(t.situation.cumulativeHt)}</span>
                     </div>
-                  ))}
+                    <div className="devis-paper-tot-row devis-paper-mut">
+                      <span>Déjà facturé</span>
+                      <span>{e2(t.situation.alreadyInvoicedHt)}</span>
+                    </div>
+                    <div className="devis-paper-tot-row devis-paper-mut">
+                      <span>Montant de la situation HT</span>
+                      <span>{e2(t.situation.situationHt)}</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="devis-paper-tot-row devis-paper-mut">
+                    <span>Total HT</span>
+                    <span>{e2(t.ht)}</span>
+                  </div>
+                )}
+                {!CO.tvaNA &&
+                  (t.billingActive && t.showAutoliquidation
+                    ? [
+                        <div
+                          key="tva0"
+                          className="devis-paper-tot-row devis-paper-mut"
+                        >
+                          <span>TVA</span>
+                          <span>{e2(0)}</span>
+                        </div>,
+                      ]
+                    : (t.billingActive ? t.displayRates : t.rates).map((r) => (
+                        <div
+                          key={r.r}
+                          className="devis-paper-tot-row devis-paper-mut"
+                        >
+                          <span>
+                            TVA {pct(r.r)} sur {e2(r.base)}
+                          </span>
+                          <span>{e2(r.tva)}</span>
+                        </div>
+                      )))}
                 <div
                   className="devis-paper-ttc"
                   style={{ background: TEAL }}
@@ -351,6 +438,25 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
                   <span>Total TTC</span>
                   <span>{e2(t.ttc)}</span>
                 </div>
+                {t.billingActive && t.showAutoliquidation ? (
+                  <p className="devis-paper-auto-mention">
+                    {AUTO_LIQUIDATION_DOC_MENTION}
+                  </p>
+                ) : null}
+                {t.billingActive && t.showRetenue ? (
+                  <div className="devis-paper-tot-row devis-paper-mut">
+                    <span>
+                      Retenue de garantie ({t.retenueRatePercent} %)
+                    </span>
+                    <span>{e2(-t.retenueAmount)}</span>
+                  </div>
+                ) : null}
+                {t.billingActive && t.showRetenue ? (
+                  <div className="devis-paper-net">
+                    <span>Net à payer</span>
+                    <span>{e2(t.netAPayer)}</span>
+                  </div>
+                ) : null}
                 {d.acompte > 0 && (
                   <div className="devis-paper-acompte">
                     <span>
@@ -363,6 +469,7 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
               </div>
             </div>
 
+            {kind === "devis" ? (
             <div className="devis-paper-sign-wrap">
               <div>
                 <div
@@ -372,8 +479,8 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
                   {devisGratuitLabel()}
                 </div>
                 <div className={`devis-paper-mut`} style={{ maxWidth: 300 }}>
-                  Le client reconnaît avoir pris connaissance du présent devis et
-                  en accepte les conditions.
+                  Le client reconnaît avoir pris connaissance du présent devis
+                  et en accepte les conditions.
                 </div>
               </div>
               <div className="devis-paper-sign-box">
@@ -412,6 +519,7 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
                 )}
               </div>
             </div>
+            ) : null}
 
             {ms.length > 0 && (
               <div className="devis-paper-mentions">
