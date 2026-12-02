@@ -1,8 +1,11 @@
-import { useState, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { Settings } from "lucide-react";
 import { AppleSheet } from "./components/AppleSheet/AppleSheet";
 import { BotHeader } from "./components/BotHeader/BotHeader";
 import ClientFiche, { clientFromRow } from "./components/ClientFiche/ClientFiche";
 import { PushPage } from "./components/PushPage/PushPage";
+import { ReglagesReceptionniste } from "./ReglagesReceptionniste";
 import botReceptionImage from "./assets/bot-reception.png";
 
 export type ClientLineData = {
@@ -169,18 +172,56 @@ function RecallLine({
 
 export function Reception({ headerRef }: ReceptionProps) {
   const [clientOpen, setClientOpen] = useState(false);
+  const [reglagesOpen, setReglagesOpen] = useState(false);
+  const [topBarPill, setTopBarPill] = useState<HTMLElement | null>(null);
   const [selectedClient, setSelectedClient] = useState<{
     row: ClientLineData;
     recall: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    const header = headerRef.current?.closest("header.top-bar");
+    if (!header) return;
+    const legacyBtn = header.querySelector('button[aria-label="Réglages"]');
+    if (legacyBtn instanceof HTMLElement) legacyBtn.style.display = "none";
+    const pill = header.querySelector(".top-bar__pill");
+    if (pill instanceof HTMLElement) setTopBarPill(pill);
+    return () => {
+      if (legacyBtn instanceof HTMLElement) legacyBtn.style.display = "";
+      setTopBarPill(null);
+    };
+  }, [headerRef]);
 
   const openClient = (item: ClientLineData, recall: boolean) => {
     setSelectedClient({ row: item, recall });
     setClientOpen(true);
   };
 
+  const reglagesButton =
+    topBarPill &&
+    createPortal(
+      <button
+        type="button"
+        className="top-bar__btn"
+        aria-label="Réglages"
+        onPointerUp={(e) => {
+          e.stopPropagation();
+          setReglagesOpen(true);
+        }}
+      >
+        <Settings
+          className="top-bar__icon"
+          size={22}
+          strokeWidth={2.2}
+          aria-hidden
+        />
+      </button>,
+      topBarPill,
+    );
+
   return (
     <>
+      {reglagesButton}
       <BotHeader
         image={botReceptionImage}
         label="Réceptionniste"
@@ -230,6 +271,14 @@ export function Reception({ headerRef }: ReceptionProps) {
             showBack={false}
           />
         ) : null}
+      </PushPage>
+      <PushPage
+        open={reglagesOpen}
+        onClose={() => setReglagesOpen(false)}
+        title=""
+        transparentHeader
+      >
+        {reglagesOpen ? <ReglagesReceptionniste /> : null}
       </PushPage>
     </>
   );
