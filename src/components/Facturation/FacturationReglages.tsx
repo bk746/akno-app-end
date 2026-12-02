@@ -1,4 +1,4 @@
-import { useMemo, type ReactElement, type ReactNode } from "react";
+import { useMemo, type ReactElement } from "react";
 import { readMentionsDefaults } from "../../store/devis";
 import {
   assuranceShortName,
@@ -18,7 +18,6 @@ import {
   ReglagesSwitchStyles,
   SCROLL,
   SECTION_TITLE,
-  SEP,
   SHELL,
   SettingsNavRow,
   useReglagesScroll,
@@ -57,85 +56,11 @@ export type FacturationReglagesProps = {
   onSettingsChange: (next: FacturationSettings) => void;
 };
 
-/** Ligne Documents : le libellé peut être ellipsé, la valeur courte reste entièrement visible. */
-function DocumentsValueNavRow({
-  label,
-  summary,
-  icon,
-  iconBg,
-  onPress,
-  last,
-}: {
-  label: string;
-  summary: string;
-  icon: ReactNode;
-  iconBg: string;
-  onPress: () => void;
-  last?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onPress}
-      style={{
-        position: "relative",
-        display: "flex",
-        alignItems: "center",
-        gap: 12,
-        width: "100%",
-        minHeight: 44,
-        margin: 0,
-        padding: "7px 16px",
-        border: "none",
-        background: "transparent",
-        textAlign: "left",
-        cursor: "pointer",
-      }}
-    >
-      <span
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: 29,
-          height: 29,
-          borderRadius: 7,
-          background: iconBg,
-          color: "#fff",
-          flexShrink: 0,
-        }}
-      >
-        {icon}
-      </span>
-      <span
-        style={{
-          flex: "1 1 0",
-          minWidth: 0,
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-          fontSize: 17,
-          lineHeight: 1.25,
-          color: "#000",
-        }}
-      >
-        {label}
-      </span>
-      <span
-        style={{
-          flex: "0 0 auto",
-          whiteSpace: "nowrap",
-          fontSize: 17,
-          lineHeight: 1.25,
-          color: "rgba(60,60,67,0.6)",
-        }}
-      >
-        {summary}
-      </span>
-      <ChevronRight size={18} strokeWidth={2} color="rgba(60,60,67,0.3)" aria-hidden />
-      {!last ? <span aria-hidden style={SEP} /> : null}
-    </button>
-  );
+function reglagesNumeroShort(prefix: string, nextNumber: string): string {
+  const full = `${prefix}${nextNumber}`.trim();
+  const m = /^(D|F|A)-(\d{4})-(\d+)$/i.exec(full);
+  if (m) return `${m[1]!.toUpperCase()}-${m[3]}`;
+  return full;
 }
 
 function ReglagesHome({
@@ -158,7 +83,7 @@ function ReglagesHome({
     devis.depositPercent > 0
       ? `Acompte ${devis.depositPercent} %`
       : `TVA ${formatVatRate(devis.defaultVat)}`;
-  const numeroLabel = `${devis.prefix}${devis.nextNumber} · ${factures.prefix}${factures.nextNumber}`;
+  const numeroLabel = `${reglagesNumeroShort(devis.prefix, devis.nextNumber)} · ${reglagesNumeroShort(factures.prefix, factures.nextNumber)}`;
   const condLabel = `${factures.paymentDelayDays} jours`;
   const penalitesLabel = reglagesTextFilledSummary(mentionsDefaults.latePenalties);
   const mentionsLabel = reglagesTextFilledSummary(mentionsDefaults.devisMentions);
@@ -288,7 +213,7 @@ function ReglagesHome({
 
         <p style={{ ...SECTION_TITLE, marginTop: 24 }}>Documents</p>
         <section style={CARD} aria-label="Documents">
-          <DocumentsValueNavRow
+          <SettingsNavRow
             label="Devis"
             summary={devisSummary}
             icon={<FileText size={17} strokeWidth={2.2} />}
@@ -303,7 +228,7 @@ function ReglagesHome({
               )
             }
           />
-          <DocumentsValueNavRow
+          <SettingsNavRow
             label="Factures"
             summary={facturesSummary}
             icon={<Euro size={17} strokeWidth={2.2} />}

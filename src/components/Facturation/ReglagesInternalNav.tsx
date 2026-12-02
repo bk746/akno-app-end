@@ -6,8 +6,15 @@ import {
   useState,
   type ReactElement,
   type ReactNode,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
-import { AnimatePresence, motion, useMotionValue, useReducedMotion } from "motion/react";
+import {
+  AnimatePresence,
+  animate,
+  motion,
+  useMotionValue,
+  useReducedMotion,
+} from "motion/react";
 import {
   MOTION_NAV_GESTURE_SLOP,
   MOTION_NAV_HORIZONTAL_BIAS,
@@ -36,6 +43,10 @@ export function useReglagesNav(): ReglagesNavApi {
 
 type Frame = { key: string; screen: ReactElement };
 
+function swallowPointerToParent(e: ReactPointerEvent) {
+  e.stopPropagation();
+}
+
 function ReglagesSlidePanel({
   children,
   isTop,
@@ -51,6 +62,7 @@ function ReglagesSlidePanel({
   const transition = motionTransitionStandard(reduceMotion);
   const panelRef = useRef<HTMLDivElement>(null);
   const dragX = useMotionValue(0);
+  const dismissingRef = useRef(false);
   const viewportRef = useRef(
     typeof window !== "undefined" ? window.innerWidth : 390,
   );
@@ -63,9 +75,10 @@ function ReglagesSlidePanel({
   });
 
   const onPointerDown = useCallback(
-    (e: React.PointerEvent) => {
-      if (!isTop || reduceMotion) return;
+    (e: ReactPointerEvent) => {
+      if (!isTop || reduceMotion || dismissingRef.current) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
+      e.stopPropagation();
       const panel = panelRef.current;
       if (!panel) return;
       dragRef.current = {
@@ -81,10 +94,11 @@ function ReglagesSlidePanel({
   );
 
   const onPointerMove = useCallback(
-    (e: React.PointerEvent) => {
+    (e: ReactPointerEvent) => {
       if (!dragRef.current.active || e.pointerId !== dragRef.current.pointerId) {
         return;
       }
+      e.stopPropagation();
       const dx = e.clientX - dragRef.current.startX;
       const dy = e.clientY - dragRef.current.startY;
       if (dx < MOTION_NAV_GESTURE_SLOP && Math.abs(dy) > Math.abs(dx)) {
@@ -105,10 +119,11 @@ function ReglagesSlidePanel({
   );
 
   const onPointerUp = useCallback(
-    (e: React.PointerEvent) => {
+    (e: ReactPointerEvent) => {
       if (!dragRef.current.active || e.pointerId !== dragRef.current.pointerId) {
         return;
       }
+      e.stopPropagation();
       dragRef.current.active = false;
       panelRef.current?.releasePointerCapture(e.pointerId);
       const dx = dragX.get();
@@ -118,12 +133,31 @@ function ReglagesSlidePanel({
           ? (samples[samples.length - 1]!.x - samples[0]!.x) /
             Math.max(1, samples[samples.length - 1]!.t - samples[0]!.t)
           : 0;
-      if (shouldCompleteNavPop(dx, viewportRef.current, v)) {
-        onPop();
+      const width = viewportRef.current;
+      if (shouldCompleteNavPop(dx, width, v)) {
+        dismissingRef.current = true;
+        if (reduceMotion) {
+          dragX.set(0);
+          dismissingRef.current = false;
+          onPop();
+          return;
+        }
+        void animate(dragX, width, {
+          ...transition,
+          onComplete: () => {
+            dismissingRef.current = false;
+            onPop();
+          },
+        });
+        return;
       }
-      dragX.set(0);
+      if (reduceMotion) {
+        dragX.set(0);
+        return;
+      }
+      void animate(dragX, 0, { type: "spring", stiffness: 520, damping: 42 });
     },
-    [dragX, onPop],
+    [dragX, onPop, reduceMotion, transition],
   );
 
   return (
@@ -262,10 +296,12 @@ export function ReglagesInternalNavHost({ children }: { children: ReactNode }) {
     setFrames((prev) => (prev.length > 0 ? prev.slice(0, -1) : prev));
   }, []);
 
+  const depth = frames.length;
+
   const api: ReglagesNavApi = {
     push,
     pop,
-    depth: frames.length,
+    depth,
   };
 
   return (
@@ -281,7 +317,32 @@ export function ReglagesInternalNavHost({ children }: { children: ReactNode }) {
           overflow: "hidden",
         }}
       >
-        {children}
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            display: "flex",
+            flexDirection: "column",
+            pointerEvents: depth > 0 ? "none" : "auto",
+          }}
+        >
+          {children}
+        </div>
+        {depth > 0 ? (
+          <div
+            aria-hidden
+            style={{
+              position: "absolute",
+              inset: 0,
+              zIndex: 19,
+              pointerEvents: "auto",
+            }}
+            onPointerDown={swallowPointerToParent}
+            onPointerMove={swallowPointerToParent}
+            onPointerUp={swallowPointerToParent}
+            onPointerCancel={swallowPointerToParent}
+          />
+        ) : null}
         <AnimatePresence initial={false}>
           {frames.map((frame, index) => (
             <ReglagesSlidePanel

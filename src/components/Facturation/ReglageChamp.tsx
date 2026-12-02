@@ -215,6 +215,7 @@ export function ReglagesSubNav({
   onSave: () => void;
   showEditControls?: boolean;
 }) {
+  const navScrolled = scrollProgress > 0.001;
   return (
     <header
       style={{
@@ -224,6 +225,14 @@ export function ReglagesSubNav({
         zIndex: NAV_Z,
         paddingTop: NAV_TOP,
         pointerEvents: "none",
+        background: navScrolled ? "rgba(242, 242, 247, 0.8)" : "transparent",
+        backdropFilter: navScrolled ? "saturate(180%) blur(20px)" : "none",
+        WebkitBackdropFilter: navScrolled ? "saturate(180%) blur(20px)" : "none",
+        borderBottom: navScrolled
+          ? "0.5px solid rgba(60, 60, 67, 0.12)"
+          : "0.5px solid transparent",
+        transition:
+          "background 0.15s ease, border-color 0.15s ease, backdrop-filter 0.15s ease",
       }}
     >
       <div
@@ -249,8 +258,9 @@ export function ReglagesSubNav({
             minWidth: 0,
             padding: "0 8px",
             textAlign: "center",
-            opacity: scrollProgress,
+            opacity: navScrolled ? scrollProgress : 0,
             pointerEvents: "none",
+            transition: "opacity 0.15s ease",
           }}
         >
           <span
@@ -570,8 +580,7 @@ export function SettingsNavRow({
       </span>
       <span
         style={{
-          flex: 1,
-          minWidth: 0,
+          flexShrink: 0,
           fontSize: 17,
           lineHeight: 1.25,
           color: "#000",
@@ -581,8 +590,13 @@ export function SettingsNavRow({
       </span>
       <span
         style={{
-          flexShrink: 0,
+          flex: "1 1 0",
+          minWidth: 0,
+          marginLeft: 8,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
           whiteSpace: "nowrap",
+          textAlign: "right",
           fontSize: 17,
           lineHeight: 1.25,
           color: "rgba(60,60,67,0.6)",
