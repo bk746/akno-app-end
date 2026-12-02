@@ -93,10 +93,12 @@ function ChantierRecallRow({
           </span>
           <span className="chantier-sheet-line__progress">
             <span className="chantier-sheet-line__track" aria-hidden>
-              <span
-                className="chantier-sheet-line__fill"
-                style={{ width: `${barPct}%`, background: accent }}
-              />
+              {chantier.progress >= 3 ? (
+                <span
+                  className="chantier-sheet-line__fill"
+                  style={{ width: `${barPct}%`, background: accent }}
+                />
+              ) : null}
             </span>
             <span className="chantier-sheet-line__pct">{chantier.progress} %</span>
           </span>
