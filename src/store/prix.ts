@@ -340,6 +340,64 @@ export function applyPrixCatalog(next: PrixCatalog): PrixCatalog {
   return cloned;
 }
 
+function articleNomKey(nom: string): string {
+  return nom.trim().toLowerCase();
+}
+
+export function findArticleByNom(
+  catalog: PrixCatalog,
+  nom: string,
+): ArticlePrix | undefined {
+  const key = articleNomKey(nom);
+  if (!key) return undefined;
+  return catalog.articles.find((a) => articleNomKey(a.nom) === key);
+}
+
+export function upsertArticleInCatalog(
+  catalog: PrixCatalog,
+  article: ArticlePrix,
+): PrixCatalog {
+  const exists = catalog.articles.some((a) => a.id === article.id);
+  const articles = exists
+    ? catalog.articles.map((a) => (a.id === article.id ? article : a))
+    : [...catalog.articles, article];
+  return { ...catalog, articles };
+}
+
+export type FreeLineCatalogInput = {
+  nom: string;
+  prixVenteHt: number;
+  unite: ArticleUnite;
+  tva: ArticleTva | 0;
+};
+
+export function tvaRateToArticleTva(rate: ArticleTva | 0): ArticleTva {
+  if (rate === 10 || rate === 5.5) return rate;
+  return 20;
+}
+
+/** Ajoute un article au catalogue sauf si le nom existe déjà (comparaison insensible à la casse). */
+export function addFreeLineArticleToCatalog(
+  input: FreeLineCatalogInput,
+): ArticlePrix | null {
+  const nom = input.nom.trim();
+  if (!nom) return null;
+  const catalog = readPrixCatalog();
+  if (findArticleByNom(catalog, nom)) return null;
+  const article: ArticlePrix = {
+    id: newArticleId(),
+    nom,
+    categorie: "materiaux",
+    unite: input.unite,
+    prixAchatHt: 0,
+    coefficient: 1,
+    prixVenteHt: roundMoney(input.prixVenteHt),
+    tva: tvaRateToArticleTva(input.tva),
+  };
+  applyPrixCatalog(upsertArticleInCatalog(catalog, article));
+  return article;
+}
+
 export function newComposantId(): string {
   return `oc-${Date.now().toString(36)}`;
 }
