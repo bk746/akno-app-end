@@ -40,6 +40,79 @@ function teamOnSiteLabel(firstNames: string[]) {
   return `${head} et ${firstNames[firstNames.length - 1]} sur place`;
 }
 
+function ChantierRecallRow({
+  chantier,
+  statusColor,
+  distanceLabel,
+  onClick,
+  rowRef,
+}: {
+  chantier: Chantier;
+  statusColor: string;
+  distanceLabel: string | null;
+  onClick: () => void;
+  rowRef?: Ref<HTMLButtonElement>;
+}) {
+  const [barPct, setBarPct] = useState(0);
+  const barColor = progressBarColor(getStatus(chantier));
+  const clientLine = distanceLabel
+    ? `${chantier.client} · ${distanceLabel}`
+    : chantier.client;
+  const dateLine = formatCardDates(chantier.startDate, chantier.endDate);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setBarPct(chantier.progress));
+    return () => cancelAnimationFrame(id);
+  }, [chantier.progress]);
+
+  return (
+    <li className="recall-row chantier-recall-row">
+      <button
+        ref={rowRef}
+        type="button"
+        className="chantier-recall-row__hit"
+        onClick={onClick}
+      >
+        <span className="chantier-recall-row__dot-wrap" aria-hidden>
+          <span
+            className="chantier-recall-row__dot"
+            style={{ background: statusColor }}
+          />
+        </span>
+        <span className="recall-body">
+          <p className="recall-name recall-name--treated">{chantier.title}</p>
+          <p className="recall-motif">
+            {clientLine} · {dateLine}
+          </p>
+          <span className="chantier-recall-row__progress">
+            <span className="chantier-recall-row__track" aria-hidden>
+              <span
+                className="chantier-recall-row__fill"
+                style={{ width: `${barPct}%`, background: barColor }}
+              />
+            </span>
+            <span className="chantier-recall-row__pct">{chantier.progress} %</span>
+          </span>
+        </span>
+        <span className="recall-side chantier-recall-row__side">
+          <span
+            className="chantier-recall-row__status"
+            style={{ color: statusColor }}
+          >
+            {chantier.status}
+          </span>
+          <ChevronRight
+            size={15}
+            strokeWidth={2.4}
+            color="#C7C7CC"
+            aria-hidden
+          />
+        </span>
+      </button>
+    </li>
+  );
+}
+
 function openMaps(address: string) {
   const q = encodeURIComponent(address.trim());
   if (!q) return;
@@ -67,42 +140,15 @@ export function ChantierCard({
     CHANTIER_STATUS_COLOR_EXTENDED["En cours"];
 
   if (variant === "list") {
-    const clientLine = distanceLabel
-      ? `${chantier.client} · ${distanceLabel}`
-      : chantier.client;
-    const dateLine = formatCardDates(chantier.startDate, chantier.endDate);
-    return (
-      <button
-        ref={rowRef}
-        type="button"
-        className="chantier-ios-list__row"
-        onClick={onClick}
-      >
-        <span
-          className="chantier-ios-list__dot"
-          style={{ background: statusColor }}
-          aria-hidden
-        />
-        <span className="chantier-ios-list__body">
-          <span className="chantier-ios-list__title">{chantier.title}</span>
-          <span className="chantier-ios-list__client">
-            {clientLine} · {dateLine}
-          </span>
-        </span>
-        <span
-          className="chantier-ios-list__status"
-          style={{ color: statusColor }}
-        >
-          {chantier.status}
-        </span>
-        <ChevronRight
-          size={16}
-          strokeWidth={2.2}
-          className="chantier-ios-list__chevron"
-          aria-hidden
-        />
-      </button>
-    );
+  return (
+    <ChantierRecallRow
+      chantier={chantier}
+      statusColor={statusColor}
+      distanceLabel={distanceLabel}
+      onClick={onClick}
+      rowRef={rowRef}
+    />
+  );
   }
 
   const { members } = useTeam();
