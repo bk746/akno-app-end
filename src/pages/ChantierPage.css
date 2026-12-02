@@ -206,3 +206,49 @@
   flex: none;
   color: rgba(60, 60, 67, 0.3);
 }
+
+.chantier-list-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.chantier-list-layer .sheet,
+.chantier-list-layer .sheet-veil {
+  pointer-events: auto;
+}
+
+.chantier-list-layer--away {
+  pointer-events: none;
+}
+
+.chantier-list-layer--away .sheet,
+.chantier-list-layer--away .sheet-veil {
+  pointer-events: none;
+}
+
+.chantier-list-layer--away .sheet-veil {
+  opacity: 0 !important;
+}
+
+.app-pages.chantier-fiche-open > .sheet-veil:last-of-type {
+  z-index: 2;
+}
+
+.app-pages.chantier-fiche-open > .sheet:last-of-type {
+  z-index: 3;
+}
+
+.app-pages.chantier-fiche-open > .sheet:last-of-type,
+.app-pages.chantier-fiche-open > .sheet:last-of-type::after,
+.app-pages.chantier-fiche-open > .sheet:last-of-type .sheet-header,
+.app-pages.chantier-fiche-open
+  > .sheet:last-of-type
+  .sheet-header--elevated {
+  background: #f2f2f7;
+}
+
+.app-pages.chantier-fiche-open > .sheet:last-of-type .recall-title {
+  display: none;
+}
