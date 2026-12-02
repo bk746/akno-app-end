@@ -6,6 +6,12 @@ import {
   useState,
   type CSSProperties,
 } from "react";
+import { motion, useReducedMotion } from "motion/react";
+import {
+  MOTION_ROW_PRESS_BG,
+  MOTION_SPRING_SOFT,
+  MOTION_TAP_OPACITY,
+} from "../../lib/motion";
 import { Mail, MessageCircle, Phone } from "lucide-react";
 import { PushPage } from "../PushPage/PushPage";
 import { clientFromRow } from "../ClientFiche/demo";
@@ -195,10 +201,15 @@ const DocRow = memo(function DocRow({
   last?: boolean;
   onPress: () => void;
 }) {
+  const reduceMotion = useReducedMotion() ?? false;
   return (
-    <button
+    <motion.button
       type="button"
       onClick={onPress}
+      whileTap={
+        reduceMotion ? { opacity: MOTION_TAP_OPACITY } : { backgroundColor: MOTION_ROW_PRESS_BG }
+      }
+      transition={MOTION_SPRING_SOFT}
       style={{
         position: "relative",
         display: "flex",
@@ -264,7 +275,7 @@ const DocRow = memo(function DocRow({
           }}
         />
       ) : null}
-    </button>
+    </motion.button>
   );
 });
 

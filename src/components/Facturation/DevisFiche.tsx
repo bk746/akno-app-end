@@ -8,7 +8,7 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ChartNoAxesColumnIncreasing,
   ChevronLeft,
@@ -46,13 +46,12 @@ import {
   type DevisDetail,
   type DevisLine,
 } from "../../store/devis";
-
-const APPLE_SPRING = {
-  type: "spring" as const,
-  stiffness: 400,
-  damping: 35,
-  mass: 0.85,
-};
+import {
+  MOTION_SPRING_STANDARD,
+  motionPushPanelPhase,
+  motionPushUnderTarget,
+  motionTransitionStandard,
+} from "../../lib/motion";
 
 function resetWindowScrollTop() {
   if (window.scrollY !== 0) {
@@ -1134,7 +1133,7 @@ function FixedPrimaryAction({
             initial={{ opacity: 0, transform: "translateY(6px)" }}
             animate={{ opacity: 1, transform: "translateY(0px)" }}
             exit={{ opacity: 0, transform: "translateY(-6px)" }}
-            transition={APPLE_SPRING}
+            transition={MOTION_SPRING_STANDARD}
             style={{ display: "block" }}
           >
             {primary.label}
@@ -1213,6 +1212,9 @@ export function DevisFiche({
     return () => el.removeEventListener("scroll", update);
   }, [devisId]);
 
+  const reduceMotion = useReducedMotion() ?? false;
+  const pushTransition = motionTransitionStandard(reduceMotion);
+
   if (!devis) {
     return (
       <div style={SHELL}>
@@ -1240,33 +1242,6 @@ export function DevisFiche({
     devis.client,
     devis.clientName,
   );
-
-  if (situationEditorOpen) {
-    return (
-      <>
-        <SituationFactureEditor
-          devisId={devisId}
-          onBack={() => setSituationEditorOpen(false)}
-          onCreated={(factureId, factureNumber) => {
-            setSituationEditorOpen(false);
-            setDetailTick((t) => t + 1);
-            onDocumentsChanged?.();
-            onOpenFacture(factureId);
-            setSuccessHud({
-              title: "Facture créée",
-              subtitle: factureNumber,
-            });
-          }}
-        />
-        <SuccessHud
-          open={successHud != null}
-          title={successHud?.title ?? ""}
-          subtitle={successHud?.subtitle}
-          onHidden={() => setSuccessHud(null)}
-        />
-      </>
-    );
-  }
 
   return (
     <div style={SHELL}>
@@ -1329,6 +1304,26 @@ export function DevisFiche({
         onDangerSelect={() => setDeleteAlertOpen(true)}
       />
 
+      <div
+        style={{
+          position: "relative",
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+        <motion.div
+          animate={motionPushUnderTarget(reduceMotion, situationEditorOpen)}
+          transition={pushTransition}
+          style={{
+            flex: 1,
+            minHeight: 0,
+            display: "flex",
+            flexDirection: "column",
+            pointerEvents: situationEditorOpen ? "none" : "auto",
+          }}
+        >
       <div ref={scrollRef} style={SCROLL}>
         <header
           style={{
@@ -1417,7 +1412,7 @@ export function DevisFiche({
                 initial={{ opacity: 0, transform: "translateY(4px)" }}
                 animate={{ opacity: 1, transform: "translateY(0px)" }}
                 exit={{ opacity: 0, transform: "translateY(-4px)" }}
-                transition={APPLE_SPRING}
+                transition={MOTION_SPRING_STANDARD}
                 style={{ color: statusColor, display: "inline-block" }}
               >
                 ● {statusLabel}
@@ -1626,6 +1621,43 @@ export function DevisFiche({
         onFacturer={() => onFacturerSolde(devisId)}
         onViewFacture={onOpenFacture}
       />
+        </motion.div>
+        <AnimatePresence>
+          {situationEditorOpen ? (
+            <motion.div
+              key="situation-facture"
+              initial={motionPushPanelPhase(reduceMotion, "initial")}
+              animate={motionPushPanelPhase(reduceMotion, "animate")}
+              exit={motionPushPanelPhase(reduceMotion, "exit")}
+              transition={pushTransition}
+              style={{
+                position: "absolute",
+                inset: 0,
+                zIndex: 6,
+                display: "flex",
+                flexDirection: "column",
+                minHeight: 0,
+                background: BG,
+              }}
+            >
+              <SituationFactureEditor
+                devisId={devisId}
+                onBack={() => setSituationEditorOpen(false)}
+                onCreated={(factureId, factureNumber) => {
+                  setSituationEditorOpen(false);
+                  setDetailTick((t) => t + 1);
+                  onDocumentsChanged?.();
+                  onOpenFacture(factureId);
+                  setSuccessHud({
+                    title: "Facture créée",
+                    subtitle: factureNumber,
+                  });
+                }}
+              />
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+      </div>
 
       <SignatureSheet
         open={signatureOpen}

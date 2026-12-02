@@ -2,12 +2,14 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
   type RefObject,
 } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   BellRing,
   ChevronLeft,
@@ -49,6 +51,11 @@ import {
   type FactureLine,
   type PartialAvoirLineSelection,
 } from "../../store/factures";
+import {
+  motionPushPanelPhase,
+  motionPushUnderTarget,
+  motionTransitionStandard,
+} from "../../lib/motion";
 
 const BG = "#f2f2f7";
 const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
@@ -1161,26 +1168,21 @@ export function FactureFiche({
     return () => el.removeEventListener("scroll", update);
   }, [displayFactureId, detailTick]);
 
-  if (partialAvoirOpen) {
-    return (
-      <>
-        <PartialAvoirEditor
-          factureId={displayFactureId}
-          onBack={() => setPartialAvoirOpen(false)}
-          onCreated={(avoirId, avoirNumber) => {
-            setPartialAvoirOpen(false);
-            finishAvoirCreation(avoirId, avoirNumber);
-          }}
-        />
-        <SuccessHud
-          open={successHud != null}
-          title={successHud?.title ?? ""}
-          subtitle={successHud?.subtitle}
-          onHidden={() => setSuccessHud(null)}
-        />
-      </>
-    );
-  }
+  const reduceMotion = useReducedMotion() ?? false;
+  const pushTransition = motionTransitionStandard(reduceMotion);
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTop = 0;
+    const lock = () => {
+      if (el.scrollTop !== 0) el.scrollTop = 0;
+    };
+    lock();
+    requestAnimationFrame(lock);
+    const stop = window.setTimeout(lock, 320);
+    return () => window.clearTimeout(stop);
+  }, [displayFactureId]);
 
   if (!facture) {
     return (
@@ -1286,6 +1288,26 @@ export function FactureFiche({
         }}
       />
 
+      <div
+        style={{
+          position: "relative",
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+        <motion.div
+          animate={motionPushUnderTarget(reduceMotion, partialAvoirOpen)}
+          transition={pushTransition}
+          style={{
+            flex: 1,
+            minHeight: 0,
+            display: "flex",
+            flexDirection: "column",
+            pointerEvents: partialAvoirOpen ? "none" : "auto",
+          }}
+        >
       <div ref={scrollRef} style={SCROLL}>
         <header
           style={{
@@ -1751,6 +1773,37 @@ export function FactureFiche({
       </div>
 
       {!isAvoir ? <FixedPrimaryAction facture={facture} /> : null}
+        </motion.div>
+        <AnimatePresence>
+          {partialAvoirOpen ? (
+            <motion.div
+              key="partial-avoir"
+              initial={motionPushPanelPhase(reduceMotion, "initial")}
+              animate={motionPushPanelPhase(reduceMotion, "animate")}
+              exit={motionPushPanelPhase(reduceMotion, "exit")}
+              transition={pushTransition}
+              style={{
+                position: "absolute",
+                inset: 0,
+                zIndex: 6,
+                display: "flex",
+                flexDirection: "column",
+                minHeight: 0,
+                background: BG,
+              }}
+            >
+              <PartialAvoirEditor
+                factureId={displayFactureId}
+                onBack={() => setPartialAvoirOpen(false)}
+                onCreated={(avoirId, avoirNumber) => {
+                  setPartialAvoirOpen(false);
+                  finishAvoirCreation(avoirId, avoirNumber);
+                }}
+              />
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+      </div>
 
       <AvoirChoiceAlert
         open={avoirChoiceOpen}

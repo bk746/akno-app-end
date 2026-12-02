@@ -1,6 +1,14 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import {
+  MOTION_CHECK_DRAW,
+  MOTION_FADE,
+  MOTION_SPRING_STANDARD,
+  motionHudEnter,
+  motionHudExit,
+  motionHudVisible,
+} from "../lib/motion";
 
 export type SuccessHudProps = {
   open: boolean;
@@ -10,20 +18,14 @@ export type SuccessHudProps = {
   autoHideMs?: number;
 };
 
-const APPLE_SPRING = {
-  type: "spring" as const,
-  stiffness: 400,
-  damping: 35,
-  mass: 0.85,
-};
-
 const ALLOWED_HUD_TITLES = new Set([
   "Devis créé",
   "Facture créée",
   "Client créé",
+  "Devis signé",
 ]);
 
-function AnimatedCheck() {
+function AnimatedCheck({ reduceMotion }: { reduceMotion: boolean }) {
   return (
     <svg
       width={44}
@@ -41,8 +43,8 @@ function AnimatedCheck() {
         initial={{ pathLength: 0, opacity: 0.6 }}
         animate={{ pathLength: 1, opacity: 1 }}
         transition={{
-          ...APPLE_SPRING,
-          delay: 0.08,
+          pathLength: reduceMotion ? { duration: 0.15 } : MOTION_CHECK_DRAW,
+          opacity: { duration: 0.2 },
         }}
       />
     </svg>
@@ -56,6 +58,7 @@ export function SuccessHud({
   onHidden,
   autoHideMs = 1400,
 }: SuccessHudProps) {
+  const reduceMotion = useReducedMotion() ?? false;
   const shouldDisplay = open && ALLOWED_HUD_TITLES.has(title);
 
   useEffect(() => {
@@ -79,10 +82,10 @@ export function SuccessHud({
           key="success-hud"
           role="status"
           aria-live="polite"
-          initial={{ opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.96 }}
-          transition={APPLE_SPRING}
+          initial={motionHudEnter(reduceMotion)}
+          animate={motionHudVisible(reduceMotion)}
+          exit={motionHudExit(reduceMotion)}
+          transition={reduceMotion ? MOTION_FADE : MOTION_SPRING_STANDARD}
           style={{
             position: "fixed",
             inset: 0,
@@ -109,7 +112,7 @@ export function SuccessHud({
               textAlign: "center",
             }}
           >
-            <AnimatedCheck />
+            <AnimatedCheck reduceMotion={reduceMotion} />
             <p
               style={{
                 margin: 0,

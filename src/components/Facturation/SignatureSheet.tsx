@@ -5,15 +5,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { formatDevisAmountTtc } from "../../store/devis";
-
-const APPLE_SPRING = {
-  type: "spring" as const,
-  stiffness: 400,
-  damping: 35,
-  mass: 0.85,
-};
+import {
+  MOTION_APPEAR_OFFSET_Y,
+  MOTION_FADE,
+  MOTION_SPRING_SOFT,
+  MOTION_SPRING_STANDARD,
+} from "../../lib/motion";
 
 function resetWindowScrollTop() {
   if (window.scrollY !== 0) {
@@ -221,6 +220,7 @@ export function SignatureSheet({
     () => approved && hasInk,
     [approved, hasInk],
   );
+  const reduceMotion = useReducedMotion() ?? false;
 
   if (!open) return null;
 
@@ -229,9 +229,11 @@ export function SignatureSheet({
       role="dialog"
       aria-modal
       aria-labelledby="signature-sheet-title"
-      initial={{ opacity: 0, y: 16 }}
+      initial={
+        reduceMotion ? { opacity: 0 } : { opacity: 0, y: MOTION_APPEAR_OFFSET_Y }
+      }
       animate={{ opacity: 1, y: 0 }}
-      transition={APPLE_SPRING}
+      transition={reduceMotion ? MOTION_FADE : MOTION_SPRING_SOFT}
       style={{
         position: "fixed",
         inset: 0,

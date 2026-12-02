@@ -11,7 +11,16 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import {
+  MOTION_APPEAR_OFFSET_Y,
+  MOTION_SPRING_SOFT,
+  MOTION_SPRING_STANDARD,
+  motionAppearEntering,
+  motionPushPanelPhase,
+  motionPushUnderTarget,
+  motionTransitionStandard,
+} from "../../lib/motion";
 import { ChevronRight, Search, Trash2 } from "lucide-react";
 import ChevronLeftIcon from "../PushPage/chevron.left.svg?react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
@@ -649,6 +658,11 @@ const STYLES = `
   color: #000;
   cursor: pointer;
   box-sizing: border-box;
+  transition: background 0s;
+}
+
+.nouveau-doc__row:active {
+  background: #d1d1d6;
 }
 
 .nouveau-doc__row-label {
@@ -705,7 +719,7 @@ const STYLES = `
 }
 
 .nouveau-doc__client-card:active {
-  background: rgba(60, 60, 67, 0.08);
+  background: #d1d1d6;
 }
 
 .nouveau-doc__client-avatar {
@@ -1450,7 +1464,7 @@ const STYLES = `
 }
 
 .nouveau-doc__clients-row:active {
-  background: rgba(60, 60, 67, 0.06);
+  background: #d1d1d6;
 }
 
 .nouveau-doc__clients-row-avatar {
@@ -1786,15 +1800,6 @@ function RectangleStackBadgePlusIcon({ className }: { className?: string }) {
     </svg>
   );
 }
-
-const APPLE_SPRING = {
-  type: "spring" as const,
-  stiffness: 400,
-  damping: 35,
-  mass: 0.85,
-};
-
-const PUSH_TRANSITION = APPLE_SPRING;
 
 const PUSH_FOCUS_DELAY_MS = 360;
 const PUSH_FIELD_ABOVE_KEYBOARD_PX = 120;
@@ -2541,7 +2546,7 @@ function NewClientPushBody({
                   ? 0
                   : "calc(100% + 1px)",
             }}
-            transition={PUSH_TRANSITION}
+            transition={MOTION_SPRING_STANDARD}
           />
           <button
             type="button"
@@ -2804,13 +2809,14 @@ const NouveauDocLineItem = memo(function NouveauDocLineItem({
     onEnterAnimationComplete(line.id);
   }, [isEntering, line.id, onEnterAnimationComplete]);
 
+  const reduceMotion = useReducedMotion() ?? false;
+  const appear = motionAppearEntering(reduceMotion, isEntering);
+
   return (
     <motion.div
-      initial={
-        isEntering ? { opacity: 0, transform: "translateY(14px)" } : false
-      }
-      animate={{ opacity: 1, transform: "translateY(0px)" }}
-      transition={APPLE_SPRING}
+      initial={appear.initial}
+      animate={appear.animate}
+      transition={MOTION_SPRING_SOFT}
       onAnimationComplete={handleAnimComplete}
       style={{ willChange: isEntering ? "transform, opacity" : undefined }}
     >
@@ -2976,7 +2982,7 @@ function ClientsPickerPushBody({
                                   initial={{ scale: 0.35, opacity: 0 }}
                                   animate={{ scale: 1, opacity: 1 }}
                                   exit={{ scale: 0.45, opacity: 0 }}
-                                  transition={APPLE_SPRING}
+                                  transition={MOTION_SPRING_SOFT}
                                   aria-hidden
                                 >
                                   ✓
@@ -3107,7 +3113,7 @@ function PrixLibraryPushBody({
                               initial={{ scale: 0.35, opacity: 0 }}
                               animate={{ scale: 1, opacity: 1 }}
                               exit={{ scale: 0.45, opacity: 0 }}
-                              transition={APPLE_SPRING}
+                              transition={MOTION_SPRING_SOFT}
                               aria-hidden
                             >
                               ✓
@@ -3532,6 +3538,8 @@ export function NouveauDoc({
     return type === "devis" ? "Nouveau devis" : "Nouvelle facture";
   }, [mode, type]);
   const submitLabel = mode === "edit" ? "Enregistrer" : "Créer";
+  const reduceMotion = useReducedMotion() ?? false;
+  const pushTransition = motionTransitionStandard(reduceMotion);
   const seedAppliedRef = useRef(false);
   const factureSourceDevisRef = useRef<{
     id?: string;
@@ -4333,9 +4341,11 @@ export function NouveauDoc({
         <div className="nouveau-doc__stack">
           <motion.div
             className={`nouveau-doc__stack-root${pushScreen ? " nouveau-doc__stack-root--under" : ""}`}
-            animate={{ x: pushScreen ? "-30%" : "0%" }}
-            transition={PUSH_TRANSITION}
-            style={{ willChange: pushScreen ? "transform" : undefined }}
+            animate={motionPushUnderTarget(reduceMotion, Boolean(pushScreen))}
+            transition={pushTransition}
+            style={{
+              willChange: pushScreen ? "transform, opacity" : undefined,
+            }}
           >
             <div className="nouveau-doc__scroll">
           <p className="nouveau-doc__section-label">Client</p>
@@ -4343,9 +4353,13 @@ export function NouveauDoc({
             <motion.div
               key={clientSnapshot?.contactId ?? selectedClientDisplay.name}
               className="nouveau-doc__client-selected"
-              initial={{ opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={APPLE_SPRING}
+              initial={
+                reduceMotion
+                  ? { opacity: 0 }
+                  : { opacity: 0, y: MOTION_APPEAR_OFFSET_Y }
+              }
+              animate={{ opacity: 1, y: 0 }}
+              transition={MOTION_SPRING_SOFT}
             >
               <div className="nouveau-doc__card">
                 <button
@@ -4902,11 +4916,11 @@ export function NouveauDoc({
                               : "section"
                 }
                 className="nouveau-doc__push-panel"
-                initial={{ x: "100%" }}
-                animate={{ x: 0 }}
-                exit={{ x: "100%" }}
-                transition={PUSH_TRANSITION}
-                style={{ willChange: "transform" }}
+                initial={motionPushPanelPhase(reduceMotion, "initial")}
+                animate={motionPushPanelPhase(reduceMotion, "animate")}
+                exit={motionPushPanelPhase(reduceMotion, "exit")}
+                transition={pushTransition}
+                style={{ willChange: "transform, opacity" }}
               >
                 {pushScreen.kind === "mention" &&
                 pushScreen.field === "payment" ? (

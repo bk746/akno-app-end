@@ -6,7 +6,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
+import {
+  MOTION_FADE,
+  MOTION_SPRING_STANDARD,
+  motionTransitionStandard,
+} from "../../lib/motion";
 import { ChevronRight, Search } from "lucide-react";
 import { hapticTap } from "../ClientFiche/haptics";
 import {
@@ -25,13 +30,6 @@ import {
   getAllFactures,
   type Facture,
 } from "../../store/factures";
-
-const APPLE_SPRING = {
-  type: "spring" as const,
-  stiffness: 400,
-  damping: 35,
-  mass: 0.85,
-};
 
 const COLLAPSE_PX = 96;
 const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
@@ -550,6 +548,8 @@ export function HistoriqueDocs({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [showCompactTitle, setShowCompactTitle] = useState(false);
+  const reduceMotion = useReducedMotion() ?? false;
+  const navTitleTransition = motionTransitionStandard(reduceMotion);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -650,7 +650,7 @@ export function HistoriqueDocs({
               animate={{ opacity: showCompactTitle ? 1 : 0 }}
               transition={
                 showCompactTitle
-                  ? APPLE_SPRING
+                  ? navTitleTransition
                   : { duration: 0, opacity: { duration: 0 } }
               }
             >
@@ -699,7 +699,9 @@ export function HistoriqueDocs({
               animate={{
                 x: segment === "devis" ? 0 : "calc(100% + 1px)",
               }}
-              transition={APPLE_SPRING}
+              transition={
+                reduceMotion ? MOTION_FADE : MOTION_SPRING_STANDARD
+              }
             />
             <button
               type="button"
