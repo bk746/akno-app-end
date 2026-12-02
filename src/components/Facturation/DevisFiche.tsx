@@ -35,6 +35,7 @@ import { SignatureSheet } from "./SignatureSheet";
 import {
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
+  documentTotalsBreakdown,
   formatDevisAmountTtc,
   getDevisDetail,
   signDevisOnSite,
@@ -1205,6 +1206,13 @@ export function DevisFiche({
 
   const statusColor = DEVIS_STATUS_COLOR[devis.status];
   const statusLabel = DEVIS_STATUS_LABEL[devis.status];
+  const totalsBreakdown = documentTotalsBreakdown({
+    totalHt: devis.totalHt,
+    tva: devis.tva,
+    totalTtc: devis.amountTtc,
+    billingOptions: devis.draftForm?.billingOptions,
+    acompteAmount: devis.draftForm?.totals?.acompteAmount,
+  });
 
   if (situationEditorOpen) {
     return (
@@ -1394,13 +1402,46 @@ export function DevisFiche({
             label="Total HT"
             value={formatDevisAmountTtc(devis.totalHt)}
           />
-          <TotalRow label="TVA" value={formatDevisAmountTtc(devis.tva)} />
+          <TotalRow
+            label="TVA"
+            value={formatDevisAmountTtc(totalsBreakdown.displayTva)}
+          />
           <TotalRow
             label="Total TTC"
-            value={formatDevisAmountTtc(devis.amountTtc)}
-            strong
-            last
+            value={formatDevisAmountTtc(totalsBreakdown.totalTtc)}
+            strong={!totalsBreakdown.showRetenue}
+            last={
+              !totalsBreakdown.showAutoliquidation &&
+              !totalsBreakdown.showRetenue
+            }
           />
+          {totalsBreakdown.showAutoliquidation ? (
+            <p
+              style={{
+                margin: 0,
+                padding: "0 16px 11px",
+                fontSize: 15,
+                color: VALUE_GRAY,
+                textAlign: "right",
+              }}
+            >
+              Autoliquidation
+            </p>
+          ) : null}
+          {totalsBreakdown.showRetenue ? (
+            <TotalRow
+              label={`Retenue de garantie (${totalsBreakdown.retenueRatePercent} %)`}
+              value={formatDevisAmountTtc(-totalsBreakdown.retenueAmount)}
+            />
+          ) : null}
+          {totalsBreakdown.showRetenue ? (
+            <TotalRow
+              label="Net à payer"
+              value={formatDevisAmountTtc(totalsBreakdown.netAPayer)}
+              strong
+              last
+            />
+          ) : null}
         </section>
 
         <p style={SECTION_TITLE}>Historique</p>

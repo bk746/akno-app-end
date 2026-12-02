@@ -23,9 +23,13 @@ import type { NewClientDraft } from "../NewClient/NewClient";
 import { ApercuDoc, type ApercuPaymentForm, type DocPhoto } from "./ApercuDoc";
 import {
   addDevisDraft,
+  AUTO_LIQUIDATION_LEGAL_MENTION,
+  clampRetenueRatePercent,
+  defaultBillingOptions,
   getDevisNouveauDocSeed,
   readMentionsDefaults,
   updateDevisFromDraft,
+  type DocumentBillingOptions,
   type DevisDraftLineInput,
   type DevisDraftMentions,
   type DevisDraftTotalsInput,
@@ -81,6 +85,8 @@ type DocType = "devis" | "facture";
 
 type LineSection = { id: string; title: string };
 
+type LineTva = ArticleTva | 0;
+
 type LocalLine = {
   id: string;
   sectionId: string;
@@ -88,7 +94,7 @@ type LocalLine = {
   designation: string;
   quantity: number;
   unitPriceHt: number;
-  tva: ArticleTva;
+  tva: LineTva;
   unite: ArticleUnite;
 };
 
@@ -121,7 +127,13 @@ function storedLinesToLocal(
     designation: l.designation,
     quantity: l.quantity,
     unitPriceHt: l.unitPriceHt,
-    tva: (l.tvaRate === 10 || l.tvaRate === 5.5 ? l.tvaRate : 20) as ArticleTva,
+    tva: (
+      l.tvaRate === 0
+        ? 0
+        : l.tvaRate === 10 || l.tvaRate === 5.5
+          ? l.tvaRate
+          : 20
+    ) as LineTva,
     unite: (UNIT_OPTIONS.includes(l.unite as ArticleUnite)
       ? l.unite
       : "u") as ArticleUnite,
@@ -235,6 +247,7 @@ function computeTotals(
   remise: RemiseState,
   acomptePercent: number,
   includeAcompte: boolean,
+  billingOptions?: DocumentBillingOptions,
 ): {
   totalHtBrut: number;
   remiseAmount: number;
@@ -243,6 +256,7 @@ function computeTotals(
   totalTva: number;
   totalTtc: number;
   acompteAmount: number;
+  retenueGarantieAmount: number;
   netAPayer: number;
 } {
   const totalHtBrut = lines.reduce((acc, l) => acc + lineHt(l), 0);
@@ -263,16 +277,39 @@ function computeTotals(
     const share = totalHtBrut > 0 ? ht / totalHtBrut : 0;
     const htNet = ht - remiseAmount * share;
     const tva = htNet * (line.tva / 100);
-    const key = String(line.tva) as "20" | "10" | "5.5";
-    tvaByRate[key] = (tvaByRate[key] ?? 0) + tva;
-    totalTva += tva;
+    if (line.tva === 0) {
+      totalTva += 0;
+    } else {
+      const key = String(line.tva) as "20" | "10" | "5.5";
+      tvaByRate[key] = (tvaByRate[key] ?? 0) + tva;
+      totalTva += tva;
+    }
+  }
+
+  if (billingOptions?.autoliquidationTva) {
+    totalTva = 0;
+    for (const key of Object.keys(tvaByRate) as ("20" | "10" | "5.5")[]) {
+      tvaByRate[key] = 0;
+    }
   }
 
   const totalTtc = totalHtNet + totalTva;
   const acompteAmount = includeAcompte
     ? (totalTtc * acomptePercent) / 100
     : 0;
-  const netAPayer = includeAcompte ? totalTtc - acompteAmount : totalTtc;
+  const retenueGarantieAmount = billingOptions?.retenueGarantieEnabled
+    ? Math.round(
+        ((totalTtc * clampRetenueRatePercent(
+          billingOptions.retenueGarantieRatePercent,
+        )) /
+          100) *
+          100,
+      ) / 100
+    : 0;
+  const afterRetenue = totalTtc - retenueGarantieAmount;
+  const netAPayer = includeAcompte
+    ? afterRetenue - acompteAmount
+    : afterRetenue;
 
   return {
     totalHtBrut,
@@ -282,7 +319,8 @@ function computeTotals(
     totalTva,
     totalTtc,
     acompteAmount,
-    netAPayer,
+    retenueGarantieAmount,
+    netAPayer: Math.round(netAPayer * 100) / 100,
   };
 }
 
@@ -2690,7 +2728,13 @@ function LineEditor({
       : "",
   );
   const [unite, setUnite] = useState<ArticleUnite>(initial.unite);
-  const [tva, setTva] = useState<ArticleTva>(initial.tva);
+  const [tva, setTva] = useState<LineTva>(initial.tva);
+  const tvaPickOptions = useMemo((): LineTva[] => {
+    if (tva === 0 && !TVA_OPTIONS.includes(0 as ArticleTva)) {
+      return [0, ...TVA_OPTIONS];
+    }
+    return [...TVA_OPTIONS];
+  }, [tva]);
   const [uniteOpen, setUniteOpen] = useState(false);
   const [tvaOpen, setTvaOpen] = useState(false);
 
@@ -2859,10 +2903,13 @@ function LineEditor({
         >
           {tvaOpen ? (
             <OptionList
-              options={TVA_OPTIONS.map((r) => ({ id: String(r), label: `${r} %` }))}
+              options={tvaPickOptions.map((r) => ({
+                id: String(r),
+                label: `${r} %`,
+              }))}
               value={String(tva)}
               onPick={(id) => {
-                setTva(Number(id) as ArticleTva);
+                setTva(Number(id) as LineTva);
                 setTvaOpen(false);
               }}
             />
@@ -3214,6 +3261,9 @@ export function NouveauDoc({
   const [clientNote, setClientNote] = useState(
     () => readMentionsDefaults().clientNote,
   );
+  const [billingOptions, setBillingOptions] = useState<DocumentBillingOptions>(
+    () => defaultBillingOptions(),
+  );
 
   const paymentConditionsText = useMemo(
     () => buildPaymentConditionsText(paymentForm),
@@ -3228,9 +3278,29 @@ export function NouveauDoc({
   );
   const totals = useMemo(
     () =>
-      computeTotals(lines, remise, acomptePercent, type === "devis"),
-    [lines, remise, acomptePercent, type],
+      computeTotals(
+        lines,
+        remise,
+        acomptePercent,
+        type === "devis",
+        type === "devis" ? billingOptions : undefined,
+      ),
+    [lines, remise, acomptePercent, type, billingOptions],
   );
+
+  const paymentConditionsForSave = useMemo(() => {
+    let text = paymentConditionsText;
+    if (
+      type === "devis" &&
+      billingOptions.autoliquidationTva &&
+      !text.includes(AUTO_LIQUIDATION_LEGAL_MENTION)
+    ) {
+      text = text.trim()
+        ? `${text.trim()}\n${AUTO_LIQUIDATION_LEGAL_MENTION}`
+        : AUTO_LIQUIDATION_LEGAL_MENTION;
+    }
+    return text;
+  }, [paymentConditionsText, billingOptions.autoliquidationTva, type]);
 
   const applyDevisSeed = useCallback((seed: DevisNouveauDocSeed) => {
     setClientName(seed.clientName);
@@ -3250,6 +3320,7 @@ export function NouveauDoc({
     if (seed.devisMentionsForm) setDevisMentionsForm(seed.devisMentionsForm);
     setClientNote(seed.clientNote);
     setDocPhotos(seed.docPhotos);
+    setBillingOptions(seed.billingOptions ?? defaultBillingOptions());
   }, []);
 
   const applyFactureSeed = useCallback((seed: FactureNouveauDocSeed) => {
@@ -3639,12 +3710,13 @@ export function NouveauDoc({
         acomptePercent,
         totals: toDevisTotalsInput(),
         mentions: {
-          paymentConditions: paymentConditionsText,
+          paymentConditions: paymentConditionsForSave,
           devisMentions: secondaryMentionsText,
           clientNote,
           photos: docPhotos,
         } as unknown as DevisDraftMentions,
         editorSnapshot: buildDevisEditorSnapshot(),
+        billingOptions,
       };
       if (mode === "edit" && sourceId) {
         if (updateDevisFromDraft(sourceId, base)) {
@@ -4067,6 +4139,91 @@ export function NouveauDoc({
             />
           </div>
 
+          {type === "devis" ? (
+            <>
+              <p className="nouveau-doc__section-label">Options</p>
+              <div className="nouveau-doc__card">
+                <div className="nouveau-doc__settings-row nouveau-doc__settings-row--static">
+                  <span className="nouveau-doc__settings-row-label">
+                    Retenue de garantie
+                  </span>
+                  <IoDocSwitch
+                    checked={billingOptions.retenueGarantieEnabled}
+                    ariaLabel="Retenue de garantie"
+                    onChange={(on) =>
+                      setBillingOptions((prev) => ({
+                        ...prev,
+                        retenueGarantieEnabled: on,
+                      }))
+                    }
+                  />
+                </div>
+                {billingOptions.retenueGarantieEnabled ? (
+                  <>
+                    <div className="nouveau-doc__sep" />
+                    <label className="nouveau-doc__row">
+                      <span className="nouveau-doc__row-label">Taux</span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        max={5}
+                        step={0.1}
+                        className="nouveau-doc__row-value nouveau-doc__row-value--set"
+                        style={{
+                          width: 64,
+                          border: "none",
+                          background: "transparent",
+                          textAlign: "right",
+                          font: "inherit",
+                        }}
+                        value={billingOptions.retenueGarantieRatePercent}
+                        onChange={(e) => {
+                          const n = Number.parseFloat(
+                            e.target.value.replace(",", "."),
+                          );
+                          setBillingOptions((prev) => ({
+                            ...prev,
+                            retenueGarantieRatePercent: Number.isFinite(n)
+                              ? clampRetenueRatePercent(n)
+                              : prev.retenueGarantieRatePercent,
+                          }));
+                        }}
+                      />
+                      <span
+                        className="nouveau-doc__row-value nouveau-doc__row-value--set"
+                        style={{ marginLeft: 4 }}
+                      >
+                        %
+                      </span>
+                    </label>
+                  </>
+                ) : null}
+                <div className="nouveau-doc__sep" />
+                <div className="nouveau-doc__settings-row nouveau-doc__settings-row--static">
+                  <span className="nouveau-doc__settings-row-label">
+                    Autoliquidation de TVA
+                  </span>
+                  <IoDocSwitch
+                    checked={billingOptions.autoliquidationTva}
+                    ariaLabel="Autoliquidation de TVA"
+                    onChange={(on) => {
+                      setBillingOptions((prev) => ({
+                        ...prev,
+                        autoliquidationTva: on,
+                      }));
+                      if (on) {
+                        setLines((prev) =>
+                          prev.map((line) => ({ ...line, tva: 0 })),
+                        );
+                      }
+                    }}
+                  />
+                </div>
+              </div>
+            </>
+          ) : null}
+
           <p className="nouveau-doc__section-label">Conditions et notes</p>
           <div className="nouveau-doc__card">
             <button
@@ -4167,20 +4324,53 @@ export function NouveauDoc({
                 <span>HT après remise</span>
                 <span>{formatMontantFr(totals.totalHtNet)}</span>
               </div>
-              {(["20", "10", "5.5"] as const).map((rate) => {
-                const v = totals.tvaByRate[rate];
-                if (v == null || v < 0.005) return null;
-                return (
-                  <div key={rate} className="nouveau-doc__total-row">
-                    <span>TVA {tvaLabel(rate)}</span>
-                    <span>{formatMontantFr(v)}</span>
-                  </div>
-                );
-              })}
+              {type === "devis" && billingOptions.autoliquidationTva ? (
+                <div className="nouveau-doc__total-row">
+                  <span>TVA</span>
+                  <span>{formatMontantFr(0)}</span>
+                </div>
+              ) : (
+                (["20", "10", "5.5"] as const).map((rate) => {
+                  const v = totals.tvaByRate[rate];
+                  if (v == null || v < 0.005) return null;
+                  return (
+                    <div key={rate} className="nouveau-doc__total-row">
+                      <span>TVA {tvaLabel(rate)}</span>
+                      <span>{formatMontantFr(v)}</span>
+                    </div>
+                  );
+                })
+              )}
               <div className="nouveau-doc__total-row nouveau-doc__total-row--emph">
                 <span>Total TTC</span>
                 <span>{formatMontantFr(totals.totalTtc)}</span>
               </div>
+              {type === "devis" && billingOptions.autoliquidationTva ? (
+                <p
+                  style={{
+                    margin: "4px 0 0",
+                    fontSize: 13,
+                    color: "rgba(60, 60, 67, 0.65)",
+                    textAlign: "right",
+                  }}
+                >
+                  Autoliquidation
+                </p>
+              ) : null}
+              {type === "devis" && billingOptions.retenueGarantieEnabled ? (
+                <div className="nouveau-doc__total-row">
+                  <span>
+                    Retenue de garantie (
+                    {clampRetenueRatePercent(
+                      billingOptions.retenueGarantieRatePercent,
+                    )}{" "}
+                    %)
+                  </span>
+                  <span>
+                    − {formatMontantFr(totals.retenueGarantieAmount)}
+                  </span>
+                </div>
+              ) : null}
               {type === "devis" ? (
                 <div className="nouveau-doc__total-row nouveau-doc__total-row--emph">
                   <span>Net à payer</span>

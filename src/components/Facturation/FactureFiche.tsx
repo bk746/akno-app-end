@@ -13,6 +13,7 @@ import {
   ChevronLeft,
   Copy,
   FileText,
+  HandCoins,
   Send,
   Undo2,
 } from "lucide-react";
@@ -20,13 +21,15 @@ import { SuccessHud } from "../SuccessHud";
 import EllipsisIcon from "../../assets/icons/ellipsis.svg?react";
 import { MorphMenu } from "../MorphMenu/MorphMenu";
 import type { NouveauDocLaunch } from "./NouveauDoc";
-import { findDevisIdByNumber } from "../../store/devis";
+import { documentTotalsBreakdown, findDevisIdByNumber } from "../../store/devis";
 import {
   FACTURE_AVOIR_STATUS_COLOR,
   FACTURE_AVOIR_STATUS_LABEL,
   FACTURE_STATUS_COLOR,
   canCreateAvoirFromFacture,
+  canReleaseRetenueGarantie,
   createPartialAvoirFromFacture,
+  createRetenueGarantieReleaseFacture,
   createTotalAvoirFromFacture,
   deleteFacture,
   factureDeletionBlockedReason,
@@ -1121,6 +1124,16 @@ export function FactureFiche({
     [onDocumentsChanged],
   );
 
+  const finishReleaseFactureCreation = useCallback(
+    (newId: string, number: string) => {
+      setDetailTick((t) => t + 1);
+      onDocumentsChanged?.();
+      setDisplayFactureId(newId);
+      setSuccessHud({ title: "Facture créée", subtitle: number });
+    },
+    [onDocumentsChanged],
+  );
+
   const getMenuAnchor = useCallback(() => menuBtnRef.current, []);
 
   useEffect(() => {
@@ -1178,7 +1191,14 @@ export function FactureFiche({
           ? facture.typeLabel
           : "Solde";
   const canCreateAvoir = canCreateAvoirFromFacture(displayFactureId);
+  const canReleaseRetenue = canReleaseRetenueGarantie(displayFactureId);
   const isAvoir = facture.factureType === "avoir";
+  const totalsBreakdown = documentTotalsBreakdown({
+    totalHt: facture.totalHt,
+    tva: facture.tva,
+    totalTtc: facture.amountTtc,
+    billingOptions: facture.billingOptions,
+  });
 
   const sourceDevisId =
     facture.sourceDevisId ?? findDevisIdByNumber(facture.devisNumber);
@@ -1207,6 +1227,22 @@ export function FactureFiche({
                   onSelect: () => {
                     setMenuOpen(false);
                     setAvoirChoiceOpen(true);
+                  },
+                },
+              ]
+            : []),
+          ...(canReleaseRetenue
+            ? [
+                {
+                  label: "Libérer la retenue",
+                  icon: <HandCoins size={20} strokeWidth={2} />,
+                  onSelect: () => {
+                    setMenuOpen(false);
+                    const id =
+                      createRetenueGarantieReleaseFacture(displayFactureId);
+                    if (!id) return;
+                    const number = getFactureDetail(id)?.number ?? "";
+                    finishReleaseFactureCreation(id, number);
                   },
                 },
               ]
@@ -1350,6 +1386,18 @@ export function FactureFiche({
               onPress={() => setDisplayFactureId(facture.linkedAvoirId!)}
             />
           ) : null}
+          {facture.retenueGarantie ? (
+            <GroupedRow
+              label="Retenue de garantie"
+              value={formatFactureAmountTtc(facture.retenueGarantie.amount)}
+            />
+          ) : null}
+          {facture.retenueGarantie ? (
+            <GroupedRow
+              label="Date de libération"
+              value={facture.retenueGarantie.releaseDateLabel}
+            />
+          ) : null}
           <GroupedRow
             label="Devis d'origine"
             value={facture.devisNumber}
@@ -1486,11 +1534,43 @@ export function FactureFiche({
                 label="Total HT"
                 value={formatFactureAmountTtc(facture.totalHt)}
               />
-              <TotalRow label="TVA" value={formatFactureAmountTtc(facture.tva)} />
+              <TotalRow
+                label="TVA"
+                value={formatFactureAmountTtc(totalsBreakdown.displayTva)}
+              />
               <TotalRow
                 label="Total TTC"
-                value={formatFactureAmountTtc(facture.amountTtc)}
+                value={formatFactureAmountTtc(totalsBreakdown.totalTtc)}
+                strong={
+                  !totalsBreakdown.showRetenue && !facture.retenueGarantie
+                }
               />
+              {totalsBreakdown.showAutoliquidation ? (
+                <p
+                  style={{
+                    margin: 0,
+                    padding: "0 16px 11px",
+                    fontSize: 15,
+                    color: VALUE_GRAY,
+                    textAlign: "right",
+                  }}
+                >
+                  Autoliquidation
+                </p>
+              ) : null}
+              {totalsBreakdown.showRetenue ? (
+                <TotalRow
+                  label={`Retenue de garantie (${totalsBreakdown.retenueRatePercent} %)`}
+                  value={formatFactureAmountTtc(-totalsBreakdown.retenueAmount)}
+                />
+              ) : null}
+              {totalsBreakdown.showRetenue ? (
+                <TotalRow
+                  label="Net à payer"
+                  value={formatFactureAmountTtc(totalsBreakdown.netAPayer)}
+                  strong
+                />
+              ) : null}
               <TotalRow
                 label="Déjà payé"
                 value={formatFactureAmountTtc(facture.alreadyPaid)}

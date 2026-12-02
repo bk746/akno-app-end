@@ -97,6 +97,79 @@ export type DevisEditorSnapshot = {
   clientNote?: string;
 };
 
+export const AUTO_LIQUIDATION_LEGAL_MENTION =
+  "Autoliquidation – TVA due par le preneur, art. 283-2 nonies du CGI";
+
+export type DocumentBillingOptions = {
+  retenueGarantieEnabled: boolean;
+  retenueGarantieRatePercent: number;
+  autoliquidationTva: boolean;
+};
+
+export function defaultBillingOptions(): DocumentBillingOptions {
+  return {
+    retenueGarantieEnabled: false,
+    retenueGarantieRatePercent: 5,
+    autoliquidationTva: false,
+  };
+}
+
+export function clampRetenueRatePercent(rate: number): number {
+  return Math.min(5, Math.max(0, rate));
+}
+
+export function computeRetenueGarantieAmount(
+  totalTtc: number,
+  ratePercent: number,
+): number {
+  const rate = clampRetenueRatePercent(ratePercent);
+  return Math.round(((totalTtc * rate) / 100) * 100) / 100;
+}
+
+export type DocumentTotalsBreakdown = {
+  displayTva: number;
+  totalTtc: number;
+  retenueAmount: number;
+  netAPayer: number;
+  showAutoliquidation: boolean;
+  showRetenue: boolean;
+  retenueRatePercent: number;
+};
+
+export function documentTotalsBreakdown(params: {
+  totalHt: number;
+  tva: number;
+  totalTtc: number;
+  billingOptions?: DocumentBillingOptions;
+  acompteAmount?: number;
+}): DocumentTotalsBreakdown {
+  const opts = params.billingOptions;
+  const showAutoliquidation = opts?.autoliquidationTva === true;
+  const showRetenue = opts?.retenueGarantieEnabled === true;
+  const retenueRatePercent = showRetenue
+    ? clampRetenueRatePercent(opts!.retenueGarantieRatePercent)
+    : 0;
+  const displayTva = showAutoliquidation ? 0 : params.tva;
+  const totalTtc = params.totalTtc;
+  const retenueAmount = showRetenue
+    ? computeRetenueGarantieAmount(totalTtc, retenueRatePercent)
+    : 0;
+  const afterRetenue = totalTtc - retenueAmount;
+  const netAPayer =
+    params.acompteAmount != null && params.acompteAmount > 0
+      ? Math.round((afterRetenue - params.acompteAmount) * 100) / 100
+      : Math.round(afterRetenue * 100) / 100;
+  return {
+    displayTva,
+    totalTtc,
+    retenueAmount,
+    netAPayer,
+    showAutoliquidation,
+    showRetenue,
+    retenueRatePercent,
+  };
+}
+
 export type DevisNouveauDocSeed = {
   clientName: string;
   chantierName: string | null;
@@ -110,6 +183,7 @@ export type DevisNouveauDocSeed = {
   devisMentionsForm?: DevisMentionsFormStored;
   clientNote: string;
   docPhotos: DevisDocPhotoStored[];
+  billingOptions?: DocumentBillingOptions;
 };
 
 export type DevisDetail = Devis & {
@@ -595,9 +669,10 @@ export function resolveOnSiteSignForDDoc(d: {
 
 export function formatDevisAmountTtc(amount: number): string {
   const rounded = Math.round(amount);
-  const digits = rounded.toString();
+  const sign = rounded < 0 ? "−" : "";
+  const digits = Math.abs(rounded).toString();
   const spaced = digits.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-  return `${spaced} €`;
+  return `${sign}${spaced} €`;
 }
 
 export function devisBySection(section: DevisSection): Devis[] {
@@ -739,6 +814,7 @@ export type DevisDraftFormData = {
   paymentForm?: DevisPaymentFormStored;
   devisMentionsForm?: DevisMentionsFormStored;
   docPhotos?: DevisDocPhotoStored[];
+  billingOptions?: DocumentBillingOptions;
 };
 
 export type AddDevisDraftInput = {
@@ -753,6 +829,7 @@ export type AddDevisDraftInput = {
   totals?: DevisDraftTotalsInput;
   mentions?: DevisDraftMentions;
   editorSnapshot?: DevisEditorSnapshot;
+  billingOptions?: DocumentBillingOptions;
 };
 
 function amountTtcFromDraftLines(lines: DevisDraftLineInput[]): number {
@@ -783,6 +860,7 @@ function buildDevisDraftForm(input: AddDevisDraftInput, subject: string): DevisD
     paymentForm: input.editorSnapshot?.paymentForm,
     devisMentionsForm: input.editorSnapshot?.devisMentionsForm,
     docPhotos: input.editorSnapshot?.docPhotos,
+    billingOptions: input.billingOptions,
   };
 }
 
@@ -834,6 +912,7 @@ export function getDevisNouveauDocSeed(id: string): DevisNouveauDocSeed | undefi
     devisMentionsForm: form?.devisMentionsForm,
     clientNote,
     docPhotos: Array.isArray(form?.docPhotos) ? [...form.docPhotos] : [],
+    billingOptions: form?.billingOptions,
   };
 }
 

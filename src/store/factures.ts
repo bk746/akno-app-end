@@ -3,6 +3,9 @@ import {
   seedNumerotationFromExisting,
 } from "../lib/numerotation";
 import {
+  computeRetenueGarantieAmount,
+  clampRetenueRatePercent,
+  type DocumentBillingOptions,
   getDevisDetail,
   getDevisNouveauDocSeed,
   markDevisInvoiced,
@@ -83,6 +86,16 @@ export type FactureDetail = Facture & {
   situation?: FactureSituationData;
   linkedAvoirId?: string;
   avoir?: FactureAvoirData;
+  billingOptions?: DocumentBillingOptions;
+  retenueGarantie?: FactureRetenueGarantieState;
+};
+
+export type FactureRetenueGarantieState = {
+  ratePercent: number;
+  amount: number;
+  releaseDateLabel: string;
+  released: boolean;
+  releaseFactureId?: string;
 };
 
 export type FactureAvoirData = {
@@ -428,6 +441,8 @@ export function getFactureDetail(id: string): FactureDetail | undefined {
       patch?.linkedAvoirId ??
       extra.linkedAvoirId ??
       (patch?.linkedAvoirIds ?? extra.linkedAvoirIds)?.at(-1),
+    billingOptions: extra.draftForm?.billingOptions,
+    retenueGarantie: extra.retenueGarantie,
     totalHt,
     tva,
   };
@@ -455,6 +470,7 @@ const USER_FACTURE_EXTRA: Record<
     linkedAvoirId?: string;
     linkedAvoirIds?: string[];
     avoir?: FactureAvoirData;
+    retenueGarantie?: FactureRetenueGarantieState;
   }
 > = {};
 
@@ -563,6 +579,7 @@ export type FactureNouveauDocSeed = {
   docPhotos: FactureDocPhotoStored[];
   sourceDevisId?: string;
   sourceDevisNumber?: string;
+  billingOptions?: DocumentBillingOptions;
 };
 
 export type FactureDraftFormData = {
@@ -577,6 +594,7 @@ export type FactureDraftFormData = {
   paymentForm?: FacturePaymentFormStored;
   penaltiesForm?: FacturePenaltiesFormStored;
   docPhotos?: FactureDocPhotoStored[];
+  billingOptions?: DocumentBillingOptions;
 };
 
 export type AddFactureDraftInput = {
@@ -593,6 +611,7 @@ export type AddFactureDraftInput = {
   editorSnapshot?: FactureEditorSnapshot;
   sourceDevisId?: string;
   sourceDevisNumber?: string;
+  billingOptions?: DocumentBillingOptions;
 };
 
 function factureTypeFromKind(kind: FactureDocKind): {
@@ -673,6 +692,7 @@ function buildFactureDraftForm(
     paymentForm: input.editorSnapshot?.paymentForm,
     penaltiesForm: input.editorSnapshot?.penaltiesForm,
     docPhotos: input.editorSnapshot?.docPhotos,
+    billingOptions: input.billingOptions,
   };
 }
 
@@ -776,6 +796,38 @@ function computeStoredLinesTtc(
 
 function roundCents(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+function billingOptionsFromDevisId(
+  devisId: string | undefined,
+): DocumentBillingOptions | undefined {
+  if (!devisId) return undefined;
+  const devis = getDevisDetail(devisId);
+  return devis?.draftForm?.billingOptions;
+}
+
+function applyRetenueGarantieToFactureExtra(
+  id: string,
+  totalTtc: number,
+  billingOptions: DocumentBillingOptions | undefined,
+): void {
+  if (!billingOptions?.retenueGarantieEnabled) return;
+  const rate = clampRetenueRatePercent(
+    billingOptions.retenueGarantieRatePercent,
+  );
+  const amount = computeRetenueGarantieAmount(totalTtc, rate);
+  const extra = USER_FACTURE_EXTRA[id];
+  if (!extra) return;
+  USER_FACTURE_EXTRA[id] = {
+    ...extra,
+    remainingToPay: roundCents(Math.max(0, totalTtc - amount)),
+    retenueGarantie: {
+      ratePercent: rate,
+      amount,
+      releaseDateLabel: "à définir",
+      released: false,
+    },
+  };
 }
 
 export type DevisLineBillingBase = {
@@ -1085,6 +1137,9 @@ export function createSituationFactureFromDevis(
   const seed = getDevisNouveauDocSeed(devisId);
   if (!devis || !seed) return undefined;
 
+  const billingOptions =
+    seed.billingOptions ?? devis.draftForm?.billingOptions;
+
   const id = addFactureDraft({
     clientName: devis.clientName,
     chantierName: devis.chantierName,
@@ -1097,6 +1152,7 @@ export function createSituationFactureFromDevis(
     totals: preview.totals,
     sourceDevisId: devisId,
     sourceDevisNumber: devis.number,
+    billingOptions,
   });
 
   const listItem = USER_FACTURES.find((f) => f.id === id);
@@ -1130,6 +1186,12 @@ export function createSituationFactureFromDevis(
       ],
     };
   }
+
+  applyRetenueGarantieToFactureExtra(
+    id,
+    preview.totals.totalTtc,
+    billingOptions,
+  );
 
   const created = getFactureDetail(id);
   if (created?.number) {
@@ -1179,6 +1241,8 @@ export function getFactureSeedFromDevis(
   const remise = devisForm.remise;
   const baseLines = devisForm.editorLines;
   const fullTotals = computeStoredLinesTtc(baseLines, remise);
+  const billingOptions = devisForm.billingOptions;
+  const defaultTvaRate = billingOptions?.autoliquidationTva ? 0 : 20;
 
   const base = {
     clientName: devis.clientName,
@@ -1191,6 +1255,7 @@ export function getFactureSeedFromDevis(
     docPhotos: devisForm.docPhotos,
     sourceDevisId: devisId,
     sourceDevisNumber: devis.number,
+    billingOptions,
   };
 
   if (mode === "solde") {
@@ -1235,12 +1300,110 @@ export function getFactureSeedFromDevis(
         designation,
         quantity: 1,
         unitPriceHt,
-        tvaRate: 20,
+        tvaRate: defaultTvaRate,
         unite: "u",
       },
     ],
     remise: { mode: "percent", value: 0 },
   };
+}
+
+export function canReleaseRetenueGarantie(factureId: string): boolean {
+  const detail = getFactureDetail(factureId);
+  if (!detail?.retenueGarantie) return false;
+  return (
+    !detail.retenueGarantie.released && detail.retenueGarantie.amount > 0.004
+  );
+}
+
+export function createRetenueGarantieReleaseFacture(
+  factureId: string,
+): string | undefined {
+  const source = getFactureDetail(factureId);
+  if (!source?.retenueGarantie || source.retenueGarantie.released) {
+    return undefined;
+  }
+  const ttc = source.retenueGarantie.amount;
+  if (ttc <= 0.004) return undefined;
+  const autoliq = source.billingOptions?.autoliquidationTva === true;
+  const effectiveRate =
+    autoliq || source.totalHt <= 0.004
+      ? 0
+      : roundCents((source.tva / source.totalHt) * 100);
+  const unitPriceHt = roundCents(ttc / (1 + effectiveRate / 100));
+  const tvaAmount = roundCents(ttc - unitPriceHt);
+  const tvaByRate: FactureDraftTotalsInput["tvaByRate"] =
+    effectiveRate === 0
+      ? {}
+      : effectiveRate === 10
+        ? { "10": tvaAmount }
+        : effectiveRate === 5.5
+          ? { "5.5": tvaAmount }
+          : { "20": tvaAmount };
+  const id = addFactureDraft({
+    clientName: source.clientName,
+    chantierName: source.chantierName,
+    subject:
+      source.lines[0]?.designation ?? "Libération retenue de garantie",
+    docKind: "simple",
+    dueAt: defaultDueIsoFallback(),
+    lines: [
+      {
+        designation: `Libération retenue de garantie – facture ${source.number}`,
+        quantity: 1,
+        unitPriceHt,
+        tvaRate: effectiveRate,
+      },
+    ],
+    sections: [{ id: "sec-default", title: "" }],
+    remise: { mode: "percent", value: 0 },
+    totals: {
+      totalHtBrut: unitPriceHt,
+      totalHtNet: unitPriceHt,
+      tvaByRate,
+      totalTtc: roundCents(ttc),
+    },
+    sourceDevisId: source.sourceDevisId,
+    sourceDevisNumber: source.devisNumber,
+    billingOptions: source.billingOptions
+      ? { ...source.billingOptions, retenueGarantieEnabled: false }
+      : undefined,
+  });
+
+  const listItem = USER_FACTURES.find((f) => f.id === id);
+  if (listItem) {
+    listItem.typeLabel = "Libération retenue";
+    listItem.amountTtc = roundCents(ttc);
+  }
+
+  const extra = USER_FACTURE_EXTRA[id];
+  if (extra) {
+    USER_FACTURE_EXTRA[id] = {
+      ...extra,
+      statusHeader: "Émise",
+      history: [
+        {
+          kind: "emise",
+          label: "Émise",
+          date: formatFactureHistoryStamp(new Date()),
+        },
+      ],
+    };
+  }
+
+  const sourceExtra = USER_FACTURE_EXTRA[factureId];
+  if (sourceExtra?.retenueGarantie) {
+    USER_FACTURE_EXTRA[factureId] = {
+      ...sourceExtra,
+      retenueGarantie: {
+        ...sourceExtra.retenueGarantie,
+        released: true,
+        releaseFactureId: id,
+      },
+    };
+  }
+
+  return id;
 }
 
 export function canCreateAvoirFromFacture(factureId: string): boolean {
@@ -1570,6 +1733,8 @@ export function createFactureFromDevis(
   const totalTtc =
     mode === "solde" ? Math.round(soldeTargetTtc) : computed.totalTtc;
 
+  const billingOptions = seed.billingOptions ?? billingOptionsFromDevisId(seed.sourceDevisId);
+
   const id = addFactureDraft({
     clientName: seed.clientName,
     chantierName: seed.chantierName,
@@ -1587,6 +1752,7 @@ export function createFactureFromDevis(
     },
     sourceDevisId: seed.sourceDevisId,
     sourceDevisNumber: seed.sourceDevisNumber,
+    billingOptions,
   });
 
   const created = getFactureDetail(id);
@@ -1612,6 +1778,8 @@ export function createFactureFromDevis(
       ],
     };
   }
+
+  applyRetenueGarantieToFactureExtra(id, totalTtc, billingOptions);
 
   return id;
 }
@@ -1661,6 +1829,12 @@ export function addFactureDraft(input: AddFactureDraftInput): string {
     history: [],
     ...(draftForm ? { draftForm } : {}),
   };
+
+  applyRetenueGarantieToFactureExtra(
+    id,
+    amountTtc,
+    input.billingOptions ?? draftForm?.billingOptions,
+  );
 
   return id;
 }
