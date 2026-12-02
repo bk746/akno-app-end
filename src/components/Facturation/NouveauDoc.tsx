@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -324,7 +325,6 @@ const STYLES = `
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  will-change: transform;
 }
 
 .nouveau-doc__stack-root--under {
@@ -341,7 +341,6 @@ const STYLES = `
   padding-top: 44px;
   box-sizing: border-box;
   background: #f2f2f7;
-  will-change: transform;
 }
 
 .nouveau-doc__nav--push {
@@ -837,9 +836,7 @@ const STYLES = `
   margin: 0 auto;
   border-radius: 14px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  background: rgba(255, 255, 255, 0.98);
 }
 
 .nouveau-doc__action-btn {
@@ -926,7 +923,6 @@ const STYLES = `
   position: relative;
   background: #fff;
   transition: transform 0.2s ease;
-  will-change: transform;
 }
 
 .nouveau-doc__line {
@@ -1381,6 +1377,10 @@ body[data-akno-facturation-nouveau-doc] > .modal-sheet-portal ~ .modal-sheet-por
 .nouveau-doc__segmented-thumb {
   position: absolute;
   z-index: 0;
+  left: 2px;
+  top: 2px;
+  bottom: 2px;
+  width: calc(50% - 3px);
   border-radius: 7px;
   background: #fff;
   box-shadow:
@@ -2273,14 +2273,12 @@ function NewClientPushBody({
             className="nouveau-doc__segmented-thumb"
             initial={false}
             animate={{
-              left: value.kind === "particulier" ? 2 : "calc(50% + 1px)",
+              x:
+                value.kind === "particulier"
+                  ? 0
+                  : "calc(100% + 1px)",
             }}
             transition={PUSH_TRANSITION}
-            style={{
-              top: 2,
-              bottom: 2,
-              width: "calc(50% - 3px)",
-            }}
           />
           <button
             type="button"
@@ -2410,7 +2408,34 @@ function NewClientPushBody({
   );
 }
 
-function SwipeableLine({
+const SubjectInput = memo(function SubjectInput({
+  value,
+  onCommit,
+}: {
+  value: string;
+  onCommit: (next: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+
+  return (
+    <input
+      type="text"
+      className="nouveau-doc__field"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        if (draft !== value) onCommit(draft);
+      }}
+      placeholder="Ex. Rénovation salle de bain"
+      autoComplete="off"
+    />
+  );
+});
+
+const SwipeableLine = memo(function SwipeableLine({
   line,
   onEdit,
   onDelete,
@@ -2458,7 +2483,10 @@ function SwipeableLine({
       </div>
       <div
         className="nouveau-doc__swipe-content"
-        style={{ transform: `translateX(${offset}px)` }}
+        style={{
+          transform: `translateX(${offset}px)`,
+          willChange: offset !== 0 ? "transform" : undefined,
+        }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
@@ -2485,7 +2513,52 @@ function SwipeableLine({
       </div>
     </div>
   );
-}
+});
+
+const NouveauDocLineItem = memo(function NouveauDocLineItem({
+  line,
+  isEntering,
+  onEditLine,
+  onDeleteLine,
+  onEnterAnimationComplete,
+}: {
+  line: LocalLine;
+  isEntering: boolean;
+  onEditLine: (line: LocalLine) => void;
+  onDeleteLine: (lineId: string) => void;
+  onEnterAnimationComplete: (lineId: string) => void;
+}) {
+  const handleEdit = useCallback(() => {
+    onEditLine(line);
+  }, [line, onEditLine]);
+
+  const handleDelete = useCallback(() => {
+    onDeleteLine(line.id);
+  }, [line.id, onDeleteLine]);
+
+  const handleAnimComplete = useCallback(() => {
+    if (!isEntering) return;
+    onEnterAnimationComplete(line.id);
+  }, [isEntering, line.id, onEnterAnimationComplete]);
+
+  return (
+    <motion.div
+      initial={
+        isEntering ? { opacity: 0, transform: "translateY(14px)" } : false
+      }
+      animate={{ opacity: 1, transform: "translateY(0px)" }}
+      transition={APPLE_SPRING}
+      onAnimationComplete={handleAnimComplete}
+      style={{ willChange: isEntering ? "transform, opacity" : undefined }}
+    >
+      <SwipeableLine
+        line={line}
+        onEdit={handleEdit}
+        onDelete={handleDelete}
+      />
+    </motion.div>
+  );
+});
 
 function PrixLibraryPushBody({
   selectedIds,
@@ -2494,7 +2567,12 @@ function PrixLibraryPushBody({
   selectedIds: string[];
   onToggle: (articleId: string) => void;
 }) {
+  const [queryInput, setQueryInput] = useState("");
   const [query, setQuery] = useState("");
+  useEffect(() => {
+    const t = window.setTimeout(() => setQuery(queryInput), 150);
+    return () => window.clearTimeout(t);
+  }, [queryInput]);
   const catalog = useMemo(() => readPrixCatalog(), []);
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
@@ -2526,8 +2604,8 @@ function PrixLibraryPushBody({
         <Search size={18} strokeWidth={2.2} aria-hidden />
         <input
           type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          value={queryInput}
+          onChange={(e) => setQueryInput(e.target.value)}
           placeholder="Rechercher dans la bibliothèque"
           autoComplete="off"
         />
@@ -3277,6 +3355,27 @@ export function NouveauDoc({
     [activeSectionId],
   );
 
+  const handleEditLine = useCallback((line: LocalLine) => {
+    setPushScreen({ kind: "line", isNew: false, line });
+  }, []);
+
+  const handleDeleteLine = useCallback((lineId: string) => {
+    setLines((prev) => prev.filter((l) => l.id !== lineId));
+  }, []);
+
+  const handleLineEnterAnimationComplete = useCallback((lineId: string) => {
+    setEnteringLineIds((prev) => {
+      if (!prev.has(lineId)) return prev;
+      const next = new Set(prev);
+      next.delete(lineId);
+      return next;
+    });
+  }, []);
+
+  const handleSubjectCommit = useCallback((next: string) => {
+    setSubject(next);
+  }, []);
+
   const toggleLibraryArticle = useCallback((articleId: string) => {
     setPushScreen((prev) => {
       if (!prev || prev.kind !== "library") return prev;
@@ -3678,6 +3777,7 @@ export function NouveauDoc({
             className={`nouveau-doc__stack-root${pushScreen ? " nouveau-doc__stack-root--under" : ""}`}
             animate={{ x: pushScreen ? "-30%" : "0%" }}
             transition={PUSH_TRANSITION}
+            style={{ willChange: pushScreen ? "transform" : undefined }}
           >
             <div className="nouveau-doc__scroll">
           <p className="nouveau-doc__section-label">Client</p>
@@ -3763,14 +3863,7 @@ export function NouveauDoc({
 
           <p className="nouveau-doc__section-label">Infos</p>
           <div className="nouveau-doc__card">
-            <input
-              type="text"
-              className="nouveau-doc__field"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              placeholder="Ex. Rénovation salle de bain"
-              autoComplete="off"
-            />
+            <SubjectInput value={subject} onCommit={handleSubjectCommit} />
             {type === "devis" ? (
               <>
                 <div className="nouveau-doc__sep" />
@@ -3910,42 +4003,18 @@ export function NouveauDoc({
               {section.title ? (
                 <div className="nouveau-doc__section-head">{section.title}</div>
               ) : null}
-              {secLines.map((line, index) => {
-                const isEntering = enteringLineIds.has(line.id);
-                return (
-                  <div key={line.id}>
-                    {index > 0 ? <div className="nouveau-doc__sep" /> : null}
-                    <motion.div
-                      initial={
-                        isEntering ? { opacity: 0, y: 14 } : false
-                      }
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={APPLE_SPRING}
-                      onAnimationComplete={() => {
-                        if (!isEntering) return;
-                        setEnteringLineIds((prev) => {
-                          if (!prev.has(line.id)) return prev;
-                          const next = new Set(prev);
-                          next.delete(line.id);
-                          return next;
-                        });
-                      }}
-                    >
-                      <SwipeableLine
-                        line={line}
-                        onEdit={() =>
-                          setPushScreen({ kind: "line", isNew: false, line })
-                        }
-                        onDelete={() =>
-                          setLines((prev) =>
-                            prev.filter((l) => l.id !== line.id),
-                          )
-                        }
-                      />
-                    </motion.div>
-                  </div>
-                );
-              })}
+              {secLines.map((line, index) => (
+                <div key={line.id}>
+                  {index > 0 ? <div className="nouveau-doc__sep" /> : null}
+                  <NouveauDocLineItem
+                    line={line}
+                    isEntering={enteringLineIds.has(line.id)}
+                    onEditLine={handleEditLine}
+                    onDeleteLine={handleDeleteLine}
+                    onEnterAnimationComplete={handleLineEnterAnimationComplete}
+                  />
+                </div>
+              ))}
               {secLines.length > 0 ? (
                 <div className="nouveau-doc__section-sub">
                   Sous-total HT {formatMontantFr(subtotalHt)}
@@ -3966,7 +4035,13 @@ export function NouveauDoc({
                     aria-label="Options photo"
                     onClick={() => setPhotoMenuId(ph.id)}
                   >
-                    <img src={ph.dataUrl} alt="" draggable={false} />
+                    <img
+                      src={ph.dataUrl}
+                      alt=""
+                      draggable={false}
+                      loading="lazy"
+                      decoding="async"
+                    />
                   </button>
                 ))}
               </div>
@@ -4152,6 +4227,7 @@ export function NouveauDoc({
                 animate={{ x: 0 }}
                 exit={{ x: "100%" }}
                 transition={PUSH_TRANSITION}
+                style={{ willChange: "transform" }}
               >
                 {pushScreen.kind === "mention" &&
                 pushScreen.field === "payment" ? (

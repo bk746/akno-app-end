@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -429,7 +430,7 @@ function devisToListItem(
   };
 }
 
-function FacturationDevisList({
+const FacturationDevisList = memo(function FacturationDevisList({
   listTick,
   exitingDevisId,
   onOpenDevis,
@@ -466,8 +467,15 @@ function FacturationDevisList({
     return out;
   }, [listTick, exitingDevisId]);
 
-  return <DocList sections={sections} onOpenItem={onOpenDevis} />;
-}
+  const handleOpen = useCallback(
+    (id: string) => {
+      onOpenDevis(id);
+    },
+    [onOpenDevis],
+  );
+
+  return <DocList sections={sections} onOpenItem={handleOpen} />;
+});
 
 const FACTURE_SECTION_COLOR: Record<FactureStatus, string> = {
   en_retard: "#FF3B30",
@@ -567,7 +575,7 @@ function factureToListItem(facture: Facture): DocListItem {
   };
 }
 
-function FacturationFacturesList({
+const FacturationFacturesList = memo(function FacturationFacturesList({
   listTick,
   onOpenFacture,
 }: {
@@ -611,8 +619,15 @@ function FacturationFacturesList({
     return out;
   }, [listTick]);
 
-  return <DocList sections={sections} onOpenItem={onOpenFacture} />;
-}
+  const handleOpen = useCallback(
+    (id: string) => {
+      onOpenFacture(id);
+    },
+    [onOpenFacture],
+  );
+
+  return <DocList sections={sections} onOpenItem={handleOpen} />;
+});
 
 type FacturationPageProps = {
   headerRef: RefObject<HTMLElement | null>;

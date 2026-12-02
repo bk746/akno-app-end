@@ -1,6 +1,8 @@
 import {
+  memo,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -165,9 +167,7 @@ function IosAlert({
         style={{
           width: "min(270px, 100%)",
           borderRadius: 14,
-          background: "rgba(255, 255, 255, 0.92)",
-          WebkitBackdropFilter: "blur(20px) saturate(180%)",
-          backdropFilter: "blur(20px) saturate(180%)",
+          background: "rgba(255, 255, 255, 0.96)",
           overflow: "hidden",
           textAlign: "center",
         }}
@@ -391,7 +391,7 @@ function ActionChip({
   );
 }
 
-function GroupedRow({
+const GroupedRow = memo(function GroupedRow({
   label,
   value,
   last,
@@ -454,9 +454,15 @@ function GroupedRow({
       ) : null}
     </Wrapper>
   );
-}
+});
 
-function LineRow({ line, last }: { line: FactureLine; last?: boolean }) {
+const LineRow = memo(function LineRow({
+  line,
+  last,
+}: {
+  line: FactureLine;
+  last?: boolean;
+}) {
   const total = line.quantity * line.unitPriceHt;
   return (
     <div
@@ -526,9 +532,9 @@ function LineRow({ line, last }: { line: FactureLine; last?: boolean }) {
       ) : null}
     </div>
   );
-}
+});
 
-function TotalRow({
+const TotalRow = memo(function TotalRow({
   label,
   value,
   strong,
@@ -572,7 +578,7 @@ function TotalRow({
       ) : null}
     </div>
   );
-}
+});
 
 function FixedPrimaryAction({ facture }: { facture: FactureDetail }) {
   const isPaid = facture.status === "payee";
@@ -593,9 +599,7 @@ function FixedPrimaryAction({ facture }: { facture: FactureDetail }) {
       <div
         style={{
           padding: `${FOOTER_PAD_Y}px 16px calc(env(safe-area-inset-bottom, 0px) + ${FOOTER_SAFE_PAD}px)`,
-          background: "rgba(255, 255, 255, 0.72)",
-          WebkitBackdropFilter: "blur(20px) saturate(180%)",
-          backdropFilter: "blur(20px) saturate(180%)",
+          background: "rgba(255, 255, 255, 0.94)",
           borderTop: "0.5px solid rgba(60, 60, 67, 0.16)",
           boxSizing: "border-box",
           pointerEvents: "none",
@@ -678,7 +682,10 @@ export function FactureFiche({
     [],
   );
 
-  const facture = getFactureDetail(factureId);
+  const facture = useMemo(
+    () => getFactureDetail(factureId),
+    [detailTick, factureId],
+  );
 
   const getMenuAnchor = useCallback(() => menuBtnRef.current, []);
 

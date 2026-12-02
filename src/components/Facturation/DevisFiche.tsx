@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -182,9 +183,7 @@ function IosAlert({
         style={{
           width: "min(270px, 100%)",
           borderRadius: 14,
-          background: "rgba(255, 255, 255, 0.92)",
-          WebkitBackdropFilter: "blur(20px) saturate(180%)",
-          backdropFilter: "blur(20px) saturate(180%)",
+          background: "rgba(255, 255, 255, 0.96)",
           overflow: "hidden",
           textAlign: "center",
         }}
@@ -404,7 +403,7 @@ function ActionChip({
   );
 }
 
-function GroupedRow({
+const GroupedRow = memo(function GroupedRow({
   label,
   value,
   last,
@@ -454,9 +453,15 @@ function GroupedRow({
       ) : null}
     </div>
   );
-}
+});
 
-function LineRow({ line, last }: { line: DevisLine; last?: boolean }) {
+const LineRow = memo(function LineRow({
+  line,
+  last,
+}: {
+  line: DevisLine;
+  last?: boolean;
+}) {
   const total = line.quantity * line.unitPriceHt;
   return (
     <div
@@ -526,9 +531,9 @@ function LineRow({ line, last }: { line: DevisLine; last?: boolean }) {
       ) : null}
     </div>
   );
-}
+});
 
-function TotalRow({
+const TotalRow = memo(function TotalRow({
   label,
   value,
   strong,
@@ -572,7 +577,7 @@ function TotalRow({
       ) : null}
     </div>
   );
-}
+});
 
 function AcomptePercentAlert({
   open,
@@ -609,9 +614,7 @@ function AcomptePercentAlert({
         style={{
           width: "min(270px, 100%)",
           borderRadius: 14,
-          background: "rgba(255, 255, 255, 0.92)",
-          WebkitBackdropFilter: "blur(20px) saturate(180%)",
-          backdropFilter: "blur(20px) saturate(180%)",
+          background: "rgba(255, 255, 255, 0.96)",
           overflow: "hidden",
         }}
         onClick={(e) => e.stopPropagation()}
@@ -742,9 +745,7 @@ function FixedPrimaryAction({
         flexShrink: 0,
         zIndex: 50,
         padding: `${FOOTER_PAD_Y}px 16px calc(env(safe-area-inset-bottom, 0px) + ${FOOTER_SAFE_PAD}px)`,
-        background: "rgba(255, 255, 255, 0.72)",
-        WebkitBackdropFilter: "blur(20px) saturate(180%)",
-        backdropFilter: "blur(20px) saturate(180%)",
+        background: "rgba(255, 255, 255, 0.94)",
         borderTop: "0.5px solid rgba(60, 60, 67, 0.16)",
         boxSizing: "border-box",
         pointerEvents: "auto",
@@ -778,9 +779,9 @@ function FixedPrimaryAction({
         <AnimatePresence mode="wait" initial={false}>
           <motion.span
             key={primary.label}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
+            initial={{ opacity: 0, transform: "translateY(6px)" }}
+            animate={{ opacity: 1, transform: "translateY(0px)" }}
+            exit={{ opacity: 0, transform: "translateY(-6px)" }}
             transition={APPLE_SPRING}
             style={{ display: "block" }}
           >
@@ -965,9 +966,9 @@ export function DevisFiche({
             <AnimatePresence mode="wait" initial={false}>
               <motion.span
                 key={devis.status}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
+                initial={{ opacity: 0, transform: "translateY(4px)" }}
+                animate={{ opacity: 1, transform: "translateY(0px)" }}
+                exit={{ opacity: 0, transform: "translateY(-4px)" }}
                 transition={APPLE_SPRING}
                 style={{ color: statusColor, display: "inline-block" }}
               >

@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { motion } from "motion/react";
 import { ChevronRight, Search } from "lucide-react";
 import { hapticTap } from "../ClientFiche/haptics";
@@ -304,8 +311,10 @@ const STYLES = `
 .hist-docs__segmented-thumb {
   position: absolute;
   z-index: 0;
+  left: 2px;
   top: 2px;
   bottom: 2px;
+  width: calc(50% - 3px);
   border-radius: 7px;
   background: #fff;
   box-shadow:
@@ -446,7 +455,47 @@ const STYLES = `
 
 `;
 
-function MonthList({
+const HistoriqueDocRow = memo(function HistoriqueDocRow({
+  item,
+  onOpen,
+}: {
+  item: HistoryRow;
+  onOpen: (id: string) => void;
+}) {
+  const handleOpen = useCallback(() => {
+    onOpen(item.id);
+  }, [item.id, onOpen]);
+
+  return (
+    <button type="button" className="hist-docs__row" onClick={handleOpen}>
+      <span className="hist-docs__row-body">
+        <span className="hist-docs__row-line1">
+          <span className="hist-docs__row-name">{item.clientName}</span>
+          <span className="hist-docs__row-amount">{item.amountLabel}</span>
+        </span>
+        <span className="hist-docs__row-line2">
+          <span className="hist-docs__row-meta">
+            {item.number} · {item.dateLabel}
+          </span>
+          <span
+            className="hist-docs__row-status"
+            style={{ color: item.statusColor }}
+          >
+            {item.statusLabel}
+          </span>
+        </span>
+      </span>
+      <ChevronRight
+        size={13}
+        strokeWidth={2.4}
+        className="hist-docs__chevron"
+        aria-hidden
+      />
+    </button>
+  );
+});
+
+const MonthList = memo(function MonthList({
   sections,
   emptyLabel,
   onOpen,
@@ -467,39 +516,7 @@ function MonthList({
             {section.items.map((item, index) => (
               <div key={item.id}>
                 {index > 0 ? <div className="hist-docs__sep" /> : null}
-                <button
-                  type="button"
-                  className="hist-docs__row"
-                  onClick={() => onOpen(item.id)}
-                >
-                  <span className="hist-docs__row-body">
-                    <span className="hist-docs__row-line1">
-                      <span className="hist-docs__row-name">
-                        {item.clientName}
-                      </span>
-                      <span className="hist-docs__row-amount">
-                        {item.amountLabel}
-                      </span>
-                    </span>
-                    <span className="hist-docs__row-line2">
-                      <span className="hist-docs__row-meta">
-                        {item.number} · {item.dateLabel}
-                      </span>
-                      <span
-                        className="hist-docs__row-status"
-                        style={{ color: item.statusColor }}
-                      >
-                        {item.statusLabel}
-                      </span>
-                    </span>
-                  </span>
-                  <ChevronRight
-                    size={13}
-                    strokeWidth={2.4}
-                    className="hist-docs__chevron"
-                    aria-hidden
-                  />
-                </button>
+                <HistoriqueDocRow item={item} onOpen={onOpen} />
               </div>
             ))}
           </div>
@@ -507,7 +524,7 @@ function MonthList({
       ))}
     </>
   );
-}
+});
 
 export type HistoriqueDocsProps = {
   listTick: number;
@@ -521,7 +538,13 @@ export function HistoriqueDocs({
   onOpenFacture,
 }: HistoriqueDocsProps) {
   const [segment, setSegment] = useState<"devis" | "factures">("devis");
+  const [queryInput, setQueryInput] = useState("");
   const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setQuery(queryInput), 150);
+    return () => window.clearTimeout(t);
+  }, [queryInput]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [showCompactTitle, setShowCompactTitle] = useState(false);
@@ -586,15 +609,21 @@ export function HistoriqueDocs({
     return groupByMonth(rows);
   }, [listTick, query]);
 
-  const openDevisRow = (id: string) => {
-    void hapticTap("light");
-    onOpenDevis(id);
-  };
+  const openDevisRow = useCallback(
+    (id: string) => {
+      void hapticTap("light");
+      onOpenDevis(id);
+    },
+    [onOpenDevis],
+  );
 
-  const openFactureRow = (id: string) => {
-    void hapticTap("light");
-    onOpenFacture(id);
-  };
+  const openFactureRow = useCallback(
+    (id: string) => {
+      void hapticTap("light");
+      onOpenFacture(id);
+    },
+    [onOpenFacture],
+  );
 
   return (
     <>
@@ -642,8 +671,8 @@ export function HistoriqueDocs({
             />
             <input
               type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              value={queryInput}
+              onChange={(e) => setQueryInput(e.target.value)}
               placeholder="Client, numéro ou montant"
               autoComplete="off"
               spellCheck={false}
@@ -659,8 +688,7 @@ export function HistoriqueDocs({
               className="hist-docs__segmented-thumb"
               initial={false}
               animate={{
-                left: segment === "devis" ? 2 : "calc(50% + 1px)",
-                width: "calc(50% - 3px)",
+                x: segment === "devis" ? 0 : "calc(100% + 1px)",
               }}
               transition={APPLE_SPRING}
             />
