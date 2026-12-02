@@ -21,12 +21,10 @@ const IOS_SECONDARY_LABEL =
 const IOS_SYSTEM_FILL =
   "light-dark(rgba(120, 120, 128, 0.2), rgba(120, 120, 128, 0.36))";
 
-function progressBarFillColor(status: ReturnType<typeof getStatus>): string {
-  if (status === "En retard") return "light-dark(#FF3B30, #FF453A)";
-  if (status === "En cours") return "light-dark(#FF9500, #FF9F0A)";
-  if (status === "À venir") return "light-dark(#8E8E93, #8E8E93)";
-  if (status === "Terminé") return "light-dark(#34C759, #30D158)";
-  return "light-dark(#8E8E93, #8E8E93)";
+const IOS_SYSTEM_BLUE = "light-dark(#007AFF, #0A84FF)";
+
+function progressBarFillColor(): string {
+  return IOS_SYSTEM_BLUE;
 }
 
 function formatCardDates(start: string, end: string) {
@@ -110,7 +108,7 @@ function ChantierRecallRow({
   const { members } = useTeam();
   const [barPct, setBarPct] = useState(0);
   const status = getStatus(chantier);
-  const barFill = progressBarFillColor(status);
+  const barFill = progressBarFillColor();
   const clientLine = distanceLabel
     ? `${chantier.client} · ${distanceLabel}`
     : chantier.client;
@@ -213,7 +211,7 @@ export function ChantierCard({
   const { members } = useTeam();
   const [barPct, setBarPct] = useState(0);
 
-  const barColor = progressBarFillColor(getStatus(chantier));
+  const barColor = progressBarFillColor();
 
   const teamMembers = useMemo(
     () =>
