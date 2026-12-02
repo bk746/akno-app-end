@@ -63,6 +63,9 @@ const APP_PAGES_LIST_SHEET_CSS = `
   z-index: 4;
   pointer-events: none;
 }
+.${APP_PAGES_LIST_SHEET_MOUNT} .agenda-seg {
+  pointer-events: auto;
+}
 .${APP_PAGES_LIST_SHEET_MOUNT} .sheet {
   pointer-events: auto;
 }
@@ -273,12 +276,99 @@ function chantiersForListSegment(
   return list.filter((c) => getStatus(c) === segment);
 }
 
+/** Même lecture que `useSheetGesture` (feuille verrouillée). */
+function readSheetTranslateY(transform: string): number {
+  if (!transform || transform === "none") return 0;
+  const match3d = transform.match(/^matrix3d\((.+)\)$/);
+  if (match3d) {
+    const parts = match3d[1].split(",").map((v) => parseFloat(v.trim()));
+    return Number.isFinite(parts[13]) ? parts[13] : 0;
+  }
+  const match2d = transform.match(/^matrix\((.+)\)$/);
+  if (match2d) {
+    const parts = match2d[1].split(",").map((v) => parseFloat(v.trim()));
+    return Number.isFinite(parts[5]) ? parts[5] : 0;
+  }
+  const matchY = transform.match(/translate3d\([^,]+,\s*([^,]+)/);
+  if (matchY) {
+    const y = parseFloat(matchY[1]);
+    return Number.isFinite(y) ? y : 0;
+  }
+  return 0;
+}
+
+/**
+ * Agenda : le sélecteur a `bottom: calc(35% + 10px)` et partage le déplacement
+ * vertical de la feuille via le même `transform` (collé au bord haut, 10 px).
+ */
+function useChantierSegmentSheetSync(
+  mountRef: RefObject<HTMLDivElement | null>,
+  segmentRef: RefObject<HTMLDivElement | null>,
+  enabled: boolean,
+) {
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const mount = mountRef.current;
+    const seg = segmentRef.current;
+    if (!mount || !seg) return undefined;
+
+    let rafId = 0;
+    let sheetObs: MutationObserver | null = null;
+
+    const apply = () => {
+      const sheet = mount.querySelector<HTMLElement>(".sheet");
+      if (!sheet) return;
+      const y = readSheetTranslateY(getComputedStyle(sheet).transform);
+      const sheetTransition =
+        sheet.style.transition || getComputedStyle(sheet).transition;
+      const matchTransform = sheetTransition.match(/transform\s+([^,]+)/);
+      seg.style.transform = `translate3d(0, ${y}px, 0)`;
+      seg.style.transition =
+        sheetTransition === "none" || !matchTransform
+          ? "none"
+          : `transform ${matchTransform[1]}`;
+    };
+
+    const bindSheet = () => {
+      sheetObs?.disconnect();
+      const sheet = mount.querySelector<HTMLElement>(".sheet");
+      if (!sheet) return;
+      sheetObs = new MutationObserver(apply);
+      sheetObs.observe(sheet, {
+        attributes: true,
+        attributeFilter: ["style", "class"],
+      });
+      apply();
+    };
+
+    bindSheet();
+    const mountObs = new MutationObserver(bindSheet);
+    mountObs.observe(mount, { childList: true, subtree: true });
+
+    const tick = () => {
+      apply();
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      mountObs.disconnect();
+      sheetObs?.disconnect();
+      seg.style.transform = "";
+      seg.style.transition = "";
+    };
+  }, [enabled, mountRef, segmentRef]);
+}
+
 function ChantierMapSegmented({
   active,
   onChange,
+  motionRef,
 }: {
   active: number;
   onChange: (index: number) => void;
+  motionRef?: RefObject<HTMLDivElement | null>;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const segmentRef = useRef(0);
@@ -305,7 +395,12 @@ function ChantierMapSegmented({
   const seg = segmentRef.current;
 
   return (
-    <div className="agenda-seg" role="tablist" aria-label="Filtrer les chantiers">
+    <div
+      ref={motionRef}
+      className="agenda-seg"
+      role="tablist"
+      aria-label="Filtrer les chantiers"
+    >
       <div ref={trackRef} className="agenda-seg__track">
         <motion.div
           className="agenda-seg__capsule"
@@ -711,6 +806,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const [mapkitFailed, setMapkitFailed] = useState(false);
   const fittedRef = useRef(false);
   const listSheetHostRef = useRef<HTMLDivElement>(null);
+  const segmentMotionRef = useRef<HTMLDivElement>(null);
   const [closing, setClosing] = useState(false);
   const reduceMotion = useReducedMotion() ?? false;
   const listSheetPushed = Boolean(ficheChantier && !closing);
@@ -718,6 +814,12 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const appPagesMount = useAppPagesMount();
   const mapPinSelectedId =
     ficheChantier && !closing ? ficheChantier.id : null;
+
+  useChantierSegmentSheetSync(
+    listSheetHostRef,
+    segmentMotionRef,
+    active && !listSheetPushed,
+  );
 
   const handleSheetDismissed = useCallback(() => {
     closeFiche();
@@ -956,6 +1058,15 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
         aria-hidden={listSheetPushed || undefined}
       >
         <style>{APP_PAGES_LIST_SHEET_CSS}</style>
+        <style>{CHANTIER_MAP_SEG_CSS}</style>
+        <ChantierMapSegmented
+          motionRef={segmentMotionRef}
+          active={Math.max(0, LIST_SHEET_SEGMENTS.indexOf(listSegment))}
+          onChange={(index) => {
+            const next = LIST_SHEET_SEGMENTS[index];
+            if (next) handleListSegmentChange(next);
+          }}
+        />
         <AppleSheet
           title={LIST_SHEET_TITLE[listSegment]}
           headerRef={headerRef}
@@ -970,32 +1081,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
             scrollToId={scrollToId}
           />
         </AppleSheet>
-      </motion.div>
-    ) : null;
-
-  const mapSegmentControl =
-    active && appPagesMount ? (
-      <motion.div
-        initial={false}
-        animate={
-          ficheChantier && !closing
-            ? { opacity: 0, y: 8 }
-            : { opacity: 1, y: 0 }
-        }
-        transition={CAROUSEL_FADE}
-        style={{
-          pointerEvents: ficheChantier && !closing ? "none" : "auto",
-        }}
-        aria-hidden={ficheChantier && !closing ? true : undefined}
-      >
-        <style>{CHANTIER_MAP_SEG_CSS}</style>
-        <ChantierMapSegmented
-          active={Math.max(0, LIST_SHEET_SEGMENTS.indexOf(listSegment))}
-          onChange={(index) => {
-            const next = LIST_SHEET_SEGMENTS[index];
-            if (next) handleListSegmentChange(next);
-          }}
-        />
       </motion.div>
     ) : null;
 
@@ -1024,9 +1109,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       {reglagesButton}
       {listAppleSheet && appPagesMount
         ? createPortal(listAppleSheet, appPagesMount)
-        : null}
-      {mapSegmentControl && appPagesMount
-        ? createPortal(mapSegmentControl, appPagesMount)
         : null}
       <div className="chantier-map-root" style={{ background: "#E5E5EA" }}>
         {mapkitFailed ? (
