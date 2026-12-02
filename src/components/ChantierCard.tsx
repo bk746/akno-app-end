@@ -1,5 +1,11 @@
-import { Navigation } from "lucide-react";
-import { useEffect, useMemo, useState, type MouseEvent } from "react";
+import { ChevronRight, Navigation } from "lucide-react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type MouseEvent,
+  type Ref,
+} from "react";
 import {
   CHANTIER_STATUS_COLOR_EXTENDED,
   getStatus,
@@ -43,15 +49,65 @@ function openMaps(address: string) {
 type ChantierCardProps = {
   chantier: Chantier;
   onClick: () => void;
+  /** `list` : ligne dans la carte blanche groupée de la page Chantier. */
+  variant?: "carousel" | "list";
+  distanceLabel?: string | null;
+  rowRef?: Ref<HTMLButtonElement>;
 };
 
-export function ChantierCard({ chantier, onClick }: ChantierCardProps) {
-  const { members } = useTeam();
-  const [barPct, setBarPct] = useState(0);
-
+export function ChantierCard({
+  chantier,
+  onClick,
+  variant = "carousel",
+  distanceLabel = null,
+  rowRef,
+}: ChantierCardProps) {
   const statusColor =
     CHANTIER_STATUS_COLOR_EXTENDED[chantier.status] ??
     CHANTIER_STATUS_COLOR_EXTENDED["En cours"];
+
+  if (variant === "list") {
+    const clientLine = distanceLabel
+      ? `${chantier.client} · ${distanceLabel}`
+      : chantier.client;
+    const dateLine = formatCardDates(chantier.startDate, chantier.endDate);
+    return (
+      <button
+        ref={rowRef}
+        type="button"
+        className="chantier-ios-list__row"
+        onClick={onClick}
+      >
+        <span
+          className="chantier-ios-list__dot"
+          style={{ background: statusColor }}
+          aria-hidden
+        />
+        <span className="chantier-ios-list__body">
+          <span className="chantier-ios-list__title">{chantier.title}</span>
+          <span className="chantier-ios-list__client">
+            {clientLine} · {dateLine}
+          </span>
+        </span>
+        <span
+          className="chantier-ios-list__status"
+          style={{ color: statusColor }}
+        >
+          {chantier.status}
+        </span>
+        <ChevronRight
+          size={16}
+          strokeWidth={2.2}
+          className="chantier-ios-list__chevron"
+          aria-hidden
+        />
+      </button>
+    );
+  }
+
+  const { members } = useTeam();
+  const [barPct, setBarPct] = useState(0);
+
   const barColor = progressBarColor(getStatus(chantier));
 
   const teamMembers = useMemo(

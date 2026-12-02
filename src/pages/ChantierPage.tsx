@@ -1,6 +1,5 @@
 import {
   forwardRef,
-  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -58,7 +57,7 @@ import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/ChantierMap/ChantierMap.css";
 import "./ChantierPage.css";
 
-const CAROUSEL_CARD_WIDTH = "calc(100vw - 64px)";
+const LIST_PANEL_MAX_PX = 360;
 /** Bord haut de la feuille détail à l'ouverture (fraction de l'écran). */
 const DETAIL_HALF_RATIO = 0.5;
 const CAROUSEL_FADE = { duration: 0.22, ease: "easeOut" } as const;
@@ -106,7 +105,7 @@ function resetTopBar(bar: HTMLElement | null) {
 }
 
 function mapBottomInsetPx() {
-  return Math.round(96 + 200 + 40 + 24);
+  return Math.round(96 + LIST_PANEL_MAX_PX + 24);
 }
 
 function carouselFlyOffsetY() {
@@ -243,33 +242,7 @@ function formatDistance(km: number) {
   return `${km.toFixed(1).replace(".", ",")} km`;
 }
 
-type CarouselItemProps = {
-  chantier: Chantier;
-  distanceLabel: string | null;
-  onSelect: (c: Chantier) => void;
-};
-
-/** Carte du carrousel : ne se re-rend que si ses données changent. */
-const CarouselItem = memo(function CarouselItem({
-  chantier,
-  distanceLabel,
-  onSelect,
-}: CarouselItemProps) {
-  const shown = useMemo(
-    () =>
-      distanceLabel
-        ? { ...chantier, client: `${chantier.client} · ${distanceLabel}` }
-        : chantier,
-    [chantier, distanceLabel],
-  );
-  const handleClick = useCallback(
-    () => onSelect(chantier),
-    [onSelect, chantier],
-  );
-  return <ChantierCard chantier={shown} onClick={handleClick} />;
-});
-
-function ChantierFloatingCarousel({
+function ChantierInsetList({
   chantiers,
   onSelect,
   onCentered,
@@ -306,31 +279,24 @@ function ChantierFloatingCarousel({
       distanceLabels: labels,
     };
   }, [chantiers, userLoc]);
-  const activeIndexRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const cardRefs = useRef(new Map<string, HTMLDivElement>());
+  const cardRefs = useRef(new Map<string, HTMLButtonElement>());
   const centeredIdRef = useRef<string | null>(null);
   const scrollRaf = useRef<number | null>(null);
-  const [activeIndex, setActiveIndexState] = useState(0);
-  /** N'appelle setState que si l'index change réellement. */
-  const setActiveIndex = useCallback((index: number) => {
-    if (activeIndexRef.current === index) return;
-    activeIndexRef.current = index;
-    setActiveIndexState(index);
-  }, []);
 
   useEffect(() => {
     if (resetKey === 0) return undefined;
     const first = sorted[0];
     centeredIdRef.current = first ? first.id : null;
-    setActiveIndex(0);
     const id = requestAnimationFrame(() => {
-      if (!first) return;
-      cardRefs.current.get(first.id)?.scrollIntoView({
-        behavior: "auto",
-        inline: "center",
-        block: "nearest",
-      });
+      const root = scrollRef.current;
+      if (root) root.scrollTop = 0;
+      if (first) {
+        cardRefs.current.get(first.id)?.scrollIntoView({
+          behavior: "auto",
+          block: "nearest",
+        });
+      }
     });
     return () => cancelAnimationFrame(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -341,59 +307,33 @@ function ChantierFloatingCarousel({
     const id = requestAnimationFrame(() => {
       cardRefs.current.get(scrollToId)?.scrollIntoView({
         behavior: "smooth",
-        inline: "center",
-        block: "nearest",
+        block: "center",
       });
     });
     return () => cancelAnimationFrame(id);
   }, [scrollToId]);
 
-  const measureCentered = useCallback(() => {
+  const commitCentered = useCallback(() => {
     const root = scrollRef.current;
-    if (!root) return null;
-    const mid = root.scrollLeft + root.clientWidth / 2;
+    if (!root) return;
+    const mid = root.scrollTop + root.clientHeight / 2;
     let bestId: string | null = null;
     let bestDist = Number.POSITIVE_INFINITY;
-    let bestIndex = 0;
-    sorted.forEach((c, index) => {
+    sorted.forEach((c) => {
       const el = cardRefs.current.get(c.id);
       if (!el) return;
-      const cardMid = el.offsetLeft + el.offsetWidth / 2;
+      const cardMid = el.offsetTop + el.offsetHeight / 2;
       const dist = Math.abs(cardMid - mid);
       if (dist < bestDist) {
         bestDist = dist;
         bestId = c.id;
-        bestIndex = index;
       }
     });
-    return { bestId, bestIndex };
-  }, [sorted]);
-
-  const updatePagination = useCallback(() => {
-    const hit = measureCentered();
-    if (hit) setActiveIndex(hit.bestIndex);
-  }, [measureCentered, setActiveIndex]);
-
-  const commitCentered = useCallback(() => {
-    const hit = measureCentered();
-    if (!hit?.bestId) return;
-    setActiveIndex(hit.bestIndex);
-    if (hit.bestId === centeredIdRef.current) return;
-    centeredIdRef.current = hit.bestId;
-    const ch = sorted.find((x) => x.id === hit.bestId);
+    if (!bestId || bestId === centeredIdRef.current) return;
+    centeredIdRef.current = bestId;
+    const ch = sorted.find((x) => x.id === bestId);
     if (ch) onCentered(ch);
-  }, [measureCentered, onCentered, setActiveIndex, sorted]);
-
-  useEffect(() => {
-    const styleId = "chantier-carousel-scrollbar";
-    if (!document.getElementById(styleId)) {
-      const style = document.createElement("style");
-      style.id = styleId;
-      style.textContent =
-        ".chantier-carousel-scroll::-webkit-scrollbar{display:none;width:0;height:0}";
-      document.head.appendChild(style);
-    }
-  }, []);
+  }, [onCentered, sorted]);
 
   useEffect(() => {
     const root = scrollRef.current;
@@ -401,14 +341,6 @@ function ChantierFloatingCarousel({
 
     const supportsScrollEnd = "onscrollend" in root;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const onScrollForDots = () => {
-      if (scrollRaf.current != null) return;
-      scrollRaf.current = requestAnimationFrame(() => {
-        scrollRaf.current = null;
-        updatePagination();
-      });
-    };
 
     const onScrollEnd = () => {
       if (debounceTimer) {
@@ -419,7 +351,10 @@ function ChantierFloatingCarousel({
     };
 
     const onScrollFallback = () => {
-      onScrollForDots();
+      if (scrollRaf.current != null) return;
+      scrollRaf.current = requestAnimationFrame(() => {
+        scrollRaf.current = null;
+      });
       if (supportsScrollEnd) return;
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(onScrollEnd, 120);
@@ -442,93 +377,49 @@ function ChantierFloatingCarousel({
         scrollRaf.current = null;
       }
     };
-  }, [commitCentered, updatePagination]);
+  }, [commitCentered]);
+
+  if (sorted.length === 0) {
+    return (
+      <p
+        style={{
+          margin: "8px 16px",
+          fontSize: 15,
+          color: "#8e8e93",
+          textAlign: "center",
+          pointerEvents: interactive ? "auto" : "none",
+        }}
+      >
+        Aucun chantier
+      </p>
+    );
+  }
 
   return (
     <div
+      ref={scrollRef}
+      className="chantier-list-panel"
       style={{
         pointerEvents: interactive ? "auto" : "none",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: 10,
-        width: "100%",
         willChange: "transform",
       }}
     >
-      <div
-        ref={scrollRef}
-        style={{
-          display: "flex",
-          gap: 12,
-          width: "100%",
-          maxWidth: "100%",
-          boxSizing: "border-box",
-          overflowX: "auto",
-          overflowY: "hidden",
-          scrollSnapType: "x mandatory",
-          scrollPaddingInline: 24,
-          WebkitOverflowScrolling: "touch",
-          paddingInline: 24,
-          scrollbarWidth: "none",
-          msOverflowStyle: "none",
-          contain: "layout paint",
-        }}
-        className="chantier-carousel-scroll"
-      >
-        <div aria-hidden style={{ flex: "0 0 24px", width: 24, flexShrink: 0 }} />
+      <ul className="chantier-ios-list">
         {sorted.map((c) => (
-          <div
-            key={c.id}
-            ref={(node) => {
-              if (node) cardRefs.current.set(c.id, node);
-              else cardRefs.current.delete(c.id);
-            }}
-            style={{
-              flex: `0 0 ${CAROUSEL_CARD_WIDTH}`,
-              width: CAROUSEL_CARD_WIDTH,
-              scrollSnapAlign: "center",
-              scrollSnapStop: "always",
-            }}
-          >
-            <CarouselItem
+          <li key={c.id} className="chantier-ios-list__item">
+            <ChantierCard
+              variant="list"
               chantier={c}
               distanceLabel={distanceLabels.get(c.id) ?? null}
-              onSelect={onSelect}
+              onClick={() => onSelect(c)}
+              rowRef={(node) => {
+                if (node) cardRefs.current.set(c.id, node);
+                else cardRefs.current.delete(c.id);
+              }}
             />
-          </div>
+          </li>
         ))}
-        <div aria-hidden style={{ flex: "0 0 24px", width: 24, flexShrink: 0 }} />
-      </div>
-      <div
-        role="tablist"
-        aria-label="Chantiers"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 6,
-        }}
-      >
-        {sorted.map((c, i) => (
-          <span
-            key={c.id}
-            role="tab"
-            aria-selected={i === activeIndex}
-            aria-label={c.title}
-            style={{
-              display: "block",
-              width: i === activeIndex ? 18 : 6,
-              height: 6,
-              borderRadius: 999,
-              background: "#FFFFFF",
-              opacity: i === activeIndex ? 1 : 0.45,
-              transition: "width 0.25s ease, opacity 0.25s ease",
-              boxShadow: "0 1px 4px rgba(0,0,0,0.25)",
-            }}
-          />
-        ))}
-      </div>
+      </ul>
     </div>
   );
 }
@@ -585,7 +476,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const [attribOpen, setAttribOpen] = useState(false);
   const [mapkitFailed, setMapkitFailed] = useState(false);
   const fittedRef = useRef(false);
-  const carouselDockRef = useRef<HTMLDivElement>(null);
+  const listDockRef = useRef<HTMLDivElement>(null);
   const [closing, setClosing] = useState(false);
 
   const handleSheetDismissed = useCallback(() => {
@@ -620,7 +511,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     }
     return {
       topBar: headerRef.current,
-      carousel: carouselDockRef.current,
+      carousel: listDockRef.current,
     };
   }, [ficheChantier, headerRef]);
 
@@ -966,7 +857,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
         </motion.div>
       ) : null}
       <motion.div
-        ref={carouselDockRef}
+        ref={listDockRef}
         initial={false}
         animate={ficheChantier && !closing ? { opacity: 0, y: 24 } : { opacity: 1, y: 0 }}
         transition={CAROUSEL_FADE}
@@ -983,7 +874,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           boxSizing: "border-box",
         }}
       >
-        <ChantierFloatingCarousel
+        <ChantierInsetList
           chantiers={visibleChantiers}
           resetKey={carouselResetKey}
           userLoc={userLoc}
