@@ -2,7 +2,6 @@ import {
   forwardRef,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type RefObject,
@@ -10,6 +9,7 @@ import {
 import { createPortal } from "react-dom";
 import { History } from "lucide-react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
+import { ChantierSheetList } from "../components/ChantierCard";
 import ChMap, { type MapApi } from "../components/ChantierMap/ChMap";
 import AppleMap, {
   bootstrapMapkitEarly,
@@ -23,7 +23,6 @@ import {
 } from "../components/NewChantier/NewChantier";
 import { PushPage } from "../components/PushPage/PushPage";
 import { ReglagesChantier } from "../ReglagesChantier";
-import { ChantierSheetList } from "../components/ChantierCard";
 import { ChantiersProvider, useChantiers } from "../store/chantiers";
 import { ChantierMapMarkers } from "./ChantierMarker";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
@@ -38,15 +37,6 @@ let openHistoryHandler: (() => void) | null = null;
 
 const ANNECY = { lat: 45.8992, lng: 6.1294 };
 const GEOCODE_TIMEOUT_MS = 6000;
-
-function useAppPagesMount() {
-  const [node, setNode] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    const el = document.querySelector(".app-pages");
-    setNode(el instanceof HTMLElement ? el : null);
-  }, []);
-  return node;
-}
 
 function geocodeAddress(address: string): Promise<{ lat: number; lng: number }> {
   return new Promise((resolve) => {
@@ -149,7 +139,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const mapRef = useRef<MapApi>(null);
   const appleMapRef = useRef<AppleMapApi>(null);
   const mapRootRef = useRef<HTMLDivElement>(null);
-  const appPagesMount = useAppPagesMount();
 
   useEffect(() => {
     openNewChantierHandler = () => setNewOpen(true);
@@ -189,13 +178,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     [addChantier],
   );
 
-  const chantierAppleSheet =
-    active && appPagesMount ? (
-      <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
-        <ChantierSheetList chantiers={chantiers} />
-      </AppleSheet>
-    ) : null;
-
   const reglagesButton =
     topBarPill &&
     createPortal(
@@ -221,8 +203,9 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       {reglagesButton}
       <div
         ref={mapRootRef}
-        className="chantier-map-root"
+        className="chantier-map-root chantier-page__map"
         style={{ background: "#E5E5EA" }}
+        aria-hidden={!active || undefined}
       >
         {mapkitFailed ? (
           <ChMap
@@ -254,9 +237,11 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           mapkitFailed={mapkitFailed}
         />
       </div>
-      {chantierAppleSheet && appPagesMount
-        ? createPortal(chantierAppleSheet, appPagesMount)
-        : null}
+      {active ? (
+        <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
+          <ChantierSheetList chantiers={chantiers} />
+        </AppleSheet>
+      ) : null}
       <ModalSheet
         open={newOpen}
         onClose={() => setNewOpen(false)}

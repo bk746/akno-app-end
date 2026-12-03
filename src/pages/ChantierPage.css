@@ -1,3 +1,30 @@
+/* Fond carte (équivalent zone bot-header sur Réception). */
+.chantier-page__map.chantier-map-root {
+  z-index: 0;
+}
+
+.chantier-page__top-bar.top-bar .top-bar__title {
+  color: #fff;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.85),
+    0 0 1px rgba(0, 0, 0, 0.6);
+}
+
+.chantier-page__top-bar.top-bar .top-bar__pill {
+  background: rgba(255, 255, 255, 0.8);
+  border-color: rgba(0, 0, 0, 0.06);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+
+.chantier-page__top-bar.top-bar .top-bar__btn {
+  color: #000;
+}
+
+.chantier-page__top-bar.top-bar .top-bar__btn:active .top-bar__icon {
+  opacity: 0.35;
+}
+
 .chantier-plans-markers {
   position: absolute;
   inset: 0;
@@ -45,90 +72,4 @@
   line-height: 1.15;
   color: #fff;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
-}
-
-.chantier-page__top-bar.top-bar .top-bar__title {
-  color: #fff;
-  text-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.85),
-    0 0 1px rgba(0, 0, 0, 0.6);
-}
-
-.chantier-page__top-bar.top-bar .top-bar__pill {
-  background: rgba(255, 255, 255, 0.8);
-  border-color: rgba(0, 0, 0, 0.06);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
-}
-
-.chantier-page__top-bar.top-bar .top-bar__btn {
-  color: #000;
-}
-
-.chantier-page__top-bar.top-bar .top-bar__btn:active .top-bar__icon {
-  opacity: 0.35;
-}
-
-.chantier-sheet-body {
-  min-height: calc(100% + 1px);
-}
-
-.sheet-content.chantier-sheet-scroll-host {
-  scrollbar-width: none;
-}
-
-.sheet-content.chantier-sheet-scroll-host::-webkit-scrollbar {
-  display: none;
-}
-
-/* Repère chantier mis en avant quand la fiche est ouverte (Leaflet). */
-.chantier-map-root--fiche-focus .ch-ap--sel .ch-ap-drop {
-  transform: scale(1.5);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
-}
-
-.chantier-list-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-}
-
-.chantier-list-layer .sheet,
-.chantier-list-layer .sheet-veil {
-  pointer-events: auto;
-}
-
-.chantier-list-layer--away {
-  pointer-events: none;
-}
-
-.chantier-list-layer--away .sheet,
-.chantier-list-layer--away .sheet-veil {
-  pointer-events: none;
-}
-
-.chantier-list-layer--away .sheet-veil {
-  opacity: 0 !important;
-}
-
-.app-pages.chantier-fiche-open > .sheet-veil:last-of-type {
-  z-index: 2;
-}
-
-.app-pages.chantier-fiche-open > .sheet:last-of-type {
-  z-index: 3;
-}
-
-.app-pages.chantier-fiche-open > .sheet:last-of-type,
-.app-pages.chantier-fiche-open > .sheet:last-of-type::after,
-.app-pages.chantier-fiche-open > .sheet:last-of-type .sheet-header,
-.app-pages.chantier-fiche-open
-  > .sheet:last-of-type
-  .sheet-header--elevated {
-  background: #f2f2f7;
-}
-
-.app-pages.chantier-fiche-open > .sheet:last-of-type .recall-title {
-  display: none;
 }
