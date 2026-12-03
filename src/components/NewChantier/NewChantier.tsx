@@ -4,10 +4,16 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type FocusEventHandler,
 } from "react";
-import { Check, ChevronRight, Search, X } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  MapPin,
+  Phone,
+  Search,
+  X,
+} from "lucide-react";
 import {
   memberFullName,
   memberInitials,
@@ -33,7 +39,6 @@ import {
 import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
 import { PushPage } from "../PushPage/PushPage";
 import { AddressAutocomplete, type AddressPickResult } from "./AddressAutocomplete";
-import "../NewNote/NewNote.css";
 import "./NewChantier.css";
 import "./AddressAutocomplete.css";
 
@@ -172,30 +177,19 @@ function encodeChantierMeta(
   return trimmed ? `${tag}\n${trimmed}` : tag;
 }
 
-const rowStyle: CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 12,
-  minHeight: 44,
-};
-
-const labelStyle: CSSProperties = {
-  flex: 1,
-  minWidth: 0,
-  fontSize: 17,
-  color: "#000",
-};
-
-const inlineInput: CSSProperties = {
-  flex: "none",
-  border: "none",
-  background: "transparent",
-  color: "#007AFF",
-  fontFamily: "inherit",
-  fontSize: 17,
-  outline: "none",
-  textAlign: "right",
-};
+function formatFrenchDatePill(iso: string): string {
+  try {
+    const d = new Date(`${iso}T12:00:00`);
+    return d.toLocaleDateString("fr-FR", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  } catch {
+    return iso;
+  }
+}
 
 function ClientPickerBody({
   selectedId,
@@ -349,6 +343,7 @@ function DevisPickerBody({
 }
 
 export function NewChantier({
+  onClose,
   onSave,
   initial,
   heading = "Nouveau chantier",
@@ -558,210 +553,232 @@ export function NewChantier({
   };
 
   return (
-    <div className="new-note chantier-form">
-      <h1 className="new-note__title">{heading}</h1>
+    <div className="chantier-form">
+      <header className="chantier-form__nav">
+        <button
+          type="button"
+          className="chantier-form__nav-btn chantier-form__nav-btn--cancel"
+          onClick={onClose}
+        >
+          Annuler
+        </button>
+        <h1 className="chantier-form__nav-title">{heading}</h1>
+        <button
+          type="button"
+          className="chantier-form__nav-btn chantier-form__nav-btn--save"
+          disabled={!canSave}
+          onClick={() => void handleSave()}
+        >
+          {saving ? savingLabel : submitLabel}
+        </button>
+      </header>
 
-      <div className="new-note__scroll">
-        <div className="new-note__card">
+      <div className="chantier-form__scroll">
+        <section className="chantier-form__group">
           <input
             ref={titleRef}
             type="text"
-            className="new-note__field new-note__field--name"
+            className="chantier-form__field chantier-form__field--solo"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Objet du chantier"
             autoComplete="off"
             onFocus={handleFieldFocus}
           />
-          <div className="new-note__sep" />
+        </section>
+
+        <section className="chantier-form__group">
           <button
             type="button"
-            className="chantier-form__link-row"
+            className="chantier-form__row chantier-form__row--nav"
             onClick={() => setClientPickerOpen(true)}
           >
-            <span className="chantier-form__link-label">Client</span>
-            <span className="chantier-form__link-value">
+            <span className="chantier-form__label">Client</span>
+            <span className="chantier-form__value">
               {clientLabel ? (
-                <span className="chantier-form__client-summary">
+                <span className="chantier-form__value-stack">
                   <span>{clientLabel}</span>
                   {clientCity ? (
-                    <span className="chantier-form__client-city">
-                      {clientCity}
-                    </span>
+                    <span className="chantier-form__value-sub">{clientCity}</span>
                   ) : null}
                 </span>
               ) : (
-                <span className="chantier-form__placeholder">Choisir</span>
+                <span className="chantier-form__value-placeholder">Choisir</span>
               )}
             </span>
-            <ChevronRight size={18} color="#C7C7CC" aria-hidden />
+            <ChevronRight
+              className="chantier-form__chevron"
+              size={17}
+              strokeWidth={2.2}
+              aria-hidden
+            />
           </button>
-          <div className="new-note__sep" />
           <button
             type="button"
-            className="chantier-form__link-row"
+            className="chantier-form__row chantier-form__row--nav"
             disabled={!contactId}
             onClick={() => setDevisPickerOpen(true)}
           >
-            <span className="chantier-form__link-label">Devis lié</span>
-            <span className="chantier-form__link-value chantier-form__link-value--truncate">
+            <span className="chantier-form__label">Devis lié</span>
+            <span
+              className={`chantier-form__value chantier-form__value--truncate${
+                !contactId ? " chantier-form__value--faded" : ""
+              }`}
+            >
               {selectedDevis
                 ? `${selectedDevis.number} · ${selectedDevis.subject}`
                 : "Facultatif"}
             </span>
-            <ChevronRight size={18} color="#C7C7CC" aria-hidden />
+            <ChevronRight
+              className="chantier-form__chevron"
+              size={17}
+              strokeWidth={2.2}
+              aria-hidden
+            />
           </button>
-          <div className="new-note__sep" />
-          <AddressAutocomplete
-            value={address}
-            onChange={(v) => {
-              setAddress(v);
-              setGeoLat(undefined);
-              setGeoLng(undefined);
-            }}
-            onPick={handleAddressPick}
-            onFocus={handleFieldFocus}
-          />
-          <div className="new-note__sep" />
-          <input
-            type="tel"
-            className="new-note__field new-note__field--subject"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="Téléphone"
-            autoComplete="tel"
-            onFocus={handleFieldFocus}
-          />
-        </div>
+        </section>
 
-        <div className="new-note__card">
-          <label style={rowStyle}>
-            <span style={labelStyle}>Début</span>
+        <section className="chantier-form__group">
+          <div className="chantier-form__row chantier-form__row--icon">
+            <MapPin
+              className="chantier-form__row-icon"
+              size={17}
+              strokeWidth={2}
+              aria-hidden
+            />
+            <div className="chantier-form__row-fill">
+              <AddressAutocomplete
+                value={address}
+                onChange={(v) => {
+                  setAddress(v);
+                  setGeoLat(undefined);
+                  setGeoLng(undefined);
+                }}
+                onPick={handleAddressPick}
+                onFocus={handleFieldFocus}
+              />
+            </div>
+          </div>
+          <div className="chantier-form__row chantier-form__row--icon">
+            <Phone
+              className="chantier-form__row-icon"
+              size={17}
+              strokeWidth={2}
+              aria-hidden
+            />
             <input
-              type="date"
-              style={inlineInput}
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              type="tel"
+              className="chantier-form__field"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="Téléphone"
+              autoComplete="tel"
               onFocus={handleFieldFocus}
             />
-          </label>
-          <div className="new-note__sep" />
-          <label style={rowStyle}>
-            <span style={labelStyle}>Fin</span>
-            <input
-              type="date"
-              style={inlineInput}
-              value={endDate}
-              min={startDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              onFocus={handleFieldFocus}
-            />
-          </label>
-          <div className="new-note__sep" />
-          <label style={rowStyle}>
-            <span style={labelStyle}>Statut</span>
-            <select
-              style={{ ...inlineInput, appearance: "none" }}
-              value={status}
-              onChange={(e) =>
-                setStatus(e.target.value as ChantierStatusInput)
-              }
-              onFocus={handleFieldFocus}
-            >
-              {STATUS_OPTIONS.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+          </div>
+        </section>
 
-        <div className="new-note__card new-note__card--flags">
+        <section className="chantier-form__group">
+          <label className="chantier-form__row chantier-form__row--pill">
+            <span className="chantier-form__label">Début</span>
+            <span className="chantier-form__pill">
+              <span className="chantier-form__pill-text" aria-hidden>
+                {formatFrenchDatePill(startDate)}
+              </span>
+              <input
+                type="date"
+                className="chantier-form__pill-input"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                onFocus={handleFieldFocus}
+                aria-label="Date de début"
+              />
+            </span>
+          </label>
+          <label className="chantier-form__row chantier-form__row--pill">
+            <span className="chantier-form__label">Fin</span>
+            <span className="chantier-form__pill">
+              <span className="chantier-form__pill-text" aria-hidden>
+                {formatFrenchDatePill(endDate)}
+              </span>
+              <input
+                type="date"
+                className="chantier-form__pill-input"
+                value={endDate}
+                min={startDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                onFocus={handleFieldFocus}
+                aria-label="Date de fin"
+              />
+            </span>
+          </label>
+          <label className="chantier-form__row chantier-form__row--pill">
+            <span className="chantier-form__label">Statut</span>
+            <span className="chantier-form__pill">
+              <select
+                className="chantier-form__pill-select"
+                value={status}
+                onChange={(e) =>
+                  setStatus(e.target.value as ChantierStatusInput)
+                }
+                onFocus={handleFieldFocus}
+                aria-label="Statut"
+              >
+                {STATUS_OPTIONS.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </label>
+        </section>
+
+        <h2 className="chantier-form__section-heading">ÉQUIPE</h2>
+        <section className="chantier-form__group">
           {sortedMembers.length === 0 ? (
-            <p
-              style={{
-                margin: 0,
-                padding: "14px 16px",
-                fontSize: 17,
-                color: "#8E8E93",
-              }}
-            >
-              Aucun salarié
-            </p>
+            <p className="chantier-form__empty">Aucun salarié</p>
           ) : (
-            sortedMembers.map((m, i) => {
+            sortedMembers.map((m) => {
               const on = teamIds.includes(m.id);
               return (
-                <div key={m.id}>
-                  {i > 0 ? (
-                    <div className="new-note__sep new-note__sep--inset" />
-                  ) : null}
-                  <button
-                    type="button"
-                    className="new-note__flag-row"
-                    aria-pressed={on}
-                    onClick={() => toggleMember(m.id)}
-                    style={{
-                      width: "100%",
-                      border: "none",
-                      background: "transparent",
-                      font: "inherit",
-                      textAlign: "left",
-                    }}
+                <button
+                  key={m.id}
+                  type="button"
+                  className="chantier-form__row chantier-form__row--team"
+                  aria-pressed={on}
+                  onClick={() => toggleMember(m.id)}
+                >
+                  <span
+                    className="chantier-form__team-avatar"
+                    style={{ background: m.color }}
+                    aria-hidden
                   >
-                    <span
+                    {memberInitials(m)}
+                  </span>
+                  <span className="chantier-form__team-name">
+                    {memberFullName(m)}
+                  </span>
+                  {on ? (
+                    <Check
+                      className="chantier-form__team-check"
+                      size={20}
+                      strokeWidth={2.5}
                       aria-hidden
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flex: "none",
-                        width: 30,
-                        height: 30,
-                        borderRadius: "50%",
-                        background: m.color,
-                        color: "#fff",
-                        fontSize: 12,
-                        fontWeight: 600,
-                      }}
-                    >
-                      {memberInitials(m)}
-                    </span>
-                    <span className="new-note__flag-label">
-                      {memberFullName(m)}
-                    </span>
-                    <span
-                      aria-hidden
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        width: 24,
-                        height: 24,
-                        borderRadius: "50%",
-                        background: on ? "#007AFF" : "transparent",
-                        border: on ? "none" : "1.5px solid #C7C7CC",
-                        color: "#fff",
-                        boxSizing: "border-box",
-                      }}
-                    >
-                      {on ? <Check size={15} strokeWidth={3} /> : null}
-                    </span>
-                  </button>
-                </div>
+                    />
+                  ) : (
+                    <span className="chantier-form__team-check-slot" aria-hidden />
+                  )}
+                </button>
               );
             })
           )}
-        </div>
-        <p className="new-note__hint" style={{ margin: "-8px 16px 20px" }}>
-          Équipe : sélectionne un ou plusieurs salariés.
-        </p>
+        </section>
 
-        <div className="new-note__card">
+        <section className="chantier-form__group chantier-form__group--last">
           <textarea
             ref={notesRef}
-            className="new-note__field new-note__field--description"
+            className="chantier-form__field chantier-form__field--notes"
             value={notes}
             onChange={(e) => {
               setNotes(e.target.value);
@@ -771,18 +788,7 @@ export function NewChantier({
             rows={3}
             onFocus={handleFieldFocus}
           />
-        </div>
-      </div>
-
-      <div className="new-note__footer">
-        <button
-          type="button"
-          className="new-note__save"
-          disabled={!canSave}
-          onClick={() => void handleSave()}
-        >
-          {saving ? savingLabel : submitLabel}
-        </button>
+        </section>
       </div>
 
       <PushPage
