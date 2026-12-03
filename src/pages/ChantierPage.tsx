@@ -32,7 +32,12 @@ import {
 } from "../store/chantiers";
 import { ChantierFiche } from "./ChantierFiche";
 import { ChantierList } from "./ChantierList";
-import { ChantierMapMarkers } from "./ChantierMapMarkers";
+import {
+  ChantierMapMarkers,
+  focusChantierOnMap,
+  showAllChantiersOnMap,
+  type ChantierMapPadding,
+} from "./ChantierMapMarkers";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/ChantierMap/ChantierMap.css";
@@ -149,6 +154,57 @@ function nearestListSheetSnap(
     }
   }
   return snap;
+}
+
+const MAP_FLY_SIDE_PX = 24;
+const MAP_FLY_TOP_BASE_PX = 110;
+const MAP_FLY_BOTTOM_EXTRA_PX = 16;
+
+function readSafeAreaBottomInsetPx(): number {
+  const probe = document.createElement("div");
+  probe.style.cssText =
+    "position:fixed;top:0;left:0;padding-bottom:env(safe-area-inset-bottom);visibility:hidden;pointer-events:none;";
+  document.body.appendChild(probe);
+  const top = parseFloat(getComputedStyle(probe).paddingBottom) || 0;
+  probe.remove();
+  return top;
+}
+
+function mapSheetCoverFraction(mapRoot: HTMLDivElement | null): number {
+  if (!mapRoot) return 0.45;
+  const mapRect = mapRoot.getBoundingClientRect();
+  if (mapRect.height <= 0) return 0.45;
+  const sheet =
+    document.querySelector<HTMLElement>(".chantier-fiche-sheet") ??
+    chantierListSheetEl();
+  if (!sheet) return 0.35;
+  const covered = Math.max(0, mapRect.bottom - sheet.getBoundingClientRect().top);
+  return Math.min(1, Math.max(0, covered / mapRect.height));
+}
+
+function chantierMapShowAllPadding(
+  mapRoot: HTMLDivElement | null,
+): ChantierMapPadding {
+  const top = MAP_FLY_TOP_BASE_PX + readSafeAreaInsetTopPx();
+  const sheet =
+    document.querySelector<HTMLElement>(".chantier-fiche-sheet") ??
+    chantierListSheetEl();
+  let bottom = 280;
+  if (sheet) {
+    bottom = Math.max(
+      0,
+      window.innerHeight - sheet.getBoundingClientRect().top,
+    );
+  } else if (mapRoot) {
+    bottom = mapRoot.getBoundingClientRect().height * 0.65;
+  }
+  bottom += MAP_FLY_BOTTOM_EXTRA_PX + readSafeAreaBottomInsetPx();
+  return {
+    top,
+    right: MAP_FLY_SIDE_PX,
+    bottom,
+    left: MAP_FLY_SIDE_PX,
+  };
 }
 
 function readChantierListSheetAlign(): ChantierListSheetAlign {
@@ -304,10 +360,32 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     setFicheSheetAlign(null);
   }, [revealChantierListSheet]);
 
+  const handleFicheCloseStart = useCallback(() => {
+    revealChantierListSheet();
+    if (!mapkitFailed) {
+      showAllChantiersOnMap(chantierMapShowAllPadding(mapRootRef.current));
+    }
+  }, [mapkitFailed, revealChantierListSheet]);
+
+  const handleChantierMarkerSelect = useCallback(
+    (chantierId: string) => {
+      const chantier = chantiers.find((c) => c.id === chantierId);
+      if (chantier) handleOpenChantierFiche(chantier);
+    },
+    [chantiers, handleOpenChantierFiche],
+  );
+
   useLayoutEffect(() => {
     if (!ficheChantierId) return;
     maskChantierListSheet();
   }, [ficheChantierId, maskChantierListSheet]);
+
+  useLayoutEffect(() => {
+    if (!ficheChantier || mapkitFailed) return;
+    focusChantierOnMap(ficheChantier.lat, ficheChantier.lng, {
+      sheetCoverBottomFraction: mapSheetCoverFraction(mapRootRef.current),
+    });
+  }, [ficheChantier, ficheSheetAlign, mapkitFailed]);
 
   useEffect(() => {
     openNewChantierHandler = () => setNewOpen(true);
@@ -395,6 +473,8 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
             mapRootRef={mapRootRef}
             chantiers={chantiers}
             mapkitFailed={mapkitFailed}
+            selectedChantierId={ficheChantierId}
+            onChantierMarkerSelect={handleChantierMarkerSelect}
           />
         </div>
         <div className="chantier-page__map-gradient" aria-hidden />
@@ -423,7 +503,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           chantier={ficheChantier}
           openSnap={ficheSheetAlign.snap}
           openTranslateY={ficheSheetAlign.translateY}
-          onCloseStart={revealChantierListSheet}
+          onCloseStart={handleFicheCloseStart}
           onClose={handleCloseChantierFiche}
         />
       ) : null}

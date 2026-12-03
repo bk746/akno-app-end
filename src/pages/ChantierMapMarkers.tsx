@@ -24,6 +24,21 @@ type MapkitMapLike = {
     listener: EventListenerOrEventListenerObject,
     options?: boolean | AddEventListenerOptions,
   ) => void;
+  removeEventListener?: (
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions,
+  ) => void;
+  setRegionAnimated?: (region: unknown, animate: boolean) => void;
+  showItems?: (
+    items: unknown[],
+    options: {
+      animate?: boolean;
+      padding?: unknown;
+      minimumSpan?: unknown;
+    },
+  ) => void;
+  selectedAnnotation?: unknown;
 };
 
 let mapkitMapRef: { current: MapkitMapLike | null } = { current: null };
@@ -112,9 +127,19 @@ function chantierCoords(
   return { lat, lng };
 }
 
-function createPlansMarkerElement(label: string, color: string): HTMLElement {
+function createPlansMarkerElement(
+  label: string,
+  color: string,
+  selected: boolean,
+): HTMLElement {
   const root = document.createElement("div");
   root.className = "chantier-plans-marker__factory-root";
+  root.style.pointerEvents = "auto";
+  root.style.cursor = "pointer";
+  if (selected) {
+    root.style.position = "relative";
+    root.style.zIndex = "4";
+  }
 
   const anchor = document.createElement("div");
   anchor.className = "chantier-plans-marker__anchor";
@@ -122,6 +147,10 @@ function createPlansMarkerElement(label: string, color: string): HTMLElement {
   const dot = document.createElement("div");
   dot.className = "chantier-plans-marker__dot";
   dot.style.backgroundColor = color;
+  if (selected) {
+    dot.style.transform = "scale(1.2)";
+    dot.style.transformOrigin = "center center";
+  }
   dot.innerHTML = HELMET_SVG;
 
   const labelEl = document.createElement("span");
@@ -144,6 +173,64 @@ type PlansMarkerRow = {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type MkAnnotation = any;
+
+const FOCUS_SPAN_DEG = 0.01;
+const SHOW_ALL_MIN_SPAN = 0.02;
+
+const globalAnnotations = new Map<string, MkAnnotation>();
+
+export type ChantierMapPadding = {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+};
+
+export function focusChantierOnMap(
+  lat: number,
+  lng: number,
+  opts: { sheetCoverBottomFraction: number },
+): void {
+  const mk = window.mapkit;
+  const map = mapkitMapRef.current;
+  if (!mk?.Coordinate || !mk.CoordinateRegion || !map?.setRegionAnimated) return;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+  const latShift = Math.max(0, opts.sheetCoverBottomFraction) * FOCUS_SPAN_DEG * 0.42;
+  const center = new mk.Coordinate(lat + latShift, lng);
+  const region = new mk.CoordinateRegion(
+    center,
+    new mk.CoordinateSpan(FOCUS_SPAN_DEG, FOCUS_SPAN_DEG),
+  );
+  map.setRegionAnimated(region, true);
+}
+
+export function showAllChantiersOnMap(
+  padding: ChantierMapPadding,
+  animate = true,
+): void {
+  const mk = window.mapkit;
+  const map = mapkitMapRef.current;
+  if (!map?.showItems || !mk?.Padding || !mk.CoordinateSpan) return;
+
+  const items = [...globalAnnotations.values()];
+  if (items.length === 0) return;
+
+  const { top, right, bottom, left } = padding;
+  if (![top, right, bottom, left].every((n) => Number.isFinite(n) && n >= 0)) {
+    return;
+  }
+
+  try {
+    map.showItems(items, {
+      animate,
+      padding: new mk.Padding(top, right, bottom, left),
+      minimumSpan: new mk.CoordinateSpan(SHOW_ALL_MIN_SPAN, SHOW_ALL_MIN_SPAN),
+    });
+  } catch {
+    /* ignore */
+  }
+}
 
 function removeAllFromMap(
   map: MapkitMapLike,
@@ -170,15 +257,19 @@ export type ChantierMapMarkersProps = {
   mapRootRef: RefObject<HTMLDivElement | null>;
   chantiers: Chantier[];
   mapkitFailed: boolean;
+  selectedChantierId?: string | null;
+  onChantierMarkerSelect?: (chantierId: string) => void;
 };
 
 export function ChantierMapMarkers({
   mapRootRef: _mapRootRef,
   chantiers,
   mapkitFailed,
+  selectedChantierId = null,
+  onChantierMarkerSelect,
 }: ChantierMapMarkersProps) {
-  const annotationsRef = useRef<Map<string, MkAnnotation>>(new Map());
   const rowsRef = useRef<Map<string, PlansMarkerRow>>(new Map());
+  const prevSelectedIdRef = useRef<string | null>(null);
 
   const visible = useMemo(
     () =>
@@ -217,13 +308,17 @@ export function ChantierMapMarkers({
         });
       }
 
-      const owned = annotationsRef.current;
+      const owned = globalAnnotations;
       const prevRows = rowsRef.current;
       const toRemove: MkAnnotation[] = [];
+      const selectedId = selectedChantierId ?? null;
+      const prevSelectedId = prevSelectedIdRef.current;
 
       for (const [id, annotation] of owned) {
         const row = nextRows.get(id);
         const prev = prevRows.get(id);
+        const wasSelected = id === prevSelectedId;
+        const isSelected = id === selectedId;
         if (!row) {
           toRemove.push(annotation);
           owned.delete(id);
@@ -234,7 +329,8 @@ export function ChantierMapMarkers({
           prev.lat === row.lat &&
           prev.lng === row.lng &&
           prev.label === row.label &&
-          prev.color === row.color
+          prev.color === row.color &&
+          wasSelected === isSelected
         ) {
           continue;
         }
@@ -249,15 +345,18 @@ export function ChantierMapMarkers({
         if (owned.has(id)) continue;
         const color = row.color;
         const label = row.label;
+        const isSelected = id === selectedId;
         const annotation = new mk.Annotation(
           new mk.Coordinate(row.lat, row.lng),
-          () => createPlansMarkerElement(label, color),
+          () => createPlansMarkerElement(label, color, isSelected),
           {
             calloutEnabled: false,
             draggable: false,
-            displayPriority: mk.Annotation?.DisplayPriority?.Default,
+            displayPriority: isSelected
+              ? mk.Annotation?.DisplayPriority?.Required
+              : mk.Annotation?.DisplayPriority?.Default,
             anchorOffset: new DOMPoint(0, -DOT_CENTER_TO_ANCHOR_Y),
-            data: { planMarker: id },
+            data: { planMarker: id, id },
           },
         );
         owned.set(id, annotation);
@@ -266,6 +365,7 @@ export function ChantierMapMarkers({
 
       if (toAdd.length > 0) addAllToMap(map, toAdd);
       rowsRef.current = nextRows;
+      prevSelectedIdRef.current = selectedId;
     };
 
     onMapkitMapReady = syncAnnotations;
@@ -274,12 +374,29 @@ export function ChantierMapMarkers({
     return () => {
       onMapkitMapReady = null;
       const map = mapkitMapRef.current;
-      const all = [...annotationsRef.current.values()];
+      const all = [...globalAnnotations.values()];
       if (map) removeAllFromMap(map, all);
-      annotationsRef.current.clear();
+      globalAnnotations.clear();
       rowsRef.current.clear();
     };
-  }, [mapkitFailed, visible]);
+  }, [mapkitFailed, selectedChantierId, visible]);
+
+  useEffect(() => {
+    const map = mapkitMapRef.current;
+    if (!map || mapkitFailed || !onChantierMarkerSelect) return undefined;
+
+    const onSelect = (event: Event) => {
+      const e = event as { annotation?: MkAnnotation };
+      const data = e.annotation?.data as { planMarker?: string; id?: string } | undefined;
+      const id = data?.planMarker ?? data?.id;
+      if (typeof id === "string") onChantierMarkerSelect(id);
+      if (e.annotation) e.annotation.selected = false;
+      if ("selectedAnnotation" in map) map.selectedAnnotation = null;
+    };
+
+    map.addEventListener?.("select", onSelect);
+    return () => map.removeEventListener?.("select", onSelect);
+  }, [mapkitFailed, onChantierMarkerSelect]);
 
   return null;
 }
