@@ -6,34 +6,16 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { History } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import {
-  AppleSheet,
-  type AppleSheetHandle,
-} from "../components/AppleSheet/AppleSheet";
-import {
-  motionPushPanelPhase,
-  motionPushUnderTarget,
-  motionTransitionStandard,
-} from "../lib/motion";
-import { ChantierCard } from "../components/ChantierCard";
-import L from "leaflet";
+import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import ChMap, { type MapApi } from "../components/ChantierMap/ChMap";
 import AppleMap, {
   bootstrapMapkitEarly,
   type AppleMapApi,
 } from "../components/ChantierMap/AppleMap";
-import {
-  ChantierFiche,
-  ChantierFicheProvider,
-  useChantierFiche,
-} from "../components/ChantierFiche/ChantierFiche";
-import { EmployeeFiche } from "../components/EmployeeFiche/EmployeeFiche";
 import { ChantierHistory } from "../components/ChantierHistory/ChantierHistory";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
 import {
@@ -45,11 +27,8 @@ import { ReglagesChantier } from "../ReglagesChantier";
 import {
   CHANTIER_STATUS_COLOR,
   ChantiersProvider,
-  getStatus,
   useChantiers,
-  type Chantier,
 } from "../store/chantiers";
-import { useTeam } from "../store/team";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/ChantierMap/ChantierMap.css";
@@ -57,155 +36,11 @@ import "./ChantierPage.css";
 
 bootstrapMapkitEarly();
 
-type MapRegionState = {
-  lat: number;
-  lng: number;
-  latSpan: number;
-  lngSpan: number;
-};
-
-type LeafletMapView = { lat: number; lng: number; zoom: number };
-
-const MAP_CAMERA_RESTORE_MS = 1100;
-/** Aligné sur useSheetGesture : bord haut de la feuille au cran milieu (top = 20 %). */
-const SHEET_MID_TOP_FRAC = 0.2;
-const FICHE_MAP_ZOOM = 15;
-
-const AKNO_MAPKIT_BRIDGE = "__aknoMapkitBridgeInstalled";
-const AKNO_MAPKIT_MAP = "__aknoMapkitMap";
-const AKNO_LEAFLET_MAP = "__aknoLeafletMap";
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
-function easeInOutCubic(t: number): number {
-  if (t <= 0) return 0;
-  if (t >= 1) return 1;
-  return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
-}
-
-function installAknoMapkitBridge() {
-  if (typeof window === "undefined") return;
-  if ((window as unknown as Record<string, unknown>)[AKNO_MAPKIT_BRIDGE]) {
-    return;
-  }
-  const mk = window.mapkit;
-  const proto = mk?.Map?.prototype;
-  const regionDesc = proto
-    ? Object.getOwnPropertyDescriptor(proto, "region")
-    : null;
-  if (!proto || !regionDesc?.get) return;
-  const origGet = regionDesc.get;
-  Object.defineProperty(proto, "region", {
-    configurable: true,
-    get() {
-      (window as unknown as Record<string, unknown>)[AKNO_MAPKIT_MAP] = this;
-      return origGet.call(this);
-    },
-  });
-  (window as unknown as Record<string, unknown>)[AKNO_MAPKIT_BRIDGE] = true;
-}
-
-function installLeafletMapCapture() {
-  const proto = L.Map.prototype as L.Map & { __aknoCapture?: boolean };
-  if (proto.__aknoCapture) return;
-  const bind = (name: "setView" | "flyTo") => {
-    const orig = proto[name] as (
-      this: L.Map,
-      ...args: unknown[]
-    ) => L.Map;
-    proto[name] = function (this: L.Map, ...args: unknown[]) {
-      (window as unknown as Record<string, unknown>)[AKNO_LEAFLET_MAP] = this;
-      return orig.apply(this, args);
-    };
-  };
-  bind("setView");
-  bind("flyTo");
-  proto.__aknoCapture = true;
-}
-
-installLeafletMapCapture();
-
-function getAknoMapkitMap(): unknown | null {
-  installAknoMapkitBridge();
-  return (window as unknown as Record<string, unknown>)[AKNO_MAPKIT_MAP] ?? null;
-}
-
-function readMapkitRegion(m: unknown): MapRegionState | null {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const map = m as any;
-  const r = map?.region;
-  const c = r?.center;
-  const s = r?.span;
-  if (!c || !s) return null;
-  const lat = Number(c.latitude);
-  const lng = Number(c.longitude);
-  const latSpan = Number(s.latitudeDelta);
-  const lngSpan = Number(s.longitudeDelta);
-  if (![lat, lng, latSpan, lngSpan].every((n) => Number.isFinite(n))) return null;
-  if (latSpan <= 0 || lngSpan <= 0) return null;
-  return { lat, lng, latSpan, lngSpan };
-}
-
-function applyMapkitRegion(
-  m: unknown,
-  state: MapRegionState,
-  animate: boolean,
-): boolean {
-  const mk = window.mapkit;
-  if (!mk) return false;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (m as any).setRegionAnimated(
-      new mk.CoordinateRegion(
-        new mk.Coordinate(state.lat, state.lng),
-        new mk.CoordinateSpan(state.latSpan, state.lngSpan),
-      ),
-      animate,
-    );
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function touchMapkitRegionReader(appleMapRef: RefObject<AppleMapApi | null>) {
-  appleMapRef.current?.zoom();
-}
-
-function getLeafletMapFromBridge(): L.Map | null {
-  const m = (window as unknown as Record<string, unknown>)[AKNO_LEAFLET_MAP];
-  return m instanceof L.Map ? m : null;
-}
-
-function readLeafletView(m: L.Map): LeafletMapView {
-  const c = m.getCenter();
-  return { lat: c.lat, lng: c.lng, zoom: m.getZoom() };
-}
-
 let openNewChantierHandler: (() => void) | null = null;
 let openHistoryHandler: (() => void) | null = null;
 
 const ANNECY = { lat: 45.8992, lng: 6.1294 };
 const GEOCODE_TIMEOUT_MS = 6000;
-function mapFlyOffsetYForFicheVisibleMap(
-  headerRef: RefObject<HTMLElement | null>,
-) {
-  const h = window.innerHeight;
-  const midTop = h * SHEET_MID_TOP_FRAC;
-  const topBar =
-    headerRef.current ??
-    document.querySelector<HTMLElement>(".chantier-page__top-bar");
-  const visibleTop =
-    topBar instanceof HTMLElement ? topBar.getBoundingClientRect().bottom : 0;
-  const visibleBottom = midTop;
-  if (visibleBottom <= visibleTop + 8) {
-    return Math.round(h / 2 - visibleBottom / 2);
-  }
-  const visibleCenterY = visibleTop + (visibleBottom - visibleTop) / 2;
-  return Math.round(h / 2 - visibleCenterY);
-}
 
 function useAppPagesMount() {
   const [node, setNode] = useState<HTMLElement | null>(null);
@@ -214,168 +49,6 @@ function useAppPagesMount() {
     setNode(el instanceof HTMLElement ? el : null);
   }, []);
   return node;
-}
-
-function sortChantiersEnCours(chantiers: Chantier[]) {
-  return [...chantiers]
-    .filter((c) => getStatus(c) === "En cours")
-    .sort((a, b) => a.title.localeCompare(b.title, "fr"));
-}
-
-function ChantierSheetBody({
-  chantiers,
-  onSelect,
-  interactionLocked,
-  scrollHostEnabled,
-}: {
-  chantiers: Chantier[];
-  onSelect: (c: Chantier) => void;
-  interactionLocked: boolean;
-  scrollHostEnabled: boolean;
-}) {
-  const bodyRef = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    if (!scrollHostEnabled) return undefined;
-    const root = bodyRef.current;
-    if (!root) return undefined;
-    const scrollHost = root.closest<HTMLElement>(".sheet-content");
-    if (!scrollHost) return undefined;
-    scrollHost.classList.add("chantier-sheet-scroll-host");
-    return () => scrollHost.classList.remove("chantier-sheet-scroll-host");
-  }, [scrollHostEnabled]);
-
-  return (
-    <div ref={bodyRef} className="chantier-sheet-body">
-      {chantiers.length === 0 ? (
-        <p className="chantier-sheet-empty">Aucun chantier</p>
-      ) : (
-        <ul className="chantier-sheet-list">
-          {chantiers.map((c) => (
-            <ChantierCard
-              key={c.id}
-              variant="list"
-              chantier={c}
-              onClick={() => {
-                if (!interactionLocked) onSelect(c);
-              }}
-            />
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function ChantierFicheSlidePanel({
-  children,
-  onEnterComplete,
-}: {
-  children: ReactNode;
-  onEnterComplete?: () => void;
-}) {
-  const reduceMotion = useReducedMotion() ?? false;
-  const transition = motionTransitionStandard(reduceMotion);
-
-  return (
-    <motion.div
-      className="chantier-fiche-sheet-panel"
-      style={{
-        position: "relative",
-        zIndex: 2,
-        touchAction: "pan-y pinch-zoom",
-      }}
-      initial={motionPushPanelPhase(reduceMotion, "initial")}
-      animate={motionPushPanelPhase(reduceMotion, "animate")}
-      exit={motionPushPanelPhase(reduceMotion, "exit")}
-      transition={transition}
-      onAnimationComplete={(def) => {
-        if (def === "animate") onEnterComplete?.();
-      }}
-    >
-      {children}
-    </motion.div>
-  );
-}
-
-function ChantierSheetStack({
-  chantiers,
-  ficheChantier,
-  navAnimating,
-  onNavAnimating,
-  onSelectChantier,
-  onPopFiche,
-  onOpenEmployee,
-}: {
-  chantiers: Chantier[];
-  ficheChantier: Chantier | null;
-  navAnimating: boolean;
-  onNavAnimating: (v: boolean) => void;
-  onSelectChantier: (c: Chantier) => void;
-  onPopFiche: () => void;
-  onOpenEmployee: (id: string) => void;
-}) {
-  const reduceMotion = useReducedMotion() ?? false;
-  const transition = motionTransitionStandard(reduceMotion);
-  const pushed = Boolean(ficheChantier);
-  const interactionLocked = navAnimating || pushed;
-
-  return (
-    <div
-      className={pushed ? "chantier-fiche-sheet-stack" : undefined}
-      style={
-        pushed
-          ? undefined
-          : {
-              position: "relative",
-              minHeight: "calc(100% + 1px)",
-            }
-      }
-    >
-      <motion.div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          pointerEvents: pushed ? "none" : "auto",
-          ...(pushed
-            ? {
-                position: "absolute",
-                inset: 0,
-                width: "100%",
-              }
-            : {}),
-        }}
-        initial={false}
-        animate={motionPushUnderTarget(reduceMotion, pushed)}
-        transition={transition}
-      >
-        <ChantierSheetBody
-          chantiers={chantiers}
-          onSelect={onSelectChantier}
-          interactionLocked={interactionLocked}
-          scrollHostEnabled={!pushed}
-        />
-      </motion.div>
-      <AnimatePresence
-        initial={false}
-        onExitComplete={() => onNavAnimating(false)}
-      >
-        {ficheChantier ? (
-          <ChantierFicheSlidePanel
-            key={ficheChantier.id}
-            onEnterComplete={() => onNavAnimating(false)}
-          >
-            <ChantierFiche
-              chantier={ficheChantier}
-              onOpenEmployee={onOpenEmployee}
-              onClose={onPopFiche}
-              embeddedInSheet
-            />
-          </ChantierFicheSlidePanel>
-        ) : null}
-      </AnimatePresence>
-    </div>
-  );
 }
 
 function geocodeAddress(address: string): Promise<{ lat: number; lng: number }> {
@@ -471,38 +144,14 @@ type ChantierPageProps = {
 
 function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const { chantiers, addChantier } = useChantiers();
-  const {
-    open: openFiche,
-    close: closeFiche,
-    chantier: ficheChantier,
-    openEmployee,
-    closeEmployee,
-    employeeId,
-  } = useChantierFiche();
-  const { members } = useTeam();
   const [newOpen, setNewOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [reglagesOpen, setReglagesOpen] = useState(false);
   const [topBarPill, setTopBarPill] = useState<HTMLElement | null>(null);
   const [mapkitFailed, setMapkitFailed] = useState(false);
-  const [navAnimating, setNavAnimating] = useState(false);
-  const reduceMotion = useReducedMotion() ?? false;
   const mapRef = useRef<MapApi>(null);
   const appleMapRef = useRef<AppleMapApi>(null);
-  const preFicheMapkitViewRef = useRef<MapRegionState | null>(null);
-  const preFicheLeafletViewRef = useRef<LeafletMapView | null>(null);
-  const liveMapkitViewRef = useRef<MapRegionState | null>(null);
-  const mapCameraRafRef = useRef<number | null>(null);
-  const chantierListSheetRef = useRef<AppleSheetHandle>(null);
   const appPagesMount = useAppPagesMount();
-
-  const mapPinSelectedId = ficheChantier?.id ?? null;
-
-  const employeeMember = useMemo(
-    () =>
-      employeeId ? members.find((m) => m.id === employeeId) ?? null : null,
-    [employeeId, members],
-  );
 
   useEffect(() => {
     openNewChantierHandler = () => setNewOpen(true);
@@ -529,239 +178,21 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     };
   }, [headerRef]);
 
-  const chantiersEnCours = useMemo(
-    () => sortChantiersEnCours(chantiers),
-    [chantiers],
-  );
-
   const mapItems = useMemo(
     () =>
-      chantiersEnCours.map((c) => ({
+      chantiers.map((c) => ({
         id: c.id,
         lat: c.lat,
         lng: c.lng,
         color: CHANTIER_STATUS_COLOR[c.status],
         label: c.title,
       })),
-    [chantiersEnCours],
+    [chantiers],
   );
 
   const handleMapkitUnavailable = useCallback(() => {
     setMapkitFailed(true);
   }, []);
-
-  const cancelMapCameraAnim = useCallback(() => {
-    if (mapCameraRafRef.current != null) {
-      cancelAnimationFrame(mapCameraRafRef.current);
-      mapCameraRafRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (active) return;
-    closeFiche();
-    closeEmployee();
-    setNavAnimating(false);
-    setHistoryOpen(false);
-    setNewOpen(false);
-    setReglagesOpen(false);
-    cancelMapCameraAnim();
-  }, [
-    active,
-    cancelMapCameraAnim,
-    closeEmployee,
-    closeFiche,
-  ]);
-
-  const captureMapkitViewBeforeFiche = useCallback((): MapRegionState | null => {
-    installAknoMapkitBridge();
-    touchMapkitRegionReader(appleMapRef);
-    const fromLive = liveMapkitViewRef.current;
-    if (fromLive) return fromLive;
-    const m = getAknoMapkitMap();
-    return m ? readMapkitRegion(m) : null;
-  }, []);
-
-  const captureLeafletViewBeforeFiche = useCallback((): LeafletMapView | null => {
-    const leaf = getLeafletMapFromBridge();
-    return leaf ? readLeafletView(leaf) : null;
-  }, []);
-
-  const restorePreFicheMapView = useCallback(
-    (instant = false) => {
-      cancelMapCameraAnim();
-      if (!mapkitFailed) {
-        const target = preFicheMapkitViewRef.current;
-        if (!target) return;
-        installAknoMapkitBridge();
-        touchMapkitRegionReader(appleMapRef);
-        const m = getAknoMapkitMap();
-        if (!m) return;
-        const from = readMapkitRegion(m);
-        if (!from) {
-          applyMapkitRegion(m, target, !instant);
-          return;
-        }
-        if (instant || reduceMotion) {
-          applyMapkitRegion(m, target, false);
-          return;
-        }
-        const duration = MAP_CAMERA_RESTORE_MS;
-        const t0 = performance.now();
-        const frame = (now: number) => {
-          const p = Math.min(1, Math.max(0, (now - t0) / duration));
-          const eased = easeInOutCubic(p);
-          const next: MapRegionState = {
-            lat: lerp(from.lat, target.lat, eased),
-            lng: lerp(from.lng, target.lng, eased),
-            latSpan: lerp(from.latSpan, target.latSpan, eased),
-            lngSpan: lerp(from.lngSpan, target.lngSpan, eased),
-          };
-          if (!applyMapkitRegion(m, next, false)) {
-            mapCameraRafRef.current = null;
-            return;
-          }
-          if (p < 1) {
-            mapCameraRafRef.current = requestAnimationFrame(frame);
-          } else {
-            mapCameraRafRef.current = null;
-            applyMapkitRegion(m, target, false);
-          }
-        };
-        mapCameraRafRef.current = requestAnimationFrame(frame);
-        return;
-      }
-      const target = preFicheLeafletViewRef.current;
-      if (!target) return;
-      const instantFly = instant || reduceMotion;
-      mapRef.current?.flyTo(target.lat, target.lng, {
-        zoom: target.zoom,
-        instant: instantFly,
-      });
-    },
-    [cancelMapCameraAnim, mapkitFailed, reduceMotion],
-  );
-
-  const popFiche = useCallback(() => {
-    if (!ficheChantier) return;
-    setNavAnimating(true);
-    restorePreFicheMapView(reduceMotion);
-    closeFiche();
-  }, [closeFiche, ficheChantier, reduceMotion, restorePreFicheMapView]);
-
-  const flyToChantierOnMap = useCallback(
-    (c: Chantier) => {
-      const offsetY = mapFlyOffsetYForFicheVisibleMap(headerRef);
-      if (!mapkitFailed) {
-        appleMapRef.current?.flyTo(c.lat, c.lng, {
-          offsetY,
-          instant: reduceMotion,
-        });
-      } else {
-        mapRef.current?.flyTo(c.lat, c.lng, {
-          offsetY,
-          zoom: FICHE_MAP_ZOOM,
-          instant: reduceMotion,
-        });
-      }
-    },
-    [headerRef, mapkitFailed, reduceMotion],
-  );
-
-  const openChantier = useCallback(
-    (c: Chantier) => {
-      if (navAnimating) return;
-      if (ficheChantier?.id === c.id) return;
-      if (ficheChantier) {
-        setNavAnimating(true);
-        openFiche(c.id);
-        chantierListSheetRef.current?.snapToIndex(1);
-        flyToChantierOnMap(c);
-        return;
-      }
-      if (!mapkitFailed) {
-        preFicheMapkitViewRef.current = captureMapkitViewBeforeFiche();
-      } else {
-        preFicheLeafletViewRef.current = captureLeafletViewBeforeFiche();
-      }
-      setNavAnimating(true);
-      openFiche(c.id);
-      chantierListSheetRef.current?.snapToIndex(1);
-      flyToChantierOnMap(c);
-    },
-    [
-      captureLeafletViewBeforeFiche,
-      captureMapkitViewBeforeFiche,
-      ficheChantier?.id,
-      flyToChantierOnMap,
-      mapkitFailed,
-      navAnimating,
-      openFiche,
-    ],
-  );
-
-  useLayoutEffect(() => {
-    const appPages = document.querySelector(".app-pages");
-    if (!(appPages instanceof HTMLElement)) return undefined;
-    appPages.classList.toggle("chantier-fiche-open", Boolean(ficheChantier));
-    return () => appPages.classList.remove("chantier-fiche-open");
-  }, [ficheChantier]);
-
-  useLayoutEffect(() => {
-    installAknoMapkitBridge();
-    touchMapkitRegionReader(appleMapRef);
-  }, []);
-
-  useEffect(() => {
-    if (mapkitFailed || ficheChantier || navAnimating) return undefined;
-    let raf = 0;
-    const tick = () => {
-      touchMapkitRegionReader(appleMapRef);
-      const m = getAknoMapkitMap();
-      const region = m ? readMapkitRegion(m) : null;
-      if (region) liveMapkitViewRef.current = region;
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [ficheChantier, mapkitFailed, navAnimating]);
-
-  useEffect(() => () => cancelMapCameraAnim(), [cancelMapCameraAnim]);
-
-  useLayoutEffect(() => {
-    const mapRoot = document.querySelector<HTMLElement>(".chantier-map-root");
-    if (!mapRoot) return undefined;
-    const onFiche = Boolean(ficheChantier);
-    mapRoot.classList.toggle("chantier-map-root--fiche-focus", onFiche);
-
-    const syncMapkitPinBoost = () => {
-      mapRoot
-        .querySelectorAll<HTMLElement>('div[style*="width: 56px"]')
-        .forEach((root) => {
-          const pin = root.firstElementChild as HTMLElement | null;
-          if (!pin) return;
-          const selected = root.style.zIndex === "10";
-          if (onFiche && selected) {
-            pin.style.transform = "scale(1.5)";
-            pin.style.filter = "drop-shadow(0 4px 8px rgba(0,0,0,0.35))";
-          } else {
-            pin.style.transform = "";
-            pin.style.filter = "";
-          }
-        });
-    };
-
-    syncMapkitPinBoost();
-    const timer = onFiche
-      ? window.setInterval(syncMapkitPinBoost, 250)
-      : undefined;
-
-    return () => {
-      if (timer) window.clearInterval(timer);
-      mapRoot.classList.remove("chantier-map-root--fiche-focus");
-      syncMapkitPinBoost();
-    };
-  }, [ficheChantier]);
 
   const handleCreateChantier = useCallback(
     async (draft: NewChantierDraft) => {
@@ -772,38 +203,10 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     [addChantier],
   );
 
-  const selectFromHistory = useCallback(
-    (c: Chantier) => {
-      setHistoryOpen(false);
-      openChantier(c);
-    },
-    [openChantier],
-  );
-
-  const onMapSelect = useCallback(
-    (id: string) => {
-      const c = chantiersEnCours.find((x) => x.id === id);
-      if (c) openChantier(c);
-    },
-    [chantiersEnCours, openChantier],
-  );
-
-  const listAppleSheet =
+  const chantierAppleSheet =
     active && appPagesMount ? (
-      <AppleSheet
-        ref={chantierListSheetRef}
-        title={ficheChantier ? "" : "Chantiers en cours"}
-        headerRef={headerRef}
-      >
-        <ChantierSheetStack
-          chantiers={chantiersEnCours}
-          ficheChantier={ficheChantier}
-          navAnimating={navAnimating}
-          onNavAnimating={setNavAnimating}
-          onSelectChantier={openChantier}
-          onPopFiche={popFiche}
-          onOpenEmployee={openEmployee}
-        />
+      <AppleSheet title="Chantiers" headerRef={headerRef}>
+        {null}
       </AppleSheet>
     ) : null;
 
@@ -835,39 +238,29 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           <ChMap
             ref={mapRef}
             items={mapItems}
-            selected={mapPinSelectedId}
+            selected={null}
             layer="sat"
             me={null}
             initial={{ lat: 45.8992, lng: 6.1294, zoom: 12 }}
-            onSelect={onMapSelect}
+            onSelect={() => {}}
           />
         ) : (
           <AppleMap
             ref={appleMapRef}
             items={mapItems}
-            selected={mapPinSelectedId}
+            selected={null}
             layer="sat"
             me={null}
             initial={{ lat: 45.8992, lng: 6.1294, zoom: 12 }}
-            onSelect={onMapSelect}
+            onSelect={() => {}}
             onUnavailable={handleMapkitUnavailable}
             active={active}
           />
         )}
       </div>
-      {listAppleSheet && appPagesMount
-        ? createPortal(listAppleSheet, appPagesMount)
+      {chantierAppleSheet && appPagesMount
+        ? createPortal(chantierAppleSheet, appPagesMount)
         : null}
-      <PushPage
-        open={!!employeeMember}
-        onClose={closeEmployee}
-        title=""
-        transparentHeader
-      >
-        {employeeMember ? (
-          <EmployeeFiche member={employeeMember} onClose={closeEmployee} />
-        ) : null}
-      </PushPage>
       <ModalSheet
         open={newOpen}
         onClose={() => setNewOpen(false)}
@@ -891,7 +284,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           <ChantierHistory
             chantiers={chantiers}
             onClose={() => setHistoryOpen(false)}
-            onSelect={selectFromHistory}
+            onSelect={() => setHistoryOpen(false)}
           />
         ) : null}
       </ModalSheet>
@@ -910,9 +303,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 export function ChantierPage({ headerRef, active = true }: ChantierPageProps) {
   return (
     <ChantiersProvider>
-      <ChantierFicheProvider>
-        <ChantierPageContent headerRef={headerRef} active={active} />
-      </ChantierFicheProvider>
+      <ChantierPageContent headerRef={headerRef} active={active} />
     </ChantiersProvider>
   );
 }

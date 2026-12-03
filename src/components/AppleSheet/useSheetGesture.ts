@@ -32,8 +32,6 @@ type SnapLimits = {
   maxY: number;
 };
 
-export type SheetSnapIndex = 0 | 1 | 2;
-
 type UseSheetGestureArgs = {
   sheetRef: RefObject<HTMLDivElement | null>;
   veilRef: RefObject<HTMLDivElement | null>;
@@ -114,10 +112,6 @@ function nearestSnapIndex(y: number, positions: [number, number, number]): numbe
   return index;
 }
 
-export type UseSheetGestureResult = {
-  snapToIndex: (index: SheetSnapIndex) => void;
-};
-
 export function useSheetGesture({
   sheetRef,
   veilRef,
@@ -127,7 +121,7 @@ export function useSheetGesture({
   animateIn,
   closing,
   onDismiss,
-}: UseSheetGestureArgs): UseSheetGestureResult {
+}: UseSheetGestureArgs) {
   const introRef = useRef(false);
   const dismissingRef = useRef(false);
   const springRef = useRef<{ stop: () => void } | null>(null);
@@ -768,55 +762,4 @@ export function useSheetGesture({
     removeSnapTransitionEnd,
     sheetRef,
   ]);
-
-  const snapToIndex = useCallback(
-    (index: SheetSnapIndex) => {
-      if (dismissingRef.current) return;
-      measureLimits();
-      const positions = snapPositions();
-      const to = positions[index];
-      if (!Number.isFinite(to)) return;
-
-      cancelScheduledFrame();
-      cancelPendingListScrollReset();
-      clearSnapAnimation();
-      springRef.current?.stop();
-      springRef.current = null;
-      introRef.current = false;
-      modeRef.current = "idle";
-
-      const from = translateRef.current;
-
-      const finishAtIndex = () => {
-        translateRef.current = to;
-        snapIndexRef.current = index;
-        snapTargetIndexRef.current = index;
-        applyContentLock();
-        paintMotionFrame(to, { sheet: "none", veil: "none", bar: "none" });
-        if (index === 2) {
-          scheduleListScrollResetAfterLowSnap();
-        }
-      };
-
-      if (Math.abs(from - to) <= HIGH_SNAP_TOLERANCE) {
-        finishAtIndex();
-        return;
-      }
-
-      runSpring(from, to, finishAtIndex);
-    },
-    [
-      applyContentLock,
-      cancelPendingListScrollReset,
-      cancelScheduledFrame,
-      clearSnapAnimation,
-      measureLimits,
-      paintMotionFrame,
-      runSpring,
-      scheduleListScrollResetAfterLowSnap,
-      snapPositions,
-    ],
-  );
-
-  return { snapToIndex };
 }
