@@ -19,7 +19,30 @@ type MarkerStatus = keyof typeof MARKER_STATUS_COLOR;
 
 type Point = { x: number; y: number };
 
-let mapkitMapRef: { current: unknown | null } = { current: null };
+type MapkitMapLike = {
+  convertCoordinateToPoint?: (
+    coord: unknown,
+  ) => { x: number; y: number };
+  convertCoordinateToPointOnPage?: (
+    coord: unknown,
+  ) => { x: number; y: number };
+};
+
+let mapkitMapRef: { current: MapkitMapLike | null } = { current: null };
+
+let mapkitCaptureHooksInstalled = false;
+
+function adoptMapkitMap(candidate: unknown) {
+  if (
+    candidate &&
+    typeof candidate === "object" &&
+    (typeof (candidate as MapkitMapLike).convertCoordinateToPoint === "function" ||
+      typeof (candidate as MapkitMapLike).convertCoordinateToPointOnPage ===
+        "function")
+  ) {
+    mapkitMapRef.current = candidate as MapkitMapLike;
+  }
+}
 
 function shortChantierLabel(title: string) {
   const t = title.trim();
@@ -30,29 +53,86 @@ function shortChantierLabel(title: string) {
 function patchMapkitMapCapture() {
   const w = window as typeof window & { mapkit?: { Map?: unknown } };
   const mk = w.mapkit;
-  if (!mk?.Map || (mk.Map as { __aknoChantierPatched?: boolean }).__aknoChantierPatched)
-    return;
+  if (!mk?.Map) return;
 
-  const Orig = mk.Map as new (...args: unknown[]) => unknown;
-  function PatchedMap(this: unknown, ...args: unknown[]) {
-    const m = new Orig(...args);
-    mapkitMapRef.current = m;
-    return m;
+  if (!(mk.Map as { __aknoChantierPatched?: boolean }).__aknoChantierPatched) {
+    const Orig = mk.Map as new (...args: unknown[]) => unknown;
+    function PatchedMap(this: unknown, ...args: unknown[]) {
+      const m = new Orig(...args);
+      adoptMapkitMap(m);
+      return m;
+    }
+    PatchedMap.prototype = Orig.prototype;
+    Object.setPrototypeOf(PatchedMap, Orig);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (mk as any).Map = PatchedMap;
+    (mk.Map as { __aknoChantierPatched?: boolean }).__aknoChantierPatched = true;
   }
-  PatchedMap.prototype = Orig.prototype;
-  Object.setPrototypeOf(PatchedMap, Orig);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (mk as any).Map = PatchedMap;
-  (mk.Map as { __aknoChantierPatched?: boolean }).__aknoChantierPatched = true;
+
+  if (mapkitCaptureHooksInstalled) return;
+  mapkitCaptureHooksInstalled = true;
+
+  const proto = mk.Map.prototype as Record<string, unknown> & {
+    addEventListener?: (
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+      options?: boolean | AddEventListenerOptions,
+    ) => void;
+  };
+
+  if (proto.__aknoProtoPatched) return;
+  proto.__aknoProtoPatched = true;
+
+  if (typeof proto.addEventListener === "function") {
+    const origListen = proto.addEventListener;
+    proto.addEventListener = function (
+      this: unknown,
+      ...args: Parameters<NonNullable<typeof proto.addEventListener>>
+    ) {
+      adoptMapkitMap(this);
+      return origListen.apply(this, args);
+    };
+  }
+
+  const captureOnCall = (name: string) => {
+    const orig = proto[name];
+    if (typeof orig !== "function") return;
+    proto[name] = function (this: unknown, ...args: unknown[]) {
+      adoptMapkitMap(this);
+      return (orig as (...a: unknown[]) => unknown).apply(this, args);
+    };
+  };
+
+  captureOnCall("convertCoordinateToPoint");
+  captureOnCall("convertCoordinateToPointOnPage");
+  captureOnCall("setCenterAnimated");
+  captureOnCall("setRegionAnimated");
 }
 
-patchMapkitMapCapture();
+function scheduleMapkitCaptureHooks() {
+  patchMapkitMapCapture();
+  if (window.mapkit?.Map) return;
+  let n = 0;
+  const tick = () => {
+    patchMapkitMapCapture();
+    if (window.mapkit?.Map || n++ > 120) window.clearInterval(timer);
+  };
+  const timer = window.setInterval(tick, 250);
+}
+
+scheduleMapkitCaptureHooks();
 
 function captureMapkitFromEvent(e: Event) {
-  const t = e.target as { convertCoordinateToPointOnPage?: unknown } | null;
-  if (t && typeof t.convertCoordinateToPointOnPage === "function") {
-    mapkitMapRef.current = t;
-  }
+  adoptMapkitMap(e.target);
+}
+
+function chantierCoords(
+  c: Chantier,
+): { lat: number; lng: number } | null {
+  const lat = c.lat;
+  const lng = c.lng;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return { lat, lng };
 }
 
 function getLeafletMap(root: HTMLElement): import("leaflet").Map | null {
@@ -70,17 +150,32 @@ function projectChantier(
   lng: number,
 ): Point | null {
   if (mapkit) {
-    const map = mapkitMapRef.current as {
-      convertCoordinateToPointOnPage?: (c: unknown) => { x: number; y: number };
-    } | null;
-    const mk = (window as typeof window & { mapkit?: { Coordinate?: new (lat: number, lng: number) => unknown } }).mapkit;
-    if (!map?.convertCoordinateToPointOnPage || !mk?.Coordinate) return null;
-    const pagePt = map.convertCoordinateToPointOnPage(new mk.Coordinate(lat, lng));
-    const rootRect = root.getBoundingClientRect();
-    return {
-      x: pagePt.x - rootRect.left,
-      y: pagePt.y - rootRect.top,
-    };
+    const map = mapkitMapRef.current;
+    const mk = window.mapkit;
+    if (!map || !mk?.Coordinate) return null;
+    const coord = new mk.Coordinate(lat, lng);
+
+    if (typeof map.convertCoordinateToPoint === "function") {
+      const local = map.convertCoordinateToPoint(coord);
+      if (
+        local &&
+        Number.isFinite(local.x) &&
+        Number.isFinite(local.y)
+      ) {
+        return { x: local.x, y: local.y };
+      }
+    }
+
+    if (typeof map.convertCoordinateToPointOnPage === "function") {
+      const pagePt = map.convertCoordinateToPointOnPage(coord);
+      const rootRect = root.getBoundingClientRect();
+      return {
+        x: pagePt.x - rootRect.left,
+        y: pagePt.y - rootRect.top,
+      };
+    }
+
+    return null;
   }
   const leaflet = getLeafletMap(root);
   if (!leaflet) return null;
@@ -185,7 +280,8 @@ export function ChantierMapMarkers({
       chantiers.filter((c) => {
         const status = getStatus(c);
         if (status === "Terminé") return false;
-        return status in MARKER_STATUS_COLOR;
+        if (!(status in MARKER_STATUS_COLOR)) return false;
+        return chantierCoords(c) !== null;
       }),
     [chantiers],
   );
@@ -193,9 +289,17 @@ export function ChantierMapMarkers({
   const updatePositions = useCallback(() => {
     const root = mapRootRef.current;
     if (!root) return;
+    patchMapkitMapCapture();
     const next = new Map<string, Point>();
     for (const c of visible) {
-      const pt = projectChantier(root, !mapkitFailed, c.lat, c.lng);
+      const coords = chantierCoords(c);
+      if (!coords) continue;
+      const pt = projectChantier(
+        root,
+        !mapkitFailed,
+        coords.lat,
+        coords.lng,
+      );
       if (pt) next.set(c.id, pt);
     }
     setPositions(next);
@@ -216,24 +320,36 @@ export function ChantierMapMarkers({
   }, []);
 
   useEffect(() => {
-    updatePositions();
     const root = mapRootRef.current;
-    const leaflet = root && mapkitFailed ? getLeafletMap(root) : null;
+    if (!root) return undefined;
 
-    const onMapkitRegion = () => updatePositions();
+    const onRegionFromRoot = (e: Event) => {
+      captureMapkitFromEvent(e);
+      updatePositions();
+    };
+
+    updatePositions();
+    root.addEventListener("region-change-end", onRegionFromRoot, true);
+    root.addEventListener("region-change-start", onRegionFromRoot, true);
+
+    const leaflet = mapkitFailed ? getLeafletMap(root) : null;
+
     const onLeafletMove = () => updatePositions();
 
-    document.addEventListener("region-change-end", onMapkitRegion);
+    document.addEventListener("region-change-end", onRegionFromRoot);
     leaflet?.on("move", onLeafletMove);
     leaflet?.on("zoom", onLeafletMove);
     leaflet?.on("zoomend", onLeafletMove);
+
     const raf = requestAnimationFrame(updatePositions);
-    const timer = window.setInterval(updatePositions, 500);
+    const timer = window.setInterval(updatePositions, 400);
 
     return () => {
       cancelAnimationFrame(raf);
       window.clearInterval(timer);
-      document.removeEventListener("region-change-end", onMapkitRegion);
+      root.removeEventListener("region-change-end", onRegionFromRoot, true);
+      root.removeEventListener("region-change-start", onRegionFromRoot, true);
+      document.removeEventListener("region-change-end", onRegionFromRoot);
       leaflet?.off("move", onLeafletMove);
       leaflet?.off("zoom", onLeafletMove);
       leaflet?.off("zoomend", onLeafletMove);

@@ -19,8 +19,15 @@
 }
 
 .chantier-page__map.chantier-map-root .chantier-map__canvas {
+  position: relative;
+  z-index: 0;
   width: 100%;
   height: 100%;
+}
+
+.chantier-page__map.chantier-map-root .chantier-map__canvas > * {
+  position: relative;
+  z-index: 0;
 }
 
 .chantier-page__map-gradient {
@@ -82,12 +89,13 @@
 }
 
 /* Repères chantiers (Plans) — au-dessus de la carte, sans capter les touches. */
-.chantier-plans-markers {
+.chantier-page__map .chantier-plans-markers {
   position: absolute;
   inset: 0;
-  z-index: 2;
-  overflow: hidden;
+  z-index: 20;
+  overflow: visible;
   pointer-events: none;
+  isolation: isolate;
 }
 
 .chantier-plans-marker {
