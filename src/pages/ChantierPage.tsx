@@ -6,13 +6,29 @@ import {
   useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { History } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import {
+  AnimatePresence,
+  animate,
+  motion,
+  useMotionValue,
+  useReducedMotion,
+} from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
-import { MOTION_FADE } from "../lib/motion";
+import {
+  MOTION_NAV_GESTURE_SLOP,
+  MOTION_NAV_HORIZONTAL_BIAS,
+  MOTION_NAV_VELOCITY_WINDOW_MS,
+  motionPushPanelPhase,
+  motionPushUnderTarget,
+  motionTransitionStandard,
+  shouldCompleteNavPop,
+} from "../lib/motion";
 import { ChantierCard } from "../components/ChantierCard";
 import L from "leaflet";
 import ChMap, { type MapApi } from "../components/ChantierMap/ChMap";
@@ -178,36 +194,9 @@ let openHistoryHandler: (() => void) | null = null;
 
 const ANNECY = { lat: 45.8992, lng: 6.1294 };
 const GEOCODE_TIMEOUT_MS = 6000;
-const DETAIL_HALF_RATIO = 0.5;
-const LIST_LAYER_Y_MS = 450;
-const LIST_CONTENT_FADE_MS = 0.2;
-const FICHE_DISMISS_REVEAL_PROGRESS = 0.8;
-const CSS_LOW_TOP = 0.65;
-
-function readSheetTranslateY(transform: string): number {
-  if (!transform || transform === "none") return 0;
-  const match3d = transform.match(/^matrix3d\((.+)\)$/);
-  if (match3d) {
-    const parts = match3d[1].split(",").map((v) => parseFloat(v.trim()));
-    return Number.isFinite(parts[13]) ? parts[13] : 0;
-  }
-  const match2d = transform.match(/^matrix\((.+)\)$/);
-  if (match2d) {
-    const parts = match2d[1].split(",").map((v) => parseFloat(v.trim()));
-    return Number.isFinite(parts[5]) ? parts[5] : 0;
-  }
-  const matchY = transform.match(/translate3d\([^,]+,\s*([^,]+)/);
-  if (matchY) {
-    const y = parseFloat(matchY[1]);
-    return Number.isFinite(y) ? y : 0;
-  }
-  return 0;
-}
-
-function detailOffsetY() {
+function mapFlyOffsetY() {
   const h = window.innerHeight;
-  const visible = h * (1 - DETAIL_HALF_RATIO);
-  return Math.round(h / 2 - visible / 2);
+  return Math.round(h * 0.14);
 }
 
 function useAppPagesMount() {
@@ -229,21 +218,24 @@ function ChantierSheetBody({
   chantiers,
   onSelect,
   interactionLocked,
+  scrollHostEnabled,
 }: {
   chantiers: Chantier[];
   onSelect: (c: Chantier) => void;
   interactionLocked: boolean;
+  scrollHostEnabled: boolean;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
+    if (!scrollHostEnabled) return undefined;
     const root = bodyRef.current;
     if (!root) return undefined;
     const scrollHost = root.closest<HTMLElement>(".sheet-content");
     if (!scrollHost) return undefined;
     scrollHost.classList.add("chantier-sheet-scroll-host");
     return () => scrollHost.classList.remove("chantier-sheet-scroll-host");
-  }, []);
+  }, [scrollHostEnabled]);
 
   return (
     <div ref={bodyRef} className="chantier-sheet-body">
@@ -263,6 +255,223 @@ function ChantierSheetBody({
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+function ChantierFicheSlidePanel({
+  children,
+  onPop,
+  onEnterComplete,
+}: {
+  children: ReactNode;
+  onPop: () => void;
+  onEnterComplete?: () => void;
+}) {
+  const reduceMotion = useReducedMotion() ?? false;
+  const transition = motionTransitionStandard(reduceMotion);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const dragX = useMotionValue(0);
+  const dismissingRef = useRef(false);
+  const viewportRef = useRef(
+    typeof window !== "undefined" ? window.innerWidth : 390,
+  );
+  const dragRef = useRef({
+    active: false,
+    pointerId: -1,
+    startX: 0,
+    startY: 0,
+    samples: [] as { x: number; t: number }[],
+  });
+
+  const onPointerDown = useCallback(
+    (e: ReactPointerEvent) => {
+      if (reduceMotion || dismissingRef.current) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      e.stopPropagation();
+      const panel = panelRef.current;
+      if (!panel) return;
+      dragRef.current = {
+        active: true,
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        samples: [{ x: e.clientX, t: e.timeStamp }],
+      };
+      panel.setPointerCapture(e.pointerId);
+    },
+    [reduceMotion],
+  );
+
+  const onPointerMove = useCallback(
+    (e: ReactPointerEvent) => {
+      if (!dragRef.current.active || e.pointerId !== dragRef.current.pointerId) {
+        return;
+      }
+      e.stopPropagation();
+      const dx = e.clientX - dragRef.current.startX;
+      const dy = e.clientY - dragRef.current.startY;
+      if (dx < MOTION_NAV_GESTURE_SLOP && Math.abs(dy) > Math.abs(dx)) {
+        return;
+      }
+      if (dx <= 0) {
+        dragX.set(0);
+        return;
+      }
+      dragX.set(dx * MOTION_NAV_HORIZONTAL_BIAS);
+      const samples = dragRef.current.samples;
+      samples.push({ x: e.clientX, t: e.timeStamp });
+      const cutoff = e.timeStamp - MOTION_NAV_VELOCITY_WINDOW_MS;
+      dragRef.current.samples = samples.filter((s) => s.t >= cutoff);
+    },
+    [dragX],
+  );
+
+  const onPointerUp = useCallback(
+    (e: ReactPointerEvent) => {
+      if (!dragRef.current.active || e.pointerId !== dragRef.current.pointerId) {
+        return;
+      }
+      e.stopPropagation();
+      dragRef.current.active = false;
+      panelRef.current?.releasePointerCapture(e.pointerId);
+      const dx = dragX.get();
+      const samples = dragRef.current.samples;
+      const v =
+        samples.length >= 2
+          ? (samples[samples.length - 1]!.x - samples[0]!.x) /
+            Math.max(1, samples[samples.length - 1]!.t - samples[0]!.t)
+          : 0;
+      const width = viewportRef.current;
+      if (shouldCompleteNavPop(dx, width, v)) {
+        dismissingRef.current = true;
+        if (reduceMotion) {
+          dragX.set(0);
+          dismissingRef.current = false;
+          onPop();
+          return;
+        }
+        void animate(dragX, width, {
+          ...transition,
+          onComplete: () => {
+            dragX.set(0);
+            dismissingRef.current = false;
+            onPop();
+          },
+        });
+        return;
+      }
+      if (reduceMotion) {
+        dragX.set(0);
+        return;
+      }
+      void animate(dragX, 0, { type: "spring", stiffness: 520, damping: 42 });
+    },
+    [dragX, onPop, reduceMotion, transition],
+  );
+
+  return (
+    <motion.div
+      ref={panelRef}
+      style={{
+        position: "absolute",
+        inset: 0,
+        zIndex: 2,
+        display: "flex",
+        flexDirection: "column",
+        minHeight: 0,
+        background: "#f2f2f7",
+        x: dragX,
+        touchAction: "pan-y pinch-zoom",
+      }}
+      initial={motionPushPanelPhase(reduceMotion, "initial")}
+      animate={motionPushPanelPhase(reduceMotion, "animate")}
+      exit={motionPushPanelPhase(reduceMotion, "exit")}
+      transition={transition}
+      onAnimationComplete={(def) => {
+        if (def === "animate") onEnterComplete?.();
+      }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+function ChantierSheetStack({
+  chantiers,
+  ficheChantier,
+  navAnimating,
+  onNavAnimating,
+  onSelectChantier,
+  onPopFiche,
+  onOpenEmployee,
+}: {
+  chantiers: Chantier[];
+  ficheChantier: Chantier | null;
+  navAnimating: boolean;
+  onNavAnimating: (v: boolean) => void;
+  onSelectChantier: (c: Chantier) => void;
+  onPopFiche: () => void;
+  onOpenEmployee: (id: string) => void;
+}) {
+  const reduceMotion = useReducedMotion() ?? false;
+  const transition = motionTransitionStandard(reduceMotion);
+  const pushed = Boolean(ficheChantier);
+  const interactionLocked = navAnimating || pushed;
+
+  return (
+    <div
+      style={{
+        position: "relative",
+        flex: 1,
+        minHeight: 0,
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden",
+      }}
+    >
+      <motion.div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+          pointerEvents: pushed ? "none" : "auto",
+        }}
+        initial={false}
+        animate={motionPushUnderTarget(reduceMotion, pushed)}
+        transition={transition}
+      >
+        <ChantierSheetBody
+          chantiers={chantiers}
+          onSelect={onSelectChantier}
+          interactionLocked={interactionLocked}
+          scrollHostEnabled={!pushed}
+        />
+      </motion.div>
+      <AnimatePresence
+        initial={false}
+        onExitComplete={() => onNavAnimating(false)}
+      >
+        {ficheChantier ? (
+          <ChantierFicheSlidePanel
+            key={ficheChantier.id}
+            onPop={onPopFiche}
+            onEnterComplete={() => onNavAnimating(false)}
+          >
+            <ChantierFiche
+              chantier={ficheChantier}
+              onOpenEmployee={onOpenEmployee}
+              onClose={onPopFiche}
+              embeddedInSheet
+            />
+          </ChantierFicheSlidePanel>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }
@@ -374,27 +583,17 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const [reglagesOpen, setReglagesOpen] = useState(false);
   const [topBarPill, setTopBarPill] = useState<HTMLElement | null>(null);
   const [mapkitFailed, setMapkitFailed] = useState(false);
-  const [openingList, setOpeningList] = useState(false);
-  const [closing, setClosing] = useState(false);
-  const [revealingList, setRevealingList] = useState(false);
+  const [navAnimating, setNavAnimating] = useState(false);
   const reduceMotion = useReducedMotion() ?? false;
   const mapRef = useRef<MapApi>(null);
   const appleMapRef = useRef<AppleMapApi>(null);
-  const pendingOpenChantierRef = useRef<Chantier | null>(null);
-  const ficheDismissStartYRef = useRef<number | null>(null);
   const preFicheMapkitViewRef = useRef<MapRegionState | null>(null);
   const preFicheLeafletViewRef = useRef<LeafletMapView | null>(null);
   const liveMapkitViewRef = useRef<MapRegionState | null>(null);
   const mapCameraRafRef = useRef<number | null>(null);
   const appPagesMount = useAppPagesMount();
 
-  const listPushedDown =
-    openingList || (Boolean(ficheChantier) && !revealingList);
-  const listContentFadedIn = !closing || revealingList;
-  const listContentVisible = !listPushedDown && listContentFadedIn;
-  const sheetBusy = openingList || closing || Boolean(ficheChantier);
-  const mapPinSelectedId =
-    ficheChantier && !closing ? ficheChantier.id : null;
+  const mapPinSelectedId = ficheChantier?.id ?? null;
 
   const employeeMember = useMemo(
     () =>
@@ -524,32 +723,69 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     [cancelMapCameraAnim, mapkitFailed, reduceMotion],
   );
 
-  const finishListSlideAway = useCallback(() => {
-    if (!openingList) return;
-    setOpeningList(false);
-    pendingOpenChantierRef.current = null;
-  }, [openingList]);
-
-  const revealListReturn = useCallback(() => {
-    if (revealingList) return;
-    setRevealingList(true);
-  }, [revealingList]);
-
-  const handleSheetDismissed = useCallback(() => {
-    setClosing(false);
+  const popFiche = useCallback(() => {
+    if (!ficheChantier || navAnimating) return;
+    setNavAnimating(true);
+    restorePreFicheMapView(reduceMotion);
     closeFiche();
-    pendingOpenChantierRef.current = null;
-    setRevealingList(false);
-    ficheDismissStartYRef.current = null;
-  }, [closeFiche]);
+  }, [
+    closeFiche,
+    ficheChantier,
+    navAnimating,
+    reduceMotion,
+    restorePreFicheMapView,
+  ]);
 
-  const startClosingFiche = useCallback(() => {
-    if (closing || openingList) return;
-    setRevealingList(false);
-    ficheDismissStartYRef.current = null;
-    restorePreFicheMapView(reduceMotion === true);
-    setClosing(true);
-  }, [closing, openingList, reduceMotion, restorePreFicheMapView]);
+  const flyToChantierOnMap = useCallback(
+    (c: Chantier) => {
+      const offsetY = mapFlyOffsetY();
+      if (!mapkitFailed) {
+        appleMapRef.current?.flyTo(c.lat, c.lng, {
+          offsetY,
+          instant: reduceMotion,
+        });
+      } else {
+        const baseZoom = mapRef.current?.zoom() ?? 12;
+        const zoom = Math.max(3, Math.round(baseZoom - FICHE_OPEN_ZOOM_DELTA));
+        mapRef.current?.flyTo(c.lat, c.lng, {
+          offsetY,
+          zoom,
+          instant: reduceMotion,
+        });
+      }
+    },
+    [mapkitFailed, reduceMotion],
+  );
+
+  const openChantier = useCallback(
+    (c: Chantier) => {
+      if (navAnimating) return;
+      if (ficheChantier?.id === c.id) return;
+      if (ficheChantier) {
+        setNavAnimating(true);
+        openFiche(c.id);
+        flyToChantierOnMap(c);
+        return;
+      }
+      if (!mapkitFailed) {
+        preFicheMapkitViewRef.current = captureMapkitViewBeforeFiche();
+      } else {
+        preFicheLeafletViewRef.current = captureLeafletViewBeforeFiche();
+      }
+      setNavAnimating(true);
+      openFiche(c.id);
+      flyToChantierOnMap(c);
+    },
+    [
+      captureLeafletViewBeforeFiche,
+      captureMapkitViewBeforeFiche,
+      ficheChantier?.id,
+      flyToChantierOnMap,
+      mapkitFailed,
+      navAnimating,
+      openFiche,
+    ],
+  );
 
   useLayoutEffect(() => {
     installAknoMapkitBridge();
@@ -557,7 +793,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   }, []);
 
   useEffect(() => {
-    if (mapkitFailed || sheetBusy) return undefined;
+    if (mapkitFailed || ficheChantier || navAnimating) return undefined;
     let raf = 0;
     const tick = () => {
       touchMapkitRegionReader(appleMapRef);
@@ -568,124 +804,9 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [mapkitFailed, sheetBusy]);
+  }, [ficheChantier, mapkitFailed, navAnimating]);
 
   useEffect(() => () => cancelMapCameraAnim(), [cancelMapCameraAnim]);
-
-  useLayoutEffect(() => {
-    if (!closing || !appPagesMount || ficheDismissStartYRef.current !== null) {
-      return;
-    }
-    const sheets = appPagesMount.querySelectorAll<HTMLElement>(".sheet");
-    const ficheSheet = sheets[sheets.length - 1];
-    if (!ficheSheet) return;
-    ficheDismissStartYRef.current = readSheetTranslateY(
-      getComputedStyle(ficheSheet).transform,
-    );
-  }, [appPagesMount, closing]);
-
-  useEffect(() => {
-    if (!closing || revealingList || reduceMotion || !appPagesMount) {
-      return undefined;
-    }
-    let raf = 0;
-    const tick = () => {
-      const startY = ficheDismissStartYRef.current;
-      if (startY === null) {
-        raf = requestAnimationFrame(tick);
-        return;
-      }
-      const sheets = appPagesMount.querySelectorAll<HTMLElement>(".sheet");
-      const ficheSheet = sheets[sheets.length - 1];
-      if (!ficheSheet) {
-        raf = requestAnimationFrame(tick);
-        return;
-      }
-      const parent = ficheSheet.parentElement;
-      const height = parent?.getBoundingClientRect().height ?? 0;
-      const closedY = height * (1 - CSS_LOW_TOP);
-      const span = closedY - startY;
-      const y = readSheetTranslateY(getComputedStyle(ficheSheet).transform);
-      const progress = span > 1 ? (y - startY) / span : 1;
-      if (progress >= FICHE_DISMISS_REVEAL_PROGRESS) {
-        revealListReturn();
-        return;
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [appPagesMount, closing, reduceMotion, revealListReturn, revealingList]);
-
-  const openChantier = useCallback(
-    (c: Chantier) => {
-      if (sheetBusy) return;
-      if (!mapkitFailed) {
-        preFicheMapkitViewRef.current = captureMapkitViewBeforeFiche();
-      } else {
-        preFicheLeafletViewRef.current = captureLeafletViewBeforeFiche();
-      }
-      pendingOpenChantierRef.current = c;
-      setOpeningList(true);
-      openFiche(c.id);
-      const offsetY = detailOffsetY();
-      if (!mapkitFailed) {
-        appleMapRef.current?.flyTo(c.lat, c.lng, {
-          offsetY,
-          instant: reduceMotion === true,
-        });
-      } else {
-        const baseZoom = mapRef.current?.zoom() ?? 12;
-        const zoom = Math.max(
-          3,
-          Math.round(baseZoom - FICHE_OPEN_ZOOM_DELTA),
-        );
-        mapRef.current?.flyTo(c.lat, c.lng, {
-          offsetY,
-          zoom,
-          instant: reduceMotion === true,
-        });
-      }
-    },
-    [
-      captureLeafletViewBeforeFiche,
-      captureMapkitViewBeforeFiche,
-      mapkitFailed,
-      openFiche,
-      reduceMotion,
-      sheetBusy,
-    ],
-  );
-
-  useEffect(() => {
-    if (!reduceMotion || !openingList) return undefined;
-    const id = requestAnimationFrame(() => finishListSlideAway());
-    return () => cancelAnimationFrame(id);
-  }, [finishListSlideAway, openingList, reduceMotion]);
-
-  useLayoutEffect(() => {
-    const pages = document.querySelector(".app-pages");
-    if (!(pages instanceof HTMLElement)) return;
-    pages.classList.toggle(
-      "chantier-fiche-open",
-      Boolean(ficheChantier && !closing),
-    );
-    return () => pages.classList.remove("chantier-fiche-open");
-  }, [closing, ficheChantier]);
-
-  useLayoutEffect(() => {
-    if (!active || ficheChantier) return;
-    const header = headerRef.current?.closest("header.top-bar") as HTMLElement | null;
-    if (!header) return;
-    const motion = header.querySelector(".top-bar__motion") as HTMLElement | null;
-    if (motion) {
-      motion.style.opacity = "1";
-      motion.style.transform = "";
-      motion.style.pointerEvents = "";
-    }
-    header.style.opacity = "1";
-    header.style.pointerEvents = "";
-  }, [active, ficheChantier, headerRef]);
 
   const handleCreateChantier = useCallback(
     async (draft: NewChantierDraft) => {
@@ -714,49 +835,18 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const listAppleSheet =
     active && appPagesMount ? (
-      <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
-        <motion.div
-          initial={false}
-          animate={{ opacity: listContentVisible ? 1 : 0 }}
-          transition={
-            reduceMotion
-              ? MOTION_FADE
-              : openingList
-                ? {
-                    duration: LIST_LAYER_Y_MS / 1000,
-                    ease: [0.32, 0.72, 0, 1] as const,
-                  }
-                : { duration: LIST_CONTENT_FADE_MS, ease: "easeOut" }
-          }
-          onAnimationComplete={() => {
-            if (openingList && listPushedDown) finishListSlideAway();
-          }}
-          aria-hidden={!listContentVisible || undefined}
-          style={{ pointerEvents: listContentVisible ? undefined : "none" }}
-        >
-          <ChantierSheetBody
-            chantiers={chantiersEnCours}
-            onSelect={openChantier}
-            interactionLocked={sheetBusy}
-          />
-        </motion.div>
-      </AppleSheet>
-    ) : null;
-
-  const ficheAppleSheet =
-    active && appPagesMount && ficheChantier ? (
       <AppleSheet
-        title=""
+        title={ficheChantier ? "" : "Chantiers en cours"}
         headerRef={headerRef}
-        openTop={DETAIL_HALF_RATIO}
-        animateIn
-        closing={closing}
-        onDismiss={handleSheetDismissed}
       >
-        <ChantierFiche
-          chantier={ficheChantier}
+        <ChantierSheetStack
+          chantiers={chantiersEnCours}
+          ficheChantier={ficheChantier}
+          navAnimating={navAnimating}
+          onNavAnimating={setNavAnimating}
+          onSelectChantier={openChantier}
+          onPopFiche={popFiche}
           onOpenEmployee={openEmployee}
-          onClose={startClosingFiche}
         />
       </AppleSheet>
     ) : null;
@@ -811,9 +901,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       </div>
       {listAppleSheet && appPagesMount
         ? createPortal(listAppleSheet, appPagesMount)
-        : null}
-      {ficheAppleSheet && appPagesMount
-        ? createPortal(ficheAppleSheet, appPagesMount)
         : null}
       <PushPage
         open={!!employeeMember}

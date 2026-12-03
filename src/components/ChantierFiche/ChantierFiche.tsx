@@ -289,12 +289,15 @@ export type ChantierFicheProps = {
   chantier: Chantier;
   onOpenEmployee: (memberId: string) => void;
   onClose: () => void;
+  /** Contenu dans la feuille liste (pas de classe scroll sur .sheet-content). */
+  embeddedInSheet?: boolean;
 };
 
 export function ChantierFiche({
   chantier: chantierProp,
   onOpenEmployee,
   onClose,
+  embeddedInSheet = false,
 }: ChantierFicheProps) {
   const { members } = useTeam();
   const {
@@ -319,13 +322,14 @@ export function ChantierFiche({
   const photosSectionRef = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
+    if (embeddedInSheet) return;
     const root = ficheRootRef.current;
     if (!root) return;
     const scrollHost = root.closest<HTMLElement>(".sheet-content");
     if (!scrollHost) return;
     scrollHost.classList.add("chantier-fiche-sheet-scroll-host");
     return () => scrollHost.classList.remove("chantier-fiche-sheet-scroll-host");
-  }, []);
+  }, [embeddedInSheet]);
   const [storageFull, setStorageFull] = useState(false);
   const storageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -432,8 +436,25 @@ export function ChantierFiche({
     <style>{CHANTIER_FICHE_SHEET_SCROLL_CSS}</style>
     <div
       ref={ficheRootRef}
-      className="chantier-fiche-sheet-body"
-      style={{ background: "#F2F2F7", minHeight: "100%" }}
+      className={
+        embeddedInSheet
+          ? "chantier-fiche-sheet-body chantier-fiche-sheet-body--embedded"
+          : "chantier-fiche-sheet-body"
+      }
+      style={{
+        background: "#F2F2F7",
+        minHeight: embeddedInSheet ? undefined : "100%",
+        ...(embeddedInSheet
+          ? {
+              flex: 1,
+              minHeight: 0,
+              overflowY: "auto",
+              overflowX: "hidden",
+              WebkitOverflowScrolling: "touch",
+              overscrollBehavior: "contain",
+            }
+          : {}),
+      }}
     >
       <input
         ref={photoInputRef}
