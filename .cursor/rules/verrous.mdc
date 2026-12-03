@@ -1,0 +1,15 @@
+---
+description: Fichiers verrouillés par Keryan (ne pas modifier sans déverrouillage explicite)
+alwaysApply: true
+---
+
+Fichiers verrouillés : ne jamais les modifier sans que Keryan écrive explicitement "je déverrouille <nom du fichier>" dans le prompt.
+
+- `src/App.tsx` (montage des pages)
+- `AppleSheet.tsx`, `AppleSheet.css`, `useSheetGesture`
+- Pages Réception et Agenda
+- Structure de `ChantierPage.tsx` / `ChantierPage.css` : conteneur de page, montage de AppleSheet, contenu invisible qui cale les crans, barre du haut. On peut seulement AJOUTER du contenu dans la feuille ou sur le fond, sans changer cette structure.
+
+Si une demande oblige à toucher un fichier verrouillé : s'arrêter et demander, ne rien modifier.
+
+En cas de régression : `git checkout chantier-base-ok -- <fichier>`.
