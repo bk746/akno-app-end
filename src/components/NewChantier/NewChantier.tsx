@@ -477,28 +477,91 @@ export function NewChantier({
     }
   };
 
+  const popClientsPush = useCallback(() => {
+    if (newClientOpen) {
+      setNewClientOpen(false);
+      return;
+    }
+    closeClientFlow();
+  }, [closeClientFlow, newClientOpen]);
+
   return (
     <div className="chantier-form">
-      <header className="chantier-form__nav">
-        <button
-          type="button"
-          className="chantier-form__nav-btn chantier-form__nav-btn--cancel"
-          onClick={onClose}
+      <NouveauDocPickerStyles />
+      {clientPickerOpen ? (
+        <header
+          className={`nouveau-doc__nav nouveau-doc__nav--push${
+            !newClientOpen ? " nouveau-doc__nav--push-clients" : ""
+          }`}
+          aria-label={newClientOpen ? "" : "Clients"}
         >
-          Annuler
-        </button>
-        <h1 className="chantier-form__nav-title">{heading}</h1>
-        <button
-          type="button"
-          className="chantier-form__nav-btn chantier-form__nav-btn--save"
-          disabled={!canSave}
-          onClick={() => void handleSave()}
-        >
-          {saving ? savingLabel : submitLabel}
-        </button>
-      </header>
+          <div className="nouveau-doc__nav-slot--leading">
+            <button
+              type="button"
+              className="nouveau-doc__nav-back"
+              aria-label="Retour"
+              onClick={popClientsPush}
+            >
+              <ChevronLeftIcon
+                className="nouveau-doc__nav-back__icon"
+                aria-hidden
+              />
+            </button>
+          </div>
+          <h1 className="nouveau-doc__nav-title">
+            {newClientOpen ? "" : "Clients"}
+          </h1>
+          {newClientOpen ? (
+            <div style={{ flex: "none", minWidth: 52 }} aria-hidden />
+          ) : (
+            <div
+              style={{
+                flex: "none",
+                display: "flex",
+                justifyContent: "flex-end",
+                minWidth: 76,
+                pointerEvents: "auto",
+              }}
+            >
+              <button
+                type="button"
+                className="nouveau-doc__clients-add"
+                aria-label="Nouveau client"
+                onClick={() => setNewClientOpen(true)}
+              >
+                <Plus size={22} strokeWidth={2.4} aria-hidden />
+              </button>
+            </div>
+          )}
+        </header>
+      ) : (
+        <header className="chantier-form__nav">
+          <button
+            type="button"
+            className="chantier-form__nav-btn chantier-form__nav-btn--cancel"
+            onClick={onClose}
+          >
+            Annuler
+          </button>
+          <h1 className="chantier-form__nav-title">{heading}</h1>
+          <button
+            type="button"
+            className="chantier-form__nav-btn chantier-form__nav-btn--save"
+            disabled={!canSave}
+            onClick={() => void handleSave()}
+          >
+            {saving ? savingLabel : submitLabel}
+          </button>
+        </header>
+      )}
 
-      <div className="chantier-form__scroll">
+      <div className="nouveau-doc__stack">
+        <div
+          className={`nouveau-doc__stack-root${
+            clientPickerOpen ? " nouveau-doc__stack-root--under" : ""
+          }`}
+        >
+          <div className="chantier-form__scroll">
         <section className="chantier-form__group">
           <input
             ref={titleRef}
@@ -755,68 +818,26 @@ export function NewChantier({
             onFocus={handleFieldFocus}
           />
         </section>
-      </div>
+          </div>
+        </div>
 
-      <PushPage
-        open={clientPickerOpen}
-        onClose={closeClientFlow}
-        title=""
-        transparentHeader
-      >
-        {clientPickerOpen ? (
-          newClientOpen ? (
+        {clientPickerOpen && !newClientOpen ? (
+          <div className="nouveau-doc__push-panel nouveau-doc__push-panel--clients">
+            <ClientsPickerPushBody
+              selectedContactId={contactId}
+              onSelect={applyClient}
+            />
+          </div>
+        ) : null}
+        {clientPickerOpen && newClientOpen ? (
+          <div className="nouveau-doc__push-panel nouveau-doc__push-panel--new-client">
             <NewClient
               onClose={() => setNewClientOpen(false)}
               onSave={handleNewClientSave}
             />
-          ) : (
-            <div className="nouveau-doc__push-panel nouveau-doc__push-panel--clients chantier-form__clients-push">
-              <NouveauDocPickerStyles />
-              <header
-                className="nouveau-doc__nav nouveau-doc__nav--push nouveau-doc__nav--push-clients"
-                aria-label="Clients"
-              >
-                <div className="nouveau-doc__nav-slot--leading">
-                  <button
-                    type="button"
-                    className="nouveau-doc__nav-back"
-                    aria-label="Retour"
-                    onClick={closeClientFlow}
-                  >
-                    <ChevronLeftIcon
-                      className="nouveau-doc__nav-back__icon"
-                      aria-hidden
-                    />
-                  </button>
-                </div>
-                <h1 className="nouveau-doc__nav-title">Clients</h1>
-                <div
-                  style={{
-                    flex: "none",
-                    display: "flex",
-                    justifyContent: "flex-end",
-                    minWidth: 76,
-                    pointerEvents: "auto",
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="nouveau-doc__clients-add"
-                    aria-label="Nouveau client"
-                    onClick={() => setNewClientOpen(true)}
-                  >
-                    <Plus size={22} strokeWidth={2.4} aria-hidden />
-                  </button>
-                </div>
-              </header>
-              <ClientsPickerPushBody
-                selectedContactId={contactId}
-                onSelect={applyClient}
-              />
-            </div>
-          )
+          </div>
         ) : null}
-      </PushPage>
+      </div>
 
       <PushPage
         open={devisPickerOpen}
