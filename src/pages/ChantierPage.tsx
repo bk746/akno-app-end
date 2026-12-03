@@ -7,12 +7,12 @@ import {
   useRef,
   useState,
   type RefObject,
-  type TransitionEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import { History } from "lucide-react";
-import { useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
+import { MOTION_FADE, MOTION_SPRING_SOFT } from "../lib/motion";
 import { ChantierCard } from "../components/ChantierCard";
 import ChMap, { type MapApi } from "../components/ChantierMap/ChMap";
 import AppleMap, {
@@ -55,6 +55,29 @@ const ANNECY = { lat: 45.8992, lng: 6.1294 };
 const GEOCODE_TIMEOUT_MS = 6000;
 const DETAIL_HALF_RATIO = 0.5;
 const LIST_LAYER_Y_MS = 450;
+const LIST_CONTENT_FADE_MS = 0.2;
+const FICHE_DISMISS_REVEAL_PROGRESS = 0.8;
+const CSS_LOW_TOP = 0.65;
+
+function readSheetTranslateY(transform: string): number {
+  if (!transform || transform === "none") return 0;
+  const match3d = transform.match(/^matrix3d\((.+)\)$/);
+  if (match3d) {
+    const parts = match3d[1].split(",").map((v) => parseFloat(v.trim()));
+    return Number.isFinite(parts[13]) ? parts[13] : 0;
+  }
+  const match2d = transform.match(/^matrix\((.+)\)$/);
+  if (match2d) {
+    const parts = match2d[1].split(",").map((v) => parseFloat(v.trim()));
+    return Number.isFinite(parts[5]) ? parts[5] : 0;
+  }
+  const matchY = transform.match(/translate3d\([^,]+,\s*([^,]+)/);
+  if (matchY) {
+    const y = parseFloat(matchY[1]);
+    return Number.isFinite(y) ? y : 0;
+  }
+  return 0;
+}
 
 function mapBottomInsetPx() {
   const h = typeof window !== "undefined" ? window.innerHeight : 800;
@@ -233,14 +256,19 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const [mapkitFailed, setMapkitFailed] = useState(false);
   const [openingList, setOpeningList] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [revealingList, setRevealingList] = useState(false);
   const reduceMotion = useReducedMotion() ?? false;
   const mapRef = useRef<MapApi>(null);
   const appleMapRef = useRef<AppleMapApi>(null);
   const listLayerRef = useRef<HTMLDivElement>(null);
   const pendingOpenChantierRef = useRef<Chantier | null>(null);
+  const ficheDismissStartYRef = useRef<number | null>(null);
+  const mapRefitOnRevealRef = useRef(false);
   const appPagesMount = useAppPagesMount();
 
-  const listLayerAway = openingList || Boolean(ficheChantier);
+  const listPushedDown =
+    openingList || (Boolean(ficheChantier) && !revealingList);
+  const listContentFadedIn = !closing || revealingList;
   const sheetBusy = openingList || closing || Boolean(ficheChantier);
   const mapPinSelectedId =
     ficheChantier && !closing ? ficheChantier.id : null;
@@ -312,26 +340,78 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     pendingOpenChantierRef.current = null;
   }, [openingList]);
 
-  const handleListLayerTransitionEnd = useCallback(
-    (e: TransitionEvent<HTMLDivElement>) => {
-      if (e.propertyName !== "transform") return;
-      if (e.currentTarget !== listLayerRef.current) return;
-      if (openingList && listLayerAway) finishListSlideAway();
-    },
-    [finishListSlideAway, listLayerAway, openingList],
-  );
+  const revealListReturn = useCallback(() => {
+    if (revealingList) return;
+    setRevealingList(true);
+    if (!mapRefitOnRevealRef.current) {
+      mapRefitOnRevealRef.current = true;
+      fitListeMap();
+    }
+  }, [fitListeMap, revealingList]);
 
   const handleSheetDismissed = useCallback(() => {
     setClosing(false);
     closeFiche();
     pendingOpenChantierRef.current = null;
-    fitListeMap();
+    setRevealingList(false);
+    ficheDismissStartYRef.current = null;
+    const mapPending = mapRefitOnRevealRef.current;
+    mapRefitOnRevealRef.current = false;
+    if (!mapPending) fitListeMap();
   }, [closeFiche, fitListeMap]);
 
   const startClosingFiche = useCallback(() => {
     if (closing || openingList) return;
+    mapRefitOnRevealRef.current = false;
+    setRevealingList(false);
+    ficheDismissStartYRef.current = null;
     setClosing(true);
   }, [closing, openingList]);
+
+  useLayoutEffect(() => {
+    if (!closing || !appPagesMount || ficheDismissStartYRef.current !== null) {
+      return;
+    }
+    const sheets = appPagesMount.querySelectorAll<HTMLElement>(".sheet");
+    const ficheSheet = sheets[sheets.length - 1];
+    if (!ficheSheet) return;
+    ficheDismissStartYRef.current = readSheetTranslateY(
+      getComputedStyle(ficheSheet).transform,
+    );
+  }, [appPagesMount, closing]);
+
+  useEffect(() => {
+    if (!closing || revealingList || reduceMotion || !appPagesMount) {
+      return undefined;
+    }
+    let raf = 0;
+    const tick = () => {
+      const startY = ficheDismissStartYRef.current;
+      if (startY === null) {
+        raf = requestAnimationFrame(tick);
+        return;
+      }
+      const sheets = appPagesMount.querySelectorAll<HTMLElement>(".sheet");
+      const ficheSheet = sheets[sheets.length - 1];
+      if (!ficheSheet) {
+        raf = requestAnimationFrame(tick);
+        return;
+      }
+      const parent = ficheSheet.parentElement;
+      const height = parent?.getBoundingClientRect().height ?? 0;
+      const closedY = height * (1 - CSS_LOW_TOP);
+      const span = closedY - startY;
+      const y = readSheetTranslateY(getComputedStyle(ficheSheet).transform);
+      const progress = span > 1 ? (y - startY) / span : 1;
+      if (progress >= FICHE_DISMISS_REVEAL_PROGRESS) {
+        revealListReturn();
+        return;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [appPagesMount, closing, reduceMotion, revealListReturn, revealingList]);
 
   const openChantier = useCallback(
     (c: Chantier) => {
@@ -410,27 +490,47 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const listAppleSheet =
     active && appPagesMount ? (
-      <div
+      <motion.div
         ref={listLayerRef}
         className={`chantier-list-layer${
-          listLayerAway ? " chantier-list-layer--away" : ""
+          listPushedDown ? " chantier-list-layer--away" : ""
         }`}
-        style={{
-          transition: reduceMotion
-            ? "none"
-            : `transform ${LIST_LAYER_Y_MS}ms cubic-bezier(0.32, 0.72, 0, 1)`,
+        initial={false}
+        animate={{ y: listPushedDown ? "100%" : "0%" }}
+        transition={
+          reduceMotion
+            ? { duration: 0 }
+            : openingList
+              ? {
+                  duration: LIST_LAYER_Y_MS / 1000,
+                  ease: [0.32, 0.72, 0, 1] as const,
+                }
+              : MOTION_SPRING_SOFT
+        }
+        onAnimationComplete={() => {
+          if (openingList && listPushedDown) finishListSlideAway();
         }}
-        onTransitionEnd={handleListLayerTransitionEnd}
-        aria-hidden={listLayerAway || undefined}
+        aria-hidden={listPushedDown || undefined}
       >
-        <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
-          <ChantierSheetBody
-            chantiers={chantiersEnCours}
-            onSelect={openChantier}
-            interactionLocked={sheetBusy}
-          />
-        </AppleSheet>
-      </div>
+        <motion.div
+          className="chantier-list-layer__content"
+          initial={false}
+          animate={{ opacity: listContentFadedIn ? 1 : 0 }}
+          transition={
+            reduceMotion
+              ? MOTION_FADE
+              : { duration: LIST_CONTENT_FADE_MS, ease: "easeOut" }
+          }
+        >
+          <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
+            <ChantierSheetBody
+              chantiers={chantiersEnCours}
+              onSelect={openChantier}
+              interactionLocked={sheetBusy}
+            />
+          </AppleSheet>
+        </motion.div>
+      </motion.div>
     ) : null;
 
   const ficheAppleSheet =
