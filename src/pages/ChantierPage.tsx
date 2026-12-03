@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
@@ -46,6 +47,29 @@ function useAppPagesMount() {
     setNode(el instanceof HTMLElement ? el : null);
   }, []);
   return node;
+}
+
+function ChantierSheetScrollBody({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const root = bodyRef.current;
+    if (!root) return undefined;
+    const scrollHost = root.closest<HTMLElement>(".sheet-content");
+    if (!scrollHost) return undefined;
+    scrollHost.classList.add("chantier-sheet-scroll-host");
+    return () => scrollHost.classList.remove("chantier-sheet-scroll-host");
+  }, []);
+
+  return (
+    <div ref={bodyRef} className="chantier-sheet-body">
+      {children}
+    </div>
+  );
 }
 
 function geocodeAddress(address: string): Promise<{ lat: number; lng: number }> {
@@ -191,9 +215,13 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const chantierAppleSheet =
     active && appPagesMount ? (
-      <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
-        <ChantierSheetList chantiers={chantiers} />
-      </AppleSheet>
+      <div className="chantier-sheet-host">
+        <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
+          <ChantierSheetScrollBody>
+            <ChantierSheetList chantiers={chantiers} />
+          </ChantierSheetScrollBody>
+        </AppleSheet>
+      </div>
     ) : null;
 
   const reglagesButton =
