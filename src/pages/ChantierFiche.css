@@ -2,19 +2,33 @@
   position: absolute;
   inset: 0;
   z-index: 6;
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .chantier-fiche-layer__veil {
   pointer-events: none !important;
 }
 
+.chantier-fiche-sheet.sheet {
+  background: #f2f2f7;
+}
+
+.chantier-fiche-sheet.sheet::after {
+  background: #f2f2f7;
+}
+
 .chantier-fiche-sheet {
   pointer-events: auto;
 }
 
+.chantier-fiche-sheet .sheet-header,
+.chantier-fiche-sheet .sheet-header.sheet-header--elevated {
+  background: #f2f2f7;
+  border-bottom: none;
+}
+
 .chantier-fiche-sheet__header .sheet-header {
-  border-bottom: 0.5px solid rgba(60, 60, 67, 0.12);
+  border-bottom: none;
 }
 
 .chantier-fiche__head {
@@ -22,6 +36,7 @@
   align-items: flex-start;
   gap: 8px;
   padding: 4px 8px 12px 20px;
+  background: #f2f2f7;
 }
 
 .chantier-fiche__head-text {
@@ -43,7 +58,7 @@
   font-size: 15px;
   font-weight: 400;
   line-height: 1.25;
-  color: rgba(60, 60, 67, 0.6);
+  color: #8e8e93;
 }
 
 .chantier-fiche__badge {
@@ -52,6 +67,7 @@
   font-size: 13px;
   font-weight: 600;
   line-height: 1.25;
+  background: none;
 }
 
 .chantier-fiche__close {
@@ -76,12 +92,12 @@
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: rgba(120, 120, 128, 0.16);
-  color: rgba(60, 60, 67, 0.6);
+  background: #e3e3e8;
+  color: #8e8e93;
 }
 
 .chantier-fiche__close:active .chantier-fiche__close-disc {
-  background: rgba(120, 120, 128, 0.28);
+  background: #d8d8dd;
 }
 
 .chantier-fiche-sheet__content {
@@ -95,9 +111,9 @@
 }
 
 .chantier-fiche__progress {
-  margin: 0 -16px;
-  padding: 8px 20px 20px;
-  background: #fff;
+  margin: 0;
+  padding: 8px 4px 20px;
+  background: transparent;
 }
 
 .chantier-fiche__progress-row {
@@ -112,7 +128,7 @@
   font-size: 15px;
   font-weight: 400;
   line-height: 1.25;
-  color: rgba(60, 60, 67, 0.6);
+  color: #8e8e93;
 }
 
 .chantier-fiche__progress-pct {
@@ -129,7 +145,7 @@
   height: 4px;
   overflow: hidden;
   border-radius: 2px;
-  background: rgba(120, 120, 128, 0.16);
+  background: #e5e5ea;
 }
 
 .chantier-fiche__fill {
@@ -159,7 +175,7 @@
   line-height: 1.25;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: rgba(60, 60, 67, 0.6);
+  color: #6d6d72;
 }
 
 .chantier-fiche__section-counter {
@@ -168,7 +184,7 @@
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   line-height: 1.25;
-  color: rgba(60, 60, 67, 0.6);
+  color: #8e8e93;
 }
 
 .chantier-fiche__group {
@@ -197,7 +213,7 @@
   bottom: 0;
   left: 16px;
   height: 0.5px;
-  background: rgba(60, 60, 67, 0.18);
+  background: #c6c6c8;
 }
 
 .chantier-fiche__row--action {
@@ -251,13 +267,13 @@
   font-size: 17px;
   font-weight: 400;
   line-height: 1.25;
-  color: rgba(60, 60, 67, 0.6);
+  color: #8e8e93;
   text-align: right;
 }
 
 .chantier-fiche__muted {
   font-size: 17px;
-  color: rgba(60, 60, 67, 0.6);
+  color: #8e8e93;
 }
 
 .chantier-fiche__row--team {
@@ -298,7 +314,7 @@
   font-size: 15px;
   font-weight: 400;
   line-height: 1.25;
-  color: rgba(60, 60, 67, 0.6);
+  color: #8e8e93;
 }
 
 .chantier-fiche__row--task {
@@ -315,7 +331,7 @@
   height: 22px;
   margin: 1px 0 0;
   padding: 0;
-  border: 1.5px solid rgba(60, 60, 67, 0.29);
+  border: 1.5px solid #c6c6c8;
   border-radius: 50%;
   background: transparent;
   color: #fff;
@@ -354,7 +370,7 @@
   bottom: 0;
   left: 16px;
   height: 0.5px;
-  background: rgba(60, 60, 67, 0.18);
+  background: #c6c6c8;
 }
 
 .chantier-fiche__photo-strip {
@@ -376,7 +392,7 @@
   height: 72px;
   border-radius: 8px;
   object-fit: cover;
-  background: rgba(120, 120, 128, 0.12);
+  background: #e5e5ea;
 }
 
 .chantier-fiche__row--note {
@@ -398,7 +414,7 @@
   font-size: 13px;
   font-weight: 400;
   line-height: 1.25;
-  color: rgba(60, 60, 67, 0.6);
+  color: #8e8e93;
 }
 
 .chantier-fiche__row--doc {
@@ -414,7 +430,7 @@
   width: 36px;
   height: 36px;
   border-radius: 8px;
-  background: rgba(120, 120, 128, 0.12);
+  background: #e5e5ea;
   color: #007aff;
 }
 

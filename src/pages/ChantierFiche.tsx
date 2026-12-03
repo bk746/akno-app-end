@@ -6,6 +6,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import {
+  AnimatePresence,
+  animate,
+  motion,
+  useReducedMotion,
+} from "motion/react";
 import { Check, FileText, Navigation, X } from "lucide-react";
 import { useSheetGesture } from "../components/AppleSheet/useSheetGesture";
 import "../components/AppleSheet/AppleSheet.css";
@@ -86,11 +92,53 @@ const DOC_STATUS_LABEL: Record<ChantierDocumentStatus, string> = {
   "En attente": "En attente",
 };
 
-const DOC_STATUS_COLOR: Record<ChantierDocumentStatus, string> = {
+const DOC_STATUS_COLOR: Record<string, string> = {
   Signé: "#34C759",
   Payée: "#34C759",
-  "En attente": "#FF9500",
+  Payé: "#34C759",
+  Envoyé: "#007AFF",
+  "En attente": "#007AFF",
+  Brouillon: "#8E8E93",
 };
+
+const FICHE_SHEET_SPRING = {
+  type: "spring" as const,
+  stiffness: 400,
+  damping: 38,
+};
+
+const CSS_LOW_TOP = 0.65;
+
+function readTranslateYFromTransform(transform: string): number | null {
+  if (!transform || transform === "none") return 0;
+  const match3d = transform.match(/^matrix3d\((.+)\)$/);
+  if (match3d) {
+    const parts = match3d[1].split(",").map((v) => parseFloat(v.trim()));
+    return Number.isFinite(parts[13]) ? parts[13] : null;
+  }
+  const match2d = transform.match(/^matrix\((.+)\)$/);
+  if (match2d) {
+    const parts = match2d[1].split(",").map((v) => parseFloat(v.trim()));
+    return Number.isFinite(parts[5]) ? parts[5] : null;
+  }
+  return null;
+}
+
+function readSheetMotionOffsets(sheet: HTMLDivElement) {
+  const root = sheet.parentElement;
+  const height = root?.getBoundingClientRect().height ?? 0;
+  const cssTop = height * CSS_LOW_TOP;
+  const midTop = height * 0.2;
+  return {
+    closedY: height * (1 - CSS_LOW_TOP),
+    midY: midTop - cssTop,
+  };
+}
+
+function setSheetTranslate(sheet: HTMLDivElement, y: number) {
+  sheet.style.transition = "none";
+  sheet.style.transform = `translate3d(0, ${y}px, 0)`;
+}
 
 type FicheTask = {
   id: string;
@@ -109,7 +157,31 @@ export type ChantierFicheProps = {
 };
 
 export function ChantierFiche({ chantier, onClose }: ChantierFicheProps) {
+  const [shown, setShown] = useState(true);
+
+  return (
+    <AnimatePresence onExitComplete={onClose}>
+      {shown ? (
+        <ChantierFicheSurface
+          key={chantier.id}
+          chantier={chantier}
+          onDismiss={() => setShown(false)}
+        />
+      ) : null}
+    </AnimatePresence>
+  );
+}
+
+type ChantierFicheSurfaceProps = {
+  chantier: Chantier;
+  onDismiss: () => void;
+};
+
+function ChantierFicheSurface({ chantier, onDismiss }: ChantierFicheSurfaceProps) {
+  const reduceMotion = useReducedMotion();
   const sheetRef = useRef<HTMLDivElement>(null);
+  const springAnimRef = useRef<ReturnType<typeof animate> | null>(null);
+  const closingRef = useRef(false);
   const veilRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const sheetHeaderRef = useRef<HTMLElement>(null);
@@ -176,6 +248,58 @@ export function ChantierFiche({ chantier, onClose }: ChantierFicheProps) {
     initialSnap: "mid",
   });
 
+  useEffect(() => {
+    const sheet = sheetRef.current;
+    if (!sheet) return undefined;
+
+    const { closedY, midY } = readSheetMotionOffsets(sheet);
+    setSheetTranslate(sheet, closedY);
+
+    if (reduceMotion) {
+      setSheetTranslate(sheet, midY);
+      return undefined;
+    }
+
+    springAnimRef.current?.stop();
+    springAnimRef.current = animate(closedY, midY, {
+      ...FICHE_SHEET_SPRING,
+      onUpdate: (y) => setSheetTranslate(sheet, y),
+      onComplete: () => {
+        springAnimRef.current = null;
+      },
+    });
+
+    return () => {
+      springAnimRef.current?.stop();
+      springAnimRef.current = null;
+    };
+  }, [chantier.id, reduceMotion]);
+
+  const requestDismiss = () => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    const sheet = sheetRef.current;
+
+    if (!sheet || reduceMotion) {
+      onDismiss();
+      return;
+    }
+
+    const { closedY, midY } = readSheetMotionOffsets(sheet);
+    const currentY =
+      readTranslateYFromTransform(getComputedStyle(sheet).transform) ?? midY;
+
+    springAnimRef.current?.stop();
+    springAnimRef.current = animate(currentY, closedY, {
+      ...FICHE_SHEET_SPRING,
+      onUpdate: (y) => setSheetTranslate(sheet, y),
+      onComplete: () => {
+        springAnimRef.current = null;
+        onDismiss();
+      },
+    });
+  };
+
   const status = getStatus(chantier);
   const color =
     status in FICHE_STATUS_COLOR
@@ -208,7 +332,18 @@ export function ChantierFiche({ chantier, onClose }: ChantierFicheProps) {
   };
 
   return (
-    <div className="chantier-fiche-layer" aria-hidden={false}>
+    <motion.div
+      className="chantier-fiche-layer"
+      aria-hidden={false}
+      initial={reduceMotion ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={
+        reduceMotion
+          ? { duration: 0.2 }
+          : { duration: 0.12, ease: "easeOut" }
+      }
+    >
       <div ref={veilRef} className="sheet-veil chantier-fiche-layer__veil" />
       <div ref={sheetRef} className="sheet chantier-fiche-sheet">
         <header ref={sheetHeaderRef} className="sheet-header chantier-fiche-sheet__header">
@@ -229,7 +364,7 @@ export function ChantierFiche({ chantier, onClose }: ChantierFicheProps) {
               aria-label="Fermer la fiche"
               onPointerUp={(e) => {
                 e.stopPropagation();
-                onClose();
+                requestDismiss();
               }}
             >
               <span className="chantier-fiche__close-disc" aria-hidden>
@@ -431,7 +566,7 @@ export function ChantierFiche({ chantier, onClose }: ChantierFicheProps) {
           </div>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
