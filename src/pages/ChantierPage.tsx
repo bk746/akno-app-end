@@ -22,7 +22,8 @@ import {
 } from "../components/NewChantier/NewChantier";
 import { PushPage } from "../components/PushPage/PushPage";
 import { ReglagesChantier } from "../ReglagesChantier";
-import { ChantiersProvider, useChantiers } from "../store/chantiers";
+import { ChantiersProvider, getStatus, useChantiers } from "../store/chantiers";
+import { ChantierList } from "./ChantierList";
 import { ChantierMapMarkers } from "./ChantierMapMarkers";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
@@ -147,6 +148,9 @@ type ChantierPageProps = {
 
 function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const { chantiers, addChantier } = useChantiers();
+  const hasSheetChantiers = chantiers.some(
+    (c) => getStatus(c) !== "Terminé",
+  );
   const [newOpen, setNewOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [reglagesOpen, setReglagesOpen] = useState(false);
@@ -251,19 +255,23 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
         <div className="chantier-page__map-gradient" aria-hidden />
       </div>
       <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
-        <div className="chantier-sheet-placeholder" aria-hidden>
-          <ul className="recall-list">
-            {CHANTIER_SHEET_RECALL_ROWS.map((key) => (
-              <li key={key} className="recall-row" />
-            ))}
-          </ul>
-          <h3 className="recall-section-title">{"\u00a0"}</h3>
-          <ul className="recall-list">
-            {CHANTIER_SHEET_RECENT_ROWS.map((key) => (
-              <li key={key} className="recall-row" />
-            ))}
-          </ul>
-        </div>
+        {hasSheetChantiers ? (
+          <ChantierList />
+        ) : (
+          <div className="chantier-sheet-placeholder" aria-hidden>
+            <ul className="recall-list">
+              {CHANTIER_SHEET_RECALL_ROWS.map((key) => (
+                <li key={key} className="recall-row" />
+              ))}
+            </ul>
+            <h3 className="recall-section-title">{"\u00a0"}</h3>
+            <ul className="recall-list">
+              {CHANTIER_SHEET_RECENT_ROWS.map((key) => (
+                <li key={key} className="recall-row" />
+              ))}
+            </ul>
+          </div>
+        )}
       </AppleSheet>
       <ModalSheet
         open={newOpen}

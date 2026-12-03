@@ -1,0 +1,124 @@
+.chantier-list {
+  margin: 0;
+  padding: 0 0 calc(env(safe-area-inset-bottom, 0px) + 16px);
+  list-style: none;
+}
+
+.chantier-list__empty {
+  margin: 0;
+  padding: 48px 16px calc(env(safe-area-inset-bottom, 0px) + 24px);
+  text-align: center;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: rgba(60, 60, 67, 0.6);
+}
+
+.chantier-list__row {
+  position: relative;
+  min-height: 44px;
+}
+
+.chantier-list__row:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 16px;
+  height: 0.5px;
+  background: rgba(60, 60, 67, 0.18);
+}
+
+.chantier-list__row-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 16px;
+  box-sizing: border-box;
+}
+
+.chantier-list__dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 50%;
+}
+
+.chantier-list__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.chantier-list__line-title {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.chantier-list__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #000;
+}
+
+.chantier-list__pct {
+  flex: none;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  color: #000;
+}
+
+.chantier-list__line-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 2px;
+}
+
+.chantier-list__meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: rgba(60, 60, 67, 0.6);
+}
+
+.chantier-list__badge {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.chantier-list__track {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(120, 120, 128, 0.16);
+}
+
+.chantier-list__fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  min-width: 0;
+}
