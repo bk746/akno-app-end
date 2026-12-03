@@ -2,12 +2,18 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useRef,
   useState,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { History } from "lucide-react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
+import ChMap, { type MapApi } from "../components/ChantierMap/ChMap";
+import AppleMap, {
+  bootstrapMapkitEarly,
+  type AppleMapApi,
+} from "../components/ChantierMap/AppleMap";
 import { ChantierHistory } from "../components/ChantierHistory/ChantierHistory";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
 import {
@@ -19,7 +25,10 @@ import { ReglagesChantier } from "../ReglagesChantier";
 import { ChantiersProvider, useChantiers } from "../store/chantiers";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
+import "../components/ChantierMap/ChantierMap.css";
 import "./ChantierPage.css";
+
+bootstrapMapkitEarly();
 
 let openNewChantierHandler: (() => void) | null = null;
 let openHistoryHandler: (() => void) | null = null;
@@ -141,6 +150,13 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [reglagesOpen, setReglagesOpen] = useState(false);
   const [topBarPill, setTopBarPill] = useState<HTMLElement | null>(null);
+  const [mapkitFailed, setMapkitFailed] = useState(false);
+  const mapRef = useRef<MapApi>(null);
+  const appleMapRef = useRef<AppleMapApi>(null);
+
+  const handleMapkitUnavailable = useCallback(() => {
+    setMapkitFailed(true);
+  }, []);
 
   useEffect(() => {
     openNewChantierHandler = () => setNewOpen(true);
@@ -199,7 +215,34 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   return (
     <>
       {reglagesButton}
-      <div className="chantier-page__backdrop" aria-hidden />
+      <div className="chantier-page__backdrop" aria-hidden>
+        <div className="chantier-page__map chantier-map-root">
+          {mapkitFailed ? (
+            <ChMap
+              ref={mapRef}
+              items={[]}
+              selected={null}
+              layer="sat"
+              me={null}
+              initial={{ lat: ANNECY.lat, lng: ANNECY.lng, zoom: 12 }}
+              onSelect={() => {}}
+            />
+          ) : (
+            <AppleMap
+              ref={appleMapRef}
+              items={[]}
+              selected={null}
+              layer="sat"
+              me={null}
+              initial={{ lat: ANNECY.lat, lng: ANNECY.lng, zoom: 12 }}
+              onSelect={() => {}}
+              onUnavailable={handleMapkitUnavailable}
+              active
+            />
+          )}
+        </div>
+        <div className="chantier-page__map-gradient" aria-hidden />
+      </div>
       <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
         <div className="chantier-sheet-placeholder" aria-hidden>
           <ul className="recall-list">
