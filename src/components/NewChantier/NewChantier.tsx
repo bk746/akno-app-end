@@ -34,8 +34,9 @@ import {
 } from "../../store/devis";
 import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
 import { PushPage } from "../PushPage/PushPage";
+import ChevronLeftIcon from "../PushPage/chevron.left.svg?react";
 import { AddressAutocomplete, type AddressPickResult } from "./AddressAutocomplete";
-import { formatCalendarPill, InlineCalendar } from "./InlineCalendar";
+import { InlineCalendar } from "./InlineCalendar";
 import "./NewChantier.css";
 import "./AddressAutocomplete.css";
 import "./InlineCalendar.css";
@@ -160,6 +161,19 @@ function encodeChantierMeta(
 }
 
 type OpenCalendarTarget = "start" | "end" | null;
+
+function formatChantierDateValue(iso: string): string {
+  try {
+    const d = new Date(`${iso}T12:00:00`);
+    return d.toLocaleDateString("fr-FR", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  } catch {
+    return iso;
+  }
+}
 
 function DevisPickerBody({
   items,
@@ -334,9 +348,14 @@ export function NewChantier({
 
   const handleNewClientSave = useCallback((draft: NewClientDraft) => {
     const { id } = appendUserContactFromDraft(draft);
-    applyClient(id);
     setNewClientOpen(false);
+    applyClient(id);
   }, [applyClient]);
+
+  const closeClientFlow = useCallback(() => {
+    setClientPickerOpen(false);
+    setNewClientOpen(false);
+  }, []);
 
   const handleDevisSelect = useCallback(
     (id: string | null) => {
@@ -587,10 +606,12 @@ export function NewChantier({
             aria-expanded={openCalendar === "start"}
           >
             <span className="chantier-form__label">Début</span>
-            <span className="chantier-form__pill">
-              <span className="chantier-form__pill-text">
-                {formatCalendarPill(startDate)}
-              </span>
+            <span
+              className={`chantier-form__value-ios${
+                openCalendar === "start" ? " chantier-form__value-ios--active" : ""
+              }`}
+            >
+              {formatChantierDateValue(startDate)}
             </span>
           </button>
           <div
@@ -611,10 +632,12 @@ export function NewChantier({
             aria-expanded={openCalendar === "end"}
           >
             <span className="chantier-form__label">Fin</span>
-            <span className="chantier-form__pill">
-              <span className="chantier-form__pill-text">
-                {formatCalendarPill(endDate)}
-              </span>
+            <span
+              className={`chantier-form__value-ios${
+                openCalendar === "end" ? " chantier-form__value-ios--active" : ""
+              }`}
+            >
+              {formatChantierDateValue(endDate)}
             </span>
           </button>
           <div
@@ -639,9 +662,7 @@ export function NewChantier({
             aria-expanded={statusOpen}
           >
             <span className="chantier-form__label">Statut</span>
-            <span className="chantier-form__pill">
-              <span className="chantier-form__pill-text">{status}</span>
-            </span>
+            <span className="chantier-form__value-ios">{status}</span>
           </button>
           <ul
             className={`chantier-form__status-menu${
@@ -738,49 +759,62 @@ export function NewChantier({
 
       <PushPage
         open={clientPickerOpen}
-        onClose={() => setClientPickerOpen(false)}
-        title="Client"
+        onClose={closeClientFlow}
+        title=""
         transparentHeader
       >
         {clientPickerOpen ? (
-          <div className="chantier-form__clients-push">
-            <NouveauDocPickerStyles />
-            <header className="nouveau-doc__nav nouveau-doc__nav--push nouveau-doc__nav--push-clients">
-              <div className="nouveau-doc__nav-back-slot">
-                <button
-                  type="button"
-                  className="nouveau-doc__nav-back"
-                  aria-label="Retour"
-                  onClick={() => setClientPickerOpen(false)}
-                >
-                  ‹
-                </button>
-              </div>
-              <h1 className="nouveau-doc__nav-title">Client</h1>
-              <div
-                style={{
-                  flex: "none",
-                  display: "flex",
-                  justifyContent: "flex-end",
-                  minWidth: 76,
-                  pointerEvents: "auto",
-                }}
-              >
-                <button
-                  type="button"
-                  className="nouveau-doc__clients-add"
-                  aria-label="Nouveau client"
-                  onClick={() => setNewClientOpen(true)}
-                >
-                  <Plus size={22} strokeWidth={2.4} aria-hidden />
-                </button>
-              </div>
-            </header>
-            <ClientsPickerPushBody
-              selectedContactId={contactId}
-              onSelect={applyClient}
+          newClientOpen ? (
+            <NewClient
+              onClose={() => setNewClientOpen(false)}
+              onSave={handleNewClientSave}
             />
-          </div>
+          ) : (
+            <div className="nouveau-doc__push-panel nouveau-doc__push-panel--clients chantier-form__clients-push">
+              <NouveauDocPickerStyles />
+              <header
+                className="nouveau-doc__nav nouveau-doc__nav--push nouveau-doc__nav--push-clients"
+                aria-label="Clients"
+              >
+                <div className="nouveau-doc__nav-slot--leading">
+                  <button
+                    type="button"
+                    className="nouveau-doc__nav-back"
+                    aria-label="Retour"
+                    onClick={closeClientFlow}
+                  >
+                    <ChevronLeftIcon
+                      className="nouveau-doc__nav-back__icon"
+                      aria-hidden
+                    />
+                  </button>
+                </div>
+                <h1 className="nouveau-doc__nav-title">Clients</h1>
+                <div
+                  style={{
+                    flex: "none",
+                    display: "flex",
+                    justifyContent: "flex-end",
+                    minWidth: 76,
+                    pointerEvents: "auto",
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="nouveau-doc__clients-add"
+                    aria-label="Nouveau client"
+                    onClick={() => setNewClientOpen(true)}
+                  >
+                    <Plus size={22} strokeWidth={2.4} aria-hidden />
+                  </button>
+                </div>
+              </header>
+              <ClientsPickerPushBody
+                selectedContactId={contactId}
+                onSelect={applyClient}
+              />
+            </div>
+          )
         ) : null}
       </PushPage>
 
@@ -799,19 +833,6 @@ export function NewChantier({
         ) : null}
       </PushPage>
 
-      <PushPage
-        open={newClientOpen}
-        onClose={() => setNewClientOpen(false)}
-        title=""
-        transparentHeader
-      >
-        {newClientOpen ? (
-          <NewClient
-            onClose={() => setNewClientOpen(false)}
-            onSave={handleNewClientSave}
-          />
-        ) : null}
-      </PushPage>
     </div>
   );
 }
