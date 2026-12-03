@@ -31,6 +31,34 @@ let memoryToken: TokenCache | null = null;
 let sharedMap: any = null;
 let mapMountEl: HTMLDivElement | null = null;
 let preloadMountNode: HTMLDivElement | null = null;
+let mapSurfaceWasRevealed = false;
+let parkedMapHostRoot: HTMLDivElement | null = null;
+
+const MAP_SURFACE_BG = "#000";
+
+function ensureParkedMapHostRoot(): HTMLDivElement {
+  if (!parkedMapHostRoot) {
+    const root = document.createElement("div");
+    root.setAttribute("aria-hidden", "true");
+    root.style.cssText =
+      "position:fixed;inset:0;width:100%;height:100%;visibility:hidden;pointer-events:none;z-index:-2;background:#000;overflow:hidden;";
+    document.body.appendChild(root);
+    parkedMapHostRoot = root;
+  }
+  return parkedMapHostRoot;
+}
+
+function parkMapHost(host: HTMLDivElement) {
+  const park = ensureParkedMapHostRoot();
+  park.appendChild(host);
+  if (sharedMap && typeof sharedMap.resize === "function") {
+    try {
+      sharedMap.resize();
+    } catch {
+      /* ignore */
+    }
+  }
+}
 
 export const APPLE_MAP_PRELOAD_INITIAL = {
   lat: 45.8992,
@@ -237,6 +265,7 @@ function getMapHost(): HTMLDivElement {
     mapMountEl = document.createElement("div");
     mapMountEl.style.width = "100%";
     mapMountEl.style.height = "100%";
+    mapMountEl.style.background = MAP_SURFACE_BG;
   }
   return mapMountEl;
 }
@@ -445,10 +474,22 @@ function revealMapSurface(
     setDisplayed(true);
     return () => undefined;
   }
+  if (mapSurfaceWasRevealed) {
+    setDisplayed(true);
+    if (typeof m.resize === "function") {
+      try {
+        m.resize();
+      } catch {
+        /* ignore */
+      }
+    }
+    return () => undefined;
+  }
   let revealed = false;
   const finish = () => {
     if (revealed || cancelled()) return;
     revealed = true;
+    mapSurfaceWasRevealed = true;
     setDisplayed(true);
   };
   const onRenderEnd = () => finish();
@@ -1023,7 +1064,9 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
     >(),
   );
   const revealCleanupRef = useRef<(() => void) | null>(null);
-  const [mapDisplayed, setMapDisplayed] = useState(preload);
+  const [mapDisplayed, setMapDisplayed] = useState(
+    () => preload || sharedMap != null,
+  );
 
   const run = (fn: (m: any) => void) => {
     const m = sharedMap ?? map.current;
@@ -1135,7 +1178,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
     const mount = el.current;
     if (!mount) return undefined;
 
-    if (!preload) setMapDisplayed(false);
+    if (!preload && !sharedMap) setMapDisplayed(false);
 
     const ensureMap = (mk: any) => {
       const host = getMapHost();
@@ -1176,6 +1219,10 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
 
       attachMapkitInfoControlHider(host);
       map.current = m;
+
+      if (!preload && sharedMap) {
+        setMapDisplayed(true);
+      }
 
       if (!mapListenersAttached.current) {
         mapListenersAttached.current = true;
@@ -1242,7 +1289,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       const host = mapMountEl;
       if (!preload && host?.parentElement) {
         host.parentElement.removeChild(host);
-        if (preloadMountNode) preloadMountNode.appendChild(host);
+        parkMapHost(host);
       }
       map.current = sharedMap;
     };
@@ -1333,7 +1380,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         position: "relative",
         width: "100%",
         height: "100%",
-        background: preload ? undefined : "#E5E5EA",
+        background: preload ? undefined : MAP_SURFACE_BG,
         visibility: preload ? "hidden" : undefined,
       }}
       role={preload ? undefined : "application"}
@@ -1347,7 +1394,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
             position: "absolute",
             inset: 0,
             zIndex: 3,
-            background: "#E5E5EA",
+            background: MAP_SURFACE_BG,
           }}
         />
       ) : null}
@@ -1357,7 +1404,6 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
           height: "100%",
           filter: preload ? undefined : "saturate(1.1)",
           opacity: mapDisplayed ? 1 : 0,
-          transition: preload ? undefined : "opacity 0.3s ease",
         }}
       >
         <div ref={el} style={{ width: "100%", height: "100%" }} />
