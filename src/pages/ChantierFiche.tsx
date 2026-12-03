@@ -416,6 +416,11 @@ function ChantierFicheSurface({
     if (closingRef.current) return;
     closingRef.current = true;
     onCloseStart();
+    const veil = veilRef.current;
+    if (veil) {
+      veil.style.opacity = "0";
+      veil.style.pointerEvents = "none";
+    }
     const sheet = sheetRef.current;
 
     if (!sheet || reduceMotion) {

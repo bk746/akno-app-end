@@ -175,7 +175,10 @@ type PlansMarkerRow = {
 type MkAnnotation = any;
 
 const FOCUS_SPAN_DEG = 0.025;
-const SHOW_ALL_MIN_SPAN = 0.02;
+const FIT_MARGIN_FACTOR = 1.3;
+const FIT_MIN_SPAN_DEG = 0.02;
+/** Espace au-dessus du point d’ancrage (bulle + libellé). */
+const FIT_MARKER_HEADROOM_PX = 36;
 
 const globalAnnotations = new Map<string, MkAnnotation>();
 
@@ -205,28 +208,133 @@ export function focusChantierOnMap(
   map.setRegionAnimated(region, true);
 }
 
-export function showAllChantiersOnMap(
+export function visibleChantierMapPoints(
+  chantiers: Chantier[],
+): { lat: number; lng: number }[] {
+  const points: { lat: number; lng: number }[] = [];
+  for (const c of chantiers) {
+    const status = getStatus(c);
+    if (status === "Terminé") continue;
+    if (!(status in MARKER_STATUS_COLOR)) continue;
+    const coords = chantierCoords(c);
+    if (coords) points.push(coords);
+  }
+  return points;
+}
+
+export type ChantierMapViewport = {
+  width: number;
+  height: number;
+};
+
+/** Cadrage manuel (bbox + 30 % marge) dans la zone carte visible (hors feuille / barre). */
+export function fitAllVisibleChantiersOnMap(
+  points: { lat: number; lng: number }[],
   padding: ChantierMapPadding,
+  viewport: ChantierMapViewport,
   animate = true,
 ): void {
   const mk = window.mapkit;
   const map = mapkitMapRef.current;
-  if (!map?.showItems || !mk?.Padding || !mk.CoordinateSpan) return;
-
-  const items = [...globalAnnotations.values()];
-  if (items.length === 0) return;
+  if (
+    !mk?.Coordinate ||
+    !mk.CoordinateRegion ||
+    !mk.CoordinateSpan ||
+    !map?.setRegionAnimated
+  ) {
+    return;
+  }
+  if (points.length === 0) return;
 
   const { top, right, bottom, left } = padding;
-  if (![top, right, bottom, left].every((n) => Number.isFinite(n) && n >= 0)) {
+  const { width, height } = viewport;
+  if (
+    width <= 0 ||
+    height <= 0 ||
+    ![top, right, bottom, left].every((n) => Number.isFinite(n) && n >= 0)
+  ) {
     return;
   }
 
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  for (const p of points) {
+    minLat = Math.min(minLat, p.lat);
+    maxLat = Math.max(maxLat, p.lat);
+    minLng = Math.min(minLng, p.lng);
+    maxLng = Math.max(maxLng, p.lng);
+  }
+
+  if (maxLat === minLat) {
+    minLat -= FIT_MIN_SPAN_DEG * 0.25;
+    maxLat += FIT_MIN_SPAN_DEG * 0.25;
+  }
+  if (maxLng === minLng) {
+    minLng -= FIT_MIN_SPAN_DEG * 0.25;
+    maxLng += FIT_MIN_SPAN_DEG * 0.25;
+  }
+
+  const visibleH = Math.max(1, height - top - bottom);
+  const visibleW = Math.max(1, width - left - right);
+  const needAspect = visibleW / visibleH;
+
+  let spanLat = Math.max((maxLat - minLat) * FIT_MARGIN_FACTOR, FIT_MIN_SPAN_DEG);
+  let spanLng = Math.max((maxLng - minLng) * FIT_MARGIN_FACTOR, FIT_MIN_SPAN_DEG);
+
+  const spanAspect = spanLng / spanLat;
+  if (spanAspect > needAspect) {
+    spanLat = spanLng / needAspect;
+  } else {
+    spanLng = spanLat * needAspect;
+  }
+
+  const latHalfNeed =
+    ((maxLat - minLat) * FIT_MARGIN_FACTOR) / 2 +
+    (FIT_MARKER_HEADROOM_PX / visibleH) * spanLat;
+  const lngHalfNeed =
+    ((maxLng - minLng) * FIT_MARGIN_FACTOR) / 2 +
+    (FIT_MARKER_HEADROOM_PX / visibleW) * spanLng;
+
+  let latHalfVis = (spanLat * visibleH) / (2 * height);
+  if (latHalfVis < latHalfNeed) {
+    const scale = latHalfNeed / latHalfVis;
+    spanLat *= scale;
+    spanLng *= scale;
+    if (spanLng / spanLat > needAspect) {
+      spanLat = spanLng / needAspect;
+    } else {
+      spanLng = spanLat * needAspect;
+    }
+    latHalfVis = (spanLat * visibleH) / (2 * height);
+  }
+
+  let lngHalfVis = (spanLng * visibleW) / (2 * width);
+  if (lngHalfVis < lngHalfNeed) {
+    const scale = lngHalfNeed / lngHalfVis;
+    spanLng *= scale;
+    spanLat = spanLng / needAspect;
+    latHalfVis = (spanLat * visibleH) / (2 * height);
+    if (latHalfVis < latHalfNeed) {
+      spanLat *= latHalfNeed / latHalfVis;
+      spanLng = spanLat * needAspect;
+    }
+  }
+
+  const contentLat = (maxLat + minLat) / 2;
+  const contentLng = (maxLng + minLng) / 2;
+  const centerLat = contentLat - (spanLat * (bottom - top)) / (2 * height);
+  const centerLng = contentLng - (spanLng * (left - right)) / (2 * width);
+
   try {
-    map.showItems(items, {
+    map.setRegionAnimated(
+      new mk.CoordinateRegion(
+        new mk.Coordinate(centerLat, centerLng),
+        new mk.CoordinateSpan(spanLat, spanLng),
+      ),
       animate,
-      padding: new mk.Padding(top, right, bottom, left),
-      minimumSpan: new mk.CoordinateSpan(SHOW_ALL_MIN_SPAN, SHOW_ALL_MIN_SPAN),
-    });
+    );
   } catch {
     /* ignore */
   }

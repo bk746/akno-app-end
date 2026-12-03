@@ -34,8 +34,9 @@ import { ChantierFiche } from "./ChantierFiche";
 import { ChantierList } from "./ChantierList";
 import {
   ChantierMapMarkers,
+  fitAllVisibleChantiersOnMap,
   focusChantierOnMap,
-  showAllChantiersOnMap,
+  visibleChantierMapPoints,
   type ChantierMapPadding,
 } from "./ChantierMapMarkers";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
@@ -217,31 +218,11 @@ function setListSheetTranslateInstant(sheet: HTMLDivElement, translateY: number)
   sheet.style.transition = "";
 }
 
-function nudgeListSheetGestureSync(sheet: HTMLDivElement) {
-  const rect = sheet.getBoundingClientRect();
-  const clientX = rect.left + rect.width * 0.5;
-  const clientY = rect.top + 88;
-  const common = {
-    bubbles: true,
-    cancelable: true,
-    clientX,
-    clientY,
-    pointerType: "touch" as const,
-  };
-  sheet.dispatchEvent(
-    new PointerEvent("pointerdown", {
-      ...common,
-      pointerId: 9002,
-      buttons: 1,
-    }),
-  );
-  sheet.dispatchEvent(
-    new PointerEvent("pointerup", {
-      ...common,
-      pointerId: 9002,
-      buttons: 0,
-    }),
-  );
+function suppressListSheetVeil(veil: HTMLElement | null) {
+  if (!veil) return;
+  veil.classList.remove("sheet-veil--animating");
+  veil.style.opacity = "0";
+  veil.style.pointerEvents = "none";
 }
 
 function readChantierListSheetAlign(): ChantierListSheetAlign {
@@ -381,16 +362,17 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     if (listSheet != null && frozenY != null) {
       setListSheetTranslateInstant(listSheet, frozenY);
     }
-    for (const el of [listSheet, chantierListSheetVeilEl()]) {
-      el?.classList.remove("chantier-list-sheet--masked");
-    }
-    if (listSheet != null && frozenY != null) {
-      requestAnimationFrame(() => nudgeListSheetGestureSync(listSheet));
-    }
+    listSheet?.classList.remove("chantier-list-sheet--masked");
+    const veil = chantierListSheetVeilEl();
+    suppressListSheetVeil(veil);
+    veil?.classList.add("chantier-list-sheet--masked");
   }, []);
 
   const maskChantierListSheet = useCallback(() => {
-    for (const el of [chantierListSheetEl(), chantierListSheetVeilEl()]) {
+    const veil = chantierListSheetVeilEl();
+    veil?.style.removeProperty("opacity");
+    veil?.style.removeProperty("pointer-events");
+    for (const el of [chantierListSheetEl(), veil]) {
       el?.classList.add("chantier-list-sheet--masked");
     }
   }, []);
@@ -403,19 +385,25 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   }, []);
 
   const handleCloseChantierFiche = useCallback(() => {
-    revealChantierListSheet();
     setFicheChantierId(null);
     setFicheSheetAlign(null);
-  }, [revealChantierListSheet]);
+  }, []);
 
   const handleFicheCloseStart = useCallback(() => {
     revealChantierListSheet();
     if (!mapkitFailed) {
       requestAnimationFrame(() => {
-        showAllChantiersOnMap(chantierMapShowAllPadding(mapRootRef.current));
+        const root = mapRootRef.current;
+        if (!root) return;
+        const rect = root.getBoundingClientRect();
+        fitAllVisibleChantiersOnMap(
+          visibleChantierMapPoints(chantiers),
+          chantierMapShowAllPadding(root),
+          { width: rect.width, height: rect.height },
+        );
       });
     }
-  }, [mapkitFailed, revealChantierListSheet]);
+  }, [chantiers, mapkitFailed, revealChantierListSheet]);
 
   const handleChantierMarkerSelect = useCallback(
     (chantierId: string) => {
