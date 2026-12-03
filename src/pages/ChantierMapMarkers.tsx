@@ -174,7 +174,7 @@ type PlansMarkerRow = {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type MkAnnotation = any;
 
-const FOCUS_SPAN_DEG = 0.01;
+const FOCUS_SPAN_DEG = 0.025;
 const SHOW_ALL_MIN_SPAN = 0.02;
 
 const globalAnnotations = new Map<string, MkAnnotation>();

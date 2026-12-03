@@ -156,9 +156,8 @@ function nearestListSheetSnap(
   return snap;
 }
 
-const MAP_FLY_SIDE_PX = 24;
-const MAP_FLY_TOP_BASE_PX = 110;
-const MAP_FLY_BOTTOM_EXTRA_PX = 16;
+const MAP_FLY_SIDE_PX = 40;
+const MAP_FLY_TOP_FALLBACK_PX = 110;
 
 function readSafeAreaBottomInsetPx(): number {
   const probe = document.createElement("div");
@@ -185,26 +184,64 @@ function mapSheetCoverFraction(mapRoot: HTMLDivElement | null): number {
 function chantierMapShowAllPadding(
   mapRoot: HTMLDivElement | null,
 ): ChantierMapPadding {
-  const top = MAP_FLY_TOP_BASE_PX + readSafeAreaInsetTopPx();
-  const sheet =
-    document.querySelector<HTMLElement>(".chantier-fiche-sheet") ??
-    chantierListSheetEl();
+  const mapRect = mapRoot?.getBoundingClientRect();
+  const topBar = document.querySelector<HTMLElement>(
+    ".chantier-page__top-bar",
+  );
+  let top = MAP_FLY_TOP_FALLBACK_PX + readSafeAreaInsetTopPx();
+  if (mapRect && topBar) {
+    top = Math.max(0, topBar.getBoundingClientRect().bottom - mapRect.top);
+  }
+
+  const listSheet = chantierListSheetEl();
   let bottom = 280;
-  if (sheet) {
-    bottom = Math.max(
-      0,
-      window.innerHeight - sheet.getBoundingClientRect().top,
-    );
+  if (mapRect && listSheet) {
+    bottom = Math.max(0, mapRect.bottom - listSheet.getBoundingClientRect().top);
   } else if (mapRoot) {
     bottom = mapRoot.getBoundingClientRect().height * 0.65;
   }
-  bottom += MAP_FLY_BOTTOM_EXTRA_PX + readSafeAreaBottomInsetPx();
+  bottom += readSafeAreaBottomInsetPx();
+
   return {
     top,
     right: MAP_FLY_SIDE_PX,
     bottom,
     left: MAP_FLY_SIDE_PX,
   };
+}
+
+function setListSheetTranslateInstant(sheet: HTMLDivElement, translateY: number) {
+  sheet.style.transition = "none";
+  sheet.style.transform = `translate3d(0, ${translateY}px, 0)`;
+  void sheet.offsetHeight;
+  sheet.style.transition = "";
+}
+
+function nudgeListSheetGestureSync(sheet: HTMLDivElement) {
+  const rect = sheet.getBoundingClientRect();
+  const clientX = rect.left + rect.width * 0.5;
+  const clientY = rect.top + 88;
+  const common = {
+    bubbles: true,
+    cancelable: true,
+    clientX,
+    clientY,
+    pointerType: "touch" as const,
+  };
+  sheet.dispatchEvent(
+    new PointerEvent("pointerdown", {
+      ...common,
+      pointerId: 9002,
+      buttons: 1,
+    }),
+  );
+  sheet.dispatchEvent(
+    new PointerEvent("pointerup", {
+      ...common,
+      pointerId: 9002,
+      buttons: 0,
+    }),
+  );
 }
 
 function readChantierListSheetAlign(): ChantierListSheetAlign {
@@ -332,14 +369,23 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const mapRef = useRef<MapApi>(null);
   const appleMapRef = useRef<AppleMapApi>(null);
   const mapRootRef = useRef<HTMLDivElement>(null);
+  const listSheetFrozenYRef = useRef<number | null>(null);
 
   const handleMapkitUnavailable = useCallback(() => {
     setMapkitFailed(true);
   }, []);
 
   const revealChantierListSheet = useCallback(() => {
-    for (const el of [chantierListSheetEl(), chantierListSheetVeilEl()]) {
+    const frozenY = listSheetFrozenYRef.current;
+    const listSheet = chantierListSheetEl();
+    if (listSheet != null && frozenY != null) {
+      setListSheetTranslateInstant(listSheet, frozenY);
+    }
+    for (const el of [listSheet, chantierListSheetVeilEl()]) {
       el?.classList.remove("chantier-list-sheet--masked");
+    }
+    if (listSheet != null && frozenY != null) {
+      requestAnimationFrame(() => nudgeListSheetGestureSync(listSheet));
     }
   }, []);
 
@@ -350,7 +396,9 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   }, []);
 
   const handleOpenChantierFiche = useCallback((chantier: Chantier) => {
-    setFicheSheetAlign(readChantierListSheetAlign());
+    const align = readChantierListSheetAlign();
+    listSheetFrozenYRef.current = align.translateY;
+    setFicheSheetAlign(align);
     setFicheChantierId(chantier.id);
   }, []);
 
@@ -363,7 +411,9 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const handleFicheCloseStart = useCallback(() => {
     revealChantierListSheet();
     if (!mapkitFailed) {
-      showAllChantiersOnMap(chantierMapShowAllPadding(mapRootRef.current));
+      requestAnimationFrame(() => {
+        showAllChantiersOnMap(chantierMapShowAllPadding(mapRootRef.current));
+      });
     }
   }, [mapkitFailed, revealChantierListSheet]);
 
