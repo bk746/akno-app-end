@@ -8,8 +8,10 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
+  type TouchEvent as ReactTouchEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
@@ -27,6 +29,8 @@ import {
   Plus,
   Receipt,
   Share,
+  User,
+  Calendar,
   X,
 } from "lucide-react";
 import {
@@ -274,6 +278,14 @@ const groupLabel: CSSProperties = {
   letterSpacing: 0.2,
 };
 
+const FICHE_SEPARATOR = "0.5px solid rgba(60, 60, 67, 0.16)";
+
+function blockFicheSheetGesture(
+  e: ReactPointerEvent<HTMLElement> | ReactTouchEvent<HTMLElement>,
+) {
+  e.stopPropagation();
+}
+
 const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
 .sheet-content.chantier-fiche-sheet-scroll-host:not(.sheet-content--locked) {
   overflow-y: auto;
@@ -294,9 +306,10 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
 }
 
 .chantier-fiche-sheet-body--embedded {
+  --chantier-fiche-separator: rgba(60, 60, 67, 0.16);
   min-height: calc(100% + 1px);
   margin-top: calc(-1 * var(--sheet-header-height, 94px));
-  padding-top: var(--sheet-header-height, 94px);
+  padding-top: calc(8px + 5px + 8px);
   background: #ffffff;
   box-sizing: border-box;
 }
@@ -304,12 +317,19 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
 .chantier-fiche-sheet-body--embedded .chantier-fiche-embedded-header {
   position: sticky;
   top: 0;
-  z-index: 4;
+  z-index: 6;
   background: #ffffff;
   padding: 0 16px 10px;
   box-sizing: border-box;
   box-shadow: none;
   border: none;
+  isolation: isolate;
+  pointer-events: auto;
+}
+
+.chantier-fiche-embedded-header__actions {
+  position: relative;
+  z-index: 2;
 }
 
 .chantier-fiche-sheet-body--embedded .chantier-fiche-embedded-scroll {
@@ -319,7 +339,7 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
 .chantier-fiche-maps-section {
   margin: 0;
   padding: 0 16px;
-  border-top: 0.5px solid rgba(60, 60, 67, 0.16);
+  border-top: 0.5px solid var(--chantier-fiche-separator, rgba(60, 60, 67, 0.16));
 }
 
 .chantier-fiche-maps-section:first-of-type {
@@ -339,7 +359,15 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
 }
 
 .chantier-fiche-maps-row {
-  border-bottom: 0.5px solid rgba(60, 60, 67, 0.16);
+  border-bottom: 0.5px solid var(--chantier-fiche-separator, rgba(60, 60, 67, 0.16));
+}
+
+.chantier-fiche-journal-list .chantier-fiche-journal-row {
+  border-bottom: 0.5px solid var(--chantier-fiche-separator, rgba(60, 60, 67, 0.16));
+}
+
+.chantier-fiche-doc-row {
+  border-bottom: 0.5px solid var(--chantier-fiche-separator, rgba(60, 60, 67, 0.16));
 }
 
 .chantier-fiche-maps-pills {
@@ -392,6 +420,18 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
   cursor: default;
 }
 
+.chantier-fiche-maps-pill:active {
+  opacity: 1;
+}
+
+.chantier-fiche-maps-pill--pressed.chantier-fiche-maps-pill--primary {
+  filter: brightness(0.92);
+}
+
+.chantier-fiche-maps-pill--pressed.chantier-fiche-maps-pill--secondary {
+  background: rgba(120, 120, 128, 0.12);
+}
+
 .chantier-fiche-sheet-body--embedded .chantier-fiche-journal-empty,
 .chantier-fiche-sheet-body--embedded .chantier-fiche-journal-list {
   border-radius: 0;
@@ -428,16 +468,56 @@ function MapsPill({
   onClick?: () => void;
   disabled?: boolean;
 }) {
+  const [pressed, setPressed] = useState(false);
+  const startRef = useRef<{ x: number; y: number } | null>(null);
+  const movedRef = useRef(false);
+  const isDisabled = disabled || !onClick;
+
+  const release = () => {
+    startRef.current = null;
+    movedRef.current = false;
+    setPressed(false);
+  };
+
   return (
     <button
       type="button"
       className={
         primary
-          ? "chantier-fiche-maps-pill chantier-fiche-maps-pill--primary"
-          : "chantier-fiche-maps-pill chantier-fiche-maps-pill--secondary"
+          ? `chantier-fiche-maps-pill chantier-fiche-maps-pill--primary${
+              pressed ? " chantier-fiche-maps-pill--pressed" : ""
+            }`
+          : `chantier-fiche-maps-pill chantier-fiche-maps-pill--secondary${
+              pressed ? " chantier-fiche-maps-pill--pressed" : ""
+            }`
       }
       onClick={onClick}
-      disabled={disabled || !onClick}
+      disabled={isDisabled}
+      onPointerDown={(e) => {
+        blockFicheSheetGesture(e);
+        if (isDisabled) return;
+        movedRef.current = false;
+        startRef.current = { x: e.clientX, y: e.clientY };
+        setPressed(true);
+      }}
+      onTouchStart={blockFicheSheetGesture}
+      onPointerMove={(e) => {
+        blockFicheSheetGesture(e);
+        const st = startRef.current;
+        if (!st || movedRef.current) return;
+        const dx = e.clientX - st.x;
+        const dy = e.clientY - st.y;
+        if (Math.hypot(dx, dy) > 6) {
+          movedRef.current = true;
+          setPressed(false);
+        }
+      }}
+      onPointerUp={(e) => {
+        blockFicheSheetGesture(e);
+        release();
+      }}
+      onPointerLeave={release}
+      onPointerCancel={release}
     >
       {icon}
       {label}
@@ -580,6 +660,9 @@ export function ChantierFiche({
             rowClassName={mapsRowClass}
             label="Client"
             value={c.client}
+            leading={
+              <User size={18} strokeWidth={2.2} color="#8E8E93" aria-hidden />
+            }
           />
           {addr ? (
             <Row
@@ -596,6 +679,14 @@ export function ChantierFiche({
             rowClassName={mapsRowClass}
             label="Dates"
             value={formatRange(c.startDate, c.endDate)}
+            leading={
+              <Calendar
+                size={18}
+                strokeWidth={2.2}
+                color="#8E8E93"
+                aria-hidden
+              />
+            }
           />
           {rawPhone ? (
             <Row
@@ -754,13 +845,21 @@ export function ChantierFiche({
           >
             {c.title}
           </h2>
-          <div style={{ position: "relative", display: "flex", gap: 6 }}>
+          <div
+            className="chantier-fiche-embedded-header__actions"
+            style={{ position: "relative", display: "flex", gap: 6 }}
+          >
             <button
               type="button"
               style={roundBtn}
               aria-label="Partager ou modifier"
               aria-expanded={shareMenuOpen}
-              onClick={() => setShareMenuOpen((v) => !v)}
+              onPointerDown={blockFicheSheetGesture}
+              onTouchStart={blockFicheSheetGesture}
+              onClick={(e) => {
+                e.stopPropagation();
+                setShareMenuOpen((v) => !v);
+              }}
             >
               <Share size={16} strokeWidth={2.2} aria-hidden />
             </button>
@@ -795,7 +894,10 @@ export function ChantierFiche({
                     color: "#007AFF",
                     cursor: "pointer",
                   }}
-                  onClick={() => {
+                  onPointerDown={blockFicheSheetGesture}
+                  onTouchStart={blockFicheSheetGesture}
+                  onClick={(e) => {
+                    e.stopPropagation();
                     setShareMenuOpen(false);
                     shareChantier(c);
                   }}
@@ -818,7 +920,10 @@ export function ChantierFiche({
                     color: "#007AFF",
                     cursor: "pointer",
                   }}
-                  onClick={() => {
+                  onPointerDown={blockFicheSheetGesture}
+                  onTouchStart={blockFicheSheetGesture}
+                  onClick={(e) => {
+                    e.stopPropagation();
                     setShareMenuOpen(false);
                     setEditOpen(true);
                   }}
@@ -831,7 +936,12 @@ export function ChantierFiche({
               type="button"
               style={roundBtn}
               aria-label="Fermer"
-              onClick={onClose}
+              onPointerDown={blockFicheSheetGesture}
+              onTouchStart={blockFicheSheetGesture}
+              onClick={(e) => {
+                e.stopPropagation();
+                onClose();
+              }}
             >
               <X size={17} strokeWidth={2.5} aria-hidden />
             </button>
@@ -1265,10 +1375,12 @@ const SWIPE_DELETE_PX = 90;
 function JournalRow({
   entry,
   last,
+  mapsLayout,
   onDelete,
 }: {
   entry: JournalEntry;
   last: boolean;
+  mapsLayout?: boolean;
   onDelete: () => void;
 }) {
   const [dx, setDx] = useState(0);
@@ -1318,6 +1430,9 @@ function JournalRow({
         Supprimer
       </span>
       <div
+        className={
+          mapsLayout && !last ? "chantier-fiche-journal-row" : undefined
+        }
         onPointerDown={(e) => {
           startRef.current = { x: e.clientX, y: e.clientY };
           lockedRef.current = false;
@@ -1349,7 +1464,8 @@ function JournalRow({
           gap: 12,
           padding: "12px 16px",
           background: "#FFFFFF",
-          borderBottom: last ? "none" : "0.5px solid rgba(60, 60, 67, 0.2)",
+          borderBottom:
+            mapsLayout || last ? "none" : FICHE_SEPARATOR,
           transform: `translateX(${dx}px)`,
           transition: dragging
             ? "none"
@@ -1652,6 +1768,7 @@ function JournalSection({
               key={e.id}
               entry={e}
               last={i === sorted.length - 1}
+              mapsLayout={mapsLayout}
               onDelete={() => onDelete(e.id)}
             />
           ))}
@@ -1868,6 +1985,11 @@ function DocumentsSection({
                 <FileText size={22} strokeWidth={2} />
               </span>
               <div
+                className={
+                  mapsLayout && i !== documents.length - 1
+                    ? "chantier-fiche-doc-row"
+                    : undefined
+                }
                 style={{
                   flex: 1,
                   minWidth: 0,
@@ -1878,7 +2000,9 @@ function DocumentsSection({
                   borderBottom:
                     i === documents.length - 1
                       ? "none"
-                      : "0.5px solid #E5E5EA",
+                      : mapsLayout
+                        ? "none"
+                        : FICHE_SEPARATOR,
                 }}
               >
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -2056,7 +2180,9 @@ function Row({
     margin: 0,
     padding: "10px 16px",
     border: "none",
-    borderBottom: "0.5px solid rgba(60, 60, 67, 0.16)",
+    borderBottom: rowClassName?.includes("chantier-fiche-maps-row")
+      ? "none"
+      : FICHE_SEPARATOR,
     background: "transparent",
     textAlign: "left",
     boxSizing: "border-box",

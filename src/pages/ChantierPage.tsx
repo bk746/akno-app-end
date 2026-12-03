@@ -288,6 +288,15 @@ function ChantierFicheSlidePanel({
     (e: ReactPointerEvent) => {
       if (reduceMotion || dismissingRef.current) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
+      const from = e.target;
+      if (
+        from instanceof Element &&
+        from.closest(
+          "button, a, input, textarea, select, label, [role='button']",
+        )
+      ) {
+        return;
+      }
       e.stopPropagation();
       const panel = panelRef.current;
       if (!panel) return;
