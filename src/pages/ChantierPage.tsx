@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import { History } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
-import { MOTION_FADE, MOTION_SPRING_SOFT } from "../lib/motion";
+import { MOTION_FADE } from "../lib/motion";
 import { ChantierCard } from "../components/ChantierCard";
 import L from "leaflet";
 import ChMap, { type MapApi } from "../components/ChantierMap/ChMap";
@@ -380,7 +380,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const reduceMotion = useReducedMotion() ?? false;
   const mapRef = useRef<MapApi>(null);
   const appleMapRef = useRef<AppleMapApi>(null);
-  const listLayerRef = useRef<HTMLDivElement>(null);
   const pendingOpenChantierRef = useRef<Chantier | null>(null);
   const ficheDismissStartYRef = useRef<number | null>(null);
   const preFicheMapkitViewRef = useRef<MapRegionState | null>(null);
@@ -392,6 +391,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const listPushedDown =
     openingList || (Boolean(ficheChantier) && !revealingList);
   const listContentFadedIn = !closing || revealingList;
+  const listContentVisible = !listPushedDown && listContentFadedIn;
   const sheetBusy = openingList || closing || Boolean(ficheChantier);
   const mapPinSelectedId =
     ficheChantier && !closing ? ficheChantier.id : null;
@@ -714,47 +714,33 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const listAppleSheet =
     active && appPagesMount ? (
-      <motion.div
-        ref={listLayerRef}
-        className={`chantier-list-layer${
-          listPushedDown ? " chantier-list-layer--away" : ""
-        }`}
-        initial={false}
-        animate={{ y: listPushedDown ? "100%" : "0%" }}
-        transition={
-          reduceMotion
-            ? { duration: 0 }
-            : openingList
-              ? {
-                  duration: LIST_LAYER_Y_MS / 1000,
-                  ease: [0.32, 0.72, 0, 1] as const,
-                }
-              : MOTION_SPRING_SOFT
-        }
-        onAnimationComplete={() => {
-          if (openingList && listPushedDown) finishListSlideAway();
-        }}
-        aria-hidden={listPushedDown || undefined}
-      >
+      <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
         <motion.div
-          className="chantier-list-layer__content"
           initial={false}
-          animate={{ opacity: listContentFadedIn ? 1 : 0 }}
+          animate={{ opacity: listContentVisible ? 1 : 0 }}
           transition={
             reduceMotion
               ? MOTION_FADE
-              : { duration: LIST_CONTENT_FADE_MS, ease: "easeOut" }
+              : openingList
+                ? {
+                    duration: LIST_LAYER_Y_MS / 1000,
+                    ease: [0.32, 0.72, 0, 1] as const,
+                  }
+                : { duration: LIST_CONTENT_FADE_MS, ease: "easeOut" }
           }
+          onAnimationComplete={() => {
+            if (openingList && listPushedDown) finishListSlideAway();
+          }}
+          aria-hidden={!listContentVisible || undefined}
+          style={{ pointerEvents: listContentVisible ? undefined : "none" }}
         >
-          <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
-            <ChantierSheetBody
-              chantiers={chantiersEnCours}
-              onSelect={openChantier}
-              interactionLocked={sheetBusy}
-            />
-          </AppleSheet>
+          <ChantierSheetBody
+            chantiers={chantiersEnCours}
+            onSelect={openChantier}
+            interactionLocked={sheetBusy}
+          />
         </motion.div>
-      </motion.div>
+      </AppleSheet>
     ) : null;
 
   const ficheAppleSheet =
