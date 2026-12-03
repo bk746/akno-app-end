@@ -15,6 +15,11 @@
   touch-action: none;
 }
 
+/* Au-dessus du backdrop (z-index 0) : titre blanc + pilule, comme avant fixed z-index -2. */
+.chantier-page__top-bar.top-bar {
+  z-index: 1;
+}
+
 .chantier-page__top-bar.top-bar .top-bar__title {
   color: #fff;
   text-shadow:
