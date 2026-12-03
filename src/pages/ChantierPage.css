@@ -1,11 +1,8 @@
-/* Fond : même ancrage que `.bot-header` (Réception / Agenda), pas `position: fixed`. */
+/* Fond noir plein écran, ancré comme le corps de page (pas `fixed` → pas de rebond). */
 .chantier-page__backdrop {
   position: absolute;
   z-index: 0;
-  left: 0;
-  right: 0;
-  top: calc(env(safe-area-inset-top, 0px) + 6px + 44px);
-  bottom: 35%;
+  inset: 0;
   background: #000;
   pointer-events: none;
   touch-action: none;
