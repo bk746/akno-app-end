@@ -13,7 +13,7 @@
   position: absolute;
   inset: 0;
   z-index: 6;
-  pointer-events: auto;
+  pointer-events: none;
 }
 
 .chantier-fiche-layer__veil {
@@ -111,10 +111,20 @@
   background: #d8d8dd;
 }
 
-.chantier-fiche-sheet__content {
+.chantier-fiche-sheet__content.sheet-content {
   background: #f2f2f7;
   padding-left: 16px;
   padding-right: 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.chantier-fiche-sheet__content.sheet-content.sheet-content--locked {
+  overflow: hidden;
+  touch-action: none;
 }
 
 .chantier-fiche__body {

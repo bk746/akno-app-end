@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -114,6 +115,64 @@ const FICHE_SHEET_CLOSE_SPRING = {
 };
 
 const CSS_LOW_TOP = 0.65;
+const HIGH_SNAP_TOLERANCE = 2;
+
+function readSafeAreaInsetTopPx(): number {
+  const probe = document.createElement("div");
+  probe.style.cssText =
+    "position:fixed;top:0;left:0;padding-top:env(safe-area-inset-top);visibility:hidden;pointer-events:none;";
+  document.body.appendChild(probe);
+  const top = parseFloat(getComputedStyle(probe).paddingTop) || 0;
+  probe.remove();
+  return top;
+}
+
+function readFicheSnapLimits(sheet: HTMLDivElement) {
+  const root = sheet.parentElement;
+  const height = root?.getBoundingClientRect().height ?? 0;
+  const cssTop = height * CSS_LOW_TOP;
+  const midTop = height * 0.2;
+  const highTop = readSafeAreaInsetTopPx() + 12;
+  const lowTop = height * CSS_LOW_TOP;
+  return {
+    minY: highTop - cssTop,
+    midY: midTop - cssTop,
+    maxY: lowTop - cssTop,
+  };
+}
+
+function isFicheAtHighSnap(sheet: HTMLDivElement, y: number) {
+  const { minY } = readFicheSnapLimits(sheet);
+  return Math.abs(y - minY) <= HIGH_SNAP_TOLERANCE;
+}
+
+/** Re-synchronise l’état gestuel après une animation (lecture seule du transform). */
+function nudgeSheetGestureSync(sheet: HTMLDivElement) {
+  const rect = sheet.getBoundingClientRect();
+  const clientX = rect.left + rect.width * 0.5;
+  const clientY = rect.top + 88;
+  const common = {
+    bubbles: true,
+    cancelable: true,
+    clientX,
+    clientY,
+    pointerType: "touch" as const,
+  };
+  sheet.dispatchEvent(
+    new PointerEvent("pointerdown", {
+      ...common,
+      pointerId: 9001,
+      buttons: 1,
+    }),
+  );
+  sheet.dispatchEvent(
+    new PointerEvent("pointerup", {
+      ...common,
+      pointerId: 9001,
+      buttons: 0,
+    }),
+  );
+}
 
 function readTranslateYFromTransform(transform: string): number | null {
   if (!transform || transform === "none") return 0;
@@ -251,6 +310,39 @@ function ChantierFicheSurface({
 
   const tasksDoneCount = tasks.filter((t) => taskDone[t.id]).length;
 
+  const syncContentScrollLock = useCallback(() => {
+    const sheet = sheetRef.current;
+    const content = contentRef.current;
+    if (!sheet || !content) return;
+    const y =
+      readTranslateYFromTransform(getComputedStyle(sheet).transform) ??
+      openTranslateY;
+    const atHigh = isFicheAtHighSnap(sheet, y);
+    content.classList.toggle("sheet-content--locked", !atHigh);
+  }, [openTranslateY]);
+
+  useEffect(() => {
+    const sheet = sheetRef.current;
+    if (!sheet) return undefined;
+
+    const run = () => {
+      syncContentScrollLock();
+    };
+
+    sheet.addEventListener("pointerup", run);
+    sheet.addEventListener("pointercancel", run);
+    sheet.addEventListener("transitionend", run);
+    window.addEventListener("resize", run);
+    run();
+
+    return () => {
+      sheet.removeEventListener("pointerup", run);
+      sheet.removeEventListener("pointercancel", run);
+      sheet.removeEventListener("transitionend", run);
+      window.removeEventListener("resize", run);
+    };
+  }, [chantier.id, syncContentScrollLock]);
+
   useLayoutEffect(() => {
     const sheet = sheetRef.current;
     const header = sheetHeaderRef.current;
@@ -285,8 +377,16 @@ function ChantierFicheSurface({
     const targetY = openTranslateY;
     setSheetTranslate(sheet, closedY);
 
+    const finishIntro = () => {
+      syncContentScrollLock();
+      if (sheet) {
+        requestAnimationFrame(() => nudgeSheetGestureSync(sheet));
+      }
+    };
+
     if (reduceMotion) {
       setSheetTranslate(sheet, targetY);
+      finishIntro();
       return undefined;
     }
 
@@ -296,6 +396,7 @@ function ChantierFicheSurface({
       onUpdate: (y) => setSheetTranslate(sheet, y),
       onComplete: () => {
         springAnimRef.current = null;
+        finishIntro();
       },
     });
 
@@ -303,7 +404,13 @@ function ChantierFicheSurface({
       springAnimRef.current?.stop();
       springAnimRef.current = null;
     };
-  }, [chantier.id, openSnap, openTranslateY, reduceMotion]);
+  }, [
+    chantier.id,
+    openSnap,
+    openTranslateY,
+    reduceMotion,
+    syncContentScrollLock,
+  ]);
 
   const requestDismiss = () => {
     if (closingRef.current) return;
@@ -365,6 +472,7 @@ function ChantierFicheSurface({
   return (
     <motion.div
       className="chantier-fiche-layer"
+      style={{ pointerEvents: "none" }}
       aria-hidden={false}
       initial={reduceMotion ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
