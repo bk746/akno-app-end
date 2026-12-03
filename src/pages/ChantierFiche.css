@@ -111,15 +111,18 @@
   background: #d8d8dd;
 }
 
+/* 96px = réserve TabBar comme .app-pages dans TabBar.css (58px + offset bas). */
 .chantier-fiche-sheet__content.sheet-content {
   background: #f2f2f7;
   padding-left: 16px;
   padding-right: 16px;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px) + 16px);
   overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
+  box-sizing: border-box;
 }
 
 .chantier-fiche-sheet__content.sheet-content.sheet-content--locked {
@@ -128,7 +131,7 @@
 }
 
 .chantier-fiche__body {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+  padding-bottom: 0;
 }
 
 .chantier-fiche__progress {
