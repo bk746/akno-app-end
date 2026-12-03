@@ -1,471 +1,84 @@
-import { ChevronRight, Navigation } from "lucide-react";
-import {
-  useEffect,
-  useMemo,
-  useState,
-  type MouseEvent,
-  type Ref,
-} from "react";
-import {
-  CHANTIER_STATUS_COLOR_EXTENDED,
-  getStatus,
-  type Chantier,
-} from "../store/chantiers";
-import { memberInitials, useTeam } from "../store/team";
+import { getStatus, type Chantier } from "../store/chantiers";
+import "./ChantierCard.css";
 
-export const CHANTIER_CARD_MIN_HEIGHT_PX = 140;
+const STATUS_BAR_COLOR = {
+  "En cours": "#007AFF",
+  "En retard": "#FF9500",
+  "À venir": "#8E8E93",
+} as const;
 
-const IOS_SECONDARY_LABEL =
-  "light-dark(rgba(60, 60, 67, 0.6), rgba(235, 235, 245, 0.6))";
+type SheetStatus = keyof typeof STATUS_BAR_COLOR;
 
-const IOS_SYSTEM_FILL =
-  "light-dark(rgba(120, 120, 128, 0.2), rgba(120, 120, 128, 0.36))";
-
-const IOS_SYSTEM_BLUE = "light-dark(#007AFF, #0A84FF)";
-
-function progressBarFillColor(): string {
-  return IOS_SYSTEM_BLUE;
+function cityFromAdresse(adresse: string) {
+  const parts = adresse.split(",").map((s) => s.trim());
+  if (parts.length < 2) return adresse.trim();
+  const last = parts[parts.length - 1] ?? "";
+  const city = last.replace(/^\d{5}\s*/, "").trim();
+  return city || last;
 }
 
-function formatCardDates(start: string, end: string) {
-  const fmt = (iso: string) =>
-    new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", {
-      day: "numeric",
-      month: "short",
-    });
-  return `${fmt(start)} → ${fmt(end)}`;
+function clientCityLine(chantier: Chantier) {
+  const city = cityFromAdresse(chantier.adresse || chantier.address);
+  return `${chantier.client} · ${city}`;
 }
 
-function teamOnSiteLabel(firstNames: string[]) {
-  if (firstNames.length === 0) return "";
-  if (firstNames.length === 1) return `${firstNames[0]} sur place`;
-  if (firstNames.length === 2) {
-    return `${firstNames[0]} et ${firstNames[1]} sur place`;
-  }
-  const head = firstNames.slice(0, -1).join(", ");
-  return `${head} et ${firstNames[firstNames.length - 1]} sur place`;
-}
-
-function ChantierRowTeamAvatars({
-  memberIds,
-  members,
-}: {
-  memberIds: string[];
-  members: ReturnType<typeof useTeam>["members"];
-}) {
-  const team = useMemo(
-    () =>
-      memberIds
-        .map((id) => members.find((m) => m.id === id))
-        .filter((m): m is NonNullable<typeof m> => Boolean(m)),
-    [memberIds, members],
-  );
-  if (team.length === 0) return null;
-
-  const shown = team.slice(0, 3);
-  const extra = team.length - shown.length;
-  const voiceLabel = `Équipe : ${team.map((m) => m.firstName.trim()).join(", ")}`;
-
-  return (
-    <span
-      className="chantier-sheet-line__team"
-      aria-label={voiceLabel}
-    >
-      {shown.map((m, i) => (
-        <span
-          key={m.id}
-          className="chantier-sheet-line__avatar"
-          style={{ zIndex: shown.length - i }}
-          aria-hidden
-        >
-          {memberInitials(m)}
-        </span>
-      ))}
-      {extra > 0 ? (
-        <span
-          className="chantier-sheet-line__avatar chantier-sheet-line__avatar--more"
-          style={{ zIndex: 0 }}
-          aria-hidden
-        >
-          +{extra}
-        </span>
-      ) : null}
-    </span>
-  );
-}
-
-function ChantierRecallRow({
-  chantier,
-  distanceLabel,
-  onClick,
-  rowRef,
-}: {
+type ChantierSheetRowProps = {
   chantier: Chantier;
-  distanceLabel: string | null;
-  onClick: () => void;
-  rowRef?: Ref<HTMLButtonElement>;
-}) {
-  const { members } = useTeam();
-  const [barPct, setBarPct] = useState(0);
-  const status = getStatus(chantier);
-  const barFill = progressBarFillColor();
-  const clientLine = distanceLabel
-    ? `${chantier.client} · ${distanceLabel}`
-    : chantier.client;
-  const dateLine = formatCardDates(chantier.startDate, chantier.endDate);
-  const memberIds = chantier.equipe.length ? chantier.equipe : chantier.employeeIds;
+};
 
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setBarPct(chantier.progress));
-    return () => cancelAnimationFrame(id);
-  }, [chantier.progress]);
+function ChantierSheetRow({ chantier }: ChantierSheetRowProps) {
+  const status = getStatus(chantier);
+  const barColor =
+    status in STATUS_BAR_COLOR
+      ? STATUS_BAR_COLOR[status as SheetStatus]
+      : STATUS_BAR_COLOR["À venir"];
+  const pct = Math.min(100, Math.max(0, chantier.progress));
 
   return (
-    <li className="chantier-sheet-line">
-      <button
-        ref={rowRef}
-        type="button"
-        className="chantier-sheet-line__hit"
-        onPointerUp={(e) => {
-          e.stopPropagation();
-          onClick();
-        }}
-      >
-        <span className="chantier-sheet-line__content">
-          <span className="chantier-sheet-line__row1">
-            <span className="chantier-sheet-line__name">{chantier.title}</span>
-            <span
-              className="chantier-sheet-line__status"
-              style={{ color: IOS_SECONDARY_LABEL }}
-            >
-              {chantier.status}
-            </span>
+    <li className="chantier-sheet-row">
+      <button type="button" className="chantier-sheet-row__hit">
+        <div className="chantier-sheet-row__line1">
+          <p className="chantier-sheet-row__title">{chantier.title}</p>
+          <span className="chantier-sheet-row__pct">{pct} %</span>
+        </div>
+        <div className="chantier-sheet-row__line2">
+          <span className="chantier-sheet-row__meta">
+            {clientCityLine(chantier)}
           </span>
-          <span className="chantier-sheet-line__meta-row">
-            <span className="chantier-sheet-line__meta">
-              {clientLine} · {dateLine}
-            </span>
-            <ChantierRowTeamAvatars memberIds={memberIds} members={members} />
+          {status === "En retard" ? (
+            <span className="chantier-sheet-row__late">En retard</span>
+          ) : null}
+        </div>
+        <div className="chantier-sheet-row__line3">
+          <span className="chantier-sheet-row__track" aria-hidden>
+            {pct > 0 ? (
+              <span
+                className="chantier-sheet-row__fill"
+                style={{ width: `${pct}%`, backgroundColor: barColor }}
+              />
+            ) : null}
           </span>
-          <span className="chantier-sheet-line__progress">
-            <span
-              className="chantier-sheet-line__track"
-              style={{ background: IOS_SYSTEM_FILL }}
-              aria-hidden
-            >
-              {chantier.progress >= 3 ? (
-                <span
-                  className="chantier-sheet-line__fill"
-                  style={{ width: `${barPct}%`, background: barFill }}
-                />
-              ) : null}
-            </span>
-            <span className="chantier-sheet-line__pct">{chantier.progress} %</span>
-          </span>
-        </span>
-        <ChevronRight
-          className="chantier-sheet-line__chevron"
-          size={14}
-          strokeWidth={2.5}
-          aria-hidden
-        />
+        </div>
       </button>
     </li>
   );
 }
 
-function openMaps(address: string) {
-  const q = encodeURIComponent(address.trim());
-  if (!q) return;
-  window.open(`https://maps.apple.com/?q=${q}`, "_blank", "noopener,noreferrer");
-}
-
-type ChantierCardProps = {
-  chantier: Chantier;
-  onClick: () => void;
-  /** `list` : ligne dans la carte blanche groupée de la page Chantier. */
-  variant?: "carousel" | "list";
-  distanceLabel?: string | null;
-  rowRef?: Ref<HTMLButtonElement>;
+export type ChantierSheetListProps = {
+  chantiers: Chantier[];
 };
 
-export function ChantierCard({
-  chantier,
-  onClick,
-  variant = "carousel",
-  distanceLabel = null,
-  rowRef,
-}: ChantierCardProps) {
-  const statusColor =
-    CHANTIER_STATUS_COLOR_EXTENDED[chantier.status] ??
-    CHANTIER_STATUS_COLOR_EXTENDED["En cours"];
-
-  if (variant === "list") {
-    return (
-      <ChantierRecallRow
-        chantier={chantier}
-        distanceLabel={distanceLabel}
-        onClick={onClick}
-        rowRef={rowRef}
-      />
-    );
+/** Liste épurée dans la feuille Chantier (sous « Chantiers en cours »). */
+export function ChantierSheetList({ chantiers }: ChantierSheetListProps) {
+  const rows = chantiers.filter((c) => getStatus(c) !== "Terminé");
+  if (rows.length === 0) {
+    return null;
   }
-
-  const { members } = useTeam();
-  const [barPct, setBarPct] = useState(0);
-
-  const barColor = progressBarFillColor();
-
-  const teamMembers = useMemo(
-    () =>
-      chantier.equipe
-        .map((id) => members.find((m) => m.id === id))
-        .filter((m): m is NonNullable<typeof m> => Boolean(m)),
-    [chantier.equipe, members],
-  );
-
-  const onSiteText = useMemo(
-    () => teamOnSiteLabel(teamMembers.map((m) => m.firstName)),
-    [teamMembers],
-  );
-
-  const metaLine = `${chantier.client} · ${formatCardDates(
-    chantier.startDate,
-    chantier.endDate,
-  )}`;
-
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setBarPct(chantier.progress));
-    return () => cancelAnimationFrame(id);
-  }, [chantier.progress]);
-
-  const onNavClick = (e: MouseEvent) => {
-    e.stopPropagation();
-    openMaps(chantier.adresse || chantier.address);
-  };
-
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={onClick}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onClick();
-        }
-      }}
-      style={{
-        position: "relative",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "stretch",
-        justifyContent: "flex-start",
-        gap: 8,
-        width: "100%",
-        height: "100%",
-        minHeight: CHANTIER_CARD_MIN_HEIGHT_PX,
-        alignSelf: "stretch",
-        margin: 0,
-        padding: 16,
-        paddingRight: 64,
-        borderRadius: 22,
-        background: "#FFFFFF",
-        border: "none",
-        boxShadow: "0 8px 24px rgba(0, 0, 0, 0.18)",
-        textAlign: "left",
-        cursor: "pointer",
-        boxSizing: "border-box",
-        WebkitTapHighlightColor: "transparent",
-        overflow: "visible",
-      }}
-    >
-      <button
-        type="button"
-        aria-label="Itinéraire"
-        onClick={onNavClick}
-        style={{
-          position: "absolute",
-          top: 16,
-          right: 16,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: 40,
-          height: 40,
-          margin: 0,
-          padding: 0,
-          border: "none",
-          borderRadius: "50%",
-          background: "#007AFF",
-          color: "#FFFFFF",
-          cursor: "pointer",
-          WebkitTapHighlightColor: "transparent",
-        }}
-      >
-        <Navigation size={18} strokeWidth={2.4} fill="#FFFFFF" aria-hidden />
-      </button>
-
-      <span
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          minWidth: 0,
-          flex: "none",
-          fontSize: 12,
-          fontWeight: 600,
-          lineHeight: 1.2,
-          color: statusColor,
-        }}
-      >
-        <span
-          aria-hidden
-          style={{
-            flex: "none",
-            width: 6,
-            height: 6,
-            borderRadius: "50%",
-            background: statusColor,
-          }}
-        />
-        {chantier.status}
-      </span>
-
-      <h3
-        style={{
-          margin: 0,
-          flex: "none",
-          fontSize: 17,
-          fontWeight: 600,
-          lineHeight: 1.15,
-          color: "#000",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-        }}
-      >
-        {chantier.title}
-      </h3>
-
-      <p
-        style={{
-          margin: 0,
-          flex: "none",
-          fontSize: 13,
-          lineHeight: 1.2,
-          color: "#6E6E73",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-        }}
-      >
-        {metaLine}
-      </p>
-
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          flex: "none",
-        }}
-      >
-        <div
-          aria-hidden
-          style={{
-            flex: 1,
-            height: 4,
-            borderRadius: 2,
-            background: IOS_SYSTEM_FILL,
-            overflow: "hidden",
-          }}
-        >
-          <div
-            style={{
-              height: "100%",
-              width: `${barPct}%`,
-              borderRadius: 2,
-              background: barColor,
-              transition: "width 0.55s cubic-bezier(0.22, 1, 0.36, 1)",
-            }}
-          />
-        </div>
-        <span
-          style={{
-            flex: "none",
-            fontSize: 13,
-            fontWeight: 600,
-            fontVariantNumeric: "tabular-nums",
-            color: "#000",
-          }}
-        >
-          {chantier.progress} %
-        </span>
-      </div>
-
-      {teamMembers.length > 0 ? (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            minWidth: 0,
-            flex: "none",
-          }}
-        >
-          <TeamAvatars members={teamMembers} />
-          <span
-            style={{
-              flex: 1,
-              minWidth: 0,
-              fontSize: 12,
-              lineHeight: 1.2,
-              color: "#6E6E73",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {onSiteText}
-          </span>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function TeamAvatars({
-  members,
-}: {
-  members: { id: string; color: string; firstName: string; lastName: string }[];
-}) {
-  return (
-    <span style={{ display: "flex", flex: "none", alignItems: "center" }}>
-      {members.map((m, i) => (
-        <span
-          key={m.id}
-          aria-hidden
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: 22,
-            height: 22,
-            marginLeft: i === 0 ? 0 : -6,
-            borderRadius: "50%",
-            border: "1.5px solid rgba(255, 255, 255, 0.95)",
-            background: m.color,
-            color: "#FFFFFF",
-            fontSize: 9,
-            fontWeight: 600,
-            position: "relative",
-            zIndex: members.length - i,
-          }}
-        >
-          {memberInitials(m)}
-        </span>
+    <ul className="chantier-sheet-list">
+      {rows.map((c) => (
+        <ChantierSheetRow key={c.id} chantier={c} />
       ))}
-    </span>
+    </ul>
   );
 }

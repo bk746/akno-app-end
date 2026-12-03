@@ -23,6 +23,7 @@ import {
 } from "../components/NewChantier/NewChantier";
 import { PushPage } from "../components/PushPage/PushPage";
 import { ReglagesChantier } from "../ReglagesChantier";
+import { ChantierSheetList } from "../components/ChantierCard";
 import { ChantiersProvider, useChantiers } from "../store/chantiers";
 import { ChantierMapMarkers } from "./ChantierMarker";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
@@ -37,25 +38,6 @@ let openHistoryHandler: (() => void) | null = null;
 
 const ANNECY = { lat: 45.8992, lng: 6.1294 };
 const GEOCODE_TIMEOUT_MS = 6000;
-
-/** Même hauteur de contenu défilant que `RECALL_ITEMS` dans Reception.tsx (lecture seule). */
-const CHANTIER_SHEET_RECALL_ROWS = [
-  "a",
-  "b",
-  "c",
-  "d",
-  "e",
-  "f",
-  "g",
-  "h",
-  "i",
-  "j",
-  "k",
-  "l",
-] as const;
-
-/** Même hauteur que `RECENT_CALLS` dans Reception.tsx (lecture seule). */
-const CHANTIER_SHEET_RECENT_ROWS = ["a", "b", "c", "d", "e", "f"] as const;
 
 function useAppPagesMount() {
   const [node, setNode] = useState<HTMLElement | null>(null);
@@ -210,19 +192,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const chantierAppleSheet =
     active && appPagesMount ? (
       <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
-        <div className="chantier-sheet-placeholder" aria-hidden>
-          <ul className="recall-list">
-            {CHANTIER_SHEET_RECALL_ROWS.map((key) => (
-              <li key={key} className="recall-row" />
-            ))}
-          </ul>
-          <h3 className="recall-section-title">{"\u00a0"}</h3>
-          <ul className="recall-list">
-            {CHANTIER_SHEET_RECENT_ROWS.map((key) => (
-              <li key={key} className="recall-row" />
-            ))}
-          </ul>
-        </div>
+        <ChantierSheetList chantiers={chantiers} />
       </AppleSheet>
     ) : null;
 
