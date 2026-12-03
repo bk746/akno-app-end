@@ -1,8 +1,12 @@
+.app-pages .sheet:not(.chantier-fiche-sheet),
+.app-pages .sheet-veil {
+  transition: opacity 0.2s ease;
+}
+
 .app-pages .sheet:not(.chantier-fiche-sheet).chantier-list-sheet--masked,
 .app-pages .sheet-veil.chantier-list-sheet--masked {
   opacity: 0;
   pointer-events: none !important;
-  transition: opacity 0.2s ease;
 }
 
 .chantier-fiche-layer {

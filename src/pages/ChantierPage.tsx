@@ -2,6 +2,7 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -280,37 +281,33 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     setMapkitFailed(true);
   }, []);
 
-  const handleOpenChantierFiche = useCallback((chantier: Chantier) => {
-    const align = readChantierListSheetAlign();
-    const listSheet = chantierListSheetEl();
-    const listVeil = chantierListSheetVeilEl();
-    for (const el of [listSheet, listVeil]) {
+  const revealChantierListSheet = useCallback(() => {
+    for (const el of [chantierListSheetEl(), chantierListSheetVeilEl()]) {
+      el?.classList.remove("chantier-list-sheet--masked");
+    }
+  }, []);
+
+  const maskChantierListSheet = useCallback(() => {
+    for (const el of [chantierListSheetEl(), chantierListSheetVeilEl()]) {
       el?.classList.add("chantier-list-sheet--masked");
     }
-    setFicheSheetAlign(align);
+  }, []);
+
+  const handleOpenChantierFiche = useCallback((chantier: Chantier) => {
+    setFicheSheetAlign(readChantierListSheetAlign());
     setFicheChantierId(chantier.id);
   }, []);
 
   const handleCloseChantierFiche = useCallback(() => {
+    revealChantierListSheet();
     setFicheChantierId(null);
     setFicheSheetAlign(null);
-  }, []);
+  }, [revealChantierListSheet]);
 
-  useEffect(() => {
-    if (!ficheChantierId) return undefined;
-
-    const listSheet = chantierListSheetEl();
-    const listVeil = chantierListSheetVeilEl();
-    for (const el of [listSheet, listVeil]) {
-      el?.classList.add("chantier-list-sheet--masked");
-    }
-
-    return () => {
-      for (const el of [listSheet, listVeil]) {
-        el?.classList.remove("chantier-list-sheet--masked");
-      }
-    };
-  }, [ficheChantierId]);
+  useLayoutEffect(() => {
+    if (!ficheChantierId) return;
+    maskChantierListSheet();
+  }, [ficheChantierId, maskChantierListSheet]);
 
   useEffect(() => {
     openNewChantierHandler = () => setNewOpen(true);
@@ -426,6 +423,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           chantier={ficheChantier}
           openSnap={ficheSheetAlign.snap}
           openTranslateY={ficheSheetAlign.translateY}
+          onCloseStart={revealChantierListSheet}
           onClose={handleCloseChantierFiche}
         />
       ) : null}

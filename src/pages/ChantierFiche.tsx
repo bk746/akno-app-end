@@ -101,10 +101,16 @@ const DOC_STATUS_COLOR: Record<string, string> = {
   Brouillon: "#8E8E93",
 };
 
-const FICHE_SHEET_SPRING = {
+const FICHE_SHEET_OPEN_SPRING = {
   type: "spring" as const,
   stiffness: 400,
   damping: 38,
+};
+
+const FICHE_SHEET_CLOSE_SPRING = {
+  type: "spring" as const,
+  stiffness: 600,
+  damping: 50,
 };
 
 const CSS_LOW_TOP = 0.65;
@@ -157,6 +163,7 @@ export type ChantierFicheProps = {
   chantier: Chantier;
   openSnap: ChantierFicheOpenSnap;
   openTranslateY: number;
+  onCloseStart: () => void;
   onClose: () => void;
 };
 
@@ -164,6 +171,7 @@ export function ChantierFiche({
   chantier,
   openSnap,
   openTranslateY,
+  onCloseStart,
   onClose,
 }: ChantierFicheProps) {
   const [shown, setShown] = useState(true);
@@ -176,6 +184,7 @@ export function ChantierFiche({
           chantier={chantier}
           openSnap={openSnap}
           openTranslateY={openTranslateY}
+          onCloseStart={onCloseStart}
           onDismiss={() => setShown(false)}
         />
       ) : null}
@@ -187,6 +196,7 @@ type ChantierFicheSurfaceProps = {
   chantier: Chantier;
   openSnap: ChantierFicheOpenSnap;
   openTranslateY: number;
+  onCloseStart: () => void;
   onDismiss: () => void;
 };
 
@@ -194,6 +204,7 @@ function ChantierFicheSurface({
   chantier,
   openSnap,
   openTranslateY,
+  onCloseStart,
   onDismiss,
 }: ChantierFicheSurfaceProps) {
   const reduceMotion = useReducedMotion();
@@ -266,7 +277,7 @@ function ChantierFicheSurface({
     initialSnap: openSnap,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const sheet = sheetRef.current;
     if (!sheet) return undefined;
 
@@ -281,7 +292,7 @@ function ChantierFicheSurface({
 
     springAnimRef.current?.stop();
     springAnimRef.current = animate(closedY, targetY, {
-      ...FICHE_SHEET_SPRING,
+      ...FICHE_SHEET_OPEN_SPRING,
       onUpdate: (y) => setSheetTranslate(sheet, y),
       onComplete: () => {
         springAnimRef.current = null;
@@ -297,6 +308,7 @@ function ChantierFicheSurface({
   const requestDismiss = () => {
     if (closingRef.current) return;
     closingRef.current = true;
+    onCloseStart();
     const sheet = sheetRef.current;
 
     if (!sheet || reduceMotion) {
@@ -310,7 +322,7 @@ function ChantierFicheSurface({
 
     springAnimRef.current?.stop();
     springAnimRef.current = animate(currentY, closedY, {
-      ...FICHE_SHEET_SPRING,
+      ...FICHE_SHEET_CLOSE_SPRING,
       onUpdate: (y) => setSheetTranslate(sheet, y),
       onComplete: () => {
         springAnimRef.current = null;
