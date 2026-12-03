@@ -57,6 +57,27 @@ html.modal-sheet-open:has(.chantier-form) body {
   display: none !important;
 }
 
+/* Nouveau devis : header ModalSheet 44px + nav absolue (top: -44px / 0 en push).
+   Chantier : header masqué — nav push en flux sous la poignée, pas au-dessus de la feuille. */
+.chantier-form > .nouveau-doc__nav.nouveau-doc__nav--push {
+  position: relative;
+  top: auto;
+  right: 0;
+  left: 0;
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.chantier-form .nouveau-doc__push-panel {
+  padding-top: 0;
+}
+
+.chantier-form .nouveau-doc__push-panel--new-client .new-client {
+  padding-top: 12px;
+}
+
 .chantier-form__nav {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
