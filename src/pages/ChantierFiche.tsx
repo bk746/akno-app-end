@@ -1,8 +1,21 @@
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { Navigation, X } from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { Check, FileText, Navigation, X } from "lucide-react";
 import { useSheetGesture } from "../components/AppleSheet/useSheetGesture";
 import "../components/AppleSheet/AppleSheet.css";
-import { getStatus, type Chantier } from "../store/chantiers";
+import {
+  getStatus,
+  type Chantier,
+  type ChantierDocument,
+  type ChantierDocumentStatus,
+  type JournalEntry,
+} from "../store/chantiers";
 import {
   memberFullName,
   memberInitials,
@@ -48,6 +61,48 @@ function chantierAddress(chantier: Chantier): string {
   return raw || "—";
 }
 
+function formatJournalDate(iso: string): string {
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return "—";
+  return new Date(iso).toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function formatAmountTtc(amount: number): string {
+  return amount.toLocaleString("fr-FR", {
+    style: "currency",
+    currency: "EUR",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+}
+
+const DOC_STATUS_LABEL: Record<ChantierDocumentStatus, string> = {
+  Signé: "Signé",
+  Payée: "Payé",
+  "En attente": "En attente",
+};
+
+const DOC_STATUS_COLOR: Record<ChantierDocumentStatus, string> = {
+  Signé: "#34C759",
+  Payée: "#34C759",
+  "En attente": "#FF9500",
+};
+
+type FicheTask = {
+  id: string;
+  title: string;
+  doneDefault: boolean;
+};
+
+/** Pas de champ `tasks` sur Chantier : liste vide tant que le store n’expose pas de tâches. */
+function chantierTasks(_chantier: Chantier): FicheTask[] {
+  return [];
+}
+
 export type ChantierFicheProps = {
   chantier: Chantier;
   onClose: () => void;
@@ -60,6 +115,40 @@ export function ChantierFiche({ chantier, onClose }: ChantierFicheProps) {
   const sheetHeaderRef = useRef<HTMLElement>(null);
   const topBarFallbackRef = useRef<HTMLElement>(null);
   const { members } = useTeam();
+  const tasks = useMemo(() => chantierTasks(chantier), [chantier]);
+  const [taskDone, setTaskDone] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const initial: Record<string, boolean> = {};
+    for (const t of tasks) initial[t.id] = t.doneDefault;
+    setTaskDone(initial);
+  }, [chantier.id, tasks]);
+
+  const photos = chantier.photos ?? [];
+  const journal = useMemo(
+    () =>
+      [...(chantier.journal ?? [])].sort(
+        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+      ),
+    [chantier.journal],
+  );
+  const legacyNote = chantier.notes?.trim() ?? "";
+  const noteItems: { id: string; date: string; text: string }[] = useMemo(() => {
+    if (journal.length > 0) {
+      return journal.map((e: JournalEntry) => ({
+        id: e.id,
+        date: e.date,
+        text: e.text,
+      }));
+    }
+    if (legacyNote) {
+      return [{ id: "legacy-notes", date: "", text: legacyNote }];
+    }
+    return [];
+  }, [journal, legacyNote]);
+  const documents = chantier.documents ?? [];
+
+  const tasksDoneCount = tasks.filter((t) => taskDone[t.id]).length;
 
   useLayoutEffect(() => {
     const sheet = sheetRef.current;
@@ -228,6 +317,117 @@ export function ChantierFiche({ chantier, onClose }: ChantierFicheProps) {
                 )}
               </div>
             </FicheSection>
+
+            <FicheSection
+              title="Tâches"
+              trailing={
+                <span className="chantier-fiche__section-counter">
+                  {tasksDoneCount}/{tasks.length}
+                </span>
+              }
+            >
+              <div className="chantier-fiche__group">
+                {tasks.length === 0 ? (
+                  <div className="chantier-fiche__row chantier-fiche__row--static">
+                    <span className="chantier-fiche__muted">Aucune tâche</span>
+                  </div>
+                ) : (
+                  tasks.map((task) => {
+                    const done = Boolean(taskDone[task.id]);
+                    return (
+                      <div
+                        key={task.id}
+                        className="chantier-fiche__row chantier-fiche__row--task"
+                      >
+                        <button
+                          type="button"
+                          className={`chantier-fiche__task-check${
+                            done ? " chantier-fiche__task-check--done" : ""
+                          }`}
+                          aria-label={done ? "Marquer à faire" : "Marquer fait"}
+                          onClick={() =>
+                            setTaskDone((prev) => ({
+                              ...prev,
+                              [task.id]: !done,
+                            }))
+                          }
+                        >
+                          {done ? (
+                            <Check size={13} strokeWidth={3} aria-hidden />
+                          ) : null}
+                        </button>
+                        <span
+                          className={`chantier-fiche__task-text${
+                            done ? " chantier-fiche__task-text--done" : ""
+                          }`}
+                        >
+                          {task.title}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </FicheSection>
+
+            <FicheSection title="Photos et notes">
+              <div className="chantier-fiche__group">
+                {photos.length === 0 ? (
+                  <div className="chantier-fiche__row chantier-fiche__row--static">
+                    <span className="chantier-fiche__muted">Aucune photo</span>
+                  </div>
+                ) : (
+                  <div className="chantier-fiche__photo-strip-wrap">
+                    <div className="chantier-fiche__photo-strip">
+                      {photos.map((photo) => (
+                        <img
+                          key={photo.id}
+                          className="chantier-fiche__photo-thumb"
+                          src={photo.dataUrl}
+                          alt=""
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {noteItems.length === 0 ? (
+                  <div className="chantier-fiche__row chantier-fiche__row--static">
+                    <span className="chantier-fiche__muted">Aucune note</span>
+                  </div>
+                ) : (
+                  noteItems.map((note) => (
+                    <div
+                      key={note.id}
+                      className="chantier-fiche__row chantier-fiche__row--note"
+                    >
+                      <p className="chantier-fiche__note-text">{note.text}</p>
+                      {note.date ? (
+                        <time
+                          className="chantier-fiche__note-date"
+                          dateTime={note.date}
+                        >
+                          {formatJournalDate(note.date)}
+                        </time>
+                      ) : null}
+                    </div>
+                  ))
+                )}
+              </div>
+            </FicheSection>
+
+            <FicheSection title="Devis et factures">
+              <div className="chantier-fiche__group">
+                {documents.length === 0 ? (
+                  <div className="chantier-fiche__row chantier-fiche__row--static">
+                    <span className="chantier-fiche__muted">Aucun document</span>
+                  </div>
+                ) : (
+                  documents.map((doc) => (
+                    <DocumentRow key={doc.id} doc={doc} />
+                  ))
+                )}
+              </div>
+            </FicheSection>
           </div>
         </div>
       </div>
@@ -235,16 +435,46 @@ export function ChantierFiche({ chantier, onClose }: ChantierFicheProps) {
   );
 }
 
+function DocumentRow({ doc }: { doc: ChantierDocument }) {
+  const statusLabel = DOC_STATUS_LABEL[doc.status] ?? doc.status;
+  const statusColor = DOC_STATUS_COLOR[doc.status] ?? "#8E8E93";
+
+  return (
+    <div className="chantier-fiche__row chantier-fiche__row--doc">
+      <span className="chantier-fiche__doc-icon" aria-hidden>
+        <FileText size={20} strokeWidth={2} />
+      </span>
+      <div className="chantier-fiche__doc-main">
+        <span className="chantier-fiche__doc-title">{doc.title}</span>
+        <span
+          className="chantier-fiche__doc-badge"
+          style={{ color: statusColor }}
+        >
+          {statusLabel}
+        </span>
+      </div>
+      <span className="chantier-fiche__doc-amount">
+        {formatAmountTtc(doc.amount)}
+      </span>
+    </div>
+  );
+}
+
 function FicheSection({
   title,
   children,
+  trailing,
 }: {
   title: string;
   children: ReactNode;
+  trailing?: ReactNode;
 }) {
   return (
     <section className="chantier-fiche__section">
-      <h3 className="chantier-fiche__section-title">{title}</h3>
+      <div className="chantier-fiche__section-head">
+        <h3 className="chantier-fiche__section-title">{title}</h3>
+        {trailing}
+      </div>
       {children}
     </section>
   );
