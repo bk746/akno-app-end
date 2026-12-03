@@ -379,7 +379,7 @@ function ChantierFicheSlidePanel({
         display: "flex",
         flexDirection: "column",
         minHeight: "calc(100% + 1px)",
-        background: "#f2f2f7",
+        background: "#ffffff",
         x: dragX,
         touchAction: "pan-y pinch-zoom",
       }}
@@ -808,15 +808,40 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   useEffect(() => () => cancelMapCameraAnim(), [cancelMapCameraAnim]);
 
-  const ficheSheetSurface = Boolean(ficheChantier) || navAnimating;
-
   useLayoutEffect(() => {
-    if (!appPagesMount) return undefined;
-    const sheet = appPagesMount.querySelector<HTMLElement>(".sheet");
-    if (!sheet) return undefined;
-    sheet.classList.toggle("chantier-sheet-fiche-surface", ficheSheetSurface);
-    return () => sheet.classList.remove("chantier-sheet-fiche-surface");
-  }, [appPagesMount, ficheSheetSurface]);
+    const mapRoot = document.querySelector<HTMLElement>(".chantier-map-root");
+    if (!mapRoot) return undefined;
+    const onFiche = Boolean(ficheChantier);
+    mapRoot.classList.toggle("chantier-map-root--fiche-focus", onFiche);
+
+    const syncMapkitPinBoost = () => {
+      mapRoot
+        .querySelectorAll<HTMLElement>('div[style*="width: 56px"]')
+        .forEach((root) => {
+          const pin = root.firstElementChild as HTMLElement | null;
+          if (!pin) return;
+          const selected = root.style.zIndex === "10";
+          if (onFiche && selected) {
+            pin.style.transform = "scale(1.5)";
+            pin.style.filter = "drop-shadow(0 4px 8px rgba(0,0,0,0.35))";
+          } else {
+            pin.style.transform = "";
+            pin.style.filter = "";
+          }
+        });
+    };
+
+    syncMapkitPinBoost();
+    const timer = onFiche
+      ? window.setInterval(syncMapkitPinBoost, 250)
+      : undefined;
+
+    return () => {
+      if (timer) window.clearInterval(timer);
+      mapRoot.classList.remove("chantier-map-root--fiche-focus");
+      syncMapkitPinBoost();
+    };
+  }, [ficheChantier]);
 
   const handleCreateChantier = useCallback(
     async (draft: NewChantierDraft) => {

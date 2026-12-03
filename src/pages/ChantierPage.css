@@ -29,16 +29,10 @@
   display: none;
 }
 
-/* Fiche chantier : fond systemGroupedBackground sur toute la feuille (sans toucher AppleSheet.css). */
-.app-pages .sheet.chantier-sheet-fiche-surface,
-.app-pages .sheet.chantier-sheet-fiche-surface::after,
-.app-pages .sheet.chantier-sheet-fiche-surface .sheet-header,
-.app-pages .sheet.chantier-sheet-fiche-surface .sheet-content {
-  background: #f2f2f7;
-}
-
-.app-pages .sheet.chantier-sheet-fiche-surface .sheet-header {
-  border-bottom-color: transparent;
+/* Repère chantier mis en avant quand la fiche est ouverte (Leaflet). */
+.chantier-map-root--fiche-focus .ch-ap--sel .ch-ap-drop {
+  transform: scale(1.5);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
 }
 
 .chantier-sheet-empty {

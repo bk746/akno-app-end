@@ -63,6 +63,15 @@ function formatRange(start: string, end: string) {
   return `${fmt(start)} → ${fmt(end)}`;
 }
 
+function formatRangeShort(start: string, end: string) {
+  const fmt = (iso: string) =>
+    new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", {
+      day: "numeric",
+      month: "short",
+    });
+  return `${fmt(start)} → ${fmt(end)}`;
+}
+
 function geocodeAddress(
   address: string,
 ): Promise<{ lat: number; lng: number } | null> {
@@ -229,8 +238,8 @@ const roundBtn: CSSProperties = {
   padding: 0,
   border: "none",
   borderRadius: "50%",
-  background: "#FFFFFF",
-  color: "#007AFF",
+  background: "rgba(120, 120, 128, 0.16)",
+  color: "#3C3C43",
   cursor: "pointer",
   WebkitTapHighlightColor: "transparent",
 };
@@ -288,25 +297,153 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
   min-height: calc(100% + 1px);
   margin-top: calc(-1 * var(--sheet-header-height, 94px));
   padding-top: var(--sheet-header-height, 94px);
-  background: #f2f2f7;
+  background: #ffffff;
   box-sizing: border-box;
 }
 
 .chantier-fiche-sheet-body--embedded .chantier-fiche-embedded-header {
   position: sticky;
   top: 0;
-  z-index: 2;
-  background: #f2f2f7;
-  padding: 0 16px 12px;
+  z-index: 4;
+  background: #ffffff;
+  padding: 0 16px 10px;
   box-sizing: border-box;
   box-shadow: none;
   border: none;
 }
 
 .chantier-fiche-sheet-body--embedded .chantier-fiche-embedded-scroll {
-  padding: 8px 0 calc(96px + env(safe-area-inset-bottom, 0px));
+  padding: 0 0 calc(96px + env(safe-area-inset-bottom, 0px));
+}
+
+.chantier-fiche-maps-section {
+  margin: 0;
+  padding: 0 16px;
+  border-top: 0.5px solid rgba(60, 60, 67, 0.16);
+}
+
+.chantier-fiche-maps-section:first-of-type {
+  border-top: none;
+}
+
+.chantier-fiche-maps-section__title {
+  margin: 20px 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #000000;
+}
+
+.chantier-fiche-maps-section__body .chantier-fiche-maps-row:last-child {
+  border-bottom: none;
+}
+
+.chantier-fiche-maps-row {
+  border-bottom: 0.5px solid rgba(60, 60, 67, 0.16);
+}
+
+.chantier-fiche-maps-pills {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+  padding-bottom: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.chantier-fiche-maps-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.chantier-fiche-maps-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 36px;
+  margin: 0;
+  padding: 0 14px;
+  border-radius: 18px;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chantier-fiche-maps-pill--primary {
+  border: none;
+  background: #007aff;
+  color: #ffffff;
+}
+
+.chantier-fiche-maps-pill--secondary {
+  border: 0.5px solid rgba(60, 60, 67, 0.18);
+  background: #ffffff;
+  color: #007aff;
+}
+
+.chantier-fiche-maps-pill:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.chantier-fiche-sheet-body--embedded .chantier-fiche-journal-empty,
+.chantier-fiche-sheet-body--embedded .chantier-fiche-journal-list {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 `;
+
+function MapsSection({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="chantier-fiche-maps-section">
+      <h3 className="chantier-fiche-maps-section__title">{title}</h3>
+      <div className="chantier-fiche-maps-section__body">{children}</div>
+    </section>
+  );
+}
+
+function MapsPill({
+  icon,
+  label,
+  primary,
+  onClick,
+  disabled,
+}: {
+  icon: ReactNode;
+  label: string;
+  primary?: boolean;
+  onClick?: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={
+        primary
+          ? "chantier-fiche-maps-pill chantier-fiche-maps-pill--primary"
+          : "chantier-fiche-maps-pill chantier-fiche-maps-pill--secondary"
+      }
+      onClick={onClick}
+      disabled={disabled || !onClick}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+}
 
 export type ChantierFicheProps = {
   chantier: Chantier;
@@ -335,6 +472,7 @@ export function ChantierFiche({
   } = useChantiers();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [shareMenuOpen, setShareMenuOpen] = useState(false);
   const c = chantiers.find((x) => x.id === chantierProp.id) ?? chantierProp;
   const photos = c.photos;
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -417,8 +555,6 @@ export function ChantierFiche({
     deleteChantier(c.id);
   }, [c.id, deleteChantier, onClose]);
 
-  const color = CHANTIER_STATUS_COLOR[c.status];
-  const barColor = progressBarColor(getStatus(c));
   const addr = c.address.trim();
   const notes = c.notes.trim();
   const rawPhone = c.phone.replace(/\s/g, "");
@@ -434,319 +570,78 @@ export function ChantierFiche({
   }, [pct]);
 
   const noop = () => {};
+  const mapsRowClass = embeddedInSheet ? "chantier-fiche-maps-row" : undefined;
 
-  const actions: {
-    I: typeof Navigation;
-    l: string;
-    on?: () => void;
-    primary?: boolean;
-  }[] = [
-    {
-      I: Navigation,
-      l: "Itinéraire",
-      on: addr ? () => openMaps(addr) : undefined,
-      primary: true,
-    },
-    {
-      I: Phone,
-      l: "Appeler",
-      on: rawPhone ? () => callPhone(c.phone) : undefined,
-    },
-    { I: Receipt, l: "Devis", on: noop },
-    { I: Camera, l: "Photos", on: openPhotoPicker },
-  ];
-
-  return (
-  <>
-    <style>{CHANTIER_FICHE_SHEET_SCROLL_CSS}</style>
-    <div
-      ref={ficheRootRef}
-      className={
-        embeddedInSheet
-          ? "chantier-fiche-sheet-body chantier-fiche-sheet-body--embedded"
-          : "chantier-fiche-sheet-body"
-      }
-      style={{
-        background: "#F2F2F7",
-        minHeight: embeddedInSheet ? undefined : "100%",
-      }}
-    >
-      <input
-        ref={photoInputRef}
-        type="file"
-        accept="image/*"
-        multiple
-        hidden
-        onChange={(e) => void handlePhotoFiles(e.target.files)}
-      />
-      <div
-        className={
-          embeddedInSheet ? "chantier-fiche-embedded-header" : undefined
-        }
-        style={embeddedInSheet ? undefined : { padding: "0 16px 16px" }}
-      >
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-          <h2
-            style={{
-              flex: 1,
-              minWidth: 0,
-              margin: 0,
-              fontSize: 22,
-              fontWeight: 700,
-              lineHeight: 1.2,
-              color: "#000",
-            }}
-          >
-            {c.title}
-          </h2>
-          <button
-            type="button"
-            style={{
-              ...roundBtn,
-              width: "auto",
-              padding: "0 12px",
-              borderRadius: 16,
-              fontFamily: "inherit",
-              fontSize: 15,
-              fontWeight: 600,
-            }}
-            onClick={() => setEditOpen(true)}
-          >
-            Modifier
-          </button>
-          <button
-            type="button"
-            style={roundBtn}
-            aria-label="Partager"
-            onClick={() => shareChantier(c)}
-          >
-            <Share size={16} strokeWidth={2.2} aria-hidden />
-          </button>
-          <button
-            type="button"
-            style={roundBtn}
-            aria-label="Fermer"
-            onClick={onClose}
-          >
-            <X size={17} strokeWidth={2.5} aria-hidden />
-          </button>
-        </div>
-
-        {addr ? (
-          <p
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              margin: "6px 0 0",
-              fontSize: 15,
-              lineHeight: 1.3,
-              color: "#6E6E73",
-            }}
-          >
-            <MapPin size={14} strokeWidth={2.2} aria-hidden style={{ flex: "none" }} />
-            {addr}
-          </p>
-        ) : null}
-
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            marginTop: 14,
-          }}
-        >
-          <span
-            style={{
-              flex: "none",
-              padding: "4px 8px",
-              borderRadius: 6,
-              fontSize: 12,
-              fontWeight: 600,
-              color,
-              background: STATUS_BG[c.status],
-            }}
-          >
-            {c.status}
-          </span>
-          <div
-            aria-hidden
-            style={{
-              flex: 1,
-              height: 6,
-              borderRadius: 3,
-              background: "rgba(120, 120, 128, 0.16)",
-              overflow: "hidden",
-            }}
-          >
-            <div
-              style={{
-                height: "100%",
-                width: `${barPct}%`,
-                borderRadius: 3,
-                background: barColor,
-                transition: "width 0.55s cubic-bezier(0.22, 1, 0.36, 1)",
-              }}
-            />
-          </div>
-          <span
-            style={{
-              flex: "none",
-              fontSize: 15,
-              fontWeight: 600,
-              fontVariantNumeric: "tabular-nums",
-              color: "#000",
-            }}
-          >
-            {c.progress} %
-          </span>
-        </div>
-
-        {c.status !== "Terminé" ? (
-          <div style={{ marginTop: 12 }}>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button
-                type="button"
-                style={pillBtn}
-                aria-expanded={pickerOpen}
-                onClick={() => setPickerOpen((v) => !v)}
-              >
-                Ajouter des jours
-              </button>
-              <button
-                type="button"
-                style={pillBtn}
-                onClick={() => {
-                  markChantierDone(c.id);
-                  setPickerOpen(false);
-                }}
-              >
-                Marquer terminé
-              </button>
-            </div>
-            {pickerOpen ? (
-              <div
-                style={{
-                  marginTop: 10,
-                  padding: 12,
-                  borderRadius: 12,
-                  background: "#FFFFFF",
-                }}
-              >
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {[1, 2, 5, 10].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      style={{ ...pillBtn, background: "#F2F2F7" }}
-                      onClick={() => {
-                        extendChantier(c.id, { days: n });
-                        setPickerOpen(false);
-                      }}
-                    >
-                      +{n} j
-                    </button>
-                  ))}
-                </div>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    marginTop: 10,
-                  }}
-                >
-                  <input
-                    type="date"
-                    value={customEnd}
-                    min={c.startDate}
-                    onChange={(e) => setCustomEnd(e.target.value)}
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      height: 34,
-                      border: "none",
-                      borderRadius: 8,
-                      background: "#F2F2F7",
-                      padding: "0 8px",
-                      fontFamily: "inherit",
-                      fontSize: 16,
-                      color: "#007AFF",
-                    }}
-                  />
-                  <button
-                    type="button"
-                    disabled={!customEnd}
-                    style={{ ...pillBtn, opacity: customEnd ? 1 : 0.4 }}
-                    onClick={() => {
-                      extendChantier(c.id, { endDate: customEnd });
-                      setCustomEnd("");
-                      setPickerOpen(false);
-                    }}
-                  >
-                    Valider
-                  </button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(4, 1fr)",
-            gap: 8,
-            width: "calc(100% + 32px)",
-            marginTop: 16,
-            marginInline: -16,
-            paddingInline: 16,
-            boxSizing: "border-box",
-          }}
-        >
-          {actions.map(({ I, l, on, primary }) => (
-            <ActionButton
-              key={l}
-              icon={<I size={20} strokeWidth={2.2} aria-hidden />}
-              label={l}
-              primary={primary}
-              onClick={on}
-            />
-          ))}
-        </div>
-      </div>
-
-      <div
-        className={
-          embeddedInSheet ? "chantier-fiche-embedded-scroll" : undefined
-        }
-        style={embeddedInSheet ? undefined : { padding: "20px 0 4px" }}
-      >
-        <p style={groupLabel}>Détails</p>
-        <div style={groupStyle}>
-          <Row label="Client" value={c.client} />
+  const detailsSection = (
+    <>
+      {embeddedInSheet ? (
+        <MapsSection title="Détails">
+          <Row
+            rowClassName={mapsRowClass}
+            label="Client"
+            value={c.client}
+          />
           {addr ? (
-            <Row label="Adresse" value={addr} onClick={() => openMaps(addr)} />
+            <Row
+              rowClassName={mapsRowClass}
+              label="Adresse"
+              value={addr}
+              leading={
+                <MapPin size={18} strokeWidth={2.2} color="#8E8E93" aria-hidden />
+              }
+              onClick={() => openMaps(addr)}
+            />
           ) : null}
-          <Row label="Dates" value={formatRange(c.startDate, c.endDate)} />
+          <Row
+            rowClassName={mapsRowClass}
+            label="Dates"
+            value={formatRange(c.startDate, c.endDate)}
+          />
           {rawPhone ? (
             <Row
+              rowClassName={mapsRowClass}
               label="Téléphone"
               value={c.phone}
+              leading={
+                <Phone size={18} strokeWidth={2.2} color="#8E8E93" aria-hidden />
+              }
               onClick={() => callPhone(c.phone)}
             />
           ) : null}
-        </div>
+        </MapsSection>
+      ) : (
+        <>
+          <p style={groupLabel}>Détails</p>
+          <div style={groupStyle}>
+            <Row label="Client" value={c.client} />
+            {addr ? (
+              <Row label="Adresse" value={addr} onClick={() => openMaps(addr)} />
+            ) : null}
+            <Row label="Dates" value={formatRange(c.startDate, c.endDate)} />
+            {rawPhone ? (
+              <Row
+                label="Téléphone"
+                value={c.phone}
+                onClick={() => callPhone(c.phone)}
+              />
+            ) : null}
+          </div>
+        </>
+      )}
+    </>
+  );
 
-        <p style={groupLabel}>Équipe</p>
-        <div style={groupStyle}>
+  const teamSection = (
+    <>
+      {embeddedInSheet ? (
+        <MapsSection title="Équipe">
           {team.length === 0 ? (
-            <Row value="Aucun salarié attribué." muted />
+            <Row rowClassName={mapsRowClass} value="Aucun salarié attribué." muted />
           ) : (
             team.map((m) => (
               <Row
                 key={m.id}
+                rowClassName={mapsRowClass}
                 value={memberFullName(m)}
                 label={m.role}
                 onClick={() => onOpenEmployee(m.id)}
@@ -773,32 +668,407 @@ export function ChantierFiche({
               />
             ))
           )}
-        </div>
-
-        <p style={groupLabel}>Notes</p>
-        <div style={groupStyle}>
-          <Row value={notes || "Aucune note."} muted={!notes} multiline />
-        </div>
-
-        <p style={groupLabel}>Historique</p>
-        <div style={groupStyle}>
-          {c.history.length === 0 ? (
-            <Row value="Aucun historique pour l'instant." muted />
-          ) : (
-            [...c.history]
-              .reverse()
-              .map((e: ChantierEvent) => (
+        </MapsSection>
+      ) : (
+        <>
+          <p style={groupLabel}>Équipe</p>
+          <div style={groupStyle}>
+            {team.length === 0 ? (
+              <Row value="Aucun salarié attribué." muted />
+            ) : (
+              team.map((m) => (
                 <Row
-                  key={e.id}
-                  value={e.text}
-                  label={new Date(e.date).toLocaleDateString("fr-FR", {
-                    day: "numeric",
-                    month: "short",
-                  })}
+                  key={m.id}
+                  value={memberFullName(m)}
+                  label={m.role}
+                  onClick={() => onOpenEmployee(m.id)}
+                  leading={
+                    <span
+                      aria-hidden
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        width: 28,
+                        height: 28,
+                        borderRadius: "50%",
+                        background: m.color,
+                        color: "#FFFFFF",
+                        fontSize: 11,
+                        fontWeight: 600,
+                        flex: "none",
+                      }}
+                    >
+                      {memberInitials(m)}
+                    </span>
+                  }
                 />
               ))
-          )}
+            )}
+          </div>
+        </>
+      )}
+    </>
+  );
+
+  return (
+  <>
+    <style>{CHANTIER_FICHE_SHEET_SCROLL_CSS}</style>
+    <div
+      ref={ficheRootRef}
+      className={
+        embeddedInSheet
+          ? "chantier-fiche-sheet-body chantier-fiche-sheet-body--embedded"
+          : "chantier-fiche-sheet-body"
+      }
+      style={{
+        background: embeddedInSheet ? "#FFFFFF" : "#F2F2F7",
+        minHeight: embeddedInSheet ? undefined : "100%",
+      }}
+    >
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => void handlePhotoFiles(e.target.files)}
+      />
+      <div
+        className={
+          embeddedInSheet ? "chantier-fiche-embedded-header" : undefined
+        }
+        style={embeddedInSheet ? undefined : { padding: "0 16px 16px" }}
+      >
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+          <h2
+            style={{
+              flex: 1,
+              minWidth: 0,
+              margin: 0,
+              fontSize: 22,
+              fontWeight: 600,
+              lineHeight: 1.2,
+              color: "#000",
+            }}
+          >
+            {c.title}
+          </h2>
+          <div style={{ position: "relative", display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              style={roundBtn}
+              aria-label="Partager ou modifier"
+              aria-expanded={shareMenuOpen}
+              onClick={() => setShareMenuOpen((v) => !v)}
+            >
+              <Share size={16} strokeWidth={2.2} aria-hidden />
+            </button>
+            {shareMenuOpen ? (
+              <div
+                style={{
+                  position: "absolute",
+                  top: 38,
+                  right: 0,
+                  zIndex: 5,
+                  minWidth: 168,
+                  padding: 6,
+                  borderRadius: 12,
+                  background: "#FFFFFF",
+                  boxShadow: "0 8px 28px rgba(0,0,0,0.12)",
+                  border: "0.5px solid rgba(60,60,67,0.12)",
+                }}
+              >
+                <button
+                  type="button"
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    margin: 0,
+                    padding: "10px 12px",
+                    border: "none",
+                    borderRadius: 8,
+                    background: "transparent",
+                    textAlign: "left",
+                    fontFamily: "inherit",
+                    fontSize: 17,
+                    color: "#007AFF",
+                    cursor: "pointer",
+                  }}
+                  onClick={() => {
+                    setShareMenuOpen(false);
+                    shareChantier(c);
+                  }}
+                >
+                  Partager
+                </button>
+                <button
+                  type="button"
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    margin: 0,
+                    padding: "10px 12px",
+                    border: "none",
+                    borderRadius: 8,
+                    background: "transparent",
+                    textAlign: "left",
+                    fontFamily: "inherit",
+                    fontSize: 17,
+                    color: "#007AFF",
+                    cursor: "pointer",
+                  }}
+                  onClick={() => {
+                    setShareMenuOpen(false);
+                    setEditOpen(true);
+                  }}
+                >
+                  Modifier
+                </button>
+              </div>
+            ) : null}
+            <button
+              type="button"
+              style={roundBtn}
+              aria-label="Fermer"
+              onClick={onClose}
+            >
+              <X size={17} strokeWidth={2.5} aria-hidden />
+            </button>
+          </div>
         </div>
+
+        <p
+          style={{
+            margin: "6px 0 0",
+            fontSize: 15,
+            lineHeight: 1.35,
+            color: "#6E6E73",
+          }}
+        >
+          {[c.status, c.client, formatRangeShort(c.startDate, c.endDate)]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            marginTop: 12,
+          }}
+        >
+          <div
+            aria-hidden
+            style={{
+              flex: 1,
+              height: 3,
+              borderRadius: 2,
+              background: "rgba(120, 120, 128, 0.2)",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                height: "100%",
+                width: `${barPct}%`,
+                borderRadius: 2,
+                background: "#007AFF",
+                transition: "width 0.55s cubic-bezier(0.22, 1, 0.36, 1)",
+              }}
+            />
+          </div>
+          <span
+            style={{
+              flex: "none",
+              fontSize: 15,
+              fontWeight: 600,
+              fontVariantNumeric: "tabular-nums",
+              color: "#000",
+            }}
+          >
+            {c.progress} %
+          </span>
+        </div>
+
+        <div className="chantier-fiche-maps-pills">
+          <MapsPill
+            primary
+            icon={<Navigation size={17} strokeWidth={2.2} aria-hidden />}
+            label="Itinéraire"
+            onClick={addr ? () => openMaps(addr) : undefined}
+            disabled={!addr}
+          />
+          <MapsPill
+            icon={<Phone size={17} strokeWidth={2.2} aria-hidden />}
+            label="Appeler"
+            onClick={rawPhone ? () => callPhone(c.phone) : undefined}
+            disabled={!rawPhone}
+          />
+          <MapsPill
+            icon={<Receipt size={17} strokeWidth={2.2} aria-hidden />}
+            label="Devis"
+            onClick={noop}
+          />
+          <MapsPill
+            icon={<Camera size={17} strokeWidth={2.2} aria-hidden />}
+            label="Photos"
+            onClick={openPhotoPicker}
+          />
+          {c.status !== "Terminé" ? (
+            <>
+              <MapsPill
+                icon={<Plus size={17} strokeWidth={2.2} aria-hidden />}
+                label="Ajouter des jours"
+                onClick={() => setPickerOpen((v) => !v)}
+              />
+              <MapsPill
+                icon={<FileText size={17} strokeWidth={2.2} aria-hidden />}
+                label="Marquer terminé"
+                onClick={() => {
+                  markChantierDone(c.id);
+                  setPickerOpen(false);
+                }}
+              />
+            </>
+          ) : null}
+        </div>
+
+        {pickerOpen && c.status !== "Terminé" ? (
+          <div style={{ marginTop: 10, paddingBottom: 4 }}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {[1, 2, 5, 10].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  style={pillBtn}
+                  onClick={() => {
+                    extendChantier(c.id, { days: n });
+                    setPickerOpen(false);
+                  }}
+                >
+                  +{n} j
+                </button>
+              ))}
+            </div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                marginTop: 10,
+              }}
+            >
+              <input
+                type="date"
+                value={customEnd}
+                min={c.startDate}
+                onChange={(e) => setCustomEnd(e.target.value)}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  height: 36,
+                  border: "0.5px solid rgba(60, 60, 67, 0.18)",
+                  borderRadius: 8,
+                  background: "#FFFFFF",
+                  padding: "0 8px",
+                  fontFamily: "inherit",
+                  fontSize: 16,
+                  color: "#007AFF",
+                }}
+              />
+              <button
+                type="button"
+                disabled={!customEnd}
+                style={{ ...pillBtn, opacity: customEnd ? 1 : 0.4 }}
+                onClick={() => {
+                  extendChantier(c.id, { endDate: customEnd });
+                  setCustomEnd("");
+                  setPickerOpen(false);
+                }}
+              >
+                Valider
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      <div
+        className={
+          embeddedInSheet ? "chantier-fiche-embedded-scroll" : undefined
+        }
+        style={embeddedInSheet ? undefined : { padding: "20px 0 4px" }}
+      >
+        {detailsSection}
+        {teamSection}
+
+        {embeddedInSheet ? (
+          <MapsSection title="Notes">
+            <Row
+              rowClassName={mapsRowClass}
+              value={notes || "Aucune note."}
+              muted={!notes}
+              multiline
+            />
+          </MapsSection>
+        ) : (
+          <>
+            <p style={groupLabel}>Notes</p>
+            <div style={groupStyle}>
+              <Row value={notes || "Aucune note."} muted={!notes} multiline />
+            </div>
+          </>
+        )}
+
+        {embeddedInSheet ? (
+          <MapsSection title="Historique">
+            {c.history.length === 0 ? (
+              <Row
+                rowClassName={mapsRowClass}
+                value="Aucun historique pour l'instant."
+                muted
+              />
+            ) : (
+              [...c.history]
+                .reverse()
+                .map((e: ChantierEvent) => (
+                  <Row
+                    key={e.id}
+                    rowClassName={mapsRowClass}
+                    value={e.text}
+                    label={new Date(e.date).toLocaleDateString("fr-FR", {
+                      day: "numeric",
+                      month: "short",
+                    })}
+                  />
+                ))
+            )}
+          </MapsSection>
+        ) : (
+          <>
+            <p style={groupLabel}>Historique</p>
+            <div style={groupStyle}>
+              {c.history.length === 0 ? (
+                <Row value="Aucun historique pour l'instant." muted />
+              ) : (
+                [...c.history]
+                  .reverse()
+                  .map((e: ChantierEvent) => (
+                    <Row
+                      key={e.id}
+                      value={e.text}
+                      label={new Date(e.date).toLocaleDateString("fr-FR", {
+                        day: "numeric",
+                        month: "short",
+                      })}
+                    />
+                  ))
+              )}
+            </div>
+          </>
+        )}
 
       <div
         style={
@@ -809,28 +1079,83 @@ export function ChantierFiche({
               }
         }
       >
-        <JournalSection
-          entries={c.journal}
-          onAdd={(entry) => addJournalEntry(c.id, entry)}
-          onDelete={(id) => deleteJournalEntry(c.id, id)}
-        />
-        <PhotosSection
-          sectionRef={photosSectionRef}
-          photos={photos}
-          onAddClick={openPhotoPicker}
-          storageFull={storageFull}
-        />
-        <DocumentsSection documents={c.documents} />
-        <p
-          style={{
-            margin: "12px 0 0",
-            fontSize: 15,
-            lineHeight: 1.35,
-            color: "#8E8E93",
-          }}
-        >
-          Les photos du chantier se joignent au devis et aux factures.
-        </p>
+        {embeddedInSheet ? (
+          <MapsSection title="Journal">
+            <JournalSection
+              mapsLayout
+              hideTitle
+              entries={c.journal}
+              onAdd={(entry) => addJournalEntry(c.id, entry)}
+              onDelete={(id) => deleteJournalEntry(c.id, id)}
+            />
+          </MapsSection>
+        ) : (
+          <JournalSection
+            entries={c.journal}
+            onAdd={(entry) => addJournalEntry(c.id, entry)}
+            onDelete={(id) => deleteJournalEntry(c.id, id)}
+          />
+        )}
+        {embeddedInSheet ? (
+          <MapsSection title="Photos">
+            <PhotosSection
+              mapsLayout
+              hideTitle
+              sectionRef={photosSectionRef}
+              photos={photos}
+              onAddClick={openPhotoPicker}
+              storageFull={storageFull}
+            />
+          </MapsSection>
+        ) : (
+          <PhotosSection
+            sectionRef={photosSectionRef}
+            photos={photos}
+            onAddClick={openPhotoPicker}
+            storageFull={storageFull}
+          />
+        )}
+        {embeddedInSheet ? (
+          <MapsSection title="Documents">
+            <DocumentsSection mapsLayout hideTitle documents={c.documents} />
+          </MapsSection>
+        ) : (
+          <DocumentsSection documents={c.documents} />
+        )}
+        {!embeddedInSheet ? (
+          <p
+            style={{
+              margin: "12px 0 0",
+              fontSize: 15,
+              lineHeight: 1.35,
+              color: "#8E8E93",
+            }}
+          >
+            Les photos du chantier se joignent au devis et aux factures.
+          </p>
+        ) : null}
+        {embeddedInSheet ? (
+          <button
+            type="button"
+            onClick={() => setEditOpen(true)}
+            style={{
+              display: "block",
+              width: "100%",
+              margin: "24px 0 0",
+              padding: "10px 16px",
+              border: "none",
+              background: "transparent",
+              color: "#007AFF",
+              fontFamily: "inherit",
+              fontSize: 17,
+              fontWeight: 500,
+              textAlign: "left",
+              cursor: "pointer",
+            }}
+          >
+            Modifier le chantier
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={() => setDeleteOpen(true)}
@@ -1076,10 +1401,14 @@ function JournalSection({
   entries,
   onAdd,
   onDelete,
+  mapsLayout,
+  hideTitle,
 }: {
   entries: JournalEntry[];
   onAdd: (entry: { text: string; photo?: string }) => "ok" | "storage_full";
   onDelete: (id: string) => void;
+  mapsLayout?: boolean;
+  hideTitle?: boolean;
 }) {
   const [composing, setComposing] = useState(false);
   const [text, setText] = useState("");
@@ -1132,8 +1461,12 @@ function JournalSection({
     WebkitTapHighlightColor: "transparent",
   };
 
+  const titleStyle: CSSProperties = mapsLayout
+    ? { margin: 0, fontSize: 15, fontWeight: 600, color: "#000" }
+    : sectionTitle;
+
   return (
-    <section style={{ marginBottom: 28 }}>
+    <section style={{ marginBottom: mapsLayout ? 0 : 28 }}>
       <div
         style={{
           display: "flex",
@@ -1143,7 +1476,7 @@ function JournalSection({
           marginBottom: 12,
         }}
       >
-        <h3 style={sectionTitle}>Journal</h3>
+        {hideTitle ? <span /> : <h3 style={titleStyle}>Journal</h3>}
         {!composing ? (
           <button
             type="button"
@@ -1288,13 +1621,16 @@ function JournalSection({
       {sorted.length === 0 ? (
         !composing ? (
           <div
+            className={
+              mapsLayout ? "chantier-fiche-journal-empty" : undefined
+            }
             style={{
               display: "flex",
               alignItems: "center",
-              justifyContent: "center",
-              height: 64,
-              borderRadius: 12,
-              background: "#FFFFFF",
+              justifyContent: mapsLayout ? "flex-start" : "center",
+              minHeight: mapsLayout ? 44 : 64,
+              borderRadius: mapsLayout ? 0 : 12,
+              background: mapsLayout ? "transparent" : "#FFFFFF",
               color: "#8E8E93",
               fontSize: 17,
             }}
@@ -1303,7 +1639,14 @@ function JournalSection({
           </div>
         ) : null
       ) : (
-        <div style={{ borderRadius: 12, overflow: "hidden", background: "#FFFFFF" }}>
+        <div
+          className={mapsLayout ? "chantier-fiche-journal-list" : undefined}
+          style={{
+            borderRadius: mapsLayout ? 0 : 12,
+            overflow: "hidden",
+            background: mapsLayout ? "transparent" : "#FFFFFF",
+          }}
+        >
           {sorted.map((e, i) => (
             <JournalRow
               key={e.id}
@@ -1323,14 +1666,22 @@ function PhotosSection({
   photos,
   onAddClick,
   storageFull,
+  mapsLayout,
+  hideTitle,
 }: {
   sectionRef: RefObject<HTMLElement | null>;
   photos: ChantierPhoto[];
   onAddClick: () => void;
   storageFull: boolean;
+  mapsLayout?: boolean;
+  hideTitle?: boolean;
 }) {
+  const titleStyle: CSSProperties = mapsLayout
+    ? { margin: 0, fontSize: 15, fontWeight: 600, color: "#000" }
+    : sectionTitle;
+
   return (
-    <section ref={sectionRef}>
+    <section ref={sectionRef} style={{ marginBottom: mapsLayout ? 0 : undefined }}>
       <div
         style={{
           display: "flex",
@@ -1340,7 +1691,7 @@ function PhotosSection({
           marginBottom: 12,
         }}
       >
-        <h3 style={sectionTitle}>Photos</h3>
+        {hideTitle ? <span /> : <h3 style={titleStyle}>Photos</h3>}
         <button
           type="button"
           onClick={onAddClick}
@@ -1453,14 +1804,28 @@ function formatDocDate(iso: string) {
   });
 }
 
-function DocumentsSection({ documents }: { documents: ChantierDocument[] }) {
+function DocumentsSection({
+  documents,
+  mapsLayout,
+  hideTitle,
+}: {
+  documents: ChantierDocument[];
+  mapsLayout?: boolean;
+  hideTitle?: boolean;
+}) {
+  const titleStyle: CSSProperties = mapsLayout
+    ? { margin: "0 0 4px", fontSize: 15, fontWeight: 600, color: "#000" }
+    : { ...sectionTitle, marginBottom: 12 };
+
   return (
-    <section style={{ marginTop: 28 }}>
-      <h3 style={{ ...sectionTitle, marginBottom: 12 }}>Documents liés</h3>
+    <section style={{ marginTop: mapsLayout ? 0 : 28 }}>
+      {hideTitle ? null : (
+        <h3 style={titleStyle}>{mapsLayout ? "Documents" : "Documents liés"}</h3>
+      )}
       <div
         style={{
-          background: "#FFFFFF",
-          borderRadius: 12,
+          background: mapsLayout ? "transparent" : "#FFFFFF",
+          borderRadius: mapsLayout ? 0 : 12,
           overflow: "hidden",
         }}
       >
@@ -1649,6 +2014,7 @@ function Row({
   muted,
   multiline,
   leading,
+  rowClassName,
 }: {
   label?: string;
   value: string;
@@ -1656,6 +2022,7 @@ function Row({
   muted?: boolean;
   multiline?: boolean;
   leading?: ReactNode;
+  rowClassName?: string;
 }) {
   const content = (
     <>
@@ -1698,6 +2065,7 @@ function Row({
   return onClick ? (
     <button
       type="button"
+      className={rowClassName}
       onClick={(e) => {
         e.stopPropagation();
         onClick();
@@ -1707,7 +2075,9 @@ function Row({
       {content}
     </button>
   ) : (
-    <div style={style}>{content}</div>
+    <div className={rowClassName} style={style}>
+      {content}
+    </div>
   );
 }
 
