@@ -1,5 +1,8 @@
 .chantier-page__top-bar.top-bar .top-bar__title {
-  color: #000;
+  color: #fff;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.85),
+    0 0 1px rgba(0, 0, 0, 0.6);
 }
 
 .chantier-page__top-bar.top-bar .top-bar__pill {
