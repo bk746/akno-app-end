@@ -1,12 +1,4 @@
-import { motion, useReducedMotion } from "motion/react";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { getStatus, type Chantier } from "../store/chantiers";
 
 const MARKER_STATUS_COLOR = {
@@ -17,37 +9,38 @@ const MARKER_STATUS_COLOR = {
 
 type MarkerStatus = keyof typeof MARKER_STATUS_COLOR;
 
-type Point = { x: number; y: number };
+/** Hauteur visuelle sous le centre du rond (gap 4px + label ~14px). */
+const DOT_CENTER_TO_ANCHOR_Y = 18;
+
+const HELMET_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"/><path d="M14 6a6 6 0 0 1 6 6v3"/><path d="M4 15v-3a6 6 0 0 1 6-6"/><rect x="2" y="15" width="20" height="4" rx="1" fill="#fff" stroke="none"/></svg>`;
 
 type MapkitMapLike = {
-  convertCoordinateToPoint?: (
-    coord: unknown,
-  ) => { x: number; y: number };
-  convertCoordinateToPointOnPage?: (
-    coord: unknown,
-  ) => { x: number; y: number };
+  addAnnotation?: (annotation: unknown) => void;
+  addAnnotations?: (annotations: unknown[]) => void;
+  removeAnnotation?: (annotation: unknown) => void;
+  removeAnnotations?: (annotations: unknown[]) => void;
+  addEventListener?: (
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions,
+  ) => void;
 };
 
 let mapkitMapRef: { current: MapkitMapLike | null } = { current: null };
 
 let mapkitCaptureHooksInstalled = false;
+let onMapkitMapReady: (() => void) | null = null;
 
 function adoptMapkitMap(candidate: unknown) {
+  if (!candidate || typeof candidate !== "object") return;
+  const map = candidate as MapkitMapLike;
   if (
-    candidate &&
-    typeof candidate === "object" &&
-    (typeof (candidate as MapkitMapLike).convertCoordinateToPoint === "function" ||
-      typeof (candidate as MapkitMapLike).convertCoordinateToPointOnPage ===
-        "function")
+    typeof map.addAnnotation === "function" ||
+    typeof map.addAnnotations === "function"
   ) {
-    mapkitMapRef.current = candidate as MapkitMapLike;
+    mapkitMapRef.current = map;
+    onMapkitMapReady?.();
   }
-}
-
-function shortChantierLabel(title: string) {
-  const t = title.trim();
-  if (t.length <= 14) return t;
-  return `${t.slice(0, 13)}…`;
 }
 
 function patchMapkitMapCapture() {
@@ -73,11 +66,7 @@ function patchMapkitMapCapture() {
   mapkitCaptureHooksInstalled = true;
 
   const proto = mk.Map.prototype as Record<string, unknown> & {
-    addEventListener?: (
-      type: string,
-      listener: EventListenerOrEventListenerObject,
-      options?: boolean | AddEventListenerOptions,
-    ) => void;
+    addEventListener?: MapkitMapLike["addEventListener"];
   };
 
   if (proto.__aknoProtoPatched) return;
@@ -93,20 +82,6 @@ function patchMapkitMapCapture() {
       return origListen.apply(this, args);
     };
   }
-
-  const captureOnCall = (name: string) => {
-    const orig = proto[name];
-    if (typeof orig !== "function") return;
-    proto[name] = function (this: unknown, ...args: unknown[]) {
-      adoptMapkitMap(this);
-      return (orig as (...a: unknown[]) => unknown).apply(this, args);
-    };
-  };
-
-  captureOnCall("convertCoordinateToPoint");
-  captureOnCall("convertCoordinateToPointOnPage");
-  captureOnCall("setCenterAnimated");
-  captureOnCall("setRegionAnimated");
 }
 
 function scheduleMapkitCaptureHooks() {
@@ -115,15 +90,17 @@ function scheduleMapkitCaptureHooks() {
   let n = 0;
   const tick = () => {
     patchMapkitMapCapture();
-    if (window.mapkit?.Map || n++ > 120) window.clearInterval(timer);
+    if (window.mapkit?.Map || n++ > 40) window.clearInterval(timer);
   };
   const timer = window.setInterval(tick, 250);
 }
 
 scheduleMapkitCaptureHooks();
 
-function captureMapkitFromEvent(e: Event) {
-  adoptMapkitMap(e.target);
+function shortChantierLabel(title: string) {
+  const t = title.trim();
+  if (t.length <= 14) return t;
+  return `${t.slice(0, 13)}…`;
 }
 
 function chantierCoords(
@@ -135,125 +112,58 @@ function chantierCoords(
   return { lat, lng };
 }
 
-function getLeafletMap(root: HTMLElement): import("leaflet").Map | null {
-  const el = root.querySelector(".leaflet-container") as
-    | (HTMLElement & { _leaflet_map?: import("leaflet").Map })
-    | null;
-  if (!el?._leaflet_map) return null;
-  return el._leaflet_map;
+function createPlansMarkerElement(label: string, color: string): HTMLElement {
+  const root = document.createElement("div");
+  root.className = "chantier-plans-marker__factory-root";
+
+  const anchor = document.createElement("div");
+  anchor.className = "chantier-plans-marker__anchor";
+
+  const dot = document.createElement("div");
+  dot.className = "chantier-plans-marker__dot";
+  dot.style.backgroundColor = color;
+  dot.innerHTML = HELMET_SVG;
+
+  const labelEl = document.createElement("span");
+  labelEl.className = "chantier-plans-marker__label";
+  labelEl.textContent = label;
+
+  anchor.appendChild(dot);
+  anchor.appendChild(labelEl);
+  root.appendChild(anchor);
+  return root;
 }
 
-function projectChantier(
-  root: HTMLElement,
-  mapkit: boolean,
-  lat: number,
-  lng: number,
-): Point | null {
-  if (mapkit) {
-    const map = mapkitMapRef.current;
-    const mk = window.mapkit;
-    if (!map || !mk?.Coordinate) return null;
-    const coord = new mk.Coordinate(lat, lng);
-
-    if (typeof map.convertCoordinateToPoint === "function") {
-      const local = map.convertCoordinateToPoint(coord);
-      if (
-        local &&
-        Number.isFinite(local.x) &&
-        Number.isFinite(local.y)
-      ) {
-        return { x: local.x, y: local.y };
-      }
-    }
-
-    if (typeof map.convertCoordinateToPointOnPage === "function") {
-      const pagePt = map.convertCoordinateToPointOnPage(coord);
-      const rootRect = root.getBoundingClientRect();
-      return {
-        x: pagePt.x - rootRect.left,
-        y: pagePt.y - rootRect.top,
-      };
-    }
-
-    return null;
-  }
-  const leaflet = getLeafletMap(root);
-  if (!leaflet) return null;
-  const p = leaflet.latLngToContainerPoint([lat, lng]);
-  return { x: p.x, y: p.y };
-}
-
-function HelmetIcon() {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="#fff"
-      strokeWidth="2.1"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5" />
-      <path d="M14 6a6 6 0 0 1 6 6v3" />
-      <path d="M4 15v-3a6 6 0 0 1 6-6" />
-      <rect x="2" y="15" width="20" height="4" rx="1" fill="#fff" stroke="none" />
-    </svg>
-  );
-}
-
-type SingleMarkerProps = {
+type PlansMarkerRow = {
   id: string;
+  lat: number;
+  lng: number;
   label: string;
   color: string;
-  point: Point;
-  animateIn: boolean;
 };
 
-function ChantierMarkerPin({
-  id,
-  label,
-  color,
-  point,
-  animateIn,
-}: SingleMarkerProps) {
-  const reduced = useReducedMotion();
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type MkAnnotation = any;
 
-  const body = (
-    <div className="chantier-plans-marker__anchor">
-      <div
-        className="chantier-plans-marker__dot"
-        style={{ backgroundColor: color }}
-      >
-        <HelmetIcon />
-      </div>
-      <span className="chantier-plans-marker__label">{label}</span>
-    </div>
-  );
+function removeAllFromMap(
+  map: MapkitMapLike,
+  items: MkAnnotation[],
+) {
+  if (items.length === 0) return;
+  if (typeof map.removeAnnotations === "function") {
+    map.removeAnnotations(items);
+  } else {
+    for (const a of items) map.removeAnnotation?.(a);
+  }
+}
 
-  return (
-    <div
-      className="chantier-plans-marker"
-      style={{ left: point.x, top: point.y }}
-      data-chantier-id={id}
-      aria-hidden
-    >
-      {animateIn && !reduced ? (
-        <motion.div
-          className="chantier-plans-marker__motion"
-          initial={{ opacity: 0, scale: 0.8 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ type: "spring", stiffness: 400, damping: 35 }}
-        >
-          {body}
-        </motion.div>
-      ) : (
-        <div className="chantier-plans-marker__motion">{body}</div>
-      )}
-    </div>
-  );
+function addAllToMap(map: MapkitMapLike, items: MkAnnotation[]) {
+  if (items.length === 0) return;
+  if (typeof map.addAnnotations === "function") {
+    map.addAnnotations(items);
+  } else {
+    for (const a of items) map.addAnnotation?.(a);
+  }
 }
 
 export type ChantierMapMarkersProps = {
@@ -263,17 +173,12 @@ export type ChantierMapMarkersProps = {
 };
 
 export function ChantierMapMarkers({
-  mapRootRef,
+  mapRootRef: _mapRootRef,
   chantiers,
   mapkitFailed,
 }: ChantierMapMarkersProps) {
-  const [positions, setPositions] = useState<Map<string, Point>>(new Map());
-  const animateOnceRef = useRef(false);
-  const shouldAnimate = !animateOnceRef.current;
-
-  useEffect(() => {
-    animateOnceRef.current = true;
-  }, []);
+  const annotationsRef = useRef<Map<string, MkAnnotation>>(new Map());
+  const rowsRef = useRef<Map<string, PlansMarkerRow>>(new Map());
 
   const visible = useMemo(
     () =>
@@ -286,95 +191,95 @@ export function ChantierMapMarkers({
     [chantiers],
   );
 
-  const updatePositions = useCallback(() => {
-    const root = mapRootRef.current;
-    if (!root) return;
-    patchMapkitMapCapture();
-    const next = new Map<string, Point>();
-    for (const c of visible) {
-      const coords = chantierCoords(c);
-      if (!coords) continue;
-      const pt = projectChantier(
-        root,
-        !mapkitFailed,
-        coords.lat,
-        coords.lng,
-      );
-      if (pt) next.set(c.id, pt);
-    }
-    setPositions(next);
-  }, [mapRootRef, mapkitFailed, visible]);
-
   useEffect(() => {
+    if (mapkitFailed) return undefined;
+
     patchMapkitMapCapture();
-    document.addEventListener("region-change-end", captureMapkitFromEvent, true);
-    document.addEventListener("region-change-start", captureMapkitFromEvent, true);
-    return () => {
-      document.removeEventListener("region-change-end", captureMapkitFromEvent, true);
-      document.removeEventListener(
-        "region-change-start",
-        captureMapkitFromEvent,
-        true,
-      );
-    };
-  }, []);
 
-  useEffect(() => {
-    const root = mapRootRef.current;
-    if (!root) return undefined;
+    const syncAnnotations = () => {
+      const map = mapkitMapRef.current;
+      const mk = window.mapkit;
+      if (!map || !mk?.Annotation || !mk.Coordinate) return;
 
-    const onRegionFromRoot = (e: Event) => {
-      captureMapkitFromEvent(e);
-      updatePositions();
-    };
-
-    updatePositions();
-    root.addEventListener("region-change-end", onRegionFromRoot, true);
-    root.addEventListener("region-change-start", onRegionFromRoot, true);
-
-    const leaflet = mapkitFailed ? getLeafletMap(root) : null;
-
-    const onLeafletMove = () => updatePositions();
-
-    document.addEventListener("region-change-end", onRegionFromRoot);
-    leaflet?.on("move", onLeafletMove);
-    leaflet?.on("zoom", onLeafletMove);
-    leaflet?.on("zoomend", onLeafletMove);
-
-    const raf = requestAnimationFrame(updatePositions);
-    const timer = window.setInterval(updatePositions, 400);
-
-    return () => {
-      cancelAnimationFrame(raf);
-      window.clearInterval(timer);
-      root.removeEventListener("region-change-end", onRegionFromRoot, true);
-      root.removeEventListener("region-change-start", onRegionFromRoot, true);
-      document.removeEventListener("region-change-end", onRegionFromRoot);
-      leaflet?.off("move", onLeafletMove);
-      leaflet?.off("zoom", onLeafletMove);
-      leaflet?.off("zoomend", onLeafletMove);
-    };
-  }, [mapkitFailed, mapRootRef, updatePositions]);
-
-  return (
-    <div className="chantier-plans-markers" aria-hidden>
-      {visible.map((c) => {
-        const point = positions.get(c.id);
-        if (!point) return null;
+      const nextRows = new Map<string, PlansMarkerRow>();
+      for (const c of visible) {
+        const coords = chantierCoords(c);
+        if (!coords) continue;
         const status = getStatus(c) as MarkerStatus;
         const color =
           MARKER_STATUS_COLOR[status] ?? MARKER_STATUS_COLOR["À venir"];
-        return (
-          <ChantierMarkerPin
-            key={c.id}
-            id={c.id}
-            label={shortChantierLabel(c.title)}
-            color={color}
-            point={point}
-            animateIn={shouldAnimate}
-          />
+        nextRows.set(c.id, {
+          id: c.id,
+          lat: coords.lat,
+          lng: coords.lng,
+          label: shortChantierLabel(c.title),
+          color,
+        });
+      }
+
+      const owned = annotationsRef.current;
+      const prevRows = rowsRef.current;
+      const toRemove: MkAnnotation[] = [];
+
+      for (const [id, annotation] of owned) {
+        const row = nextRows.get(id);
+        const prev = prevRows.get(id);
+        if (!row) {
+          toRemove.push(annotation);
+          owned.delete(id);
+          continue;
+        }
+        if (
+          prev &&
+          prev.lat === row.lat &&
+          prev.lng === row.lng &&
+          prev.label === row.label &&
+          prev.color === row.color
+        ) {
+          continue;
+        }
+        toRemove.push(annotation);
+        owned.delete(id);
+      }
+
+      if (toRemove.length > 0) removeAllFromMap(map, toRemove);
+
+      const toAdd: MkAnnotation[] = [];
+      for (const [id, row] of nextRows) {
+        if (owned.has(id)) continue;
+        const color = row.color;
+        const label = row.label;
+        const annotation = new mk.Annotation(
+          new mk.Coordinate(row.lat, row.lng),
+          () => createPlansMarkerElement(label, color),
+          {
+            calloutEnabled: false,
+            draggable: false,
+            displayPriority: mk.Annotation?.DisplayPriority?.Default,
+            anchorOffset: new DOMPoint(0, -DOT_CENTER_TO_ANCHOR_Y),
+            data: { planMarker: id },
+          },
         );
-      })}
-    </div>
-  );
+        owned.set(id, annotation);
+        toAdd.push(annotation);
+      }
+
+      if (toAdd.length > 0) addAllToMap(map, toAdd);
+      rowsRef.current = nextRows;
+    };
+
+    onMapkitMapReady = syncAnnotations;
+    syncAnnotations();
+
+    return () => {
+      onMapkitMapReady = null;
+      const map = mapkitMapRef.current;
+      const all = [...annotationsRef.current.values()];
+      if (map) removeAllFromMap(map, all);
+      annotationsRef.current.clear();
+      rowsRef.current.clear();
+    };
+  }, [mapkitFailed, visible]);
+
+  return null;
 }
