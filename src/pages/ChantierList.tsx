@@ -58,7 +58,6 @@ function ChantierListRow({
     <li className="chantier-list__row">
       <button
         type="button"
-        className="chantier-list__row-hit"
         style={{
           display: "block",
           width: "100%",
