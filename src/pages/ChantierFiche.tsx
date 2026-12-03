@@ -1,8 +1,14 @@
-import { useLayoutEffect, useRef } from "react";
-import { X } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { Navigation, X } from "lucide-react";
 import { useSheetGesture } from "../components/AppleSheet/useSheetGesture";
 import "../components/AppleSheet/AppleSheet.css";
 import { getStatus, type Chantier } from "../store/chantiers";
+import {
+  memberFullName,
+  memberInitials,
+  useTeam,
+  type TeamMember,
+} from "../store/team";
 import "./ChantierFiche.css";
 
 const FICHE_STATUS_COLOR = {
@@ -26,6 +32,22 @@ function clientCityLine(chantier: Chantier) {
   return `${chantier.client} · ${city}`;
 }
 
+function formatChantierDay(iso: string | undefined): string {
+  if (!iso?.trim()) return "—";
+  const t = new Date(`${iso}T12:00:00`).getTime();
+  if (Number.isNaN(t)) return "—";
+  return new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function chantierAddress(chantier: Chantier): string {
+  const raw = (chantier.adresse || chantier.address || "").trim();
+  return raw || "—";
+}
+
 export type ChantierFicheProps = {
   chantier: Chantier;
   onClose: () => void;
@@ -37,6 +59,7 @@ export function ChantierFiche({ chantier, onClose }: ChantierFicheProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const sheetHeaderRef = useRef<HTMLElement>(null);
   const topBarFallbackRef = useRef<HTMLElement>(null);
+  const { members } = useTeam();
 
   useLayoutEffect(() => {
     const sheet = sheetRef.current;
@@ -70,6 +93,30 @@ export function ChantierFiche({ chantier, onClose }: ChantierFicheProps) {
       ? FICHE_STATUS_COLOR[status as FicheStatus]
       : FICHE_STATUS_COLOR["À venir"];
   const pct = Math.min(100, Math.max(0, chantier.progress));
+  const address = chantierAddress(chantier);
+  const addressForMaps = (chantier.adresse || chantier.address || "").trim();
+
+  const teamMembers = useMemo(() => {
+    const ids =
+      chantier.equipe?.length > 0
+        ? chantier.equipe
+        : (chantier.employeeIds ?? []);
+    const resolved: TeamMember[] = [];
+    for (const id of ids) {
+      const m = members.find((member) => member.id === id);
+      if (m) resolved.push(m);
+    }
+    return resolved;
+  }, [chantier.employeeIds, chantier.equipe, members]);
+
+  const openItineraire = () => {
+    if (!addressForMaps) return;
+    window.open(
+      `https://maps.apple.com/?daddr=${encodeURIComponent(addressForMaps)}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+  };
 
   return (
     <div className="chantier-fiche-layer" aria-hidden={false}>
@@ -104,12 +151,102 @@ export function ChantierFiche({ chantier, onClose }: ChantierFicheProps) {
         </header>
         <div
           ref={contentRef}
-          className="sheet-content sheet-content--locked chantier-fiche-sheet__content"
+          className="sheet-content chantier-fiche-sheet__content"
         >
-          <FicheProgressSection pct={pct} color={color} />
+          <div className="chantier-fiche__body">
+            <FicheProgressSection pct={pct} color={color} />
+
+            <FicheSection title="Adresse">
+              <div className="chantier-fiche__group">
+                <div className="chantier-fiche__row chantier-fiche__row--static">
+                  <span className="chantier-fiche__address">{address}</span>
+                </div>
+                <button
+                  type="button"
+                  className="chantier-fiche__row chantier-fiche__row--action"
+                  disabled={!addressForMaps}
+                  onClick={openItineraire}
+                >
+                  <span className="chantier-fiche__action-label">
+                    <Navigation
+                      size={17}
+                      strokeWidth={2.2}
+                      aria-hidden
+                    />
+                    Itinéraire
+                  </span>
+                </button>
+              </div>
+            </FicheSection>
+
+            <FicheSection title="Dates">
+              <div className="chantier-fiche__group">
+                <div className="chantier-fiche__row chantier-fiche__row--value">
+                  <span className="chantier-fiche__label">Début</span>
+                  <span className="chantier-fiche__value">
+                    {formatChantierDay(chantier.startDate)}
+                  </span>
+                </div>
+                <div className="chantier-fiche__row chantier-fiche__row--value">
+                  <span className="chantier-fiche__label">Fin prévue</span>
+                  <span className="chantier-fiche__value">
+                    {formatChantierDay(chantier.endDate)}
+                  </span>
+                </div>
+              </div>
+            </FicheSection>
+
+            <FicheSection title="Équipe">
+              <div className="chantier-fiche__group">
+                {teamMembers.length === 0 ? (
+                  <div className="chantier-fiche__row chantier-fiche__row--static">
+                    <span className="chantier-fiche__muted">—</span>
+                  </div>
+                ) : (
+                  teamMembers.map((m) => (
+                    <div
+                      key={m.id}
+                      className="chantier-fiche__row chantier-fiche__row--team"
+                    >
+                      <span
+                        className="chantier-fiche__avatar"
+                        style={{ backgroundColor: m.color }}
+                        aria-hidden
+                      >
+                        {memberInitials(m)}
+                      </span>
+                      <span className="chantier-fiche__team-text">
+                        <span className="chantier-fiche__team-name">
+                          {memberFullName(m)}
+                        </span>
+                        <span className="chantier-fiche__team-role">
+                          {m.role?.trim() || "—"}
+                        </span>
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </FicheSection>
+          </div>
         </div>
       </div>
     </div>
+  );
+}
+
+function FicheSection({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="chantier-fiche__section">
+      <h3 className="chantier-fiche__section-title">{title}</h3>
+      {children}
+    </section>
   );
 }
 

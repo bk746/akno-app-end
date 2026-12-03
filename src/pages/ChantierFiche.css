@@ -85,12 +85,19 @@
 }
 
 .chantier-fiche-sheet__content {
-  padding-left: 20px;
-  padding-right: 20px;
+  background: #f2f2f7;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.chantier-fiche__body {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
 }
 
 .chantier-fiche__progress {
-  padding: 8px 0 24px;
+  margin: 0 -16px;
+  padding: 8px 20px 20px;
+  background: #fff;
 }
 
 .chantier-fiche__progress-row {
@@ -130,4 +137,149 @@
   height: 100%;
   border-radius: 2px;
   min-width: 0;
+}
+
+.chantier-fiche__section {
+  margin-top: 20px;
+}
+
+.chantier-fiche__section-title {
+  margin: 0 0 6px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: rgba(60, 60, 67, 0.6);
+}
+
+.chantier-fiche__group {
+  overflow: hidden;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.chantier-fiche__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 16px;
+  border: none;
+  background: #fff;
+  text-align: left;
+}
+
+.chantier-fiche__row:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 16px;
+  height: 0.5px;
+  background: rgba(60, 60, 67, 0.18);
+}
+
+.chantier-fiche__row--action {
+  justify-content: flex-start;
+  width: 100%;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chantier-fiche__row--action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.chantier-fiche__row--action:active:not(:disabled) {
+  background: rgba(120, 120, 128, 0.12);
+}
+
+.chantier-fiche__address {
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: #000;
+}
+
+.chantier-fiche__action-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: #007aff;
+}
+
+.chantier-fiche__row--value {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.chantier-fiche__label {
+  flex: none;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: #000;
+}
+
+.chantier-fiche__value {
+  flex: none;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: rgba(60, 60, 67, 0.6);
+  text-align: right;
+}
+
+.chantier-fiche__muted {
+  font-size: 17px;
+  color: rgba(60, 60, 67, 0.6);
+}
+
+.chantier-fiche__row--team {
+  gap: 12px;
+  align-items: center;
+}
+
+.chantier-fiche__avatar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  color: #fff;
+}
+
+.chantier-fiche__team-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chantier-fiche__team-name {
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: #000;
+}
+
+.chantier-fiche__team-role {
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: rgba(60, 60, 67, 0.6);
 }
