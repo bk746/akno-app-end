@@ -189,10 +189,21 @@ let openHistoryHandler: (() => void) | null = null;
 
 const ANNECY = { lat: 45.8992, lng: 6.1294 };
 const GEOCODE_TIMEOUT_MS = 6000;
-function mapFlyOffsetYAboveMidSnap() {
+function mapFlyOffsetYForFicheVisibleMap(
+  headerRef: RefObject<HTMLElement | null>,
+) {
   const h = window.innerHeight;
   const midTop = h * SHEET_MID_TOP_FRAC;
-  const visibleCenterY = midTop / 2;
+  const topBar =
+    headerRef.current ??
+    document.querySelector<HTMLElement>(".chantier-page__top-bar");
+  const visibleTop =
+    topBar instanceof HTMLElement ? topBar.getBoundingClientRect().bottom : 0;
+  const visibleBottom = midTop;
+  if (visibleBottom <= visibleTop + 8) {
+    return Math.round(h / 2 - visibleBottom / 2);
+  }
+  const visibleCenterY = visibleTop + (visibleBottom - visibleTop) / 2;
   return Math.round(h / 2 - visibleCenterY);
 }
 
@@ -268,13 +279,10 @@ function ChantierFicheSlidePanel({
 
   return (
     <motion.div
+      className="chantier-fiche-sheet-panel"
       style={{
         position: "relative",
         zIndex: 2,
-        display: "flex",
-        flexDirection: "column",
-        minHeight: "calc(100% + 1px)",
-        background: "#ffffff",
         touchAction: "pan-y pinch-zoom",
       }}
       initial={motionPushPanelPhase(reduceMotion, "initial")}
@@ -314,10 +322,15 @@ function ChantierSheetStack({
 
   return (
     <div
-      style={{
-        position: "relative",
-        minHeight: "calc(100% + 1px)",
-      }}
+      className={pushed ? "chantier-fiche-sheet-stack" : undefined}
+      style={
+        pushed
+          ? undefined
+          : {
+              position: "relative",
+              minHeight: "calc(100% + 1px)",
+            }
+      }
     >
       <motion.div
         style={{
@@ -544,6 +557,22 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     }
   }, []);
 
+  useEffect(() => {
+    if (active) return;
+    closeFiche();
+    closeEmployee();
+    setNavAnimating(false);
+    setHistoryOpen(false);
+    setNewOpen(false);
+    setReglagesOpen(false);
+    cancelMapCameraAnim();
+  }, [
+    active,
+    cancelMapCameraAnim,
+    closeEmployee,
+    closeFiche,
+  ]);
+
   const captureMapkitViewBeforeFiche = useCallback((): MapRegionState | null => {
     installAknoMapkitBridge();
     touchMapkitRegionReader(appleMapRef);
@@ -622,7 +651,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const flyToChantierOnMap = useCallback(
     (c: Chantier) => {
-      const offsetY = mapFlyOffsetYAboveMidSnap();
+      const offsetY = mapFlyOffsetYForFicheVisibleMap(headerRef);
       if (!mapkitFailed) {
         appleMapRef.current?.flyTo(c.lat, c.lng, {
           offsetY,
@@ -636,7 +665,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
         });
       }
     },
-    [mapkitFailed, reduceMotion],
+    [headerRef, mapkitFailed, reduceMotion],
   );
 
   const openChantier = useCallback(

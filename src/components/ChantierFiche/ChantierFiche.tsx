@@ -290,6 +290,7 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
 .sheet-content.chantier-fiche-sheet-scroll-host {
   display: flex;
   flex-direction: column;
+  height: 100%;
   overflow: hidden;
   overscroll-behavior: contain;
   touch-action: none;
@@ -300,14 +301,33 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
   touch-action: none;
 }
 
+.chantier-fiche-sheet-stack {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.chantier-fiche-sheet-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #ffffff;
+}
+
 .chantier-fiche-sheet-body--embedded {
   --chantier-fiche-separator: rgba(60, 60, 67, 0.16);
   flex: 1;
   min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  margin-top: calc(-1 * var(--sheet-header-height, 94px));
-  padding-top: calc(8px + 5px + 8px);
+  overflow: hidden;
   background: #ffffff;
   box-sizing: border-box;
 }
@@ -315,29 +335,31 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
 .chantier-fiche-sheet-body--embedded .chantier-fiche-embedded-header {
   position: relative;
   flex: none;
-  z-index: 6;
   background: #ffffff;
-  padding: 0 16px 12px;
+  padding: 8px 16px 12px;
   box-sizing: border-box;
-  box-shadow: none;
-  border: none;
-  isolation: isolate;
   pointer-events: auto;
 }
 
 .chantier-fiche-embedded-header__actions {
   position: relative;
-  z-index: 2;
 }
 
 .chantier-fiche-sheet-body--embedded .chantier-fiche-embedded-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
+  scrollbar-width: none;
+  background: #ffffff;
   padding: 0 0 calc(96px + env(safe-area-inset-bottom, 0px));
+}
+
+.chantier-fiche-sheet-body--embedded .chantier-fiche-embedded-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .chantier-fiche-maps-section {
@@ -869,13 +891,13 @@ export function ChantierFiche({
   const photosSectionRef = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
+    if (!embeddedInSheet) return undefined;
     const root = ficheRootRef.current;
     if (!root) return undefined;
     const scrollHost = root.closest<HTMLElement>(".sheet-content");
     if (!scrollHost) return undefined;
-    const hostClass = "chantier-fiche-sheet-scroll-host";
-    scrollHost.classList.add(hostClass);
-    return () => scrollHost.classList.remove(hostClass);
+    scrollHost.classList.add("chantier-fiche-sheet-scroll-host");
+    return () => scrollHost.classList.remove("chantier-fiche-sheet-scroll-host");
   }, [embeddedInSheet]);
   const [storageFull, setStorageFull] = useState(false);
   const storageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
