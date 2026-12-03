@@ -32,6 +32,14 @@ type SnapLimits = {
   maxY: number;
 };
 
+type InitialSnap = "bottom" | "mid" | "top";
+
+function initialSnapIndex(snap: InitialSnap | undefined): number {
+  if (snap === "top") return 0;
+  if (snap === "mid") return 1;
+  return 2;
+}
+
 type UseSheetGestureArgs = {
   sheetRef: RefObject<HTMLDivElement | null>;
   veilRef: RefObject<HTMLDivElement | null>;
@@ -41,6 +49,8 @@ type UseSheetGestureArgs = {
   openTop?: number;
   /** Monte depuis le bas au montage avec un spring. */
   animateIn?: boolean;
+  /** Cran initial au montage (défaut : bas, inchangé pour l’existant). */
+  initialSnap?: InitialSnap;
   /** true : redescend à 100 % avec un spring puis appelle onDismiss. */
   closing?: boolean;
   /** Appelée une fois la feuille sortie (glisser vers le bas ou closing). */
@@ -119,9 +129,12 @@ export function useSheetGesture({
   topBarRef,
   openTop,
   animateIn,
+  initialSnap,
   closing,
   onDismiss,
 }: UseSheetGestureArgs) {
+  const startingSnapIndex =
+    initialSnap === undefined ? 2 : initialSnapIndex(initialSnap);
   const introRef = useRef(false);
   const dismissingRef = useRef(false);
   const springRef = useRef<{ stop: () => void } | null>(null);
@@ -132,8 +145,8 @@ export function useSheetGesture({
   dismissEnabledRef.current = dismissEnabled;
   const limitsRef = useRef<SnapLimits>({ minY: 0, midY: 0, maxY: 0 });
   const translateRef = useRef(0);
-  const snapIndexRef = useRef(2);
-  const snapTargetIndexRef = useRef(2);
+  const snapIndexRef = useRef(startingSnapIndex);
+  const snapTargetIndexRef = useRef(startingSnapIndex);
   const modeRef = useRef<GestureMode>("idle");
   const gestureRef = useRef({
     pointerId: -1,

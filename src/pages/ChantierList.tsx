@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { getStatus, useChantiers, type Chantier } from "../store/chantiers";
 import "./ChantierList.css";
 
@@ -38,7 +38,13 @@ function sortChantiers(a: Chantier, b: Chantier) {
   return a.startDate.localeCompare(b.startDate);
 }
 
-function ChantierListRow({ chantier }: { chantier: Chantier }) {
+function ChantierListRow({
+  chantier,
+  onSelect,
+}: {
+  chantier: Chantier;
+  onSelect: (chantier: Chantier) => void;
+}) {
   const status = getStatus(chantier);
   const color =
     status in LIST_STATUS_COLOR
@@ -46,10 +52,31 @@ function ChantierListRow({ chantier }: { chantier: Chantier }) {
       : LIST_STATUS_COLOR["À venir"];
   const pct = Math.min(100, Math.max(0, chantier.progress));
   const showBadge = status === "En retard" || status === "À venir";
+  const [pressed, setPressed] = useState(false);
 
   return (
     <li className="chantier-list__row">
-      <div className="chantier-list__row-body">
+      <button
+        type="button"
+        className="chantier-list__row-hit"
+        style={{
+          display: "block",
+          width: "100%",
+          margin: 0,
+          padding: 0,
+          border: "none",
+          background: pressed ? "rgba(120, 120, 128, 0.12)" : "transparent",
+          textAlign: "left",
+          cursor: "pointer",
+          WebkitTapHighlightColor: "transparent",
+        }}
+        onPointerDown={() => setPressed(true)}
+        onPointerUp={() => setPressed(false)}
+        onPointerLeave={() => setPressed(false)}
+        onPointerCancel={() => setPressed(false)}
+        onClick={() => onSelect(chantier)}
+      >
+        <div className="chantier-list__row-body">
         <span
           className="chantier-list__dot"
           style={{ backgroundColor: color }}
@@ -78,12 +105,17 @@ function ChantierListRow({ chantier }: { chantier: Chantier }) {
             />
           </div>
         </div>
-      </div>
+        </div>
+      </button>
     </li>
   );
 }
 
-export function ChantierList() {
+export type ChantierListProps = {
+  onSelect?: (chantier: Chantier) => void;
+};
+
+export function ChantierList({ onSelect }: ChantierListProps) {
   const { chantiers } = useChantiers();
 
   const rows = useMemo(
@@ -106,7 +138,11 @@ export function ChantierList() {
   return (
     <ul className="chantier-list">
       {rows.map((c) => (
-        <ChantierListRow key={c.id} chantier={c} />
+        <ChantierListRow
+          key={c.id}
+          chantier={c}
+          onSelect={onSelect ?? (() => {})}
+        />
       ))}
     </ul>
   );

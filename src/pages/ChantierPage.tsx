@@ -2,6 +2,7 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type RefObject,
@@ -22,7 +23,12 @@ import {
 } from "../components/NewChantier/NewChantier";
 import { PushPage } from "../components/PushPage/PushPage";
 import { ReglagesChantier } from "../ReglagesChantier";
-import { ChantiersProvider, getStatus, useChantiers } from "../store/chantiers";
+import {
+  ChantiersProvider,
+  getStatus,
+  useChantiers,
+} from "../store/chantiers";
+import { ChantierFiche } from "./ChantierFiche";
 import { ChantierList } from "./ChantierList";
 import { ChantierMapMarkers } from "./ChantierMapMarkers";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
@@ -151,6 +157,14 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const hasSheetChantiers = chantiers.some(
     (c) => getStatus(c) !== "Terminé",
   );
+  const [ficheChantierId, setFicheChantierId] = useState<string | null>(null);
+  const ficheChantier = useMemo(
+    () =>
+      ficheChantierId
+        ? (chantiers.find((c) => c.id === ficheChantierId) ?? null)
+        : null,
+    [chantiers, ficheChantierId],
+  );
   const [newOpen, setNewOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [reglagesOpen, setReglagesOpen] = useState(false);
@@ -256,7 +270,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       </div>
       <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
         {hasSheetChantiers ? (
-          <ChantierList />
+          <ChantierList onSelect={(c) => setFicheChantierId(c.id)} />
         ) : (
           <div className="chantier-sheet-placeholder" aria-hidden>
             <ul className="recall-list">
@@ -273,6 +287,12 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           </div>
         )}
       </AppleSheet>
+      {ficheChantier ? (
+        <ChantierFiche
+          chantier={ficheChantier}
+          onClose={() => setFicheChantierId(null)}
+        />
+      ) : null}
       <ModalSheet
         open={newOpen}
         onClose={() => setNewOpen(false)}
