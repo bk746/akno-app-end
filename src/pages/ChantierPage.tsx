@@ -23,6 +23,7 @@ import {
 import { PushPage } from "../components/PushPage/PushPage";
 import { ReglagesChantier } from "../ReglagesChantier";
 import { ChantiersProvider, useChantiers } from "../store/chantiers";
+import { ChantierMapMarkers } from "./ChantierMapMarkers";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/ChantierMap/ChantierMap.css";
@@ -153,6 +154,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const [mapkitFailed, setMapkitFailed] = useState(false);
   const mapRef = useRef<MapApi>(null);
   const appleMapRef = useRef<AppleMapApi>(null);
+  const mapRootRef = useRef<HTMLDivElement>(null);
 
   const handleMapkitUnavailable = useCallback(() => {
     setMapkitFailed(true);
@@ -216,7 +218,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     <>
       {reglagesButton}
       <div className="chantier-page__backdrop" aria-hidden>
-        <div className="chantier-page__map chantier-map-root">
+        <div ref={mapRootRef} className="chantier-page__map chantier-map-root">
           {mapkitFailed ? (
             <ChMap
               ref={mapRef}
@@ -240,6 +242,11 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
               active
             />
           )}
+          <ChantierMapMarkers
+            mapRootRef={mapRootRef}
+            chantiers={chantiers}
+            mapkitFailed={mapkitFailed}
+          />
         </div>
         <div className="chantier-page__map-gradient" aria-hidden />
       </div>

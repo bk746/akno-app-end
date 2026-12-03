@@ -80,3 +80,53 @@
 .chantier-sheet-placeholder .recall-row::after {
   display: none;
 }
+
+/* Repères chantiers (Plans) — au-dessus de la carte, sans capter les touches. */
+.chantier-plans-markers {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.chantier-plans-marker {
+  position: absolute;
+  transform: translate(-50%, -14px);
+  pointer-events: none;
+}
+
+.chantier-plans-marker__motion {
+  transform-origin: 50% 14px;
+}
+
+.chantier-plans-marker__anchor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.chantier-plans-marker__dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+.chantier-plans-marker__label {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
