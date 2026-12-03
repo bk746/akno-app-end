@@ -31,3 +31,200 @@ html.modal-sheet-open:has(.chantier-form) body {
 .chantier-form .new-note__scroll {
   padding-bottom: max(16px, 50vh);
 }
+
+.chantier-form__link-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chantier-form__link-row:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.chantier-form__link-label {
+  flex: none;
+  font-size: 17px;
+  color: #000;
+}
+
+.chantier-form__link-value {
+  flex: 1;
+  min-width: 0;
+  font-size: 17px;
+  color: #007aff;
+  text-align: right;
+}
+
+.chantier-form__link-value--truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chantier-form__placeholder {
+  color: #8e8e93;
+}
+
+.chantier-form__client-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.chantier-form__client-city {
+  font-size: 15px;
+  color: #8e8e93;
+}
+
+.chantier-form-picker {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding: 12px 16px calc(env(safe-area-inset-bottom, 0px) + 24px);
+  background: #f2f2f7;
+  color: #000;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    system-ui, sans-serif;
+}
+
+.chantier-form-picker__search-wrap {
+  margin-bottom: 12px;
+}
+
+.chantier-form-picker__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(120, 120, 128, 0.16);
+  color: #8e8e93;
+}
+
+.chantier-form-picker__search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font-size: 17px;
+  font-family: inherit;
+  outline: none;
+  color: #000;
+}
+
+.chantier-form-picker__search-clear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(120, 120, 128, 0.35);
+  color: rgba(60, 60, 67, 0.75);
+}
+
+.chantier-form-picker__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 14px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.chantier-form-picker__list--tight {
+  margin-top: 8px;
+}
+
+.chantier-form-picker__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  margin: 0;
+  padding: 10px 16px;
+  border: none;
+  border-bottom: 0.5px solid rgba(60, 60, 67, 0.12);
+  background: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chantier-form-picker__list li:last-child .chantier-form-picker__row {
+  border-bottom: none;
+}
+
+.chantier-form-picker__row-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chantier-form-picker__row-title {
+  font-size: 17px;
+  line-height: 1.25;
+  color: #000;
+}
+
+.chantier-form-picker__row-sub {
+  font-size: 15px;
+  line-height: 1.25;
+  color: #8e8e93;
+}
+
+.chantier-form-picker__devis-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.chantier-form-picker__devis-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chantier-form-picker__devis-number {
+  font-size: 15px;
+  color: #8e8e93;
+}
+
+.chantier-form-picker__devis-status {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.chantier-form-picker__footer-link {
+  margin-top: 16px;
+  padding: 12px 4px;
+  border: none;
+  background: transparent;
+  font-size: 17px;
+  color: #007aff;
+  text-align: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
