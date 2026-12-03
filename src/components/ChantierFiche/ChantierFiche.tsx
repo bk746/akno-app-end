@@ -287,12 +287,12 @@ function blockFicheSheetGesture(
 }
 
 const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
-.sheet-content.chantier-fiche-sheet-scroll-host:not(.sheet-content--locked) {
-  overflow-y: auto;
+.sheet-content.chantier-fiche-sheet-scroll-host {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   overscroll-behavior: contain;
-  overscroll-behavior-y: contain;
-  -webkit-overflow-scrolling: touch;
-  touch-action: pan-y;
+  touch-action: none;
 }
 
 .sheet-content.chantier-fiche-sheet-scroll-host.sheet-content--locked {
@@ -300,14 +300,12 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
   touch-action: none;
 }
 
-.sheet-content.chantier-fiche-sheet-scroll-host.sheet-content--locked .chantier-fiche-sheet-body {
-  overflow: hidden;
-  touch-action: none;
-}
-
 .chantier-fiche-sheet-body--embedded {
   --chantier-fiche-separator: rgba(60, 60, 67, 0.16);
-  min-height: calc(100% + 1px);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   margin-top: calc(-1 * var(--sheet-header-height, 94px));
   padding-top: calc(8px + 5px + 8px);
   background: #ffffff;
@@ -315,11 +313,11 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
 }
 
 .chantier-fiche-sheet-body--embedded .chantier-fiche-embedded-header {
-  position: sticky;
-  top: 0;
+  position: relative;
+  flex: none;
   z-index: 6;
   background: #ffffff;
-  padding: 0 16px 10px;
+  padding: 0 16px 12px;
   box-sizing: border-box;
   box-shadow: none;
   border: none;
@@ -333,6 +331,12 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
 }
 
 .chantier-fiche-sheet-body--embedded .chantier-fiche-embedded-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   padding: 0 0 calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
@@ -459,8 +463,8 @@ button.chantier-fiche-detail-row .chantier-fiche-detail-row__value {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  width: 72px;
+  gap: 2px;
+  width: 88px;
   margin: 0;
   padding: 0;
   border: none;
@@ -482,20 +486,29 @@ button.chantier-fiche-detail-row .chantier-fiche-detail-row__value {
   color: #ffffff;
 }
 
-.chantier-fiche-team-person__name {
+.chantier-fiche-team-person__firstname {
   width: 100%;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.2;
   color: #000000;
   text-align: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-word;
+}
+
+.chantier-fiche-team-person__lastname {
+  width: 100%;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.15;
+  color: #000000;
+  text-align: center;
+  word-break: break-word;
 }
 
 .chantier-fiche-team-person__role {
   width: 100%;
+  margin-top: 2px;
   font-size: 11px;
   line-height: 1.2;
   color: #6e6e73;
@@ -720,8 +733,11 @@ function MapsTeamStrip({
           >
             {memberInitials(m)}
           </span>
-          <span className="chantier-fiche-team-person__name">
-            {memberFullName(m)}
+          <span className="chantier-fiche-team-person__firstname">
+            {m.firstName}
+          </span>
+          <span className="chantier-fiche-team-person__lastname">
+            {m.lastName}
           </span>
           <span className="chantier-fiche-team-person__role">{m.role}</span>
         </button>
@@ -857,9 +873,7 @@ export function ChantierFiche({
     if (!root) return undefined;
     const scrollHost = root.closest<HTMLElement>(".sheet-content");
     if (!scrollHost) return undefined;
-    const hostClass = embeddedInSheet
-      ? "chantier-sheet-scroll-host"
-      : "chantier-fiche-sheet-scroll-host";
+    const hostClass = "chantier-fiche-sheet-scroll-host";
     scrollHost.classList.add(hostClass);
     return () => scrollHost.classList.remove(hostClass);
   }, [embeddedInSheet]);

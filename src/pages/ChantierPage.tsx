@@ -375,6 +375,7 @@ function ChantierSheetStack({
   onSelectChantier,
   onPopFiche,
   onOpenEmployee,
+  onFicheMountedForSheetSnap,
 }: {
   chantiers: Chantier[];
   ficheChantier: Chantier | null;
@@ -383,6 +384,7 @@ function ChantierSheetStack({
   onSelectChantier: (c: Chantier) => void;
   onPopFiche: () => void;
   onOpenEmployee: (id: string) => void;
+  onFicheMountedForSheetSnap: () => void;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
   const transition = motionTransitionStandard(reduceMotion);
@@ -427,7 +429,10 @@ function ChantierSheetStack({
         {ficheChantier ? (
           <ChantierFicheSlidePanel
             key={ficheChantier.id}
-            onEnterComplete={() => onNavAnimating(false)}
+            onEnterComplete={() => {
+              onNavAnimating(false);
+              onFicheMountedForSheetSnap();
+            }}
           >
             <ChantierFiche
               chantier={ficheChantier}
@@ -558,8 +563,10 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const liveMapkitViewRef = useRef<MapRegionState | null>(null);
   const mapCameraRafRef = useRef<number | null>(null);
   const sheetSnapSpringRef = useRef<ReturnType<typeof animate> | null>(null);
+  const ficheSheetSnapDoneIdRef = useRef<string | null>(null);
   const appPagesMount = useAppPagesMount();
 
+  /** Cran 1 (milieu) : positions[1] === midY dans useSheetGesture. */
   const snapListSheetToMid = useCallback(
     (instant = false) => {
       const nodes = findChantierListSheetNodes(headerRef);
@@ -567,10 +574,19 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       const { sheet, veil, bar, root } = nodes;
       const { minY, midY } = chantierSheetSnapLimits(root);
       const from = readSheetTranslateY(getComputedStyle(sheet).transform);
-      if (Math.abs(from - midY) <= SHEET_MID_SNAP_TOLERANCE) return;
+      if (Math.abs(from - midY) <= SHEET_MID_SNAP_TOLERANCE) {
+        const content = sheet.querySelector<HTMLElement>(".sheet-content");
+        content?.classList.add("sheet-content--locked");
+        return;
+      }
 
       sheetSnapSpringRef.current?.stop();
       sheetSnapSpringRef.current = null;
+
+      const finishAtMid = () => {
+        const content = sheet.querySelector<HTMLElement>(".sheet-content");
+        content?.classList.add("sheet-content--locked");
+      };
 
       if (instant || reduceMotion) {
         paintChantierSheetAt(sheet, veil, bar, midY, midY, minY, {
@@ -578,6 +594,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           veil: "none",
           bar: "none",
         });
+        finishAtMid();
         return;
       }
 
@@ -594,11 +611,23 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           sheet.classList.remove("sheet--animating");
           veil?.classList.remove("sheet-veil--animating");
           paintChantierSheetAt(sheet, veil, bar, midY, midY, minY, noopTransition);
+          finishAtMid();
         },
       });
     },
     [headerRef, reduceMotion],
   );
+
+  const snapListSheetToMidOnceAfterFicheMount = useCallback(() => {
+    const id = ficheChantier?.id;
+    if (!id || ficheSheetSnapDoneIdRef.current === id) return;
+    ficheSheetSnapDoneIdRef.current = id;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        snapListSheetToMid(reduceMotion);
+      });
+    });
+  }, [ficheChantier?.id, reduceMotion, snapListSheetToMid]);
 
   const mapPinSelectedId = ficheChantier?.id ?? null;
 
@@ -764,8 +793,8 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       if (ficheChantier?.id === c.id) return;
       if (ficheChantier) {
         setNavAnimating(true);
+        ficheSheetSnapDoneIdRef.current = null;
         openFiche(c.id);
-        snapListSheetToMid(reduceMotion);
         flyToChantierOnMap(c);
         return;
       }
@@ -774,9 +803,9 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       } else {
         preFicheLeafletViewRef.current = captureLeafletViewBeforeFiche();
       }
+      ficheSheetSnapDoneIdRef.current = null;
       setNavAnimating(true);
       openFiche(c.id);
-      snapListSheetToMid(reduceMotion);
       flyToChantierOnMap(c);
     },
     [
@@ -787,10 +816,21 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       mapkitFailed,
       navAnimating,
       openFiche,
-      reduceMotion,
-      snapListSheetToMid,
     ],
   );
+
+  useLayoutEffect(() => {
+    const appPages = document.querySelector(".app-pages");
+    if (!(appPages instanceof HTMLElement)) return undefined;
+    appPages.classList.toggle("chantier-fiche-open", Boolean(ficheChantier));
+    return () => appPages.classList.remove("chantier-fiche-open");
+  }, [ficheChantier]);
+
+  useEffect(() => {
+    if (!ficheChantier) {
+      ficheSheetSnapDoneIdRef.current = null;
+    }
+  }, [ficheChantier]);
 
   useLayoutEffect(() => {
     installAknoMapkitBridge();
@@ -894,6 +934,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           onSelectChantier={openChantier}
           onPopFiche={popFiche}
           onOpenEmployee={openEmployee}
+          onFicheMountedForSheetSnap={snapListSheetToMidOnceAfterFicheMount}
         />
       </AppleSheet>
     ) : null;
