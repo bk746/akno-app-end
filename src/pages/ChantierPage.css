@@ -5,6 +5,15 @@
     0 0 1px rgba(0, 0, 0, 0.6);
 }
 
+/* Même empilement recall-list que Réception : garde la hauteur scroll, sans traits visibles. */
+.chantier-sheet-placeholder .recall-row::after {
+  display: none;
+}
+
+.chantier-sheet-placeholder .recall-section-title {
+  color: transparent;
+}
+
 .chantier-page__top-bar.top-bar .top-bar__pill {
   background: rgba(255, 255, 255, 0.8);
   border-color: rgba(0, 0, 0, 0.06);
