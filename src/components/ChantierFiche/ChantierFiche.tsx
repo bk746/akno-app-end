@@ -337,21 +337,180 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
 }
 
 .chantier-fiche-maps-section {
-  margin: 0;
+  margin: 24px 0 0;
   padding: 0 16px;
   border-top: 0.5px solid var(--chantier-fiche-separator, rgba(60, 60, 67, 0.16));
 }
 
 .chantier-fiche-maps-section:first-of-type {
+  margin-top: 0;
   border-top: none;
 }
 
 .chantier-fiche-maps-section__title {
-  margin: 20px 0 4px;
+  margin: 0 0 8px;
   font-size: 15px;
   font-weight: 600;
   line-height: 1.25;
   color: #000000;
+}
+
+.chantier-fiche-key-stats {
+  display: flex;
+  align-items: stretch;
+  margin-top: 16px;
+}
+
+.chantier-fiche-key-stats__cell {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 4px;
+  text-align: center;
+}
+
+.chantier-fiche-key-stats__cell + .chantier-fiche-key-stats__cell {
+  border-left: 0.5px solid var(--chantier-fiche-separator, rgba(60, 60, 67, 0.16));
+}
+
+.chantier-fiche-key-stats__value {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #000000;
+  line-height: 1.2;
+}
+
+.chantier-fiche-key-stats__label {
+  font-size: 12px;
+  line-height: 1.2;
+  color: #6e6e73;
+}
+
+.chantier-fiche-detail-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  box-sizing: border-box;
+  font-family: inherit;
+}
+
+button.chantier-fiche-detail-row {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chantier-fiche-detail-row__icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+}
+
+.chantier-fiche-detail-row__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 17px;
+  line-height: 1.25;
+}
+
+.chantier-fiche-detail-row__title {
+  flex: none;
+  font-size: 13px;
+  color: #6e6e73;
+}
+
+.chantier-fiche-detail-row__value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #000000;
+}
+
+button.chantier-fiche-detail-row .chantier-fiche-detail-row__value {
+  color: #007aff;
+}
+
+.chantier-fiche-team-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 20px;
+  padding: 4px 0 8px;
+}
+
+.chantier-fiche-team-person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 72px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chantier-fiche-team-person__avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.chantier-fiche-team-person__name {
+  width: 100%;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: #000000;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chantier-fiche-team-person__role {
+  width: 100%;
+  font-size: 11px;
+  line-height: 1.2;
+  color: #6e6e73;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chantier-fiche-empty-line {
+  margin: 0;
+  padding: 4px 0 8px;
+  font-size: 15px;
+  line-height: 1.25;
+  color: #8e8e93;
 }
 
 .chantier-fiche-maps-section__body .chantier-fiche-maps-row:last-child {
@@ -439,6 +598,137 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
   box-shadow: none;
 }
 `;
+
+function chantierDaysRemaining(c: Chantier): number {
+  if (c.status === "Terminé") return 0;
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  const end = new Date(`${c.endDate}T12:00:00`);
+  const days = Math.ceil((end.getTime() - today.getTime()) / 86_400_000);
+  return Math.max(0, days);
+}
+
+function MapsKeyStats({
+  progress,
+  daysLeft,
+  teamCount,
+}: {
+  progress: number;
+  daysLeft: number;
+  teamCount: number;
+}) {
+  return (
+    <div className="chantier-fiche-key-stats" aria-label="Indicateurs chantier">
+      <div className="chantier-fiche-key-stats__cell">
+        <span className="chantier-fiche-key-stats__value">{progress} %</span>
+        <span className="chantier-fiche-key-stats__label">Avancement</span>
+      </div>
+      <div className="chantier-fiche-key-stats__cell">
+        <span className="chantier-fiche-key-stats__value">{daysLeft}</span>
+        <span className="chantier-fiche-key-stats__label">Jours restants</span>
+      </div>
+      <div className="chantier-fiche-key-stats__cell">
+        <span className="chantier-fiche-key-stats__value">{teamCount}</span>
+        <span className="chantier-fiche-key-stats__label">Équipe</span>
+      </div>
+    </div>
+  );
+}
+
+function MapsDetailRow({
+  icon,
+  label,
+  value,
+  onClick,
+  rowClassName,
+  muted,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: string;
+  onClick?: () => void;
+  rowClassName?: string;
+  muted?: boolean;
+}) {
+  const rowClass = ["chantier-fiche-detail-row", rowClassName]
+    .filter(Boolean)
+    .join(" ");
+  const body = (
+    <>
+      <span className="chantier-fiche-detail-row__icon">{icon}</span>
+      <span className="chantier-fiche-detail-row__main">
+        <span className="chantier-fiche-detail-row__title">{label}</span>
+        <span
+          className="chantier-fiche-detail-row__value"
+          style={muted ? { color: "#8E8E93" } : undefined}
+        >
+          {value}
+        </span>
+      </span>
+      {onClick ? (
+        <ChevronRight size={18} strokeWidth={2} color="#C7C7CC" aria-hidden />
+      ) : null}
+    </>
+  );
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        className={rowClass}
+        onPointerDown={blockFicheSheetGesture}
+        onTouchStart={blockFicheSheetGesture}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
+      >
+        {body}
+      </button>
+    );
+  }
+  return <div className={rowClass}>{body}</div>;
+}
+
+function MapsTeamStrip({
+  members,
+  onOpen,
+}: {
+  members: TeamMember[];
+  onOpen: (id: string) => void;
+}) {
+  if (members.length === 0) {
+    return <p className="chantier-fiche-empty-line">Aucun salarié attribué.</p>;
+  }
+  return (
+    <div className="chantier-fiche-team-strip">
+      {members.map((m) => (
+        <button
+          key={m.id}
+          type="button"
+          className="chantier-fiche-team-person"
+          onPointerDown={blockFicheSheetGesture}
+          onTouchStart={blockFicheSheetGesture}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpen(m.id);
+          }}
+        >
+          <span
+            className="chantier-fiche-team-person__avatar"
+            style={{ background: m.color }}
+            aria-hidden
+          >
+            {memberInitials(m)}
+          </span>
+          <span className="chantier-fiche-team-person__name">
+            {memberFullName(m)}
+          </span>
+          <span className="chantier-fiche-team-person__role">{m.role}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function MapsSection({
   title,
@@ -652,48 +942,43 @@ export function ChantierFiche({
   const noop = () => {};
   const mapsRowClass = embeddedInSheet ? "chantier-fiche-maps-row" : undefined;
 
+  const daysLeft = chantierDaysRemaining(c);
+
   const detailsSection = (
     <>
       {embeddedInSheet ? (
         <MapsSection title="Détails">
-          <Row
+          <MapsDetailRow
             rowClassName={mapsRowClass}
             label="Client"
             value={c.client}
-            leading={
-              <User size={18} strokeWidth={2.2} color="#8E8E93" aria-hidden />
-            }
+            icon={<User size={18} strokeWidth={2.2} color="#8E8E93" aria-hidden />}
           />
           {addr ? (
-            <Row
+            <MapsDetailRow
               rowClassName={mapsRowClass}
               label="Adresse"
               value={addr}
-              leading={
+              icon={
                 <MapPin size={18} strokeWidth={2.2} color="#8E8E93" aria-hidden />
               }
               onClick={() => openMaps(addr)}
             />
           ) : null}
-          <Row
+          <MapsDetailRow
             rowClassName={mapsRowClass}
             label="Dates"
             value={formatRange(c.startDate, c.endDate)}
-            leading={
-              <Calendar
-                size={18}
-                strokeWidth={2.2}
-                color="#8E8E93"
-                aria-hidden
-              />
+            icon={
+              <Calendar size={18} strokeWidth={2.2} color="#8E8E93" aria-hidden />
             }
           />
           {rawPhone ? (
-            <Row
+            <MapsDetailRow
               rowClassName={mapsRowClass}
               label="Téléphone"
               value={c.phone}
-              leading={
+              icon={
                 <Phone size={18} strokeWidth={2.2} color="#8E8E93" aria-hidden />
               }
               onClick={() => callPhone(c.phone)}
@@ -726,39 +1011,7 @@ export function ChantierFiche({
     <>
       {embeddedInSheet ? (
         <MapsSection title="Équipe">
-          {team.length === 0 ? (
-            <Row rowClassName={mapsRowClass} value="Aucun salarié attribué." muted />
-          ) : (
-            team.map((m) => (
-              <Row
-                key={m.id}
-                rowClassName={mapsRowClass}
-                value={memberFullName(m)}
-                label={m.role}
-                onClick={() => onOpenEmployee(m.id)}
-                leading={
-                  <span
-                    aria-hidden
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      width: 28,
-                      height: 28,
-                      borderRadius: "50%",
-                      background: m.color,
-                      color: "#FFFFFF",
-                      fontSize: 11,
-                      fontWeight: 600,
-                      flex: "none",
-                    }}
-                  >
-                    {memberInitials(m)}
-                  </span>
-                }
-              />
-            ))
-          )}
+          <MapsTeamStrip members={team} onOpen={onOpenEmployee} />
         </MapsSection>
       ) : (
         <>
@@ -1045,6 +1298,14 @@ export function ChantierFiche({
           ) : null}
         </div>
 
+        {embeddedInSheet ? (
+          <MapsKeyStats
+            progress={c.progress}
+            daysLeft={daysLeft}
+            teamCount={team.length}
+          />
+        ) : null}
+
         {pickerOpen && c.status !== "Terminé" ? (
           <div style={{ marginTop: 10, paddingBottom: 4 }}>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -1116,12 +1377,16 @@ export function ChantierFiche({
 
         {embeddedInSheet ? (
           <MapsSection title="Notes">
-            <Row
-              rowClassName={mapsRowClass}
-              value={notes || "Aucune note."}
-              muted={!notes}
-              multiline
-            />
+            {notes ? (
+              <p
+                className="chantier-fiche-empty-line"
+                style={{ color: "#000000", whiteSpace: "pre-wrap" }}
+              >
+                {notes}
+              </p>
+            ) : (
+              <p className="chantier-fiche-empty-line">Aucune note</p>
+            )}
           </MapsSection>
         ) : (
           <>
@@ -1135,25 +1400,25 @@ export function ChantierFiche({
         {embeddedInSheet ? (
           <MapsSection title="Historique">
             {c.history.length === 0 ? (
-              <Row
-                rowClassName={mapsRowClass}
-                value="Aucun historique pour l'instant."
-                muted
-              />
+              <p className="chantier-fiche-empty-line">Aucun historique</p>
             ) : (
-              [...c.history]
-                .reverse()
-                .map((e: ChantierEvent) => (
-                  <Row
-                    key={e.id}
-                    rowClassName={mapsRowClass}
-                    value={e.text}
-                    label={new Date(e.date).toLocaleDateString("fr-FR", {
+              [...c.history].reverse().map((e: ChantierEvent) => (
+                <div
+                  key={e.id}
+                  className={mapsRowClass}
+                  style={{ padding: "6px 0", minHeight: 44, boxSizing: "border-box" }}
+                >
+                  <p style={{ margin: 0, fontSize: 13, color: "#6E6E73" }}>
+                    {new Date(e.date).toLocaleDateString("fr-FR", {
                       day: "numeric",
                       month: "short",
                     })}
-                  />
-                ))
+                  </p>
+                  <p style={{ margin: "2px 0 0", fontSize: 17, lineHeight: 1.25, color: "#000" }}>
+                    {e.text}
+                  </p>
+                </div>
+              ))
             )}
           </MapsSection>
         ) : (
@@ -1736,23 +2001,24 @@ function JournalSection({
 
       {sorted.length === 0 ? (
         !composing ? (
-          <div
-            className={
-              mapsLayout ? "chantier-fiche-journal-empty" : undefined
-            }
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: mapsLayout ? "flex-start" : "center",
-              minHeight: mapsLayout ? 44 : 64,
-              borderRadius: mapsLayout ? 0 : 12,
-              background: mapsLayout ? "transparent" : "#FFFFFF",
-              color: "#8E8E93",
-              fontSize: 17,
-            }}
-          >
-            Aucune note pour l'instant
-          </div>
+          mapsLayout ? (
+            <p className="chantier-fiche-empty-line">Aucune note</p>
+          ) : (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                minHeight: 64,
+                borderRadius: 12,
+                background: "#FFFFFF",
+                color: "#8E8E93",
+                fontSize: 17,
+              }}
+            >
+              Aucune note pour l&apos;instant
+            </div>
+          )
         ) : null
       ) : (
         <div
@@ -1849,22 +2115,26 @@ function PhotosSection({
       ) : null}
 
       {photos.length === 0 ? (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 8,
-            height: 100,
-            borderRadius: 12,
-            background: "#FFFFFF",
-            color: "#8E8E93",
-            fontSize: 17,
-          }}
-        >
-          <Camera size={20} strokeWidth={2} aria-hidden />
-          Aucune photo pour l'instant
-        </div>
+        mapsLayout ? (
+          <p className="chantier-fiche-empty-line">Aucune photo</p>
+        ) : (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 8,
+              height: 100,
+              borderRadius: 12,
+              background: "#FFFFFF",
+              color: "#8E8E93",
+              fontSize: 17,
+            }}
+          >
+            <Camera size={20} strokeWidth={2} aria-hidden />
+            Aucune photo pour l&apos;instant
+          </div>
+        )
       ) : (
         <div
           style={{
@@ -1947,16 +2217,20 @@ function DocumentsSection({
         }}
       >
         {documents.length === 0 ? (
-          <p
-            style={{
-              margin: 0,
-              padding: "14px 16px",
-              fontSize: 17,
-              color: "#8E8E93",
-            }}
-          >
-            Aucun document lié.
-          </p>
+          mapsLayout ? (
+            <p className="chantier-fiche-empty-line">Aucun document</p>
+          ) : (
+            <p
+              style={{
+                margin: 0,
+                padding: "14px 16px",
+                fontSize: 17,
+                color: "#8E8E93",
+              }}
+            >
+              Aucun document lié.
+            </p>
+          )
         ) : (
           documents.map((d, i) => (
             <div

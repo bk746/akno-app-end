@@ -6,7 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -16,18 +15,14 @@ import {
   AnimatePresence,
   animate,
   motion,
-  useMotionValue,
   useReducedMotion,
 } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import {
-  MOTION_NAV_GESTURE_SLOP,
-  MOTION_NAV_HORIZONTAL_BIAS,
-  MOTION_NAV_VELOCITY_WINDOW_MS,
+  MOTION_SPRING_STANDARD,
   motionPushPanelPhase,
   motionPushUnderTarget,
   motionTransitionStandard,
-  shouldCompleteNavPop,
 } from "../lib/motion";
 import { ChantierCard } from "../components/ChantierCard";
 import L from "leaflet";
@@ -76,6 +71,85 @@ type LeafletMapView = { lat: number; lng: number; zoom: number };
 
 const MAP_CAMERA_RESTORE_MS = 1100;
 const FICHE_OPEN_ZOOM_DELTA = 2;
+const SHEET_CSS_LOW_TOP = 0.65;
+const SHEET_MID_SNAP_TOLERANCE = 2;
+
+function readSheetTranslateY(transform: string): number {
+  if (!transform || transform === "none") return 0;
+  const match3d = transform.match(/^matrix3d\((.+)\)$/);
+  if (match3d) {
+    const parts = match3d[1].split(",").map((v) => parseFloat(v.trim()));
+    return Number.isFinite(parts[13]) ? parts[13]! : 0;
+  }
+  const match2d = transform.match(/^matrix\((.+)\)$/);
+  if (match2d) {
+    const parts = match2d[1].split(",").map((v) => parseFloat(v.trim()));
+    return Number.isFinite(parts[5]) ? parts[5]! : 0;
+  }
+  return 0;
+}
+
+function readSafeAreaInsetTopPx(): number {
+  const probe = document.createElement("div");
+  probe.style.cssText =
+    "position:fixed;top:0;left:0;padding-top:env(safe-area-inset-top);visibility:hidden;pointer-events:none;";
+  document.body.appendChild(probe);
+  const top = parseFloat(getComputedStyle(probe).paddingTop) || 0;
+  probe.remove();
+  return top;
+}
+
+function chantierSheetSnapLimits(root: HTMLElement, openTop = SHEET_CSS_LOW_TOP) {
+  const height = root.getBoundingClientRect().height;
+  const cssTop = height * SHEET_CSS_LOW_TOP;
+  const lowTop = height * openTop;
+  const midTop = height * 0.2;
+  const highTop = readSafeAreaInsetTopPx() + 12;
+  return {
+    minY: highTop - cssTop,
+    midY: midTop - cssTop,
+    maxY: lowTop - cssTop,
+  };
+}
+
+function paintChantierSheetAt(
+  sheet: HTMLElement,
+  veil: HTMLElement | null,
+  bar: HTMLElement | null,
+  y: number,
+  midY: number,
+  minY: number,
+  transitions: { sheet: string; veil: string; bar: string },
+) {
+  sheet.style.transform = `translate3d(0, ${y}px, 0)`;
+  sheet.style.transition = transitions.sheet;
+  if (veil) {
+    const span = midY - minY;
+    const opacity =
+      y >= midY ? 0 : span === 0 ? 0 : 0.4 * ((midY - y) / span);
+    veil.style.opacity = String(opacity);
+    veil.style.transition = transitions.veil;
+  }
+  if (bar) {
+    const p =
+      y >= midY ? 0 : y <= minY ? 1 : (midY - y) / Math.max(1, midY - minY);
+    bar.style.opacity = String(1 - p);
+    bar.style.transform = `translateY(${-8 * p}px) scale(${1 - 0.04 * p})`;
+    bar.style.transition = transitions.bar;
+    bar.style.pointerEvents = p >= 1 ? "none" : "";
+  }
+}
+
+function findChantierListSheetNodes(headerRef: RefObject<HTMLElement | null>) {
+  const appPages = document.querySelector(".app-pages");
+  if (!appPages) return null;
+  const sheet = appPages.querySelector<HTMLElement>(".sheet:last-of-type");
+  const veil = appPages.querySelector<HTMLElement>(".sheet-veil:last-of-type");
+  const bar = headerRef.current;
+  const root = sheet?.parentElement;
+  if (!sheet || !root) return null;
+  return { sheet, veil, bar, root };
+}
 const AKNO_MAPKIT_BRIDGE = "__aknoMapkitBridgeInstalled";
 const AKNO_MAPKIT_MAP = "__aknoMapkitMap";
 const AKNO_LEAFLET_MAP = "__aknoLeafletMap";
@@ -261,127 +335,16 @@ function ChantierSheetBody({
 
 function ChantierFicheSlidePanel({
   children,
-  onPop,
   onEnterComplete,
 }: {
   children: ReactNode;
-  onPop: () => void;
   onEnterComplete?: () => void;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
   const transition = motionTransitionStandard(reduceMotion);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const dragX = useMotionValue(0);
-  const dismissingRef = useRef(false);
-  const viewportRef = useRef(
-    typeof window !== "undefined" ? window.innerWidth : 390,
-  );
-  const dragRef = useRef({
-    active: false,
-    pointerId: -1,
-    startX: 0,
-    startY: 0,
-    samples: [] as { x: number; t: number }[],
-  });
-
-  const onPointerDown = useCallback(
-    (e: ReactPointerEvent) => {
-      if (reduceMotion || dismissingRef.current) return;
-      if (e.pointerType === "mouse" && e.button !== 0) return;
-      const from = e.target;
-      if (
-        from instanceof Element &&
-        from.closest(
-          "button, a, input, textarea, select, label, [role='button']",
-        )
-      ) {
-        return;
-      }
-      e.stopPropagation();
-      const panel = panelRef.current;
-      if (!panel) return;
-      dragRef.current = {
-        active: true,
-        pointerId: e.pointerId,
-        startX: e.clientX,
-        startY: e.clientY,
-        samples: [{ x: e.clientX, t: e.timeStamp }],
-      };
-      panel.setPointerCapture(e.pointerId);
-    },
-    [reduceMotion],
-  );
-
-  const onPointerMove = useCallback(
-    (e: ReactPointerEvent) => {
-      if (!dragRef.current.active || e.pointerId !== dragRef.current.pointerId) {
-        return;
-      }
-      e.stopPropagation();
-      const dx = e.clientX - dragRef.current.startX;
-      const dy = e.clientY - dragRef.current.startY;
-      if (dx < MOTION_NAV_GESTURE_SLOP && Math.abs(dy) > Math.abs(dx)) {
-        return;
-      }
-      if (dx <= 0) {
-        dragX.set(0);
-        return;
-      }
-      dragX.set(dx * MOTION_NAV_HORIZONTAL_BIAS);
-      const samples = dragRef.current.samples;
-      samples.push({ x: e.clientX, t: e.timeStamp });
-      const cutoff = e.timeStamp - MOTION_NAV_VELOCITY_WINDOW_MS;
-      dragRef.current.samples = samples.filter((s) => s.t >= cutoff);
-    },
-    [dragX],
-  );
-
-  const onPointerUp = useCallback(
-    (e: ReactPointerEvent) => {
-      if (!dragRef.current.active || e.pointerId !== dragRef.current.pointerId) {
-        return;
-      }
-      e.stopPropagation();
-      dragRef.current.active = false;
-      panelRef.current?.releasePointerCapture(e.pointerId);
-      const dx = dragX.get();
-      const samples = dragRef.current.samples;
-      const v =
-        samples.length >= 2
-          ? (samples[samples.length - 1]!.x - samples[0]!.x) /
-            Math.max(1, samples[samples.length - 1]!.t - samples[0]!.t)
-          : 0;
-      const width = viewportRef.current;
-      if (shouldCompleteNavPop(dx, width, v)) {
-        dismissingRef.current = true;
-        if (reduceMotion) {
-          dragX.set(0);
-          dismissingRef.current = false;
-          onPop();
-          return;
-        }
-        void animate(dragX, width, {
-          ...transition,
-          onComplete: () => {
-            dragX.set(0);
-            dismissingRef.current = false;
-            onPop();
-          },
-        });
-        return;
-      }
-      if (reduceMotion) {
-        dragX.set(0);
-        return;
-      }
-      void animate(dragX, 0, { type: "spring", stiffness: 520, damping: 42 });
-    },
-    [dragX, onPop, reduceMotion, transition],
-  );
 
   return (
     <motion.div
-      ref={panelRef}
       style={{
         position: "relative",
         zIndex: 2,
@@ -389,7 +352,6 @@ function ChantierFicheSlidePanel({
         flexDirection: "column",
         minHeight: "calc(100% + 1px)",
         background: "#ffffff",
-        x: dragX,
         touchAction: "pan-y pinch-zoom",
       }}
       initial={motionPushPanelPhase(reduceMotion, "initial")}
@@ -399,10 +361,6 @@ function ChantierFicheSlidePanel({
       onAnimationComplete={(def) => {
         if (def === "animate") onEnterComplete?.();
       }}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
     >
       {children}
     </motion.div>
@@ -469,7 +427,6 @@ function ChantierSheetStack({
         {ficheChantier ? (
           <ChantierFicheSlidePanel
             key={ficheChantier.id}
-            onPop={onPopFiche}
             onEnterComplete={() => onNavAnimating(false)}
           >
             <ChantierFiche
@@ -600,7 +557,48 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const preFicheLeafletViewRef = useRef<LeafletMapView | null>(null);
   const liveMapkitViewRef = useRef<MapRegionState | null>(null);
   const mapCameraRafRef = useRef<number | null>(null);
+  const sheetSnapSpringRef = useRef<ReturnType<typeof animate> | null>(null);
   const appPagesMount = useAppPagesMount();
+
+  const snapListSheetToMid = useCallback(
+    (instant = false) => {
+      const nodes = findChantierListSheetNodes(headerRef);
+      if (!nodes) return;
+      const { sheet, veil, bar, root } = nodes;
+      const { minY, midY } = chantierSheetSnapLimits(root);
+      const from = readSheetTranslateY(getComputedStyle(sheet).transform);
+      if (Math.abs(from - midY) <= SHEET_MID_SNAP_TOLERANCE) return;
+
+      sheetSnapSpringRef.current?.stop();
+      sheetSnapSpringRef.current = null;
+
+      if (instant || reduceMotion) {
+        paintChantierSheetAt(sheet, veil, bar, midY, midY, minY, {
+          sheet: "none",
+          veil: "none",
+          bar: "none",
+        });
+        return;
+      }
+
+      sheet.classList.add("sheet--animating");
+      veil?.classList.add("sheet-veil--animating");
+      const noopTransition = { sheet: "none", veil: "none", bar: "none" };
+      sheetSnapSpringRef.current = animate(from, midY, {
+        ...MOTION_SPRING_STANDARD,
+        onUpdate: (y) => {
+          paintChantierSheetAt(sheet, veil, bar, y, midY, minY, noopTransition);
+        },
+        onComplete: () => {
+          sheetSnapSpringRef.current = null;
+          sheet.classList.remove("sheet--animating");
+          veil?.classList.remove("sheet-veil--animating");
+          paintChantierSheetAt(sheet, veil, bar, midY, midY, minY, noopTransition);
+        },
+      });
+    },
+    [headerRef, reduceMotion],
+  );
 
   const mapPinSelectedId = ficheChantier?.id ?? null;
 
@@ -733,17 +731,11 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   );
 
   const popFiche = useCallback(() => {
-    if (!ficheChantier || navAnimating) return;
+    if (!ficheChantier) return;
     setNavAnimating(true);
     restorePreFicheMapView(reduceMotion);
     closeFiche();
-  }, [
-    closeFiche,
-    ficheChantier,
-    navAnimating,
-    reduceMotion,
-    restorePreFicheMapView,
-  ]);
+  }, [closeFiche, ficheChantier, reduceMotion, restorePreFicheMapView]);
 
   const flyToChantierOnMap = useCallback(
     (c: Chantier) => {
@@ -773,6 +765,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       if (ficheChantier) {
         setNavAnimating(true);
         openFiche(c.id);
+        snapListSheetToMid(reduceMotion);
         flyToChantierOnMap(c);
         return;
       }
@@ -783,6 +776,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       }
       setNavAnimating(true);
       openFiche(c.id);
+      snapListSheetToMid(reduceMotion);
       flyToChantierOnMap(c);
     },
     [
@@ -793,6 +787,8 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       mapkitFailed,
       navAnimating,
       openFiche,
+      reduceMotion,
+      snapListSheetToMid,
     ],
   );
 
@@ -815,7 +811,14 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     return () => cancelAnimationFrame(raf);
   }, [ficheChantier, mapkitFailed, navAnimating]);
 
-  useEffect(() => () => cancelMapCameraAnim(), [cancelMapCameraAnim]);
+  useEffect(
+    () => () => {
+      cancelMapCameraAnim();
+      sheetSnapSpringRef.current?.stop();
+      sheetSnapSpringRef.current = null;
+    },
+    [cancelMapCameraAnim],
+  );
 
   useLayoutEffect(() => {
     const mapRoot = document.querySelector<HTMLElement>(".chantier-map-root");
