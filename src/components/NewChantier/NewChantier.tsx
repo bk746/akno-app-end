@@ -715,6 +715,9 @@ export function NewChantier({
           <label className="chantier-form__row chantier-form__row--pill">
             <span className="chantier-form__label">Statut</span>
             <span className="chantier-form__pill">
+              <span className="chantier-form__pill-text" aria-hidden>
+                {status}
+              </span>
               <select
                 className="chantier-form__pill-select"
                 value={status}
