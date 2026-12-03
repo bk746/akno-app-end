@@ -2,19 +2,12 @@ import {
   forwardRef,
   useCallback,
   useEffect,
-  useRef,
   useState,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { History } from "lucide-react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
-import { ChantierSheetList } from "../components/ChantierCard";
-import ChMap, { type MapApi } from "../components/ChantierMap/ChMap";
-import AppleMap, {
-  bootstrapMapkitEarly,
-  type AppleMapApi,
-} from "../components/ChantierMap/AppleMap";
 import { ChantierHistory } from "../components/ChantierHistory/ChantierHistory";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
 import {
@@ -24,13 +17,9 @@ import {
 import { PushPage } from "../components/PushPage/PushPage";
 import { ReglagesChantier } from "../ReglagesChantier";
 import { ChantiersProvider, useChantiers } from "../store/chantiers";
-import { ChantierMapMarkers } from "./ChantierMarker";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
-import "../components/ChantierMap/ChantierMap.css";
 import "./ChantierPage.css";
-
-bootstrapMapkitEarly();
 
 let openNewChantierHandler: (() => void) | null = null;
 let openHistoryHandler: (() => void) | null = null;
@@ -133,10 +122,6 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [reglagesOpen, setReglagesOpen] = useState(false);
   const [topBarPill, setTopBarPill] = useState<HTMLElement | null>(null);
-  const [mapkitFailed, setMapkitFailed] = useState(false);
-  const mapRef = useRef<MapApi>(null);
-  const appleMapRef = useRef<AppleMapApi>(null);
-  const mapRootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     openNewChantierHandler = () => setNewOpen(true);
@@ -162,10 +147,6 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       setTopBarPill(null);
     };
   }, [headerRef]);
-
-  const handleMapkitUnavailable = useCallback(() => {
-    setMapkitFailed(true);
-  }, []);
 
   const handleCreateChantier = useCallback(
     async (draft: NewChantierDraft) => {
@@ -199,43 +180,9 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   return (
     <>
       {reglagesButton}
-      <div
-        ref={mapRootRef}
-        className="chantier-page__map chantier-map-root"
-        style={{ background: "#E5E5EA" }}
-      >
-        {mapkitFailed ? (
-          <ChMap
-            ref={mapRef}
-            items={[]}
-            selected={null}
-            layer="sat"
-            me={null}
-            initial={{ lat: 45.8992, lng: 6.1294, zoom: 12 }}
-            onSelect={() => {}}
-          />
-        ) : (
-          <AppleMap
-            ref={appleMapRef}
-            items={[]}
-            selected={null}
-            layer="sat"
-            me={null}
-            initial={{ lat: 45.8992, lng: 6.1294, zoom: 12 }}
-            onSelect={() => {}}
-            onUnavailable={handleMapkitUnavailable}
-            active
-          />
-        )}
-        <ChantierMapMarkers
-          mapRootRef={mapRootRef}
-          chantiers={chantiers}
-          active
-          mapkitFailed={mapkitFailed}
-        />
-      </div>
+      <div className="chantier-page__backdrop" aria-hidden />
       <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
-        <ChantierSheetList chantiers={chantiers} />
+        {null}
       </AppleSheet>
       <ModalSheet
         open={newOpen}
