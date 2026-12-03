@@ -1,5 +1,19 @@
-import { getStatus, type Chantier } from "../store/chantiers";
+import { getStatus, type Chantier, type ChantierStatus } from "../store/chantiers";
 import "./ChantierCard.css";
+
+const SHEET_STATUS_RANK: Record<ChantierStatus, number> = {
+  "En cours": 0,
+  "En retard": 0,
+  "À venir": 1,
+  Terminé: 2,
+};
+
+function sortSheetChantiers(a: Chantier, b: Chantier) {
+  const sa = getStatus(a);
+  const sb = getStatus(b);
+  if (sa !== sb) return SHEET_STATUS_RANK[sa] - SHEET_STATUS_RANK[sb];
+  return a.startDate.localeCompare(b.startDate);
+}
 
 const STATUS_BAR_COLOR = {
   "En cours": "#007AFF",
@@ -70,7 +84,9 @@ export type ChantierSheetListProps = {
 
 /** Liste épurée dans la feuille Chantier (sous « Chantiers en cours »). */
 export function ChantierSheetList({ chantiers }: ChantierSheetListProps) {
-  const rows = chantiers.filter((c) => getStatus(c) !== "Terminé");
+  const rows = chantiers
+    .filter((c) => getStatus(c) !== "Terminé")
+    .sort(sortSheetChantiers);
   if (rows.length === 0) {
     return null;
   }

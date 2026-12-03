@@ -125,11 +125,9 @@ export const ChantierTopBar = forwardRef<HTMLDivElement>(
 
 type ChantierPageProps = {
   headerRef: RefObject<HTMLElement | null>;
-  /** Page montée mais cachée quand un autre onglet est actif. */
-  active?: boolean;
 };
 
-function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
+function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const { chantiers, addChantier } = useChantiers();
   const [newOpen, setNewOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -203,9 +201,8 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       {reglagesButton}
       <div
         ref={mapRootRef}
-        className="chantier-map-root chantier-page__map"
+        className="chantier-page__map chantier-map-root"
         style={{ background: "#E5E5EA" }}
-        aria-hidden={!active || undefined}
       >
         {mapkitFailed ? (
           <ChMap
@@ -227,21 +224,19 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
             initial={{ lat: 45.8992, lng: 6.1294, zoom: 12 }}
             onSelect={() => {}}
             onUnavailable={handleMapkitUnavailable}
-            active={active}
+            active
           />
         )}
         <ChantierMapMarkers
           mapRootRef={mapRootRef}
           chantiers={chantiers}
-          active={active}
+          active
           mapkitFailed={mapkitFailed}
         />
       </div>
-      {active ? (
-        <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
-          <ChantierSheetList chantiers={chantiers} />
-        </AppleSheet>
-      ) : null}
+      <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
+        <ChantierSheetList chantiers={chantiers} />
+      </AppleSheet>
       <ModalSheet
         open={newOpen}
         onClose={() => setNewOpen(false)}
@@ -281,10 +276,10 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   );
 }
 
-export function ChantierPage({ headerRef, active = true }: ChantierPageProps) {
+export function ChantierPage({ headerRef }: ChantierPageProps) {
   return (
     <ChantiersProvider>
-      <ChantierPageContent headerRef={headerRef} active={active} />
+      <ChantierPageContent headerRef={headerRef} />
     </ChantiersProvider>
   );
 }

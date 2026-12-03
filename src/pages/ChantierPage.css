@@ -1,4 +1,5 @@
-/* Fond carte (équivalent zone bot-header sur Réception). */
+/* Adapté de l’ancienne page Chantiers (akno-ai-app) : carte plein écran + feuille comme Réception. */
+
 .chantier-page__map.chantier-map-root {
   z-index: 0;
 }
