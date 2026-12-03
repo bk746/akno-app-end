@@ -14,13 +14,12 @@ import { motion, useReducedMotion } from "motion/react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { MOTION_FADE, MOTION_SPRING_SOFT } from "../lib/motion";
 import { ChantierCard } from "../components/ChantierCard";
+import L from "leaflet";
 import ChMap, { type MapApi } from "../components/ChantierMap/ChMap";
 import AppleMap, {
   bootstrapMapkitEarly,
   type AppleMapApi,
 } from "../components/ChantierMap/AppleMap";
-
-bootstrapMapkitEarly();
 import {
   ChantierFiche,
   ChantierFicheProvider,
@@ -47,6 +46,132 @@ import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/ChantierMap/ChantierMap.css";
 import "./ChantierPage.css";
+
+bootstrapMapkitEarly();
+
+type MapRegionState = {
+  lat: number;
+  lng: number;
+  latSpan: number;
+  lngSpan: number;
+};
+
+type LeafletMapView = { lat: number; lng: number; zoom: number };
+
+const MAP_CAMERA_RESTORE_MS = 1100;
+const FICHE_OPEN_ZOOM_DELTA = 2;
+const AKNO_MAPKIT_BRIDGE = "__aknoMapkitBridgeInstalled";
+const AKNO_MAPKIT_MAP = "__aknoMapkitMap";
+const AKNO_LEAFLET_MAP = "__aknoLeafletMap";
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function easeInOutCubic(t: number): number {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+}
+
+function installAknoMapkitBridge() {
+  if (typeof window === "undefined") return;
+  if ((window as unknown as Record<string, unknown>)[AKNO_MAPKIT_BRIDGE]) {
+    return;
+  }
+  const mk = window.mapkit;
+  const proto = mk?.Map?.prototype;
+  const regionDesc = proto
+    ? Object.getOwnPropertyDescriptor(proto, "region")
+    : null;
+  if (!proto || !regionDesc?.get) return;
+  const origGet = regionDesc.get;
+  Object.defineProperty(proto, "region", {
+    configurable: true,
+    get() {
+      (window as unknown as Record<string, unknown>)[AKNO_MAPKIT_MAP] = this;
+      return origGet.call(this);
+    },
+  });
+  (window as unknown as Record<string, unknown>)[AKNO_MAPKIT_BRIDGE] = true;
+}
+
+function installLeafletMapCapture() {
+  const proto = L.Map.prototype as L.Map & { __aknoCapture?: boolean };
+  if (proto.__aknoCapture) return;
+  const bind = (name: "setView" | "flyTo") => {
+    const orig = proto[name] as (
+      this: L.Map,
+      ...args: unknown[]
+    ) => L.Map;
+    proto[name] = function (this: L.Map, ...args: unknown[]) {
+      (window as unknown as Record<string, unknown>)[AKNO_LEAFLET_MAP] = this;
+      return orig.apply(this, args);
+    };
+  };
+  bind("setView");
+  bind("flyTo");
+  proto.__aknoCapture = true;
+}
+
+installLeafletMapCapture();
+
+function getAknoMapkitMap(): unknown | null {
+  installAknoMapkitBridge();
+  return (window as unknown as Record<string, unknown>)[AKNO_MAPKIT_MAP] ?? null;
+}
+
+function readMapkitRegion(m: unknown): MapRegionState | null {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const map = m as any;
+  const r = map?.region;
+  const c = r?.center;
+  const s = r?.span;
+  if (!c || !s) return null;
+  const lat = Number(c.latitude);
+  const lng = Number(c.longitude);
+  const latSpan = Number(s.latitudeDelta);
+  const lngSpan = Number(s.longitudeDelta);
+  if (![lat, lng, latSpan, lngSpan].every((n) => Number.isFinite(n))) return null;
+  if (latSpan <= 0 || lngSpan <= 0) return null;
+  return { lat, lng, latSpan, lngSpan };
+}
+
+function applyMapkitRegion(
+  m: unknown,
+  state: MapRegionState,
+  animate: boolean,
+): boolean {
+  const mk = window.mapkit;
+  if (!mk) return false;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (m as any).setRegionAnimated(
+      new mk.CoordinateRegion(
+        new mk.Coordinate(state.lat, state.lng),
+        new mk.CoordinateSpan(state.latSpan, state.lngSpan),
+      ),
+      animate,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function touchMapkitRegionReader(appleMapRef: RefObject<AppleMapApi | null>) {
+  appleMapRef.current?.zoom();
+}
+
+function getLeafletMapFromBridge(): L.Map | null {
+  const m = (window as unknown as Record<string, unknown>)[AKNO_LEAFLET_MAP];
+  return m instanceof L.Map ? m : null;
+}
+
+function readLeafletView(m: L.Map): LeafletMapView {
+  const c = m.getCenter();
+  return { lat: c.lat, lng: c.lng, zoom: m.getZoom() };
+}
 
 let openNewChantierHandler: (() => void) | null = null;
 let openHistoryHandler: (() => void) | null = null;
@@ -77,11 +202,6 @@ function readSheetTranslateY(transform: string): number {
     return Number.isFinite(y) ? y : 0;
   }
   return 0;
-}
-
-function mapBottomInsetPx() {
-  const h = typeof window !== "undefined" ? window.innerHeight : 800;
-  return Math.round(h * 0.35 + 96);
 }
 
 function detailOffsetY() {
@@ -263,7 +383,10 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const listLayerRef = useRef<HTMLDivElement>(null);
   const pendingOpenChantierRef = useRef<Chantier | null>(null);
   const ficheDismissStartYRef = useRef<number | null>(null);
-  const mapRefitOnRevealRef = useRef(false);
+  const preFicheMapkitViewRef = useRef<MapRegionState | null>(null);
+  const preFicheLeafletViewRef = useRef<LeafletMapView | null>(null);
+  const liveMapkitViewRef = useRef<MapRegionState | null>(null);
+  const mapCameraRafRef = useRef<number | null>(null);
   const appPagesMount = useAppPagesMount();
 
   const listPushedDown =
@@ -325,14 +448,81 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     setMapkitFailed(true);
   }, []);
 
-  const fitListeMap = useCallback(() => {
-    const list = chantiersEnCours;
-    if (list.length === 0) return;
-    const pts = list.map((c) => ({ lat: c.lat, lng: c.lng }));
-    const pad = { top: 72 + 44, bottom: mapBottomInsetPx() };
-    if (!mapkitFailed) appleMapRef.current?.fit(pts, pad);
-    else mapRef.current?.fit(pts, pad);
-  }, [chantiersEnCours, mapkitFailed]);
+  const cancelMapCameraAnim = useCallback(() => {
+    if (mapCameraRafRef.current != null) {
+      cancelAnimationFrame(mapCameraRafRef.current);
+      mapCameraRafRef.current = null;
+    }
+  }, []);
+
+  const captureMapkitViewBeforeFiche = useCallback((): MapRegionState | null => {
+    installAknoMapkitBridge();
+    touchMapkitRegionReader(appleMapRef);
+    const fromLive = liveMapkitViewRef.current;
+    if (fromLive) return fromLive;
+    const m = getAknoMapkitMap();
+    return m ? readMapkitRegion(m) : null;
+  }, []);
+
+  const captureLeafletViewBeforeFiche = useCallback((): LeafletMapView | null => {
+    const leaf = getLeafletMapFromBridge();
+    return leaf ? readLeafletView(leaf) : null;
+  }, []);
+
+  const restorePreFicheMapView = useCallback(
+    (instant = false) => {
+      cancelMapCameraAnim();
+      if (!mapkitFailed) {
+        const target = preFicheMapkitViewRef.current;
+        if (!target) return;
+        installAknoMapkitBridge();
+        touchMapkitRegionReader(appleMapRef);
+        const m = getAknoMapkitMap();
+        if (!m) return;
+        const from = readMapkitRegion(m);
+        if (!from) {
+          applyMapkitRegion(m, target, !instant);
+          return;
+        }
+        if (instant || reduceMotion) {
+          applyMapkitRegion(m, target, false);
+          return;
+        }
+        const duration = MAP_CAMERA_RESTORE_MS;
+        const t0 = performance.now();
+        const frame = (now: number) => {
+          const p = Math.min(1, Math.max(0, (now - t0) / duration));
+          const eased = easeInOutCubic(p);
+          const next: MapRegionState = {
+            lat: lerp(from.lat, target.lat, eased),
+            lng: lerp(from.lng, target.lng, eased),
+            latSpan: lerp(from.latSpan, target.latSpan, eased),
+            lngSpan: lerp(from.lngSpan, target.lngSpan, eased),
+          };
+          if (!applyMapkitRegion(m, next, false)) {
+            mapCameraRafRef.current = null;
+            return;
+          }
+          if (p < 1) {
+            mapCameraRafRef.current = requestAnimationFrame(frame);
+          } else {
+            mapCameraRafRef.current = null;
+            applyMapkitRegion(m, target, false);
+          }
+        };
+        mapCameraRafRef.current = requestAnimationFrame(frame);
+        return;
+      }
+      const target = preFicheLeafletViewRef.current;
+      if (!target) return;
+      const instantFly = instant || reduceMotion;
+      mapRef.current?.flyTo(target.lat, target.lng, {
+        zoom: target.zoom,
+        instant: instantFly,
+      });
+    },
+    [cancelMapCameraAnim, mapkitFailed, reduceMotion],
+  );
 
   const finishListSlideAway = useCallback(() => {
     if (!openingList) return;
@@ -343,11 +533,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const revealListReturn = useCallback(() => {
     if (revealingList) return;
     setRevealingList(true);
-    if (!mapRefitOnRevealRef.current) {
-      mapRefitOnRevealRef.current = true;
-      fitListeMap();
-    }
-  }, [fitListeMap, revealingList]);
+  }, [revealingList]);
 
   const handleSheetDismissed = useCallback(() => {
     setClosing(false);
@@ -355,18 +541,36 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     pendingOpenChantierRef.current = null;
     setRevealingList(false);
     ficheDismissStartYRef.current = null;
-    const mapPending = mapRefitOnRevealRef.current;
-    mapRefitOnRevealRef.current = false;
-    if (!mapPending) fitListeMap();
-  }, [closeFiche, fitListeMap]);
+  }, [closeFiche]);
 
   const startClosingFiche = useCallback(() => {
     if (closing || openingList) return;
-    mapRefitOnRevealRef.current = false;
     setRevealingList(false);
     ficheDismissStartYRef.current = null;
+    restorePreFicheMapView(reduceMotion === true);
     setClosing(true);
-  }, [closing, openingList]);
+  }, [closing, openingList, reduceMotion, restorePreFicheMapView]);
+
+  useLayoutEffect(() => {
+    installAknoMapkitBridge();
+    touchMapkitRegionReader(appleMapRef);
+  }, []);
+
+  useEffect(() => {
+    if (mapkitFailed || sheetBusy) return undefined;
+    let raf = 0;
+    const tick = () => {
+      touchMapkitRegionReader(appleMapRef);
+      const m = getAknoMapkitMap();
+      const region = m ? readMapkitRegion(m) : null;
+      if (region) liveMapkitViewRef.current = region;
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [mapkitFailed, sheetBusy]);
+
+  useEffect(() => () => cancelMapCameraAnim(), [cancelMapCameraAnim]);
 
   useLayoutEffect(() => {
     if (!closing || !appPagesMount || ficheDismissStartYRef.current !== null) {
@@ -416,21 +620,41 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const openChantier = useCallback(
     (c: Chantier) => {
       if (sheetBusy) return;
+      if (!mapkitFailed) {
+        preFicheMapkitViewRef.current = captureMapkitViewBeforeFiche();
+      } else {
+        preFicheLeafletViewRef.current = captureLeafletViewBeforeFiche();
+      }
       pendingOpenChantierRef.current = c;
       setOpeningList(true);
       openFiche(c.id);
       const offsetY = detailOffsetY();
       if (!mapkitFailed) {
-        appleMapRef.current?.flyToChantier(c.lat, c.lng, {
-          topBar: headerRef.current,
-          carousel: null,
-          mapAreaBottom: window.innerHeight * (1 - DETAIL_HALF_RATIO),
+        appleMapRef.current?.flyTo(c.lat, c.lng, {
+          offsetY,
+          instant: reduceMotion === true,
         });
       } else {
-        mapRef.current?.flyTo(c.lat, c.lng, { offsetY });
+        const baseZoom = mapRef.current?.zoom() ?? 12;
+        const zoom = Math.max(
+          3,
+          Math.round(baseZoom - FICHE_OPEN_ZOOM_DELTA),
+        );
+        mapRef.current?.flyTo(c.lat, c.lng, {
+          offsetY,
+          zoom,
+          instant: reduceMotion === true,
+        });
       }
     },
-    [headerRef, mapkitFailed, openFiche, sheetBusy],
+    [
+      captureLeafletViewBeforeFiche,
+      captureMapkitViewBeforeFiche,
+      mapkitFailed,
+      openFiche,
+      reduceMotion,
+      sheetBusy,
+    ],
   );
 
   useEffect(() => {
