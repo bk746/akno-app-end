@@ -3,7 +3,6 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type RefObject,
@@ -24,11 +23,8 @@ import {
 } from "../components/NewChantier/NewChantier";
 import { PushPage } from "../components/PushPage/PushPage";
 import { ReglagesChantier } from "../ReglagesChantier";
-import {
-  CHANTIER_STATUS_COLOR,
-  ChantiersProvider,
-  useChantiers,
-} from "../store/chantiers";
+import { ChantiersProvider, useChantiers } from "../store/chantiers";
+import { ChantierMapMarkers } from "./ChantierMarker";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/ChantierMap/ChantierMap.css";
@@ -170,6 +166,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const [mapkitFailed, setMapkitFailed] = useState(false);
   const mapRef = useRef<MapApi>(null);
   const appleMapRef = useRef<AppleMapApi>(null);
+  const mapRootRef = useRef<HTMLDivElement>(null);
   const appPagesMount = useAppPagesMount();
 
   useEffect(() => {
@@ -196,18 +193,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       setTopBarPill(null);
     };
   }, [headerRef]);
-
-  const mapItems = useMemo(
-    () =>
-      chantiers.map((c) => ({
-        id: c.id,
-        lat: c.lat,
-        lng: c.lng,
-        color: CHANTIER_STATUS_COLOR[c.status],
-        label: c.title,
-      })),
-    [chantiers],
-  );
 
   const handleMapkitUnavailable = useCallback(() => {
     setMapkitFailed(true);
@@ -264,11 +249,15 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   return (
     <>
       {reglagesButton}
-      <div className="chantier-map-root" style={{ background: "#E5E5EA" }}>
+      <div
+        ref={mapRootRef}
+        className="chantier-map-root"
+        style={{ background: "#E5E5EA" }}
+      >
         {mapkitFailed ? (
           <ChMap
             ref={mapRef}
-            items={mapItems}
+            items={[]}
             selected={null}
             layer="sat"
             me={null}
@@ -278,7 +267,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
         ) : (
           <AppleMap
             ref={appleMapRef}
-            items={mapItems}
+            items={[]}
             selected={null}
             layer="sat"
             me={null}
@@ -288,6 +277,12 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
             active={active}
           />
         )}
+        <ChantierMapMarkers
+          mapRootRef={mapRootRef}
+          chantiers={chantiers}
+          active={active}
+          mapkitFailed={mapkitFailed}
+        />
       </div>
       {chantierAppleSheet && appPagesMount
         ? createPortal(chantierAppleSheet, appPagesMount)
