@@ -27,6 +27,7 @@ import {
   ChantiersProvider,
   getStatus,
   useChantiers,
+  type Chantier,
 } from "../store/chantiers";
 import { ChantierFiche } from "./ChantierFiche";
 import { ChantierList } from "./ChantierList";
@@ -62,6 +63,105 @@ const CHANTIER_SHEET_RECENT_ROWS = ["a", "b", "c", "d", "e", "f"] as const;
 
 const ANNECY = { lat: 45.8992, lng: 6.1294 };
 const GEOCODE_TIMEOUT_MS = 6000;
+
+type ChantierListSheetSnap = "top" | "mid" | "bottom";
+
+type ChantierListSheetAlign = {
+  snap: ChantierListSheetSnap;
+  translateY: number;
+};
+
+const CHANTIER_LIST_SHEET_CSS_LOW_TOP = 0.65;
+
+function readSheetTranslateYFromDom(transform: string): number {
+  if (!transform || transform === "none") return 0;
+  const match3d = transform.match(/^matrix3d\((.+)\)$/);
+  if (match3d) {
+    const parts = match3d[1].split(",").map((v) => parseFloat(v.trim()));
+    return Number.isFinite(parts[13]) ? parts[13] : 0;
+  }
+  const match2d = transform.match(/^matrix\((.+)\)$/);
+  if (match2d) {
+    const parts = match2d[1].split(",").map((v) => parseFloat(v.trim()));
+    return Number.isFinite(parts[5]) ? parts[5] : 0;
+  }
+  return 0;
+}
+
+function readSafeAreaInsetTopPx(): number {
+  const probe = document.createElement("div");
+  probe.style.cssText =
+    "position:fixed;top:0;left:0;padding-top:env(safe-area-inset-top);visibility:hidden;pointer-events:none;";
+  document.body.appendChild(probe);
+  const top = parseFloat(getComputedStyle(probe).paddingTop) || 0;
+  probe.remove();
+  return top;
+}
+
+function chantierListSheetEl(): HTMLDivElement | null {
+  const sheets = document.querySelectorAll<HTMLDivElement>(".app-pages .sheet");
+  for (const sheet of sheets) {
+    if (!sheet.classList.contains("chantier-fiche-sheet")) return sheet;
+  }
+  return null;
+}
+
+function chantierListSheetVeilEl(): HTMLElement | null {
+  const sheet = chantierListSheetEl();
+  if (!sheet) return null;
+  const prev = sheet.previousElementSibling;
+  return prev instanceof HTMLElement && prev.classList.contains("sheet-veil")
+    ? prev
+    : null;
+}
+
+function snapLimitsForListSheet(sheet: HTMLElement) {
+  const root = sheet.parentElement;
+  const height = root?.getBoundingClientRect().height ?? 0;
+  const cssTop = height * CHANTIER_LIST_SHEET_CSS_LOW_TOP;
+  const midTop = height * 0.2;
+  const highTop = readSafeAreaInsetTopPx() + 12;
+  const lowTop = height * CHANTIER_LIST_SHEET_CSS_LOW_TOP;
+  return {
+    minY: highTop - cssTop,
+    midY: midTop - cssTop,
+    maxY: lowTop - cssTop,
+  };
+}
+
+function nearestListSheetSnap(
+  y: number,
+  limits: ReturnType<typeof snapLimitsForListSheet>,
+): ChantierListSheetSnap {
+  const candidates: [ChantierListSheetSnap, number][] = [
+    ["top", limits.minY],
+    ["mid", limits.midY],
+    ["bottom", limits.maxY],
+  ];
+  let best = Infinity;
+  let snap: ChantierListSheetSnap = "mid";
+  for (const [name, py] of candidates) {
+    const d = Math.abs(y - py);
+    if (d < best) {
+      best = d;
+      snap = name;
+    }
+  }
+  return snap;
+}
+
+function readChantierListSheetAlign(): ChantierListSheetAlign {
+  const listSheet = chantierListSheetEl();
+  if (!listSheet) {
+    return { snap: "mid", translateY: 0 };
+  }
+  const translateY = readSheetTranslateYFromDom(
+    getComputedStyle(listSheet).transform,
+  );
+  const limits = snapLimitsForListSheet(listSheet);
+  const snap = nearestListSheetSnap(translateY, limits);
+  return { snap, translateY };
+}
 
 function geocodeAddress(address: string): Promise<{ lat: number; lng: number }> {
   return new Promise((resolve) => {
@@ -158,6 +258,8 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     (c) => getStatus(c) !== "Terminé",
   );
   const [ficheChantierId, setFicheChantierId] = useState<string | null>(null);
+  const [ficheSheetAlign, setFicheSheetAlign] =
+    useState<ChantierListSheetAlign | null>(null);
   const ficheChantier = useMemo(
     () =>
       ficheChantierId
@@ -177,6 +279,38 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const handleMapkitUnavailable = useCallback(() => {
     setMapkitFailed(true);
   }, []);
+
+  const handleOpenChantierFiche = useCallback((chantier: Chantier) => {
+    const align = readChantierListSheetAlign();
+    const listSheet = chantierListSheetEl();
+    const listVeil = chantierListSheetVeilEl();
+    for (const el of [listSheet, listVeil]) {
+      el?.classList.add("chantier-list-sheet--masked");
+    }
+    setFicheSheetAlign(align);
+    setFicheChantierId(chantier.id);
+  }, []);
+
+  const handleCloseChantierFiche = useCallback(() => {
+    setFicheChantierId(null);
+    setFicheSheetAlign(null);
+  }, []);
+
+  useEffect(() => {
+    if (!ficheChantierId) return undefined;
+
+    const listSheet = chantierListSheetEl();
+    const listVeil = chantierListSheetVeilEl();
+    for (const el of [listSheet, listVeil]) {
+      el?.classList.add("chantier-list-sheet--masked");
+    }
+
+    return () => {
+      for (const el of [listSheet, listVeil]) {
+        el?.classList.remove("chantier-list-sheet--masked");
+      }
+    };
+  }, [ficheChantierId]);
 
   useEffect(() => {
     openNewChantierHandler = () => setNewOpen(true);
@@ -270,7 +404,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       </div>
       <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
         {hasSheetChantiers ? (
-          <ChantierList onSelect={(c) => setFicheChantierId(c.id)} />
+          <ChantierList onSelect={handleOpenChantierFiche} />
         ) : (
           <div className="chantier-sheet-placeholder" aria-hidden>
             <ul className="recall-list">
@@ -287,10 +421,12 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           </div>
         )}
       </AppleSheet>
-      {ficheChantier ? (
+      {ficheChantier && ficheSheetAlign ? (
         <ChantierFiche
           chantier={ficheChantier}
-          onClose={() => setFicheChantierId(null)}
+          openSnap={ficheSheetAlign.snap}
+          openTranslateY={ficheSheetAlign.translateY}
+          onClose={handleCloseChantierFiche}
         />
       ) : null}
       <ModalSheet

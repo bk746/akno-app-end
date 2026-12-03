@@ -151,12 +151,21 @@ function chantierTasks(_chantier: Chantier): FicheTask[] {
   return [];
 }
 
+export type ChantierFicheOpenSnap = "top" | "mid" | "bottom";
+
 export type ChantierFicheProps = {
   chantier: Chantier;
+  openSnap: ChantierFicheOpenSnap;
+  openTranslateY: number;
   onClose: () => void;
 };
 
-export function ChantierFiche({ chantier, onClose }: ChantierFicheProps) {
+export function ChantierFiche({
+  chantier,
+  openSnap,
+  openTranslateY,
+  onClose,
+}: ChantierFicheProps) {
   const [shown, setShown] = useState(true);
 
   return (
@@ -165,6 +174,8 @@ export function ChantierFiche({ chantier, onClose }: ChantierFicheProps) {
         <ChantierFicheSurface
           key={chantier.id}
           chantier={chantier}
+          openSnap={openSnap}
+          openTranslateY={openTranslateY}
           onDismiss={() => setShown(false)}
         />
       ) : null}
@@ -174,10 +185,17 @@ export function ChantierFiche({ chantier, onClose }: ChantierFicheProps) {
 
 type ChantierFicheSurfaceProps = {
   chantier: Chantier;
+  openSnap: ChantierFicheOpenSnap;
+  openTranslateY: number;
   onDismiss: () => void;
 };
 
-function ChantierFicheSurface({ chantier, onDismiss }: ChantierFicheSurfaceProps) {
+function ChantierFicheSurface({
+  chantier,
+  openSnap,
+  openTranslateY,
+  onDismiss,
+}: ChantierFicheSurfaceProps) {
   const reduceMotion = useReducedMotion();
   const sheetRef = useRef<HTMLDivElement>(null);
   const springAnimRef = useRef<ReturnType<typeof animate> | null>(null);
@@ -245,23 +263,24 @@ function ChantierFicheSurface({ chantier, onDismiss }: ChantierFicheSurfaceProps
     veilRef,
     contentRef,
     topBarRef: topBarFallbackRef,
-    initialSnap: "mid",
+    initialSnap: openSnap,
   });
 
   useEffect(() => {
     const sheet = sheetRef.current;
     if (!sheet) return undefined;
 
-    const { closedY, midY } = readSheetMotionOffsets(sheet);
+    const { closedY } = readSheetMotionOffsets(sheet);
+    const targetY = openTranslateY;
     setSheetTranslate(sheet, closedY);
 
     if (reduceMotion) {
-      setSheetTranslate(sheet, midY);
+      setSheetTranslate(sheet, targetY);
       return undefined;
     }
 
     springAnimRef.current?.stop();
-    springAnimRef.current = animate(closedY, midY, {
+    springAnimRef.current = animate(closedY, targetY, {
       ...FICHE_SHEET_SPRING,
       onUpdate: (y) => setSheetTranslate(sheet, y),
       onComplete: () => {
@@ -273,7 +292,7 @@ function ChantierFicheSurface({ chantier, onDismiss }: ChantierFicheSurfaceProps
       springAnimRef.current?.stop();
       springAnimRef.current = null;
     };
-  }, [chantier.id, reduceMotion]);
+  }, [chantier.id, openSnap, openTranslateY, reduceMotion]);
 
   const requestDismiss = () => {
     if (closingRef.current) return;
