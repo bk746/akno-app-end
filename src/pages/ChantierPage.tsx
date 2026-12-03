@@ -24,6 +24,25 @@ import "./ChantierPage.css";
 let openNewChantierHandler: (() => void) | null = null;
 let openHistoryHandler: (() => void) | null = null;
 
+/** Même hauteur scroll que `RECALL_ITEMS` dans Reception.tsx (lecture seule). */
+const CHANTIER_SHEET_RECALL_ROWS = [
+  "a",
+  "b",
+  "c",
+  "d",
+  "e",
+  "f",
+  "g",
+  "h",
+  "i",
+  "j",
+  "k",
+  "l",
+] as const;
+
+/** Même hauteur que `RECENT_CALLS` dans Reception.tsx (lecture seule). */
+const CHANTIER_SHEET_RECENT_ROWS = ["a", "b", "c", "d", "e", "f"] as const;
+
 const ANNECY = { lat: 45.8992, lng: 6.1294 };
 const GEOCODE_TIMEOUT_MS = 6000;
 
@@ -182,7 +201,19 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       {reglagesButton}
       <div className="chantier-page__backdrop" aria-hidden />
       <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
-        {null}
+        <div className="chantier-sheet-placeholder" aria-hidden>
+          <ul className="recall-list">
+            {CHANTIER_SHEET_RECALL_ROWS.map((key) => (
+              <li key={key} className="recall-row" />
+            ))}
+          </ul>
+          <h3 className="recall-section-title">{"\u00a0"}</h3>
+          <ul className="recall-list">
+            {CHANTIER_SHEET_RECENT_ROWS.map((key) => (
+              <li key={key} className="recall-row" />
+            ))}
+          </ul>
+        </div>
       </AppleSheet>
       <ModalSheet
         open={newOpen}
