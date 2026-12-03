@@ -42,6 +42,25 @@ let openHistoryHandler: (() => void) | null = null;
 const ANNECY = { lat: 45.8992, lng: 6.1294 };
 const GEOCODE_TIMEOUT_MS = 6000;
 
+/** Même hauteur de contenu défilant que `RECALL_ITEMS` dans Reception.tsx (lecture seule). */
+const CHANTIER_SHEET_RECALL_ROWS = [
+  "a",
+  "b",
+  "c",
+  "d",
+  "e",
+  "f",
+  "g",
+  "h",
+  "i",
+  "j",
+  "k",
+  "l",
+] as const;
+
+/** Même hauteur que `RECENT_CALLS` dans Reception.tsx (lecture seule). */
+const CHANTIER_SHEET_RECENT_ROWS = ["a", "b", "c", "d", "e", "f"] as const;
+
 function useAppPagesMount() {
   const [node, setNode] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -206,7 +225,19 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const chantierAppleSheet =
     active && appPagesMount ? (
       <AppleSheet title="Chantiers" headerRef={headerRef}>
-        {null}
+        <ul className="recall-list">
+          {CHANTIER_SHEET_RECALL_ROWS.map((key) => (
+            <li key={key} className="recall-row" aria-hidden />
+          ))}
+        </ul>
+        <h3 className="recall-section-title" aria-hidden>
+          {"\u00a0"}
+        </h3>
+        <ul className="recall-list">
+          {CHANTIER_SHEET_RECENT_ROWS.map((key) => (
+            <li key={key} className="recall-row" aria-hidden />
+          ))}
+        </ul>
       </AppleSheet>
     ) : null;
 
