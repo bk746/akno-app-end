@@ -11,15 +11,12 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { History } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
-  AnimatePresence,
-  animate,
-  motion,
-  useReducedMotion,
-} from "motion/react";
-import { AppleSheet } from "../components/AppleSheet/AppleSheet";
+  AppleSheet,
+  type AppleSheetHandle,
+} from "../components/AppleSheet/AppleSheet";
 import {
-  MOTION_SPRING_STANDARD,
   motionPushPanelPhase,
   motionPushUnderTarget,
   motionTransitionStandard,
@@ -70,86 +67,10 @@ type MapRegionState = {
 type LeafletMapView = { lat: number; lng: number; zoom: number };
 
 const MAP_CAMERA_RESTORE_MS = 1100;
-const FICHE_OPEN_ZOOM_DELTA = 2;
-const SHEET_CSS_LOW_TOP = 0.65;
-const SHEET_MID_SNAP_TOLERANCE = 2;
+/** Aligné sur useSheetGesture : bord haut de la feuille au cran milieu (top = 20 %). */
+const SHEET_MID_TOP_FRAC = 0.2;
+const FICHE_MAP_ZOOM = 15;
 
-function readSheetTranslateY(transform: string): number {
-  if (!transform || transform === "none") return 0;
-  const match3d = transform.match(/^matrix3d\((.+)\)$/);
-  if (match3d) {
-    const parts = match3d[1].split(",").map((v) => parseFloat(v.trim()));
-    return Number.isFinite(parts[13]) ? parts[13]! : 0;
-  }
-  const match2d = transform.match(/^matrix\((.+)\)$/);
-  if (match2d) {
-    const parts = match2d[1].split(",").map((v) => parseFloat(v.trim()));
-    return Number.isFinite(parts[5]) ? parts[5]! : 0;
-  }
-  return 0;
-}
-
-function readSafeAreaInsetTopPx(): number {
-  const probe = document.createElement("div");
-  probe.style.cssText =
-    "position:fixed;top:0;left:0;padding-top:env(safe-area-inset-top);visibility:hidden;pointer-events:none;";
-  document.body.appendChild(probe);
-  const top = parseFloat(getComputedStyle(probe).paddingTop) || 0;
-  probe.remove();
-  return top;
-}
-
-function chantierSheetSnapLimits(root: HTMLElement, openTop = SHEET_CSS_LOW_TOP) {
-  const height = root.getBoundingClientRect().height;
-  const cssTop = height * SHEET_CSS_LOW_TOP;
-  const lowTop = height * openTop;
-  const midTop = height * 0.2;
-  const highTop = readSafeAreaInsetTopPx() + 12;
-  return {
-    minY: highTop - cssTop,
-    midY: midTop - cssTop,
-    maxY: lowTop - cssTop,
-  };
-}
-
-function paintChantierSheetAt(
-  sheet: HTMLElement,
-  veil: HTMLElement | null,
-  bar: HTMLElement | null,
-  y: number,
-  midY: number,
-  minY: number,
-  transitions: { sheet: string; veil: string; bar: string },
-) {
-  sheet.style.transform = `translate3d(0, ${y}px, 0)`;
-  sheet.style.transition = transitions.sheet;
-  if (veil) {
-    const span = midY - minY;
-    const opacity =
-      y >= midY ? 0 : span === 0 ? 0 : 0.4 * ((midY - y) / span);
-    veil.style.opacity = String(opacity);
-    veil.style.transition = transitions.veil;
-  }
-  if (bar) {
-    const p =
-      y >= midY ? 0 : y <= minY ? 1 : (midY - y) / Math.max(1, midY - minY);
-    bar.style.opacity = String(1 - p);
-    bar.style.transform = `translateY(${-8 * p}px) scale(${1 - 0.04 * p})`;
-    bar.style.transition = transitions.bar;
-    bar.style.pointerEvents = p >= 1 ? "none" : "";
-  }
-}
-
-function findChantierListSheetNodes(headerRef: RefObject<HTMLElement | null>) {
-  const appPages = document.querySelector(".app-pages");
-  if (!appPages) return null;
-  const sheet = appPages.querySelector<HTMLElement>(".sheet:last-of-type");
-  const veil = appPages.querySelector<HTMLElement>(".sheet-veil:last-of-type");
-  const bar = headerRef.current;
-  const root = sheet?.parentElement;
-  if (!sheet || !root) return null;
-  return { sheet, veil, bar, root };
-}
 const AKNO_MAPKIT_BRIDGE = "__aknoMapkitBridgeInstalled";
 const AKNO_MAPKIT_MAP = "__aknoMapkitMap";
 const AKNO_LEAFLET_MAP = "__aknoLeafletMap";
@@ -268,9 +189,11 @@ let openHistoryHandler: (() => void) | null = null;
 
 const ANNECY = { lat: 45.8992, lng: 6.1294 };
 const GEOCODE_TIMEOUT_MS = 6000;
-function mapFlyOffsetY() {
+function mapFlyOffsetYAboveMidSnap() {
   const h = window.innerHeight;
-  return Math.round(h * 0.14);
+  const midTop = h * SHEET_MID_TOP_FRAC;
+  const visibleCenterY = midTop / 2;
+  return Math.round(h / 2 - visibleCenterY);
 }
 
 function useAppPagesMount() {
@@ -375,7 +298,6 @@ function ChantierSheetStack({
   onSelectChantier,
   onPopFiche,
   onOpenEmployee,
-  onFicheMountedForSheetSnap,
 }: {
   chantiers: Chantier[];
   ficheChantier: Chantier | null;
@@ -384,7 +306,6 @@ function ChantierSheetStack({
   onSelectChantier: (c: Chantier) => void;
   onPopFiche: () => void;
   onOpenEmployee: (id: string) => void;
-  onFicheMountedForSheetSnap: () => void;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
   const transition = motionTransitionStandard(reduceMotion);
@@ -429,10 +350,7 @@ function ChantierSheetStack({
         {ficheChantier ? (
           <ChantierFicheSlidePanel
             key={ficheChantier.id}
-            onEnterComplete={() => {
-              onNavAnimating(false);
-              onFicheMountedForSheetSnap();
-            }}
+            onEnterComplete={() => onNavAnimating(false)}
           >
             <ChantierFiche
               chantier={ficheChantier}
@@ -562,72 +480,8 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const preFicheLeafletViewRef = useRef<LeafletMapView | null>(null);
   const liveMapkitViewRef = useRef<MapRegionState | null>(null);
   const mapCameraRafRef = useRef<number | null>(null);
-  const sheetSnapSpringRef = useRef<ReturnType<typeof animate> | null>(null);
-  const ficheSheetSnapDoneIdRef = useRef<string | null>(null);
+  const chantierListSheetRef = useRef<AppleSheetHandle>(null);
   const appPagesMount = useAppPagesMount();
-
-  /** Cran 1 (milieu) : positions[1] === midY dans useSheetGesture. */
-  const snapListSheetToMid = useCallback(
-    (instant = false) => {
-      const nodes = findChantierListSheetNodes(headerRef);
-      if (!nodes) return;
-      const { sheet, veil, bar, root } = nodes;
-      const { minY, midY } = chantierSheetSnapLimits(root);
-      const from = readSheetTranslateY(getComputedStyle(sheet).transform);
-      if (Math.abs(from - midY) <= SHEET_MID_SNAP_TOLERANCE) {
-        const content = sheet.querySelector<HTMLElement>(".sheet-content");
-        content?.classList.add("sheet-content--locked");
-        return;
-      }
-
-      sheetSnapSpringRef.current?.stop();
-      sheetSnapSpringRef.current = null;
-
-      const finishAtMid = () => {
-        const content = sheet.querySelector<HTMLElement>(".sheet-content");
-        content?.classList.add("sheet-content--locked");
-      };
-
-      if (instant || reduceMotion) {
-        paintChantierSheetAt(sheet, veil, bar, midY, midY, minY, {
-          sheet: "none",
-          veil: "none",
-          bar: "none",
-        });
-        finishAtMid();
-        return;
-      }
-
-      sheet.classList.add("sheet--animating");
-      veil?.classList.add("sheet-veil--animating");
-      const noopTransition = { sheet: "none", veil: "none", bar: "none" };
-      sheetSnapSpringRef.current = animate(from, midY, {
-        ...MOTION_SPRING_STANDARD,
-        onUpdate: (y) => {
-          paintChantierSheetAt(sheet, veil, bar, y, midY, minY, noopTransition);
-        },
-        onComplete: () => {
-          sheetSnapSpringRef.current = null;
-          sheet.classList.remove("sheet--animating");
-          veil?.classList.remove("sheet-veil--animating");
-          paintChantierSheetAt(sheet, veil, bar, midY, midY, minY, noopTransition);
-          finishAtMid();
-        },
-      });
-    },
-    [headerRef, reduceMotion],
-  );
-
-  const snapListSheetToMidOnceAfterFicheMount = useCallback(() => {
-    const id = ficheChantier?.id;
-    if (!id || ficheSheetSnapDoneIdRef.current === id) return;
-    ficheSheetSnapDoneIdRef.current = id;
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        snapListSheetToMid(reduceMotion);
-      });
-    });
-  }, [ficheChantier?.id, reduceMotion, snapListSheetToMid]);
 
   const mapPinSelectedId = ficheChantier?.id ?? null;
 
@@ -768,18 +622,16 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   const flyToChantierOnMap = useCallback(
     (c: Chantier) => {
-      const offsetY = mapFlyOffsetY();
+      const offsetY = mapFlyOffsetYAboveMidSnap();
       if (!mapkitFailed) {
         appleMapRef.current?.flyTo(c.lat, c.lng, {
           offsetY,
           instant: reduceMotion,
         });
       } else {
-        const baseZoom = mapRef.current?.zoom() ?? 12;
-        const zoom = Math.max(3, Math.round(baseZoom - FICHE_OPEN_ZOOM_DELTA));
         mapRef.current?.flyTo(c.lat, c.lng, {
           offsetY,
-          zoom,
+          zoom: FICHE_MAP_ZOOM,
           instant: reduceMotion,
         });
       }
@@ -793,8 +645,8 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       if (ficheChantier?.id === c.id) return;
       if (ficheChantier) {
         setNavAnimating(true);
-        ficheSheetSnapDoneIdRef.current = null;
         openFiche(c.id);
+        chantierListSheetRef.current?.snapToIndex(1);
         flyToChantierOnMap(c);
         return;
       }
@@ -803,9 +655,9 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
       } else {
         preFicheLeafletViewRef.current = captureLeafletViewBeforeFiche();
       }
-      ficheSheetSnapDoneIdRef.current = null;
       setNavAnimating(true);
       openFiche(c.id);
+      chantierListSheetRef.current?.snapToIndex(1);
       flyToChantierOnMap(c);
     },
     [
@@ -824,12 +676,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     if (!(appPages instanceof HTMLElement)) return undefined;
     appPages.classList.toggle("chantier-fiche-open", Boolean(ficheChantier));
     return () => appPages.classList.remove("chantier-fiche-open");
-  }, [ficheChantier]);
-
-  useEffect(() => {
-    if (!ficheChantier) {
-      ficheSheetSnapDoneIdRef.current = null;
-    }
   }, [ficheChantier]);
 
   useLayoutEffect(() => {
@@ -851,14 +697,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
     return () => cancelAnimationFrame(raf);
   }, [ficheChantier, mapkitFailed, navAnimating]);
 
-  useEffect(
-    () => () => {
-      cancelMapCameraAnim();
-      sheetSnapSpringRef.current?.stop();
-      sheetSnapSpringRef.current = null;
-    },
-    [cancelMapCameraAnim],
-  );
+  useEffect(() => () => cancelMapCameraAnim(), [cancelMapCameraAnim]);
 
   useLayoutEffect(() => {
     const mapRoot = document.querySelector<HTMLElement>(".chantier-map-root");
@@ -923,6 +762,7 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
   const listAppleSheet =
     active && appPagesMount ? (
       <AppleSheet
+        ref={chantierListSheetRef}
         title={ficheChantier ? "" : "Chantiers en cours"}
         headerRef={headerRef}
       >
@@ -934,7 +774,6 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
           onSelectChantier={openChantier}
           onPopFiche={popFiche}
           onOpenEmployee={openEmployee}
-          onFicheMountedForSheetSnap={snapListSheetToMidOnceAfterFicheMount}
         />
       </AppleSheet>
     ) : null;
