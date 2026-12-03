@@ -6,14 +6,11 @@ import {
   useState,
   type FocusEventHandler,
 } from "react";
+import { Check, ChevronRight, MapPin, Phone, Plus } from "lucide-react";
 import {
-  Check,
-  ChevronRight,
-  MapPin,
-  Phone,
-  Search,
-  X,
-} from "lucide-react";
+  ClientsPickerPushBody,
+  NouveauDocPickerStyles,
+} from "../Facturation/NouveauDoc";
 import {
   memberFullName,
   memberInitials,
@@ -30,7 +27,6 @@ import {
   formatClientSnapshotAddress,
   formatDevisAmountTtc,
   getClientSnapshotByContactId,
-  listAllContactRows,
   listDevisForClientContact,
   registerUserClientProfile,
   type ClientDevisListItem,
@@ -39,8 +35,10 @@ import {
 import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
 import { PushPage } from "../PushPage/PushPage";
 import { AddressAutocomplete, type AddressPickResult } from "./AddressAutocomplete";
+import { formatCalendarPill, InlineCalendar } from "./InlineCalendar";
 import "./NewChantier.css";
 import "./AddressAutocomplete.css";
+import "./InlineCalendar.css";
 
 const STATUS_OPTIONS: ChantierStatusInput[] = [
   "En cours",
@@ -84,22 +82,6 @@ function isoToday(offsetDays = 0) {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${d.getFullYear()}-${m}-${day}`;
-}
-
-function stripAccents(s: string): string {
-  return s.normalize("NFD").replace(/\p{M}/gu, "");
-}
-
-function normalizeForSearch(s: string): string {
-  return stripAccents(s).toLowerCase();
-}
-
-function contactSearchHaystack(contactId: string, fallbackName: string): string {
-  const snap = getClientSnapshotByContactId(contactId);
-  if (!snap) return fallbackName;
-  return [snap.name, snap.phone ?? "", snap.email ?? "", snap.city ?? ""]
-    .filter(Boolean)
-    .join(" ");
 }
 
 function parseFrenchAddress(full: string): {
@@ -177,105 +159,7 @@ function encodeChantierMeta(
   return trimmed ? `${tag}\n${trimmed}` : tag;
 }
 
-function formatFrenchDatePill(iso: string): string {
-  try {
-    const d = new Date(`${iso}T12:00:00`);
-    return d.toLocaleDateString("fr-FR", {
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    });
-  } catch {
-    return iso;
-  }
-}
-
-function ClientPickerBody({
-  selectedId,
-  onSelect,
-  onNewClient,
-}: {
-  selectedId: string | null;
-  onSelect: (contactId: string) => void;
-  onNewClient: () => void;
-}) {
-  const [query, setQuery] = useState("");
-  const contacts = useMemo(() => listAllContactRows(), []);
-
-  const filtered = useMemo(() => {
-    const q = normalizeForSearch(query.trim());
-    if (!q) return contacts;
-    return contacts.filter((c) =>
-      normalizeForSearch(contactSearchHaystack(c.id, c.name)).includes(q),
-    );
-  }, [contacts, query]);
-
-  return (
-    <div className="chantier-form-picker">
-      <div className="chantier-form-picker__search-wrap">
-        <label className="chantier-form-picker__search">
-          <Search size={17} strokeWidth={2.2} aria-hidden />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Recherche"
-            autoComplete="off"
-            spellCheck={false}
-          />
-          {query ? (
-            <button
-              type="button"
-              className="chantier-form-picker__search-clear"
-              aria-label="Effacer"
-              onClick={() => setQuery("")}
-            >
-              <X size={12} strokeWidth={2.5} aria-hidden />
-            </button>
-          ) : null}
-        </label>
-      </div>
-      <ul className="chantier-form-picker__list">
-        {filtered.map((row) => {
-          const snap = getClientSnapshotByContactId(row.id);
-          const city = snap?.city ?? "";
-          return (
-            <li key={row.id}>
-              <button
-                type="button"
-                className="chantier-form-picker__row"
-                aria-pressed={selectedId === row.id}
-                onClick={() => onSelect(row.id)}
-              >
-                <span className="chantier-form-picker__row-main">
-                  <span className="chantier-form-picker__row-title">
-                    {row.name}
-                  </span>
-                  {city ? (
-                    <span className="chantier-form-picker__row-sub">{city}</span>
-                  ) : null}
-                </span>
-                {selectedId === row.id ? (
-                  <Check size={20} color="#007AFF" strokeWidth={2.5} aria-hidden />
-                ) : (
-                  <ChevronRight size={18} color="#C7C7CC" aria-hidden />
-                )}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      <button
-        type="button"
-        className="chantier-form-picker__footer-link"
-        onClick={onNewClient}
-      >
-        Nouveau client
-      </button>
-    </div>
-  );
-}
+type OpenCalendarTarget = "start" | "end" | null;
 
 function DevisPickerBody({
   items,
@@ -385,9 +269,10 @@ export function NewChantier({
   const [clientPickerOpen, setClientPickerOpen] = useState(false);
   const [devisPickerOpen, setDevisPickerOpen] = useState(false);
   const [newClientOpen, setNewClientOpen] = useState(false);
+  const [openCalendar, setOpenCalendar] = useState<OpenCalendarTarget>(null);
+  const [statusOpen, setStatusOpen] = useState(false);
 
   const clientLabel = clientSnapshot?.name ?? "";
-  const clientCity = clientSnapshot?.city ?? "";
 
   const devisItems = useMemo(
     () => (contactId ? listDevisForClientContact(contactId) : []),
@@ -424,6 +309,27 @@ export function NewChantier({
     const formatted = formatClientSnapshotAddress(snap);
     if (formatted) setAddress(formatted);
     setClientPickerOpen(false);
+  }, []);
+
+  const toggleCalendar = useCallback((target: "start" | "end") => {
+    setStatusOpen(false);
+    setOpenCalendar((cur) => (cur === target ? null : target));
+  }, []);
+
+  const pickStartDate = useCallback((iso: string) => {
+    setStartDate(iso);
+    setEndDate((prev) => (prev < iso ? iso : prev));
+    setOpenCalendar(null);
+  }, []);
+
+  const pickEndDate = useCallback((iso: string) => {
+    setEndDate(iso < startDate ? startDate : iso);
+    setOpenCalendar(null);
+  }, [startDate]);
+
+  const toggleStatusMenu = useCallback(() => {
+    setOpenCalendar(null);
+    setStatusOpen((open) => !open);
   }, []);
 
   const handleNewClientSave = useCallback((draft: NewClientDraft) => {
@@ -596,12 +502,7 @@ export function NewChantier({
             <span className="chantier-form__label">Client</span>
             <span className="chantier-form__value">
               {clientLabel ? (
-                <span className="chantier-form__value-stack">
-                  <span>{clientLabel}</span>
-                  {clientCity ? (
-                    <span className="chantier-form__value-sub">{clientCity}</span>
-                  ) : null}
-                </span>
+                clientLabel
               ) : (
                 <span className="chantier-form__value-placeholder">Choisir</span>
               )}
@@ -679,62 +580,103 @@ export function NewChantier({
         </section>
 
         <section className="chantier-form__group">
-          <label className="chantier-form__row chantier-form__row--pill">
+          <button
+            type="button"
+            className="chantier-form__row chantier-form__row--pill"
+            onClick={() => toggleCalendar("start")}
+            aria-expanded={openCalendar === "start"}
+          >
             <span className="chantier-form__label">Début</span>
             <span className="chantier-form__pill">
-              <span className="chantier-form__pill-text" aria-hidden>
-                {formatFrenchDatePill(startDate)}
+              <span className="chantier-form__pill-text">
+                {formatCalendarPill(startDate)}
               </span>
-              <input
-                type="date"
-                className="chantier-form__pill-input"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                onFocus={handleFieldFocus}
-                aria-label="Date de début"
-              />
             </span>
-          </label>
-          <label className="chantier-form__row chantier-form__row--pill">
+          </button>
+          <div
+            className={`chantier-form__calendar-slot${
+              openCalendar === "start" ? " chantier-form__calendar-slot--open" : ""
+            }`}
+          >
+            <div className="chantier-form__calendar-slot-inner">
+              {openCalendar === "start" ? (
+                <InlineCalendar value={startDate} onSelect={pickStartDate} />
+              ) : null}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="chantier-form__row chantier-form__row--pill"
+            onClick={() => toggleCalendar("end")}
+            aria-expanded={openCalendar === "end"}
+          >
             <span className="chantier-form__label">Fin</span>
             <span className="chantier-form__pill">
-              <span className="chantier-form__pill-text" aria-hidden>
-                {formatFrenchDatePill(endDate)}
+              <span className="chantier-form__pill-text">
+                {formatCalendarPill(endDate)}
               </span>
-              <input
-                type="date"
-                className="chantier-form__pill-input"
-                value={endDate}
-                min={startDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                onFocus={handleFieldFocus}
-                aria-label="Date de fin"
-              />
             </span>
-          </label>
-          <label className="chantier-form__row chantier-form__row--pill">
+          </button>
+          <div
+            className={`chantier-form__calendar-slot${
+              openCalendar === "end" ? " chantier-form__calendar-slot--open" : ""
+            }`}
+          >
+            <div className="chantier-form__calendar-slot-inner">
+              {openCalendar === "end" ? (
+                <InlineCalendar
+                  value={endDate}
+                  min={startDate}
+                  onSelect={pickEndDate}
+                />
+              ) : null}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="chantier-form__row chantier-form__row--pill"
+            onClick={toggleStatusMenu}
+            aria-expanded={statusOpen}
+          >
             <span className="chantier-form__label">Statut</span>
             <span className="chantier-form__pill">
-              <span className="chantier-form__pill-text" aria-hidden>
-                {status}
-              </span>
-              <select
-                className="chantier-form__pill-select"
-                value={status}
-                onChange={(e) =>
-                  setStatus(e.target.value as ChantierStatusInput)
-                }
-                onFocus={handleFieldFocus}
-                aria-label="Statut"
-              >
-                {STATUS_OPTIONS.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
+              <span className="chantier-form__pill-text">{status}</span>
             </span>
-          </label>
+          </button>
+          <ul
+            className={`chantier-form__status-menu${
+              statusOpen ? " chantier-form__status-menu--open" : ""
+            }`}
+            role="listbox"
+            aria-label="Statut"
+          >
+            {STATUS_OPTIONS.map((option) => (
+              <li key={option}>
+                <button
+                  type="button"
+                  className="chantier-form__status-option"
+                  role="option"
+                  aria-selected={status === option}
+                  onClick={() => {
+                    setStatus(option);
+                    setStatusOpen(false);
+                  }}
+                >
+                  {option}
+                  {status === option ? (
+                    <Check
+                      className="chantier-form__status-check"
+                      size={20}
+                      strokeWidth={2.5}
+                      aria-hidden
+                    />
+                  ) : (
+                    <span style={{ width: 20 }} aria-hidden />
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
 
         <h2 className="chantier-form__section-heading">ÉQUIPE</h2>
@@ -801,11 +743,44 @@ export function NewChantier({
         transparentHeader
       >
         {clientPickerOpen ? (
-          <ClientPickerBody
-            selectedId={contactId}
-            onSelect={applyClient}
-            onNewClient={() => setNewClientOpen(true)}
-          />
+          <div className="chantier-form__clients-push">
+            <NouveauDocPickerStyles />
+            <header className="nouveau-doc__nav nouveau-doc__nav--push nouveau-doc__nav--push-clients">
+              <div className="nouveau-doc__nav-back-slot">
+                <button
+                  type="button"
+                  className="nouveau-doc__nav-back"
+                  aria-label="Retour"
+                  onClick={() => setClientPickerOpen(false)}
+                >
+                  ‹
+                </button>
+              </div>
+              <h1 className="nouveau-doc__nav-title">Client</h1>
+              <div
+                style={{
+                  flex: "none",
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  minWidth: 76,
+                  pointerEvents: "auto",
+                }}
+              >
+                <button
+                  type="button"
+                  className="nouveau-doc__clients-add"
+                  aria-label="Nouveau client"
+                  onClick={() => setNewClientOpen(true)}
+                >
+                  <Plus size={22} strokeWidth={2.4} aria-hidden />
+                </button>
+              </div>
+            </header>
+            <ClientsPickerPushBody
+              selectedContactId={contactId}
+              onSelect={applyClient}
+            />
+          </div>
         ) : null}
       </PushPage>
 

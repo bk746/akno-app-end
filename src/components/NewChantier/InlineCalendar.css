@@ -1,0 +1,149 @@
+.inline-calendar {
+  padding: 8px 12px 14px;
+  background: #fff;
+}
+
+.inline-calendar__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.inline-calendar__month {
+  font-size: 17px;
+  font-weight: 600;
+  color: #000;
+}
+
+.inline-calendar__nav {
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: 22px;
+  line-height: 1;
+  color: #007aff;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.inline-calendar__weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin-bottom: 4px;
+}
+
+.inline-calendar__weekday {
+  font-size: 13px;
+  font-weight: 400;
+  color: #8e8e93;
+  text-align: center;
+}
+
+.inline-calendar__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px 0;
+}
+
+.inline-calendar__cell--empty {
+  height: 36px;
+}
+
+.inline-calendar__day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin: 0 auto;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  font-size: 17px;
+  color: #000;
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.inline-calendar__day--today:not(.inline-calendar__day--selected) {
+  color: #007aff;
+}
+
+.inline-calendar__day--selected {
+  background: #007aff;
+  color: #fff;
+  font-weight: 600;
+}
+
+.inline-calendar__day--disabled {
+  color: #c7c7cc;
+  cursor: default;
+}
+
+.chantier-form__calendar-slot {
+  display: grid;
+  grid-template-rows: 0fr;
+  overflow: hidden;
+  border-top: 0;
+  transition: grid-template-rows 0.25s ease, border-color 0.25s ease;
+  margin-left: 16px;
+  width: calc(100% - 16px);
+}
+
+.chantier-form__calendar-slot--open {
+  grid-template-rows: 1fr;
+  border-top: 0.5px solid #c6c6c8;
+}
+
+.chantier-form__calendar-slot-inner {
+  min-height: 0;
+}
+
+.chantier-form__status-menu {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  margin-left: 16px;
+  width: calc(100% - 16px);
+  border-top: 0.5px solid #c6c6c8;
+  overflow: hidden;
+  max-height: 0;
+  transition: max-height 0.25s ease;
+}
+
+.chantier-form__status-menu--open {
+  max-height: 220px;
+}
+
+.chantier-form__status-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 16px 0 0;
+  border: none;
+  border-top: 0.5px solid #c6c6c8;
+  background: #fff;
+  font-size: 17px;
+  color: #000;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chantier-form__status-option:first-child {
+  border-top: none;
+}
+
+.chantier-form__status-check {
+  color: #007aff;
+}

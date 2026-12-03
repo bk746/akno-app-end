@@ -3236,7 +3236,7 @@ const NouveauDocLineItem = memo(function NouveauDocLineItem({
   );
 });
 
-function ClientsPickerPushBody({
+export function ClientsPickerPushBody({
   selectedContactId,
   onSelect,
 }: {
@@ -6184,6 +6184,11 @@ function ChantierPicker({ onPick }: { onPick: (label: string) => void }) {
       </div>
     </div>
   );
+}
+
+/** Styles MapKit du sélecteur client (feuille Nouveau devis). */
+export function NouveauDocPickerStyles() {
+  return <style>{STYLES}</style>;
 }
 
 export default NouveauDoc;
