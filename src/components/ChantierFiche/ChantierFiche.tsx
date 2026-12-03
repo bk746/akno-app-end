@@ -286,7 +286,10 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
 
 .chantier-fiche-sheet-body--embedded {
   min-height: calc(100% + 1px);
+  margin-top: calc(-1 * var(--sheet-header-height, 94px));
+  padding-top: var(--sheet-header-height, 94px);
   background: #f2f2f7;
+  box-sizing: border-box;
 }
 
 .chantier-fiche-sheet-body--embedded .chantier-fiche-embedded-header {
@@ -296,6 +299,8 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
   background: #f2f2f7;
   padding: 0 16px 12px;
   box-sizing: border-box;
+  box-shadow: none;
+  border: none;
 }
 
 .chantier-fiche-sheet-body--embedded .chantier-fiche-embedded-scroll {

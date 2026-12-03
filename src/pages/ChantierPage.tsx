@@ -808,6 +808,16 @@ function ChantierPageContent({ headerRef, active = true }: ChantierPageProps) {
 
   useEffect(() => () => cancelMapCameraAnim(), [cancelMapCameraAnim]);
 
+  const ficheSheetSurface = Boolean(ficheChantier) || navAnimating;
+
+  useLayoutEffect(() => {
+    if (!appPagesMount) return undefined;
+    const sheet = appPagesMount.querySelector<HTMLElement>(".sheet");
+    if (!sheet) return undefined;
+    sheet.classList.toggle("chantier-sheet-fiche-surface", ficheSheetSurface);
+    return () => sheet.classList.remove("chantier-sheet-fiche-surface");
+  }, [appPagesMount, ficheSheetSurface]);
+
   const handleCreateChantier = useCallback(
     async (draft: NewChantierDraft) => {
       const { lat, lng } = await geocodeAddress(draft.adresse);

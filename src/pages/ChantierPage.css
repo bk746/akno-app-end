@@ -29,6 +29,18 @@
   display: none;
 }
 
+/* Fiche chantier : fond systemGroupedBackground sur toute la feuille (sans toucher AppleSheet.css). */
+.app-pages .sheet.chantier-sheet-fiche-surface,
+.app-pages .sheet.chantier-sheet-fiche-surface::after,
+.app-pages .sheet.chantier-sheet-fiche-surface .sheet-header,
+.app-pages .sheet.chantier-sheet-fiche-surface .sheet-content {
+  background: #f2f2f7;
+}
+
+.app-pages .sheet.chantier-sheet-fiche-surface .sheet-header {
+  border-bottom-color: transparent;
+}
+
 .chantier-sheet-empty {
   margin: 12px 20px 24px;
   font-size: 17px;
