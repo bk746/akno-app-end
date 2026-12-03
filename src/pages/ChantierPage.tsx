@@ -374,12 +374,11 @@ function ChantierFicheSlidePanel({
     <motion.div
       ref={panelRef}
       style={{
-        position: "absolute",
-        inset: 0,
+        position: "relative",
         zIndex: 2,
         display: "flex",
         flexDirection: "column",
-        minHeight: 0,
+        minHeight: "calc(100% + 1px)",
         background: "#f2f2f7",
         x: dragX,
         touchAction: "pan-y pinch-zoom",
@@ -427,20 +426,21 @@ function ChantierSheetStack({
     <div
       style={{
         position: "relative",
-        flex: 1,
-        minHeight: 0,
-        display: "flex",
-        flexDirection: "column",
-        overflow: "hidden",
+        minHeight: "calc(100% + 1px)",
       }}
     >
       <motion.div
         style={{
-          flex: 1,
-          minHeight: 0,
           display: "flex",
           flexDirection: "column",
           pointerEvents: pushed ? "none" : "auto",
+          ...(pushed
+            ? {
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+              }
+            : {}),
         }}
         initial={false}
         animate={motionPushUnderTarget(reduceMotion, pushed)}

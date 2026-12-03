@@ -283,6 +283,24 @@ const CHANTIER_FICHE_SHEET_SCROLL_CSS = `
   overflow: hidden;
   touch-action: none;
 }
+
+.chantier-fiche-sheet-body--embedded {
+  min-height: calc(100% + 1px);
+  background: #f2f2f7;
+}
+
+.chantier-fiche-sheet-body--embedded .chantier-fiche-embedded-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #f2f2f7;
+  padding: 0 16px 12px;
+  box-sizing: border-box;
+}
+
+.chantier-fiche-sheet-body--embedded .chantier-fiche-embedded-scroll {
+  padding: 8px 0 calc(96px + env(safe-area-inset-bottom, 0px));
+}
 `;
 
 export type ChantierFicheProps = {
@@ -322,13 +340,15 @@ export function ChantierFiche({
   const photosSectionRef = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
-    if (embeddedInSheet) return;
     const root = ficheRootRef.current;
-    if (!root) return;
+    if (!root) return undefined;
     const scrollHost = root.closest<HTMLElement>(".sheet-content");
-    if (!scrollHost) return;
-    scrollHost.classList.add("chantier-fiche-sheet-scroll-host");
-    return () => scrollHost.classList.remove("chantier-fiche-sheet-scroll-host");
+    if (!scrollHost) return undefined;
+    const hostClass = embeddedInSheet
+      ? "chantier-sheet-scroll-host"
+      : "chantier-fiche-sheet-scroll-host";
+    scrollHost.classList.add(hostClass);
+    return () => scrollHost.classList.remove(hostClass);
   }, [embeddedInSheet]);
   const [storageFull, setStorageFull] = useState(false);
   const storageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -444,16 +464,6 @@ export function ChantierFiche({
       style={{
         background: "#F2F2F7",
         minHeight: embeddedInSheet ? undefined : "100%",
-        ...(embeddedInSheet
-          ? {
-              flex: 1,
-              minHeight: 0,
-              overflowY: "auto",
-              overflowX: "hidden",
-              WebkitOverflowScrolling: "touch",
-              overscrollBehavior: "contain",
-            }
-          : {}),
       }}
     >
       <input
@@ -464,7 +474,12 @@ export function ChantierFiche({
         hidden
         onChange={(e) => void handlePhotoFiles(e.target.files)}
       />
-      <div style={{ padding: "0 16px 16px" }}>
+      <div
+        className={
+          embeddedInSheet ? "chantier-fiche-embedded-header" : undefined
+        }
+        style={embeddedInSheet ? undefined : { padding: "0 16px 16px" }}
+      >
         <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
           <h2
             style={{
@@ -697,7 +712,12 @@ export function ChantierFiche({
         </div>
       </div>
 
-      <div style={{ padding: "20px 0 4px" }}>
+      <div
+        className={
+          embeddedInSheet ? "chantier-fiche-embedded-scroll" : undefined
+        }
+        style={embeddedInSheet ? undefined : { padding: "20px 0 4px" }}
+      >
         <p style={groupLabel}>Détails</p>
         <div style={groupStyle}>
           <Row label="Client" value={c.client} />
@@ -774,12 +794,15 @@ export function ChantierFiche({
               ))
           )}
         </div>
-      </div>
 
       <div
-        style={{
-          padding: "24px 16px calc(140px + env(safe-area-inset-bottom, 0px))",
-        }}
+        style={
+          embeddedInSheet
+            ? { padding: "24px 16px 0" }
+            : {
+                padding: "24px 16px calc(140px + env(safe-area-inset-bottom, 0px))",
+              }
+        }
       >
         <JournalSection
           entries={c.journal}
@@ -821,6 +844,7 @@ export function ChantierFiche({
         >
           Supprimer le chantier
         </button>
+      </div>
       </div>
       <ModalSheet
         open={editOpen}
