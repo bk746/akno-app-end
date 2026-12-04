@@ -65,10 +65,12 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
   const [passwordConfirm, setPasswordConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
   const [session, setSession] = useState<AuthSession | null>(null);
   const [resendIn, setResendIn] = useState(0);
   const verifyingOtpRef = useRef(false);
   const otpSendKeyRef = useRef<string | null>(null);
+  const otpSendingRef = useRef(false);
 
   const emailRef = useRef<HTMLInputElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
@@ -148,6 +150,9 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
   const startResendCooldown = () => setResendIn(60);
 
   const sendOtpForCurrentEmail = useCallback(async () => {
+    if (otpSendingRef.current) return;
+    otpSendingRef.current = true;
+    setOtpSending(true);
     setBusy(true);
     setError(null);
     try {
@@ -157,15 +162,11 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
     } catch (err) {
       setError(mapAuthError(err, "email"));
     } finally {
+      otpSendingRef.current = false;
+      setOtpSending(false);
       setBusy(false);
     }
   }, [email]);
-
-  useEffect(() => {
-    if (screen !== "signup-otp") return;
-    if (otpSendKeyRef.current === email) return;
-    void sendOtpForCurrentEmail();
-  }, [screen, email, sendOtpForCurrentEmail]);
 
   const onSubmitEmail = (e: FormEvent) => {
     e.preventDefault();
@@ -181,15 +182,20 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
 
   const onSubmitPhone = (e: FormEvent) => {
     e.preventDefault();
+    if (otpSending) return;
     if (!isValidFrenchMobile(phoneDigits)) {
       setError(
         "Numéro invalide. Saisissez un mobile français à 9 chiffres (6 ou 7).",
       );
       return;
     }
-    otpSendKeyRef.current = null;
-    go("signup-otp", 1);
-    otpRef.current?.focus();
+    void (async () => {
+      otpSendKeyRef.current = null;
+      await sendOtpForCurrentEmail();
+      if (otpSendKeyRef.current !== email) return;
+      go("signup-otp", 1);
+      otpRef.current?.focus();
+    })();
   };
 
   const verifyOtp = useCallback(
@@ -222,10 +228,16 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
   }, [otp, screen, verifyOtp]);
 
   const onResendCode = async () => {
-    if (resendIn > 0 || busy) return;
+    if (resendIn > 0 || busy || otpSending) return;
     otpSendKeyRef.current = null;
     setOtp("");
     await sendOtpForCurrentEmail();
+    otpRef.current?.focus();
+  };
+
+  const onPasteOtp = async () => {
+    const ok = await otpRef.current?.setDigitsFromClipboard();
+    if (!ok) return;
     otpRef.current?.focus();
   };
 
@@ -365,12 +377,20 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
             {error ? <p className="onboarding__error">{error}</p> : null}
             <div className="onboarding__actions">
               <button
-                className="onboarding__primary"
+                className={`onboarding__primary${otpSending ? " onboarding__primary--busy" : ""}`}
                 type="submit"
-                disabled={busy}
+                disabled={otpSending}
+                aria-busy={otpSending}
                 {...primaryButtonProps}
               >
-                Continuer
+                {otpSending ? (
+                  <span
+                    className="onboarding__spinner"
+                    aria-label="Envoi en cours"
+                  />
+                ) : (
+                  "Continuer"
+                )}
               </button>
             </div>
           </form>
@@ -388,13 +408,26 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
                 disabled={busy}
               />
             </div>
-            <p className="onboarding__hint">{email}</p>
+            <button
+              type="button"
+              className="onboarding__paste"
+              disabled={busy}
+              onPointerDown={preventSubmitBlur}
+              onClick={() => void onPasteOtp()}
+            >
+              Coller le code
+            </button>
+            <p className="onboarding__meta">{email}</p>
             {error ? <p className="onboarding__error">{error}</p> : null}
             <div className="onboarding__actions">
               <button
                 type="button"
-                className="onboarding__link"
-                disabled={resendIn > 0 || busy}
+                className={
+                  resendIn > 0 || busy || otpSending
+                    ? "onboarding__link onboarding__link--muted"
+                    : "onboarding__link onboarding__link--active"
+                }
+                disabled={resendIn > 0 || busy || otpSending}
                 onPointerDown={preventSubmitBlur}
                 onClick={() => void onResendCode()}
               >

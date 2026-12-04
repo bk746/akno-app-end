@@ -159,7 +159,15 @@
   margin: 12px 0 0;
   font-size: 15px;
   line-height: 1.35;
-  color: rgba(235, 235, 245, 0.6);
+  color: #8e8e93;
+}
+
+.onboarding__meta {
+  margin: 12px 0 0;
+  font-size: 15px;
+  line-height: 1.35;
+  color: #8e8e93;
+  word-break: break-word;
 }
 
 .onboarding__actions {
@@ -189,6 +197,34 @@
   cursor: default;
 }
 
+.onboarding__primary--busy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.onboarding__primary--busy:disabled {
+  opacity: 1;
+  cursor: default;
+  pointer-events: none;
+}
+
+.onboarding__spinner {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border: 2px solid rgba(0, 0, 0, 0.12);
+  border-top-color: #000;
+  border-radius: 50%;
+  animation: onboarding-spin 0.65s linear infinite;
+}
+
+@keyframes onboarding-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .onboarding__link {
   display: block;
   width: 100%;
@@ -196,17 +232,50 @@
   padding: 0;
   border: none;
   background: transparent;
-  color: #0a84ff;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 400;
+  line-height: 1.35;
   text-align: center;
   cursor: pointer;
   touch-action: manipulation;
 }
 
-.onboarding__link:disabled {
-  color: rgba(235, 235, 245, 0.3);
+.onboarding__link--muted {
+  color: #8e8e93;
   cursor: default;
+}
+
+.onboarding__link--active {
+  color: #0a84ff;
+}
+
+.onboarding__link:disabled {
+  cursor: default;
+}
+
+.onboarding__paste {
+  display: block;
+  width: 100%;
+  margin: 12px 0 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #8e8e93;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.onboarding__paste:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.onboarding__otp-wrap {
+  width: 100%;
 }
 
 .onboarding__otp-row {
@@ -253,8 +322,26 @@
   -webkit-text-fill-color: #fff !important;
 }
 
+.email-auth-shell {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  opacity: 1;
+  transition: opacity 0.3s ease-out;
+}
+
+.email-auth-shell--out {
+  opacity: 0;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .onboarding__content {
+    transition: none;
+  }
+
+  .email-auth-shell {
     transition: none;
   }
 }
