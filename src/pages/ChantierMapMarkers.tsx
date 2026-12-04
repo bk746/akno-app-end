@@ -121,10 +121,131 @@ function shortChantierLabel(title: string) {
 function chantierCoords(
   c: Chantier,
 ): { lat: number; lng: number } | null {
-  const lat = c.lat;
-  const lng = c.lng;
+  const lat = Number(c.lat);
+  const lng = Number(c.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  if (lat === 0 && lng === 0) return null;
   return { lat, lng };
+}
+
+function sanitizeMapPoints(
+  points: { lat: number; lng: number }[],
+): { lat: number; lng: number }[] {
+  const out: { lat: number; lng: number }[] = [];
+  for (const p of points) {
+    const lat = Number(p.lat);
+    const lng = Number(p.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
+    if (lat === 0 && lng === 0) continue;
+    out.push({ lat, lng });
+  }
+  return out;
+}
+
+function readSafeAreaInsetTopPx(): number {
+  const probe = document.createElement("div");
+  probe.style.cssText =
+    "position:fixed;top:0;left:0;padding-top:env(safe-area-inset-top);visibility:hidden;pointer-events:none;";
+  document.body.appendChild(probe);
+  const top = parseFloat(getComputedStyle(probe).paddingTop) || 0;
+  probe.remove();
+  return top;
+}
+
+function readSafeAreaBottomInsetPx(): number {
+  const probe = document.createElement("div");
+  probe.style.cssText =
+    "position:fixed;top:0;left:0;padding-bottom:env(safe-area-inset-bottom);visibility:hidden;pointer-events:none;";
+  document.body.appendChild(probe);
+  const top = parseFloat(getComputedStyle(probe).paddingBottom) || 0;
+  probe.remove();
+  return top;
+}
+
+function chantierListSheetEl(): HTMLDivElement | null {
+  const sheets = document.querySelectorAll<HTMLDivElement>(".app-pages .sheet");
+  for (const sheet of sheets) {
+    if (!sheet.classList.contains("chantier-fiche-sheet")) return sheet;
+  }
+  return null;
+}
+
+function chantierMapShowAllPadding(
+  mapRoot: HTMLDivElement | null,
+): ChantierMapPadding {
+  const mapRect = mapRoot?.getBoundingClientRect();
+  const topBar = document.querySelector<HTMLElement>(".chantier-page__top-bar");
+  let top = MAP_FLY_TOP_FALLBACK_PX + readSafeAreaInsetTopPx();
+  if (mapRect && topBar) {
+    top = Math.max(0, topBar.getBoundingClientRect().bottom - mapRect.top);
+  }
+
+  const listSheet = chantierListSheetEl();
+  let bottom = 280;
+  if (mapRect && listSheet) {
+    bottom = Math.max(0, mapRect.bottom - listSheet.getBoundingClientRect().top);
+  } else if (mapRoot) {
+    bottom = mapRoot.getBoundingClientRect().height * 0.65;
+  }
+  bottom += readSafeAreaBottomInsetPx();
+
+  return {
+    top,
+    right: MAP_FLY_SIDE_PX,
+    bottom,
+    left: MAP_FLY_SIDE_PX,
+  };
+}
+
+function setMapRegion(
+  centerLat: number,
+  centerLng: number,
+  spanLat: number,
+  spanLng: number,
+  animate: boolean,
+): void {
+  const mk = window.mapkit;
+  const map = mapkitMapRef.current;
+  if (
+    !mk?.Coordinate ||
+    !mk.CoordinateRegion ||
+    !mk.CoordinateSpan ||
+    !map?.setRegionAnimated
+  ) {
+    return;
+  }
+  try {
+    map.setRegionAnimated(
+      new mk.CoordinateRegion(
+        new mk.Coordinate(centerLat, centerLng),
+        new mk.CoordinateSpan(spanLat, spanLng),
+      ),
+      animate,
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Centre + span avec décalage pour la zone carte visible (feuille / barre). */
+function setMapRegionWithPadding(
+  contentLat: number,
+  contentLng: number,
+  spanLat: number,
+  spanLng: number,
+  padding: ChantierMapPadding,
+  viewport: ChantierMapViewport,
+  animate: boolean,
+): void {
+  const { top, right, bottom, left } = padding;
+  const { width, height } = viewport;
+  if (width <= 0 || height <= 0) return;
+
+  const centerLat = contentLat - (spanLat * (bottom - top)) / (2 * height);
+  const centerLng = contentLng - (spanLng * (left - right)) / (2 * width);
+  setMapRegion(centerLat, centerLng, spanLat, spanLng, animate);
 }
 
 function createPlansMarkerElement(
@@ -179,6 +300,12 @@ const FIT_MARGIN_FACTOR = 1.3;
 const FIT_MIN_SPAN_DEG = 0.02;
 /** Espace au-dessus du point d’ancrage (bulle + libellé). */
 const FIT_MARKER_HEADROOM_PX = 36;
+
+const ANNECY_CENTER = { lat: 45.899, lng: 6.129 };
+const ANNECY_FALLBACK_SPAN_DEG = 0.1;
+
+const MAP_FLY_SIDE_PX = 40;
+const MAP_FLY_TOP_FALLBACK_PX = 110;
 
 const globalAnnotations = new Map<string, MkAnnotation>();
 
@@ -244,7 +371,35 @@ export function fitAllVisibleChantiersOnMap(
   ) {
     return;
   }
-  if (points.length === 0) return;
+
+  const valid = sanitizeMapPoints(points);
+
+  if (valid.length === 0) {
+    setMapRegionWithPadding(
+      ANNECY_CENTER.lat,
+      ANNECY_CENTER.lng,
+      ANNECY_FALLBACK_SPAN_DEG,
+      ANNECY_FALLBACK_SPAN_DEG,
+      padding,
+      viewport,
+      animate,
+    );
+    return;
+  }
+
+  if (valid.length === 1) {
+    const p = valid[0]!;
+    setMapRegionWithPadding(
+      p.lat,
+      p.lng,
+      FOCUS_SPAN_DEG,
+      FOCUS_SPAN_DEG,
+      padding,
+      viewport,
+      animate,
+    );
+    return;
+  }
 
   const { top, right, bottom, left } = padding;
   const { width, height } = viewport;
@@ -260,7 +415,7 @@ export function fitAllVisibleChantiersOnMap(
   let maxLat = -Infinity;
   let minLng = Infinity;
   let maxLng = -Infinity;
-  for (const p of points) {
+  for (const p of valid) {
     minLat = Math.min(minLat, p.lat);
     maxLat = Math.max(maxLat, p.lat);
     minLng = Math.min(minLng, p.lng);
@@ -324,20 +479,36 @@ export function fitAllVisibleChantiersOnMap(
 
   const contentLat = (maxLat + minLat) / 2;
   const contentLng = (maxLng + minLng) / 2;
-  const centerLat = contentLat - (spanLat * (bottom - top)) / (2 * height);
-  const centerLng = contentLng - (spanLng * (left - right)) / (2 * width);
+  setMapRegionWithPadding(
+    contentLat,
+    contentLng,
+    spanLat,
+    spanLng,
+    padding,
+    viewport,
+    animate,
+  );
+}
 
-  try {
-    map.setRegionAnimated(
-      new mk.CoordinateRegion(
-        new mk.Coordinate(centerLat, centerLng),
-        new mk.CoordinateSpan(spanLat, spanLng),
-      ),
+function scheduleOverviewRegionFit(
+  chantiers: Chantier[],
+  mapRoot: HTMLDivElement | null,
+  animate: boolean,
+): void {
+  if (!mapRoot || !mapkitMapRef.current) return;
+  const run = () => {
+    const rect = mapRoot.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    fitAllVisibleChantiersOnMap(
+      visibleChantierMapPoints(chantiers),
+      chantierMapShowAllPadding(mapRoot),
+      { width: rect.width, height: rect.height },
       animate,
     );
-  } catch {
-    /* ignore */
-  }
+  };
+  requestAnimationFrame(() => {
+    requestAnimationFrame(run);
+  });
 }
 
 function removeAllFromMap(
@@ -370,7 +541,7 @@ export type ChantierMapMarkersProps = {
 };
 
 export function ChantierMapMarkers({
-  mapRootRef: _mapRootRef,
+  mapRootRef,
   chantiers,
   mapkitFailed,
   selectedChantierId = null,
@@ -474,9 +645,18 @@ export function ChantierMapMarkers({
       if (toAdd.length > 0) addAllToMap(map, toAdd);
       rowsRef.current = nextRows;
       prevSelectedIdRef.current = selectedId;
+
+      if (!selectedId) {
+        scheduleOverviewRegionFit(chantiers, mapRootRef.current, true);
+      }
     };
 
-    onMapkitMapReady = syncAnnotations;
+    onMapkitMapReady = () => {
+      syncAnnotations();
+      if (!selectedChantierId) {
+        scheduleOverviewRegionFit(chantiers, mapRootRef.current, false);
+      }
+    };
     syncAnnotations();
 
     return () => {
@@ -487,7 +667,12 @@ export function ChantierMapMarkers({
       globalAnnotations.clear();
       rowsRef.current.clear();
     };
-  }, [mapkitFailed, selectedChantierId, visible]);
+  }, [chantiers, mapRootRef, mapkitFailed, selectedChantierId, visible]);
+
+  useEffect(() => {
+    if (mapkitFailed || selectedChantierId) return;
+    scheduleOverviewRegionFit(chantiers, mapRootRef.current, true);
+  }, [chantiers, mapkitFailed, mapRootRef, selectedChantierId, visible]);
 
   useEffect(() => {
     const map = mapkitMapRef.current;
