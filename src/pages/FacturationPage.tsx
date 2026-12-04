@@ -517,7 +517,7 @@ function FacturationBotHeader({
   const statusLabel = relanceActive ? "Relance activée" : "Relance désactivée";
   return (
     <section
-      className="bot-header"
+      className="bot-header facturation-page__bot-header"
       aria-label={relanceActive ? "Relances automatiques activées" : "Relances automatiques désactivées"}
     >
       <div className="bot-header__avatar" aria-hidden>

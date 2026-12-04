@@ -6,9 +6,60 @@
   font-variant-numeric: tabular-nums;
 }
 
-.facturation-page__stats {
+/*
+ * Alignement vertical du haut de page sur Réception / Agenda (BotHeader.css) :
+ * status-row margin 12px 0 0 ; value margin 16px 0 0 (64px/700) ; caption margin 8px 0 0 (20px).
+ * Le clip caption animé était plus haut (50px) que le sous-titre statique (~25px) et relevait
+ * tout le bloc (justify-content: center).
+ */
+.facturation-page-root .facturation-page__bot-header {
+  box-sizing: border-box;
+  justify-content: center;
+  /* +18px : hauteur du clip caption (50→25px) + centrage vertical (BotHeader.css). */
+  padding-top: 18px;
+}
+
+.facturation-page-root .facturation-page__bot-header .bot-header__status-row {
+  margin: 12px 0 0;
+}
+
+.facturation-page-root .facturation-page__stats {
   display: flex;
   flex-direction: column;
   align-items: center;
   width: 100%;
+  margin: 16px 0 0;
+}
+
+.facturation-page-root .facturation-animated-number__value-clip {
+  height: 64px !important;
+  margin-top: 0 !important;
+}
+
+.facturation-page-root
+  .facturation-animated-number__value-clip
+  .bot-header__value.facturation-page__amount {
+  margin: 0 !important;
+  font-size: 64px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.facturation-page-root .facturation-animated-number__caption-clip {
+  height: 25px !important;
+  margin-top: 8px !important;
+}
+
+.facturation-page-root
+  .facturation-animated-number__caption-clip
+  .bot-header__caption {
+  margin: 0 !important;
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1.25;
+}
+
+.facturation-page-root .facturation-seg {
+  bottom: calc(35% + 10px);
 }
