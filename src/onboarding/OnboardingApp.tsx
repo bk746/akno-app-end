@@ -1,15 +1,17 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
+  type PointerEvent,
 } from "react";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import { setTopColor } from "../lib/statusBarColor";
 import { mapAuthError } from "./authErrors";
-import { OnboardingStack } from "./OnboardingStack";
-import { OtpCodeInput } from "./OtpCodeInput";
+import { OnboardingContentTransition } from "./OnboardingStack";
+import { OtpCodeInput, type OtpCodeInputHandle } from "./OtpCodeInput";
 import {
   formatFrenchPhoneDisplay,
   isValidEmail,
@@ -40,6 +42,19 @@ export type OnboardingAppProps = {
   onLoginSuccess?: () => void;
 };
 
+function focusInput(el: HTMLInputElement | null | undefined) {
+  if (!el) return;
+  try {
+    el.focus({ preventScroll: true });
+  } catch {
+    el.focus();
+  }
+}
+
+function preventSubmitBlur(e: PointerEvent) {
+  e.preventDefault();
+}
+
 export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
   const [screen, setScreen] = useState<ScreenId>("signup-email");
   const [direction, setDirection] = useState(1);
@@ -53,9 +68,51 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [resendIn, setResendIn] = useState(0);
   const verifyingOtpRef = useRef(false);
+  const otpSendKeyRef = useRef<string | null>(null);
+
+  const emailRef = useRef<HTMLInputElement>(null);
+  const phoneRef = useRef<HTMLInputElement>(null);
+  const otpRef = useRef<OtpCodeInputHandle>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const loginEmailRef = useRef<HTMLInputElement>(null);
+
+  const focusForScreen = useCallback((id: ScreenId) => {
+    const map: Partial<Record<ScreenId, () => void>> = {
+      "signup-email": () => focusInput(emailRef.current),
+      "signup-phone": () => focusInput(phoneRef.current),
+      "signup-otp": () => otpRef.current?.focus(),
+      "signup-password": () => focusInput(passwordRef.current),
+      login: () => focusInput(loginEmailRef.current),
+    };
+    map[id]?.();
+  }, []);
 
   useEffect(() => {
     setTopColor("#000");
+  }, []);
+
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyPosition = body.style.position;
+    const prevBodyWidth = body.style.width;
+    const prevBodyTop = body.style.top;
+
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    body.style.position = "fixed";
+    body.style.width = "100%";
+    body.style.top = "0";
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      body.style.position = prevBodyPosition;
+      body.style.width = prevBodyWidth;
+      body.style.top = prevBodyTop;
+    };
   }, []);
 
   useEffect(() => {
@@ -70,6 +127,13 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
     setScreen(next);
   }, []);
 
+  useLayoutEffect(() => {
+    const id = requestAnimationFrame(() => {
+      focusForScreen(screen);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [screen, focusForScreen]);
+
   const goBack = useCallback(() => {
     const back: Partial<Record<ScreenId, ScreenId>> = {
       "signup-phone": "signup-email",
@@ -83,6 +147,26 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
 
   const startResendCooldown = () => setResendIn(60);
 
+  const sendOtpForCurrentEmail = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await signInWithOtpEmail(email);
+      startResendCooldown();
+      otpSendKeyRef.current = email;
+    } catch (err) {
+      setError(mapAuthError(err, "email"));
+    } finally {
+      setBusy(false);
+    }
+  }, [email]);
+
+  useEffect(() => {
+    if (screen !== "signup-otp") return;
+    if (otpSendKeyRef.current === email) return;
+    void sendOtpForCurrentEmail();
+  }, [screen, email, sendOtpForCurrentEmail]);
+
   const onSubmitEmail = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = email.trim();
@@ -92,9 +176,10 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
     }
     setEmail(trimmed);
     go("signup-phone", 1);
+    focusInput(phoneRef.current);
   };
 
-  const onSubmitPhone = async (e: FormEvent) => {
+  const onSubmitPhone = (e: FormEvent) => {
     e.preventDefault();
     if (!isValidFrenchMobile(phoneDigits)) {
       setError(
@@ -102,17 +187,9 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
       );
       return;
     }
-    setBusy(true);
-    setError(null);
-    try {
-      await signInWithOtpEmail(email);
-      startResendCooldown();
-      go("signup-otp", 1);
-    } catch (err) {
-      setError(mapAuthError(err, "email"));
-    } finally {
-      setBusy(false);
-    }
+    otpSendKeyRef.current = null;
+    go("signup-otp", 1);
+    otpRef.current?.focus();
   };
 
   const verifyOtp = useCallback(
@@ -125,9 +202,11 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
         const nextSession = await verifyEmailOtp(email, code);
         setSession(nextSession);
         go("signup-password", 1);
+        focusInput(passwordRef.current);
       } catch (err) {
         setError(mapAuthError(err, "otp"));
         setOtp("");
+        otpRef.current?.focus();
       } finally {
         setBusy(false);
         verifyingOtpRef.current = false;
@@ -144,17 +223,10 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
 
   const onResendCode = async () => {
     if (resendIn > 0 || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await signInWithOtpEmail(email);
-      startResendCooldown();
-      setOtp("");
-    } catch (err) {
-      setError(mapAuthError(err, "email"));
-    } finally {
-      setBusy(false);
-    }
+    otpSendKeyRef.current = null;
+    setOtp("");
+    await sendOtpForCurrentEmail();
+    otpRef.current?.focus();
   };
 
   const onSubmitPassword = async (e: FormEvent) => {
@@ -219,39 +291,45 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
     screen === "signup-password" ||
     screen === "login";
 
-  const renderBody = () => {
+  const primaryButtonProps = {
+    onPointerDown: preventSubmitBlur,
+  };
+
+  const renderScreen = () => {
     switch (screen) {
       case "signup-email":
         return (
-          <form onSubmit={onSubmitEmail}>
-            <div className="onboarding__scroll">
-              <div className="onboarding__bot">
-                <ReceptionBot size={64} />
-              </div>
-              <h1 className="onboarding__title">Votre e-mail</h1>
-              <div className="onboarding__card">
-                <input
-                  className="onboarding__field"
-                  type="email"
-                  inputMode="email"
-                  autoComplete="email"
-                  placeholder="nom@exemple.fr"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-              {error ? <p className="onboarding__error">{error}</p> : null}
+          <form className="onboarding__form" onSubmit={onSubmitEmail}>
+            <h1 className="onboarding__title">Votre e-mail</h1>
+            <div className="onboarding__card">
+              <input
+                ref={emailRef}
+                className="onboarding__field"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                placeholder="nom@exemple.fr"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
             </div>
-            <div className="onboarding__footer">
-              <button className="onboarding__primary" type="submit">
+            {error ? <p className="onboarding__error">{error}</p> : null}
+            <div className="onboarding__actions">
+              <button
+                className="onboarding__primary"
+                type="submit"
+                {...primaryButtonProps}
+              >
                 Continuer
               </button>
               <button
                 type="button"
                 className="onboarding__link"
+                onPointerDown={preventSubmitBlur}
                 onClick={() => {
                   setPassword("");
                   go("login", 1);
+                  focusInput(loginEmailRef.current);
                 }}
               >
                 J&apos;ai déjà un compte
@@ -262,40 +340,37 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
 
       case "signup-phone":
         return (
-          <form onSubmit={(ev) => void onSubmitPhone(ev)}>
-            <div className="onboarding__scroll">
-              <div className="onboarding__bot">
-                <ReceptionBot size={64} />
+          <form className="onboarding__form" onSubmit={onSubmitPhone}>
+            <h1 className="onboarding__title">Votre numéro</h1>
+            <div className="onboarding__card">
+              <div className="onboarding__phone-row">
+                <span className="onboarding__phone-prefix">+33</span>
+                <input
+                  ref={phoneRef}
+                  className="onboarding__field"
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  placeholder="6 12 34 56 78"
+                  value={formatFrenchPhoneDisplay(phoneDigits)}
+                  onChange={(e) =>
+                    setPhoneDigits(parsePhoneInput(e.target.value))
+                  }
+                />
               </div>
-              <h1 className="onboarding__title">Votre numéro</h1>
-              <div className="onboarding__card">
-                <div className="onboarding__phone-row">
-                  <span className="onboarding__phone-prefix">+33</span>
-                  <input
-                    className="onboarding__field"
-                    type="tel"
-                    inputMode="numeric"
-                    autoComplete="tel-national"
-                    placeholder="6 12 34 56 78"
-                    value={formatFrenchPhoneDisplay(phoneDigits)}
-                    onChange={(e) =>
-                      setPhoneDigits(parsePhoneInput(e.target.value))
-                    }
-                  />
-                </div>
-              </div>
-              <p className="onboarding__hint">
-                Le code de vérification sera envoyé par e-mail, pas par SMS.
-              </p>
-              {error ? <p className="onboarding__error">{error}</p> : null}
             </div>
-            <div className="onboarding__footer">
+            <p className="onboarding__hint">
+              Le code de vérification sera envoyé par e-mail, pas par SMS.
+            </p>
+            {error ? <p className="onboarding__error">{error}</p> : null}
+            <div className="onboarding__actions">
               <button
                 className="onboarding__primary"
                 type="submit"
                 disabled={busy}
+                {...primaryButtonProps}
               >
-                {busy ? "Envoi…" : "Continuer"}
+                Continuer
               </button>
             </div>
           </form>
@@ -303,27 +378,24 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
 
       case "signup-otp":
         return (
-          <div>
-            <div className="onboarding__scroll">
-              <div className="onboarding__bot">
-                <ReceptionBot size={64} />
-              </div>
-              <h1 className="onboarding__title">Code reçu par e-mail</h1>
-              <div className="onboarding__card">
-                <OtpCodeInput
-                  value={otp}
-                  onChange={setOtp}
-                  disabled={busy}
-                />
-              </div>
-              <p className="onboarding__hint">{email}</p>
-              {error ? <p className="onboarding__error">{error}</p> : null}
+          <div className="onboarding__form">
+            <h1 className="onboarding__title">Code reçu par e-mail</h1>
+            <div className="onboarding__card">
+              <OtpCodeInput
+                ref={otpRef}
+                value={otp}
+                onChange={setOtp}
+                disabled={busy}
+              />
             </div>
-            <div className="onboarding__footer">
+            <p className="onboarding__hint">{email}</p>
+            {error ? <p className="onboarding__error">{error}</p> : null}
+            <div className="onboarding__actions">
               <button
                 type="button"
                 className="onboarding__link"
                 disabled={resendIn > 0 || busy}
+                onPointerDown={preventSubmitBlur}
                 onClick={() => void onResendCode()}
               >
                 {resendIn > 0
@@ -336,39 +408,39 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
 
       case "signup-password":
         return (
-          <form onSubmit={(ev) => void onSubmitPassword(ev)}>
-            <div className="onboarding__scroll">
-              <div className="onboarding__bot">
-                <ReceptionBot size={64} />
-              </div>
-              <h1 className="onboarding__title">Créez un mot de passe</h1>
-              <div className="onboarding__card">
-                <input
-                  className="onboarding__field"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder="Mot de passe"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-                <div className="onboarding__sep" />
-                <input
-                  className="onboarding__field"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder="Confirmer le mot de passe"
-                  value={passwordConfirm}
-                  onChange={(e) => setPasswordConfirm(e.target.value)}
-                />
-              </div>
-              <p className="onboarding__hint">8 caractères minimum.</p>
-              {error ? <p className="onboarding__error">{error}</p> : null}
+          <form
+            className="onboarding__form"
+            onSubmit={(ev) => void onSubmitPassword(ev)}
+          >
+            <h1 className="onboarding__title">Créez un mot de passe</h1>
+            <div className="onboarding__card">
+              <input
+                ref={passwordRef}
+                className="onboarding__field"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Mot de passe"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <div className="onboarding__sep" />
+              <input
+                className="onboarding__field"
+                type="password"
+                autoComplete="new-password"
+                placeholder="Confirmer le mot de passe"
+                value={passwordConfirm}
+                onChange={(e) => setPasswordConfirm(e.target.value)}
+              />
             </div>
-            <div className="onboarding__footer">
+            <p className="onboarding__hint">8 caractères minimum.</p>
+            {error ? <p className="onboarding__error">{error}</p> : null}
+            <div className="onboarding__actions">
               <button
                 className="onboarding__primary"
                 type="submit"
                 disabled={busy}
+                {...primaryButtonProps}
               >
                 {busy ? "Enregistrement…" : "Continuer"}
               </button>
@@ -378,39 +450,39 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
 
       case "login":
         return (
-          <form onSubmit={(ev) => void onSubmitLogin(ev)}>
-            <div className="onboarding__scroll">
-              <div className="onboarding__bot">
-                <ReceptionBot size={64} />
-              </div>
-              <h1 className="onboarding__title">Connexion</h1>
-              <div className="onboarding__card">
-                <input
-                  className="onboarding__field"
-                  type="email"
-                  inputMode="email"
-                  autoComplete="email"
-                  placeholder="E-mail"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-                <div className="onboarding__sep" />
-                <input
-                  className="onboarding__field"
-                  type="password"
-                  autoComplete="current-password"
-                  placeholder="Mot de passe"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </div>
-              {error ? <p className="onboarding__error">{error}</p> : null}
+          <form
+            className="onboarding__form"
+            onSubmit={(ev) => void onSubmitLogin(ev)}
+          >
+            <h1 className="onboarding__title">Connexion</h1>
+            <div className="onboarding__card">
+              <input
+                ref={loginEmailRef}
+                className="onboarding__field"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                placeholder="E-mail"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+              <div className="onboarding__sep" />
+              <input
+                className="onboarding__field"
+                type="password"
+                autoComplete="current-password"
+                placeholder="Mot de passe"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
             </div>
-            <div className="onboarding__footer">
+            {error ? <p className="onboarding__error">{error}</p> : null}
+            <div className="onboarding__actions">
               <button
                 className="onboarding__primary"
                 type="submit"
                 disabled={busy}
+                {...primaryButtonProps}
               >
                 {busy ? "Connexion…" : "Se connecter"}
               </button>
@@ -420,13 +492,8 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
 
       case "questionnaire":
         return (
-          <div>
-            <div className="onboarding__scroll">
-              <div className="onboarding__bot">
-                <ReceptionBot size={64} />
-              </div>
-              <h1 className="onboarding__title">Questionnaire</h1>
-            </div>
+          <div className="onboarding__form">
+            <h1 className="onboarding__title">Questionnaire</h1>
           </div>
         );
 
@@ -437,14 +504,31 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
 
   return (
     <div className="onboarding">
-      <OnboardingStack
-        screenKey={screen}
-        direction={direction}
-        showBack={showBack}
-        onBack={goBack}
-      >
-        {renderBody()}
-      </OnboardingStack>
+      <header className="onboarding__chrome">
+        {showBack ? (
+          <button
+            type="button"
+            className="onboarding__back"
+            aria-label="Retour"
+            onClick={goBack}
+          >
+            <svg width="12" height="20" viewBox="0 0 12 20" aria-hidden>
+              <path
+                fill="currentColor"
+                d="M10.5 1.2a1 1 0 0 1 0 1.4L3.6 9.5l6.9 6.9a1 1 0 0 1-1.4 1.4l-7.6-7.6a1 1 0 0 1 0-1.4l7.6-7.6a1 1 0 0 1 1.4 0Z"
+              />
+            </svg>
+          </button>
+        ) : null}
+        <div className="onboarding__bot" aria-hidden>
+          <ReceptionBot size={64} />
+        </div>
+      </header>
+      <div className="onboarding__stage">
+        <OnboardingContentTransition screenKey={screen} direction={direction}>
+          {renderScreen()}
+        </OnboardingContentTransition>
+      </div>
     </div>
   );
 }
