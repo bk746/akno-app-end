@@ -321,6 +321,11 @@ export function ChantierList({ onSelect }: ChantierListProps) {
     [editChantier, updateChantier],
   );
 
+  const closeMenu = useCallback(() => {
+    setMenuAnchor(null);
+    suppressClickRef.current = false;
+  }, []);
+
   const menuChantierId = menuAnchor?.chantier.id ?? null;
 
   if (rows.length === 0) {
@@ -356,13 +361,14 @@ export function ChantierList({ onSelect }: ChantierListProps) {
 
       <ChantierContextMenu
         anchor={menuAnchor}
-        onClose={() => setMenuAnchor(null)}
+        onClose={closeMenu}
+        onOpenChantier={(c) => {
+          suppressClickRef.current = true;
+          (onSelect ?? (() => {}))(c);
+        }}
         onEdit={(c) => setEditChantier(c)}
         onToggleFavorite={(c) => toggleChantierFavorite(c.id)}
-        onDelete={(c) => {
-          setMenuAnchor(null);
-          setDeleteTarget(c);
-        }}
+        onDelete={(c) => setDeleteTarget(c)}
       />
 
       <ChantierDeleteConfirm
