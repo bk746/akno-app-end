@@ -9,6 +9,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   Bell,
   Check,
+  ChevronRight,
   CircleDot,
   ListChecks,
   MessageSquareText,
@@ -18,6 +19,7 @@ import {
   ShieldAlert,
   Voicemail,
 } from "lucide-react";
+import "./ReglagesReceptionniste.css";
 import {
   applyReceptionnisteSettings,
   RECEPTION_MODE_LABEL,
@@ -37,6 +39,7 @@ import { motionPopoverPhase, motionTransitionStandard } from "./lib/motion";
 import {
   CARD,
   FOOTNOTE,
+  IoSSwitch,
   ReglageChamp,
   ReglagesLargeTitle,
   ReglagesSubNav,
@@ -44,9 +47,8 @@ import {
   ReglagesTextEditorScreen,
   SCROLL,
   SECTION_TITLE,
+  SEP,
   SHELL,
-  SettingsNavRow,
-  SwitchRow,
   useReglagesScroll,
 } from "./components/Facturation/ReglageChamp";
 import {
@@ -56,6 +58,115 @@ import {
 } from "./components/Facturation/ReglagesInternalNav";
 
 type PickAnchor = { top: number; left: number; width: number };
+
+function ReceptionSwitchRow({
+  label,
+  checked,
+  onChange,
+  disabled,
+  last,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+  last?: boolean;
+}) {
+  return (
+    <div className="reception-reglages__row reception-reglages__switch-row">
+      <span className="reception-reglages__row-label">{label}</span>
+      <span className="reception-reglages__row-switch">
+        <IoSSwitch
+          checked={checked}
+          onChange={onChange}
+          disabled={disabled}
+          ariaLabel={label}
+        />
+      </span>
+      {!last ? <span aria-hidden style={SEP} /> : null}
+    </div>
+  );
+}
+
+function ReceptionSettingsNavRow({
+  label,
+  summary,
+  icon,
+  iconBg,
+  onPress,
+  last,
+}: {
+  label: string;
+  summary: string;
+  icon: ReactElement;
+  iconBg: string;
+  onPress: () => void;
+  last?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className="reception-reglages__row reception-reglages__nav-row reception-reglages__pick-row"
+      onClick={onPress}
+    >
+      <span
+        className="reception-reglages__row-icon"
+        style={{ background: iconBg }}
+        aria-hidden
+      >
+        {icon}
+      </span>
+      <span className="reception-reglages__row-label">{label}</span>
+      <span className="reception-reglages__row-value">{summary}</span>
+      <ChevronRight
+        className="reception-reglages__row-chevron"
+        size={18}
+        strokeWidth={2}
+        color="rgba(60,60,67,0.3)"
+        aria-hidden
+      />
+      {!last ? <span aria-hidden style={SEP} /> : null}
+    </button>
+  );
+}
+
+function ReceptionValuePickRow({
+  label,
+  value,
+  icon,
+  iconBg,
+  onClick,
+  buttonRef,
+  last,
+}: {
+  label: string;
+  value: string;
+  icon: ReactElement;
+  iconBg: string;
+  onClick: () => void;
+  buttonRef?: React.RefObject<HTMLButtonElement | null>;
+  last?: boolean;
+}) {
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      className="reception-reglages__row reception-reglages__pick-row reception-reglages__pick-row--plain"
+      onClick={onClick}
+    >
+      <span
+        className="reception-reglages__row-icon"
+        style={{ background: iconBg }}
+        aria-hidden
+      >
+        {icon}
+      </span>
+      <span className="reception-reglages__row-label">{label}</span>
+      <span className="reception-reglages__row-value">{value}</span>
+      {!last ? <span aria-hidden style={SEP} /> : null}
+    </button>
+  );
+}
 
 function ReglagesValuePickMenu({
   anchor,
@@ -191,10 +302,14 @@ function ReglagesVoixScreen({
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
   return (
-    <div style={SHELL}>
+    <div className="reception-reglages" style={SHELL}>
       <ReglagesPushNav title="Voix" onBack={() => nav.pop()} />
-      <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
-        <section style={CARD}>
+      <div
+        ref={scrollRef}
+        className="reception-reglages__scroll"
+        style={{ ...SCROLL, paddingTop: 8 }}
+      >
+        <section className="reception-reglages__card" style={CARD}>
           {RECEPTION_VOICES.map((id, index) => {
             const selected = id === voiceId;
             return (
@@ -286,21 +401,25 @@ function ReglagesCapacitesScreen({
     );
   };
   return (
-    <div style={SHELL}>
+    <div className="reception-reglages" style={SHELL}>
       <ReglagesPushNav title="Ce qu'elle peut faire" onBack={() => nav.pop()} />
-      <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
-        <section style={CARD}>
-          <SwitchRow
+      <div
+        ref={scrollRef}
+        className="reception-reglages__scroll"
+        style={{ ...SCROLL, paddingTop: 8 }}
+      >
+        <section className="reception-reglages__card" style={CARD}>
+          <ReceptionSwitchRow
             label="Prendre un RDV"
             checked={script.peutPrendreRdv}
             onChange={(peutPrendreRdv) => patch({ peutPrendreRdv })}
           />
-          <SwitchRow
+          <ReceptionSwitchRow
             label="Prendre un message"
             checked={script.peutPrendreMessage}
             onChange={(peutPrendreMessage) => patch({ peutPrendreMessage })}
           />
-          <SwitchRow
+          <ReceptionSwitchRow
             label="Donner un prix indicatif"
             checked={script.peutDonnerPrixIndicatif}
             onChange={(peutDonnerPrixIndicatif) =>
@@ -351,15 +470,19 @@ function ReglagesQuestionsScreen({
   };
 
   return (
-    <div style={SHELL}>
+    <div className="reception-reglages" style={SHELL}>
       <ReglagesPushNav
         title="Questions à poser"
         onBack={() => nav.pop()}
         onOk={editing ? save : () => setEditing(true)}
         okLabel={editing ? "OK" : "Modifier"}
       />
-      <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
-        <section style={CARD}>
+      <div
+        ref={scrollRef}
+        className="reception-reglages__scroll"
+        style={{ ...SCROLL, paddingTop: 8 }}
+      >
+        <section className="reception-reglages__card" style={CARD}>
           {draft.length === 0 ? (
             <p style={{ margin: 0, padding: "12px 16px", color: "#8e8e93", fontSize: 15 }}>
               Aucune question.
@@ -474,7 +597,10 @@ function ReglagesQuestionsScreen({
         </section>
         {editing ? (
           <>
-            <section style={{ ...CARD, marginTop: 16 }}>
+            <section
+              className="reception-reglages__card"
+              style={{ ...CARD, marginTop: 16 }}
+            >
               <ReglageChamp
                 label="Nouvelle question"
                 value={newQ}
@@ -541,15 +667,19 @@ function ReglagesTransfertNumeroScreen({
   };
 
   return (
-    <div style={SHELL}>
+    <div className="reception-reglages" style={SHELL}>
       <ReglagesPushNav
         title="Numéro de transfert"
         onBack={() => nav.pop()}
         onOk={editing ? save : () => setEditing(true)}
         okLabel={editing ? "OK" : "Modifier"}
       />
-      <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
-        <section style={CARD}>
+      <div
+        ref={scrollRef}
+        className="reception-reglages__scroll"
+        style={{ ...SCROLL, paddingTop: 8 }}
+      >
+        <section className="reception-reglages__card" style={CARD}>
           <ReglageChamp
             label="Numéro"
             value={numero}
@@ -575,11 +705,15 @@ function ReglagesRenvoiAppelScreen({
   const { scrollRef } = useReglagesScroll();
   const actif = settings.transfert.renvoiAppelActif;
   return (
-    <div style={SHELL}>
+    <div className="reception-reglages" style={SHELL}>
       <ReglagesPushNav title="Renvoi d'appel" onBack={() => nav.pop()} />
-      <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
-        <section style={CARD}>
-          <SwitchRow
+      <div
+        ref={scrollRef}
+        className="reception-reglages__scroll"
+        style={{ ...SCROLL, paddingTop: 8 }}
+      >
+        <section className="reception-reglages__card" style={CARD}>
+          <ReceptionSwitchRow
             label="Renvoi d'appel"
             checked={actif}
             onChange={(renvoiAppelActif) =>
@@ -659,7 +793,7 @@ function ReglagesHome({
   };
 
   return (
-    <div style={SHELL}>
+    <div className="reception-reglages" style={SHELL}>
       <ReglagesSwitchStyles />
       <ReglagesSubNav
         title="Réglages"
@@ -670,79 +804,36 @@ function ReglagesHome({
         onCancel={() => {}}
         onSave={() => {}}
       />
-      <div ref={scrollRef} style={SCROLL}>
+      <div ref={scrollRef} className="reception-reglages__scroll" style={SCROLL}>
         <ReglagesLargeTitle opacity={Math.max(0, 1 - scrollProgress)}>
           Réglages
         </ReglagesLargeTitle>
 
         <p style={SECTION_TITLE}>Statut</p>
-        <section style={CARD}>
-          <SwitchRow
+        <section className="reception-reglages__card" style={CARD}>
+          <ReceptionSwitchRow
             label="L'IA répond aux appels"
             checked={settings.statut.iaRepondAuxAppels}
             onChange={(iaRepondAuxAppels) =>
               patch({ statut: { ...settings.statut, iaRepondAuxAppels } })
             }
           />
-          <button
-            ref={modePickRef}
-            type="button"
+          <ReceptionValuePickRow
+            buttonRef={modePickRef}
+            label="Mode"
+            value={RECEPTION_MODE_LABEL[settings.statut.mode]}
+            icon={<CircleDot size={17} strokeWidth={2.2} />}
+            iconBg="#ff9500"
             onClick={openModeMenu}
-            style={{
-              position: "relative",
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              width: "100%",
-              minHeight: 44,
-              margin: 0,
-              padding: "7px 16px",
-              border: "none",
-              background: "transparent",
-              textAlign: "left",
-              cursor: "pointer",
-            }}
-          >
-            <span
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: 29,
-                height: 29,
-                borderRadius: 7,
-                background: "#ff9500",
-                color: "#fff",
-                flexShrink: 0,
-              }}
-            >
-              <CircleDot size={17} strokeWidth={2.2} />
-            </span>
-            <span style={{ flexShrink: 0, fontSize: 17, color: "#000" }}>Mode</span>
-            <span
-              style={{
-                flex: "1 1 0",
-                minWidth: 0,
-                marginLeft: 8,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-                textAlign: "right",
-                fontSize: 17,
-                color: "rgba(60,60,67,0.6)",
-              }}
-            >
-              {RECEPTION_MODE_LABEL[settings.statut.mode]}
-            </span>
-          </button>
+          />
         </section>
         <p style={FOOTNOTE}>
           Hors horaires utilise les horaires de l&apos;Agenda.
         </p>
 
         <p style={{ ...SECTION_TITLE, marginTop: 24 }}>Voix</p>
-        <section style={CARD}>
-          <SettingsNavRow
+        <section className="reception-reglages__card" style={CARD}>
+          <ReceptionSettingsNavRow
             label="Voix"
             summary={RECEPTION_VOICE_LABEL[settings.voix.voiceId]}
             icon={<Mic size={17} strokeWidth={2.2} />}
@@ -763,8 +854,8 @@ function ReglagesHome({
         </section>
 
         <p style={{ ...SECTION_TITLE, marginTop: 24 }}>Script</p>
-        <section style={CARD}>
-          <SettingsNavRow
+        <section className="reception-reglages__card" style={CARD}>
+          <ReceptionSettingsNavRow
             label="Message d'accueil"
             summary={textFilledSummary(settings.script.messageAccueil)}
             icon={<MessageSquareText size={17} strokeWidth={2.2} />}
@@ -783,7 +874,7 @@ function ReglagesHome({
               )
             }
           />
-          <SettingsNavRow
+          <ReceptionSettingsNavRow
             label="Ce qu'elle peut faire"
             summary={CapacitesSummary(settings.script)}
             icon={<ListChecks size={17} strokeWidth={2.2} />}
@@ -798,7 +889,7 @@ function ReglagesHome({
               )
             }
           />
-          <SettingsNavRow
+          <ReceptionSettingsNavRow
             label="Questions à poser"
             summary={String(settings.script.questions.length)}
             icon={<Voicemail size={17} strokeWidth={2.2} />}
@@ -813,58 +904,15 @@ function ReglagesHome({
               )
             }
           />
-          <button
-            ref={urgencePickRef}
-            type="button"
+          <ReceptionValuePickRow
+            buttonRef={urgencePickRef}
+            label="Urgences"
+            value={RECEPTION_URGENCE_LABEL[settings.script.urgence]}
+            icon={<ShieldAlert size={17} strokeWidth={2.2} />}
+            iconBg="#ff3b30"
             onClick={openUrgenceMenu}
-            style={{
-              position: "relative",
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              width: "100%",
-              minHeight: 44,
-              margin: 0,
-              padding: "7px 16px",
-              border: "none",
-              background: "transparent",
-              textAlign: "left",
-              cursor: "pointer",
-            }}
-          >
-            <span
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: 29,
-                height: 29,
-                borderRadius: 7,
-                background: "#ff3b30",
-                color: "#fff",
-                flexShrink: 0,
-              }}
-            >
-              <ShieldAlert size={17} strokeWidth={2.2} />
-            </span>
-            <span style={{ flexShrink: 0, fontSize: 17, color: "#000" }}>Urgences</span>
-            <span
-              style={{
-                flex: "1 1 0",
-                minWidth: 0,
-                marginLeft: 8,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-                textAlign: "right",
-                fontSize: 17,
-                color: "rgba(60,60,67,0.6)",
-              }}
-            >
-              {RECEPTION_URGENCE_LABEL[settings.script.urgence]}
-            </span>
-          </button>
-          <SettingsNavRow
+          />
+          <ReceptionSettingsNavRow
             label="À ne jamais dire"
             summary={textFilledSummary(settings.script.neJamaisDire)}
             icon={<ShieldAlert size={17} strokeWidth={2.2} />}
@@ -887,8 +935,8 @@ function ReglagesHome({
         </section>
 
         <p style={{ ...SECTION_TITLE, marginTop: 24 }}>Transfert</p>
-        <section style={CARD}>
-          <SettingsNavRow
+        <section className="reception-reglages__card" style={CARD}>
+          <ReceptionSettingsNavRow
             label="Numéro de transfert"
             summary={settings.transfert.numero.trim() || "Vide"}
             icon={<PhoneForwarded size={17} strokeWidth={2.2} />}
@@ -903,7 +951,7 @@ function ReglagesHome({
               )
             }
           />
-          <SettingsNavRow
+          <ReceptionSettingsNavRow
             label="Renvoi d'appel"
             summary={settings.transfert.renvoiAppelActif ? "Activé" : "Désactivé"}
             icon={<PhoneForwarded size={17} strokeWidth={2.2} />}
@@ -922,8 +970,8 @@ function ReglagesHome({
         </section>
 
         <p style={{ ...SECTION_TITLE, marginTop: 24 }}>Notifications</p>
-        <section style={CARD}>
-          <SwitchRow
+        <section className="reception-reglages__card" style={CARD}>
+          <ReceptionSwitchRow
             label="Nouvel appel"
             checked={settings.notifications.nouvelAppel}
             onChange={(nouvelAppel) =>
@@ -932,7 +980,7 @@ function ReglagesHome({
               })
             }
           />
-          <SwitchRow
+          <ReceptionSwitchRow
             label="Nouveau RDV"
             checked={settings.notifications.nouveauRdv}
             onChange={(nouveauRdv) =>
@@ -963,8 +1011,8 @@ function ReglagesHome({
         </button>
 
         <p style={{ ...SECTION_TITLE, marginTop: 24 }}>Enregistrement</p>
-        <section style={CARD}>
-          <SwitchRow
+        <section className="reception-reglages__card" style={CARD}>
+          <ReceptionSwitchRow
             label="Enregistrer les appels"
             checked={settings.enregistrement.actif}
             onChange={(actif) =>
@@ -973,59 +1021,17 @@ function ReglagesHome({
               })
             }
           />
-          <button
-            ref={retentionPickRef}
-            type="button"
+          <ReceptionValuePickRow
+            buttonRef={retentionPickRef}
+            label="Conservation"
+            value={
+              RECEPTION_RETENTION_LABEL[settings.enregistrement.conservationJours]
+            }
+            icon={<Bell size={17} strokeWidth={2.2} />}
+            iconBg="#8e8e93"
             onClick={openRetentionMenu}
-            style={{
-              position: "relative",
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              width: "100%",
-              minHeight: 44,
-              margin: 0,
-              padding: "7px 16px",
-              border: "none",
-              background: "transparent",
-              textAlign: "left",
-              cursor: "pointer",
-            }}
-          >
-            <span
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: 29,
-                height: 29,
-                borderRadius: 7,
-                background: "#8e8e93",
-                color: "#fff",
-                flexShrink: 0,
-              }}
-            >
-              <Bell size={17} strokeWidth={2.2} />
-            </span>
-            <span style={{ flexShrink: 0, fontSize: 17, color: "#000" }}>
-              Conservation
-            </span>
-            <span
-              style={{
-                flex: "1 1 0",
-                minWidth: 0,
-                marginLeft: 8,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-                textAlign: "right",
-                fontSize: 17,
-                color: "rgba(60,60,67,0.6)",
-              }}
-            >
-              {RECEPTION_RETENTION_LABEL[settings.enregistrement.conservationJours]}
-            </span>
-          </button>
+            last
+          />
         </section>
         <p style={FOOTNOTE}>
           Le client est prévenu que l&apos;appel est enregistré.
@@ -1096,9 +1102,11 @@ function ReglagesHome({
 export function ReglagesReceptionniste() {
   const [settings, setSettings] = useState(() => readReceptionnisteSettings());
   return (
-    <ReglagesInternalNavHost>
-      <ReglagesHome settings={settings} onSettingsChange={setSettings} />
-    </ReglagesInternalNavHost>
+    <div className="reception-reglages reception-reglages--root">
+      <ReglagesInternalNavHost>
+        <ReglagesHome settings={settings} onSettingsChange={setSettings} />
+      </ReglagesInternalNavHost>
+    </div>
   );
 }
 
