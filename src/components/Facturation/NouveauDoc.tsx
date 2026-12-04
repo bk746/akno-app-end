@@ -5266,9 +5266,13 @@ export function NouveauDoc({
             </div>
           )}
 
-          <p className="nouveau-doc__section-label">Infos</p>
+          <p className="nouveau-doc__section-label">Objet</p>
           <div className="nouveau-doc__card">
             <SubjectInput value={subject} onCommit={handleSubjectCommit} />
+          </div>
+
+          <p className="nouveau-doc__section-label">Infos</p>
+          <div className="nouveau-doc__card">
             {type === "devis" ? (
               <>
                 <div className="nouveau-doc__sep" />
