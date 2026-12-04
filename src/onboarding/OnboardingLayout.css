@@ -1,0 +1,207 @@
+.onboarding {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  background: #000;
+  color: #fff;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  overflow: hidden;
+}
+
+.onboarding__back {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 6px);
+  left: 16px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+  border-radius: 50%;
+  background: rgba(120, 120, 128, 0.24);
+  color: #fff;
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  cursor: pointer;
+}
+
+.onboarding__back:active {
+  transform: scale(0.96);
+}
+
+.onboarding__stack {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.onboarding__panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: calc(env(safe-area-inset-top, 0px) + 56px) 16px 0;
+  background: #000;
+  will-change: transform;
+}
+
+.onboarding__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding-bottom: 16px;
+}
+
+.onboarding__bot {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0 20px;
+}
+
+.onboarding__title {
+  margin: 0 0 20px;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.onboarding__card {
+  border-radius: 14px;
+  background: #1c1c1e;
+  padding: 14px 16px;
+}
+
+.onboarding__field {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #fff;
+  font-size: 17px;
+  line-height: 1.35;
+  font-family: inherit;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.onboarding__field::placeholder {
+  color: rgba(235, 235, 245, 0.3);
+}
+
+.onboarding__phone-prefix {
+  color: rgba(235, 235, 245, 0.6);
+  font-size: 17px;
+  flex: none;
+}
+
+.onboarding__phone-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.onboarding__sep {
+  height: 0.5px;
+  margin: 12px 0;
+  background: rgba(84, 84, 88, 0.65);
+}
+
+.onboarding__error {
+  margin: 12px 0 0;
+  font-size: 15px;
+  line-height: 1.35;
+  color: #ff453a;
+}
+
+.onboarding__hint {
+  margin: 12px 0 0;
+  font-size: 15px;
+  line-height: 1.35;
+  color: rgba(235, 235, 245, 0.6);
+}
+
+.onboarding__footer {
+  flex: none;
+  padding: 12px 0 calc(env(safe-area-inset-bottom, 0px) + 16px);
+}
+
+.onboarding__primary {
+  display: block;
+  width: 100%;
+  height: 50px;
+  margin: 0;
+  padding: 0 20px;
+  border: none;
+  border-radius: 25px;
+  background: #fff;
+  color: #000;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.onboarding__primary:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.onboarding__link {
+  display: block;
+  width: 100%;
+  margin: 16px 0 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #0a84ff;
+  font-size: 17px;
+  font-weight: 400;
+  text-align: center;
+  cursor: pointer;
+}
+
+.onboarding__link:disabled {
+  color: rgba(235, 235, 245, 0.3);
+  cursor: default;
+}
+
+.onboarding__otp-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.onboarding__otp-cell {
+  flex: 1;
+  max-width: 48px;
+  height: 52px;
+  border-radius: 12px;
+  border: none;
+  background: rgba(118, 118, 128, 0.24);
+  color: #fff;
+  font-size: 22px;
+  font-weight: 600;
+  text-align: center;
+  font-family: inherit;
+  outline: none;
+}
+
+.onboarding__otp-cell:focus {
+  box-shadow: 0 0 0 2px #0a84ff;
+}
