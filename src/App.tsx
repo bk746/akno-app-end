@@ -12,6 +12,10 @@ import {
   FacturationTopBar,
 } from "./pages/FacturationPage";
 import {
+  AccountPage,
+  AccountTopBar,
+} from "./components/TabBar/AccountPage";
+import {
   TabBar,
   type TabId,
 } from "./components/TabBar/TabBar";
@@ -22,6 +26,7 @@ export function App() {
   const agendaTopBarRef = useRef<HTMLDivElement>(null);
   const chantierTopBarRef = useRef<HTMLDivElement>(null);
   const facturationTopBarRef = useRef<HTMLDivElement>(null);
+  const accountTopBarRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<TabId>("reception");
   const appleMapPreloadRef = useRef<HTMLDivElement>(null);
@@ -85,6 +90,12 @@ export function App() {
           <>
             <FacturationTopBar ref={facturationTopBarRef} />
             <FacturationPage headerRef={facturationTopBarRef} />
+          </>
+        )}
+        {tab === "compte" && (
+          <>
+            <AccountTopBar ref={accountTopBarRef} />
+            <AccountPage headerRef={accountTopBarRef} />
           </>
         )}
       </div>

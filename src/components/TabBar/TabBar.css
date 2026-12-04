@@ -41,6 +41,7 @@
   right: 20px;
   bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) - 4px));
   z-index: 30000;
+  pointer-events: auto;
   height: 58px;
   padding: 4px;
   box-sizing: border-box;
@@ -55,11 +56,6 @@
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-}
-
-.tab-bar--account-open {
-  visibility: hidden;
-  pointer-events: none;
 }
 
 .tab-bar__btn--account .tab-bar__icon {
