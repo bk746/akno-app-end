@@ -100,6 +100,7 @@
   color: #1c1c1e;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition: color 0.2s ease;
 }
 
 .tab-bar__btn--active,
@@ -123,6 +124,22 @@
   line-height: 1.1;
   letter-spacing: -0.01em;
   color: #1c1c1e;
+  transition: color 0.2s ease;
+}
+
+.tab-bar__btn--active .tab-bar__label {
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-bar__capsule {
+    transition: none;
+  }
+
+  .tab-bar__btn,
+  .tab-bar__label {
+    transition: none;
+  }
 }
 
 .tab-bar__btn--active .tab-bar__label {

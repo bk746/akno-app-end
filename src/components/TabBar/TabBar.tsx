@@ -5,7 +5,7 @@ import {
   useState,
   type ComponentType,
 } from "react";
-import { motion, useMotionValue, useSpring } from "motion/react";
+import { motion, useReducedMotion, useSpring } from "motion/react";
 import { Calendar, FileText, HardHat, Phone } from "lucide-react";
 import { hapticTap } from "../ClientFiche/haptics";
 import "./TabBar.css";
@@ -28,7 +28,8 @@ export type TabBarProps = {
   onChange: (id: TabId) => void;
 };
 
-const SPRING = { stiffness: 400, damping: 32 };
+/** Même ressort que `FacturationSegmented` (indicateur glissant). */
+const TAB_SPRING = { stiffness: 400, damping: 32 };
 const TAP_SLOP_PX = 8;
 
 function indexOfTab(id: TabId): number {
@@ -36,6 +37,7 @@ function indexOfTab(id: TabId): number {
 }
 
 export function TabBar({ active, onChange }: TabBarProps) {
+  const reduceMotion = useReducedMotion();
   const trackRef = useRef<HTMLDivElement>(null);
   const segmentRef = useRef(0);
   const [loupe, setLoupe] = useState(false);
@@ -47,19 +49,26 @@ export function TabBar({ active, onChange }: TabBarProps) {
     pendingTab: null as TabId | null,
   });
 
-  const x = useMotionValue(0);
-  const springX = useSpring(x, SPRING);
-  const scale = useMotionValue(1);
-  const springScale = useSpring(scale, SPRING);
+  const x = useSpring(0, TAB_SPRING);
+  const scale = useSpring(1, TAB_SPRING);
+
+  const moveIndicatorX = useCallback(
+    (value: number, instant: boolean) => {
+      if (instant || reduceMotion) {
+        x.jump(value);
+      } else {
+        x.set(value);
+      }
+    },
+    [reduceMotion, x],
+  );
 
   const measure = useCallback(() => {
     const track = trackRef.current;
     if (!track) return;
-    const inner = track.clientWidth;
-    segmentRef.current = inner / TABS.length;
-    const idx = indexOfTab(active);
-    x.set(idx * segmentRef.current);
-  }, [active, x]);
+    segmentRef.current = track.clientWidth / TABS.length;
+    moveIndicatorX(indexOfTab(active) * segmentRef.current, true);
+  }, [active, moveIndicatorX]);
 
   useLayoutEffect(() => {
     measure();
@@ -69,17 +78,24 @@ export function TabBar({ active, onChange }: TabBarProps) {
 
   useLayoutEffect(() => {
     if (dragRef.current.dragging) return;
-    const idx = indexOfTab(active);
-    x.set(idx * segmentRef.current);
-    scale.set(1);
+    moveIndicatorX(indexOfTab(active) * segmentRef.current, reduceMotion === true);
+    if (reduceMotion) {
+      scale.jump(1);
+    } else {
+      scale.set(1);
+    }
     setLoupe(false);
-  }, [active, x, scale]);
+  }, [active, moveIndicatorX, reduceMotion, scale]);
 
   const snapToIndex = (index: number, haptic = true) => {
     const clamped = Math.max(0, Math.min(TABS.length - 1, index));
     const next = TABS[clamped]!.id;
-    x.set(clamped * segmentRef.current);
-    scale.set(1);
+    moveIndicatorX(clamped * segmentRef.current, false);
+    if (reduceMotion) {
+      scale.jump(1);
+    } else {
+      scale.set(1);
+    }
     setLoupe(false);
     if (next !== active) {
       onChange(next);
@@ -118,12 +134,14 @@ export function TabBar({ active, onChange }: TabBarProps) {
       if (Math.abs(dx) < TAP_SLOP_PX) return;
       drag.dragging = true;
       drag.pendingTab = null;
-      setLoupe(true);
-      scale.set(1.15);
+      if (!reduceMotion) {
+        setLoupe(true);
+        scale.set(1.15);
+      }
     }
 
     const max = segmentRef.current * (TABS.length - 1);
-    x.set(Math.max(0, Math.min(drag.startOffset + dx, max)));
+    moveIndicatorX(Math.max(0, Math.min(drag.startOffset + dx, max)), true);
   };
 
   const onTrackPointerUp = (e: React.PointerEvent) => {
@@ -139,7 +157,8 @@ export function TabBar({ active, onChange }: TabBarProps) {
     if (!drag.dragging && drag.pendingTab) {
       snapToIndex(indexOfTab(drag.pendingTab));
     } else if (drag.dragging) {
-      const nearest = Math.round(x.get() / Math.max(segmentRef.current, 1));
+      const current = x.get();
+      const nearest = Math.round(current / Math.max(segmentRef.current, 1));
       snapToIndex(nearest);
     }
 
@@ -167,9 +186,9 @@ export function TabBar({ active, onChange }: TabBarProps) {
         <motion.div
           className={`tab-bar__capsule${loupe ? " tab-bar__capsule--loupe" : ""}`}
           style={{
-            width: seg || "25%",
-            x: springX,
-            scale: springScale,
+            width: seg || `${100 / TABS.length}%`,
+            x,
+            scale,
           }}
         />
         {TABS.map((tab) => {
