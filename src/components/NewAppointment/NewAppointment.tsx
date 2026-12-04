@@ -1,7 +1,28 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAgenda, type AppointmentType } from "../../store/agenda";
 import { memberFullName, memberInitials, useTeam } from "../../store/team";
+import {
+  formatCalendarPill,
+  InlineCalendar,
+} from "../NewChantier/InlineCalendar";
+import "../NewChantier/InlineCalendar.css";
+import {
+  addHoursToTime,
+  formatAppointmentTimeLabel,
+  InlineTimeWheel,
+  nextHalfHourTime,
+} from "./InlineTimeWheel";
+import "./InlineTimeWheel.css";
 import "./NewAppointment.css";
+
+function isoToday(): string {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+type OpenPicker = "date" | "start" | "end" | null;
 
 const TYPE_OPTIONS: { id: AppointmentType; label: string }[] = [
   { id: "devis", label: "Devis" },
@@ -24,12 +45,16 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
   const clientRef = useRef<HTMLInputElement>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
 
+  const defaultStart = nextHalfHourTime();
   const [client, setClient] = useState(existing?.client ?? "");
   const [address, setAddress] = useState(existing?.address ?? "");
   const [subject, setSubject] = useState(existing?.subject ?? "");
-  const [date, setDate] = useState(existing?.date ?? "");
-  const [start, setStart] = useState(existing?.start ?? "");
-  const [end, setEnd] = useState(existing?.end ?? "");
+  const [date, setDate] = useState(existing?.date ?? isoToday());
+  const [start, setStart] = useState(existing?.start ?? defaultStart);
+  const [end, setEnd] = useState(
+    existing?.end ?? addHoursToTime(existing?.start ?? defaultStart, 1),
+  );
+  const [openPicker, setOpenPicker] = useState<OpenPicker>(null);
   const [type, setType] = useState<AppointmentType>(existing?.type ?? "devis");
   const [employeeId, setEmployeeId] = useState<string | null>(
     existing?.employeeId ?? null,
@@ -37,6 +62,10 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
   const [notes, setNotes] = useState(existing?.notes ?? "");
 
   const canSave = client.trim().length > 0 && date.trim().length > 0;
+
+  const togglePicker = useCallback((target: Exclude<OpenPicker, null>) => {
+    setOpenPicker((cur) => (cur === target ? null : target));
+  }, []);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => clientRef.current?.focus());
@@ -108,39 +137,110 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
           />
         </div>
 
-        <div className="new-appointment__card">
-          <label className="new-appointment__label" htmlFor="new-appt-date">
-            Date
-          </label>
-          <input
-            id="new-appt-date"
-            type="date"
-            className="new-appointment__field"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-          />
-          <div className="new-appointment__sep" />
-          <label className="new-appointment__label" htmlFor="new-appt-start">
-            Début
-          </label>
-          <input
-            id="new-appt-start"
-            type="time"
-            className="new-appointment__field"
-            value={start}
-            onChange={(e) => setStart(e.target.value)}
-          />
-          <div className="new-appointment__sep" />
-          <label className="new-appointment__label" htmlFor="new-appt-end">
-            Fin
-          </label>
-          <input
-            id="new-appt-end"
-            type="time"
-            className="new-appointment__field"
-            value={end}
-            onChange={(e) => setEnd(e.target.value)}
-          />
+        <div className="new-appointment__card new-appointment__card--pickers">
+          <button
+            type="button"
+            className="new-appointment__pill-row"
+            onClick={() => togglePicker("date")}
+            aria-expanded={openPicker === "date"}
+          >
+            <span className="new-appointment__pill-label">Date</span>
+            <span
+              className={`new-appointment__pill-value${
+                openPicker === "date"
+                  ? " new-appointment__pill-value--active"
+                  : ""
+              }`}
+            >
+              {formatCalendarPill(date)}
+            </span>
+          </button>
+          <div
+            className={`new-appointment__picker-slot${
+              openPicker === "date" ? " new-appointment__picker-slot--open" : ""
+            }`}
+          >
+            <div className="new-appointment__picker-slot-inner">
+              {openPicker === "date" ? (
+                <InlineCalendar
+                  value={date}
+                  onSelect={(iso) => {
+                    setDate(iso);
+                    setOpenPicker(null);
+                  }}
+                />
+              ) : null}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="new-appointment__pill-row"
+            onClick={() => togglePicker("start")}
+            aria-expanded={openPicker === "start"}
+          >
+            <span className="new-appointment__pill-label">Début</span>
+            <span
+              className={`new-appointment__pill-value${
+                openPicker === "start"
+                  ? " new-appointment__pill-value--active"
+                  : ""
+              }`}
+            >
+              {formatAppointmentTimeLabel(start)}
+            </span>
+          </button>
+          <div
+            className={`new-appointment__picker-slot${
+              openPicker === "start" ? " new-appointment__picker-slot--open" : ""
+            }`}
+          >
+            <div className="new-appointment__picker-slot-inner">
+              {openPicker === "start" ? (
+                <InlineTimeWheel
+                  value={start}
+                  onChange={(t) => {
+                    setStart(t);
+                    setEnd((prev) => {
+                      const [sh, sm] = t.split(":").map(Number);
+                      const [eh, em] = (prev || t).split(":").map(Number);
+                      if (eh * 60 + em <= sh * 60 + sm) {
+                        return addHoursToTime(t, 1);
+                      }
+                      return prev;
+                    });
+                  }}
+                />
+              ) : null}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="new-appointment__pill-row new-appointment__pill-row--last"
+            onClick={() => togglePicker("end")}
+            aria-expanded={openPicker === "end"}
+          >
+            <span className="new-appointment__pill-label">Fin</span>
+            <span
+              className={`new-appointment__pill-value${
+                openPicker === "end"
+                  ? " new-appointment__pill-value--active"
+                  : ""
+              }`}
+            >
+              {formatAppointmentTimeLabel(end)}
+            </span>
+          </button>
+          <div
+            className={`new-appointment__picker-slot${
+              openPicker === "end" ? " new-appointment__picker-slot--open" : ""
+            }`}
+          >
+            <div className="new-appointment__picker-slot-inner">
+              {openPicker === "end" ? (
+                <InlineTimeWheel value={end} onChange={setEnd} />
+              ) : null}
+            </div>
+          </div>
         </div>
 
         <div className="new-appointment__card new-appointment__card--segmented">

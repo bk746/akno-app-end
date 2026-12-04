@@ -48,6 +48,76 @@
   overflow: hidden;
 }
 
+.new-task__card--pickers {
+  padding: 0;
+  border-radius: 10px;
+}
+
+.new-task__pill-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  border: none;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+}
+
+.new-task__pill-label {
+  flex: none;
+  font-size: 17px;
+  line-height: 1.25;
+  color: #000;
+}
+
+.new-task__pill-value {
+  margin-left: auto;
+  flex: none;
+  max-width: 62%;
+  font-size: 17px;
+  line-height: 1.25;
+  color: #007aff;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.new-task__pill-value--placeholder {
+  color: #8e8e93;
+}
+
+.new-task__pill-value--active {
+  color: #ff3b30;
+}
+
+.new-task__picker-slot {
+  display: grid;
+  grid-template-rows: 0fr;
+  overflow: hidden;
+  border-top: 0;
+  margin-left: 16px;
+  width: calc(100% - 16px);
+  transition:
+    grid-template-rows 0.25s ease,
+    border-color 0.25s ease;
+}
+
+.new-task__picker-slot--open {
+  grid-template-rows: 1fr;
+  border-top: 0.5px solid #c6c6c8;
+}
+
+.new-task__picker-slot-inner {
+  min-height: 0;
+}
+
 .new-task__card--flags,
 .new-task__card--team {
   padding: 0;

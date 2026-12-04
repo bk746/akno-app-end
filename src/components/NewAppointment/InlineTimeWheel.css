@@ -1,0 +1,50 @@
+.inline-time-wheel {
+  padding: 4px 8px 12px;
+  background: #fff;
+}
+
+.inline-time-wheel__columns {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  max-height: 180px;
+}
+
+.inline-time-wheel__column {
+  flex: 1;
+  max-width: 96px;
+  max-height: 180px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: y mandatory;
+  overscroll-behavior: contain;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 28%,
+    #000 72%,
+    transparent
+  );
+}
+
+.inline-time-wheel__item {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  scroll-snap-align: center;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  font-family: inherit;
+  color: rgba(60, 60, 67, 0.45);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.inline-time-wheel__item--sel {
+  color: #000;
+  font-weight: 600;
+}

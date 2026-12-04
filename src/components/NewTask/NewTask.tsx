@@ -1,11 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAgenda } from "../../store/agenda";
 import { memberFullName, memberInitials, useTeam } from "../../store/team";
+import {
+  formatCalendarPill,
+  InlineCalendar,
+} from "../NewChantier/InlineCalendar";
+import "../NewChantier/InlineCalendar.css";
 import "./NewTask.css";
 
 export type NewTaskProps = {
   onClose: () => void;
 };
+
+function isoTodayForCalendar(): string {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
 
 export function NewTask({ onClose }: NewTaskProps) {
   const { addTask } = useAgenda();
@@ -18,8 +30,13 @@ export function NewTask({ onClose }: NewTaskProps) {
   const [employeeId, setEmployeeId] = useState<string | null>(null);
   const [urgent, setUrgent] = useState(false);
   const [notes, setNotes] = useState("");
+  const [duePickerOpen, setDuePickerOpen] = useState(false);
 
   const canSave = title.trim().length > 0;
+
+  const toggleDuePicker = useCallback(() => {
+    setDuePickerOpen((open) => !open);
+  }, []);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => titleRef.current?.focus());
@@ -62,17 +79,45 @@ export function NewTask({ onClose }: NewTaskProps) {
           />
         </div>
 
-        <div className="new-task__card">
-          <label className="new-task__label" htmlFor="new-task-due">
-            Date d'échéance
-          </label>
-          <input
-            id="new-task-due"
-            type="date"
-            className="new-task__field"
-            value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
-          />
+        <div className="new-task__card new-task__card--pickers">
+          <button
+            type="button"
+            className="new-task__pill-row new-task__pill-row--last"
+            onClick={toggleDuePicker}
+            aria-expanded={duePickerOpen}
+          >
+            <span className="new-task__pill-label">Date d&apos;échéance</span>
+            <span
+              className={`new-task__pill-value${
+                dueDate.trim()
+                  ? ""
+                  : " new-task__pill-value--placeholder"
+              }${
+                duePickerOpen ? " new-task__pill-value--active" : ""
+              }`}
+            >
+              {dueDate.trim()
+                ? formatCalendarPill(dueDate)
+                : "Aucune"}
+            </span>
+          </button>
+          <div
+            className={`new-task__picker-slot${
+              duePickerOpen ? " new-task__picker-slot--open" : ""
+            }`}
+          >
+            <div className="new-task__picker-slot-inner">
+              {duePickerOpen ? (
+                <InlineCalendar
+                  value={dueDate || isoTodayForCalendar()}
+                  onSelect={(iso) => {
+                    setDueDate(iso);
+                    setDuePickerOpen(false);
+                  }}
+                />
+              ) : null}
+            </div>
+          </div>
         </div>
 
         <div className="new-task__card new-task__card--team">
