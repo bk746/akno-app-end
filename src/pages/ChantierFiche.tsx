@@ -102,17 +102,15 @@ const DOC_STATUS_COLOR: Record<string, string> = {
   Brouillon: "#8E8E93",
 };
 
-const FICHE_SHEET_OPEN_SPRING = {
+const FICHE_SHEET_SPRING = {
   type: "spring" as const,
-  stiffness: 400,
-  damping: 38,
+  stiffness: 500,
+  damping: 45,
 };
 
-const FICHE_SHEET_CLOSE_SPRING = {
-  type: "spring" as const,
-  stiffness: 600,
-  damping: 50,
-};
+const FICHE_CONTENT_CROSSFADE_S = 0.12;
+
+const LIST_SHEET_FADE_MS = 150;
 
 const CSS_LOW_TOP = 0.65;
 const HIGH_SNAP_TOLERANCE = 2;
@@ -222,6 +220,8 @@ export type ChantierFicheProps = {
   chantier: Chantier;
   openSnap: ChantierFicheOpenSnap;
   openTranslateY: number;
+  /** Incrémenté à chaque ouverture depuis la liste / carte (pas au changement de chantier). */
+  enterToken: number;
   onCloseStart: () => void;
   onClose: () => void;
 };
@@ -230,24 +230,19 @@ export function ChantierFiche({
   chantier,
   openSnap,
   openTranslateY,
+  enterToken,
   onCloseStart,
   onClose,
 }: ChantierFicheProps) {
-  const [shown, setShown] = useState(true);
-
   return (
-    <AnimatePresence onExitComplete={onClose}>
-      {shown ? (
-        <ChantierFicheSurface
-          key={chantier.id}
-          chantier={chantier}
-          openSnap={openSnap}
-          openTranslateY={openTranslateY}
-          onCloseStart={onCloseStart}
-          onDismiss={() => setShown(false)}
-        />
-      ) : null}
-    </AnimatePresence>
+    <ChantierFicheSurface
+      chantier={chantier}
+      openSnap={openSnap}
+      openTranslateY={openTranslateY}
+      enterToken={enterToken}
+      onCloseStart={onCloseStart}
+      onClose={onClose}
+    />
   );
 }
 
@@ -255,21 +250,28 @@ type ChantierFicheSurfaceProps = {
   chantier: Chantier;
   openSnap: ChantierFicheOpenSnap;
   openTranslateY: number;
+  enterToken: number;
   onCloseStart: () => void;
-  onDismiss: () => void;
+  onClose: () => void;
 };
 
 function ChantierFicheSurface({
   chantier,
   openSnap,
   openTranslateY,
+  enterToken,
   onCloseStart,
-  onDismiss,
+  onClose,
 }: ChantierFicheSurfaceProps) {
   const reduceMotion = useReducedMotion();
   const sheetRef = useRef<HTMLDivElement>(null);
   const springAnimRef = useRef<ReturnType<typeof animate> | null>(null);
   const closingRef = useRef(false);
+  const prevChantierIdRef = useRef<string | null>(null);
+  const prevEnterTokenRef = useRef(0);
+  const contentCrossfade =
+    prevChantierIdRef.current != null &&
+    prevChantierIdRef.current !== chantier.id;
   const veilRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const sheetHeaderRef = useRef<HTMLElement>(null);
@@ -369,47 +371,106 @@ function ChantierFicheSurface({
     initialSnap: openSnap,
   });
 
+  const finishSheetMotion = useCallback(() => {
+    const sheet = sheetRef.current;
+    syncContentScrollLock();
+    if (sheet) {
+      requestAnimationFrame(() => nudgeSheetGestureSync(sheet));
+    }
+  }, [syncContentScrollLock]);
+
+  const readSheetTranslateY = useCallback((sheet: HTMLDivElement): number => {
+    return (
+      readTranslateYFromTransform(getComputedStyle(sheet).transform) ??
+      openTranslateY
+    );
+  }, [openTranslateY]);
+
+  const runSheetSpring = useCallback(
+    (
+      fromY: number,
+      toY: number,
+      onComplete?: () => void,
+    ) => {
+      const sheet = sheetRef.current;
+      if (!sheet) {
+        onComplete?.();
+        return;
+      }
+
+      if (reduceMotion) {
+        setSheetTranslate(sheet, toY);
+        onComplete?.();
+        return;
+      }
+
+      springAnimRef.current?.stop();
+      springAnimRef.current = animate(fromY, toY, {
+        ...FICHE_SHEET_SPRING,
+        onUpdate: (y) => setSheetTranslate(sheet, y),
+        onComplete: () => {
+          springAnimRef.current = null;
+          onComplete?.();
+        },
+      });
+    },
+    [reduceMotion],
+  );
+
   useLayoutEffect(() => {
+    prevChantierIdRef.current = chantier.id;
+  }, [chantier.id]);
+
+  useLayoutEffect(() => {
+    if (prevEnterTokenRef.current === enterToken) return undefined;
+    prevEnterTokenRef.current = enterToken;
+
+    closingRef.current = false;
     const sheet = sheetRef.current;
     if (!sheet) return undefined;
 
     const { closedY } = readSheetMotionOffsets(sheet);
     const targetY = openTranslateY;
-    setSheetTranslate(sheet, closedY);
-
-    const finishIntro = () => {
-      syncContentScrollLock();
-      if (sheet) {
-        requestAnimationFrame(() => nudgeSheetGestureSync(sheet));
-      }
-    };
-
-    if (reduceMotion) {
-      setSheetTranslate(sheet, targetY);
-      finishIntro();
-      return undefined;
+    const currentY = readSheetTranslateY(sheet);
+    const interrupted =
+      Math.abs(currentY - closedY) > 4 && Math.abs(currentY - targetY) > 4;
+    const fromY = interrupted ? currentY : closedY;
+    if (!interrupted) {
+      setSheetTranslate(sheet, closedY);
     }
 
-    springAnimRef.current?.stop();
-    springAnimRef.current = animate(closedY, targetY, {
-      ...FICHE_SHEET_OPEN_SPRING,
-      onUpdate: (y) => setSheetTranslate(sheet, y),
-      onComplete: () => {
-        springAnimRef.current = null;
-        finishIntro();
-      },
-    });
+    runSheetSpring(fromY, targetY, finishSheetMotion);
 
     return () => {
       springAnimRef.current?.stop();
       springAnimRef.current = null;
     };
   }, [
-    chantier.id,
-    openSnap,
+    enterToken,
     openTranslateY,
-    reduceMotion,
-    syncContentScrollLock,
+    finishSheetMotion,
+    readSheetTranslateY,
+    runSheetSpring,
+  ]);
+
+  useEffect(() => {
+    if (!closingRef.current) return;
+    closingRef.current = false;
+    springAnimRef.current?.stop();
+    springAnimRef.current = null;
+    const sheet = sheetRef.current;
+    if (!sheet) return;
+    const currentY = readSheetTranslateY(sheet);
+    if (Math.abs(currentY - openTranslateY) > 2) {
+      runSheetSpring(currentY, openTranslateY, finishSheetMotion);
+    }
+  }, [
+    chantier.id,
+    enterToken,
+    finishSheetMotion,
+    openTranslateY,
+    readSheetTranslateY,
+    runSheetSpring,
   ]);
 
   const requestDismiss = () => {
@@ -418,28 +479,24 @@ function ChantierFicheSurface({
     onCloseStart();
     const veil = veilRef.current;
     if (veil) {
+      veil.style.transition = `opacity ${LIST_SHEET_FADE_MS}ms ease`;
       veil.style.opacity = "0";
       veil.style.pointerEvents = "none";
     }
     const sheet = sheetRef.current;
 
     if (!sheet || reduceMotion) {
-      onDismiss();
+      onClose();
+      closingRef.current = false;
       return;
     }
 
-    const { closedY, midY } = readSheetMotionOffsets(sheet);
-    const currentY =
-      readTranslateYFromTransform(getComputedStyle(sheet).transform) ?? midY;
+    const { closedY } = readSheetMotionOffsets(sheet);
+    const currentY = readSheetTranslateY(sheet);
 
-    springAnimRef.current?.stop();
-    springAnimRef.current = animate(currentY, closedY, {
-      ...FICHE_SHEET_CLOSE_SPRING,
-      onUpdate: (y) => setSheetTranslate(sheet, y),
-      onComplete: () => {
-        springAnimRef.current = null;
-        onDismiss();
-      },
+    runSheetSpring(currentY, closedY, () => {
+      closingRef.current = false;
+      onClose();
     });
   };
 
@@ -474,20 +531,13 @@ function ChantierFicheSurface({
     );
   };
 
+  const contentCrossfadeTransition = {
+    duration: FICHE_CONTENT_CROSSFADE_S,
+    ease: "easeInOut" as const,
+  };
+
   return (
-    <motion.div
-      className="chantier-fiche-layer"
-      style={{ pointerEvents: "none" }}
-      aria-hidden={false}
-      initial={reduceMotion ? { opacity: 0 } : false}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={
-        reduceMotion
-          ? { duration: 0.2 }
-          : { duration: 0.12, ease: "easeOut" }
-      }
-    >
+    <div className="chantier-fiche-layer" style={{ pointerEvents: "none" }}>
       <div ref={veilRef} className="sheet-veil chantier-fiche-layer__veil" />
       <div ref={sheetRef} className="sheet chantier-fiche-sheet">
         <header ref={sheetHeaderRef} className="sheet-header chantier-fiche-sheet__header">
@@ -495,13 +545,22 @@ function ChantierFicheSurface({
             <div className="sheet-handle" />
           </div>
           <div className="chantier-fiche__head">
-            <div className="chantier-fiche__head-text">
-              <h2 className="chantier-fiche__title">{chantier.title}</h2>
-              <p className="chantier-fiche__meta">{clientCityLine(chantier)}</p>
-              <span className="chantier-fiche__badge" style={{ color }}>
-                {status}
-              </span>
-            </div>
+            <AnimatePresence mode="sync" initial={false}>
+              <motion.div
+                key={`head-${chantier.id}`}
+                className="chantier-fiche__head-text chantier-fiche__swap-layer"
+                initial={contentCrossfade ? { opacity: 0 } : false}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={contentCrossfadeTransition}
+              >
+                <h2 className="chantier-fiche__title">{chantier.title}</h2>
+                <p className="chantier-fiche__meta">{clientCityLine(chantier)}</p>
+                <span className="chantier-fiche__badge" style={{ color }}>
+                  {status}
+                </span>
+              </motion.div>
+            </AnimatePresence>
             <button
               type="button"
               className="chantier-fiche__close"
@@ -521,7 +580,15 @@ function ChantierFicheSurface({
           ref={contentRef}
           className="sheet-content chantier-fiche-sheet__content"
         >
-          <div className="chantier-fiche__body">
+          <AnimatePresence mode="sync" initial={false}>
+            <motion.div
+              key={`body-${chantier.id}`}
+              className="chantier-fiche__body chantier-fiche__swap-layer"
+              initial={contentCrossfade ? { opacity: 0 } : false}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={contentCrossfadeTransition}
+            >
             <FicheProgressSection pct={pct} color={color} />
 
             <FicheSection title="Adresse">
@@ -707,10 +774,11 @@ function ChantierFicheSurface({
                 )}
               </div>
             </FicheSection>
-          </div>
+            </motion.div>
+          </AnimatePresence>
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 }
 

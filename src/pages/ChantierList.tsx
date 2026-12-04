@@ -256,9 +256,11 @@ function ChantierListRow({
 
 export type ChantierListProps = {
   onSelect?: (chantier: Chantier) => void;
+  /** Liste masquée par la fiche (fondu feuille parente) — évite l’interaction sans retirer le nœud. */
+  listSuppressed?: boolean;
 };
 
-export function ChantierList({ onSelect }: ChantierListProps) {
+export function ChantierList({ onSelect, listSuppressed = false }: ChantierListProps) {
   const {
     chantiers,
     updateChantier,
@@ -338,7 +340,8 @@ export function ChantierList({ onSelect }: ChantierListProps) {
   if (rows.length === 0) {
     return (
       <div
-        className="chantier-list-host"
+        className={`chantier-list-host${listSuppressed ? " chantier-list-host--suppressed" : ""}`}
+        aria-hidden={listSuppressed}
         onContextMenu={blockNativeMenu}
         onSelectCapture={blockNativeMenu}
       >
@@ -349,7 +352,8 @@ export function ChantierList({ onSelect }: ChantierListProps) {
 
   return (
     <div
-      className="chantier-list-host"
+      className={`chantier-list-host${listSuppressed ? " chantier-list-host--suppressed" : ""}`}
+      aria-hidden={listSuppressed}
       onContextMenu={blockNativeMenu}
       onSelectCapture={blockNativeMenu}
     >

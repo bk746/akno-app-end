@@ -2,12 +2,12 @@ import {
   forwardRef,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 import { createPortal } from "react-dom";
 import { History } from "lucide-react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
@@ -159,6 +159,7 @@ function nearestListSheetSnap(
 
 const MAP_FLY_SIDE_PX = 40;
 const MAP_FLY_TOP_FALLBACK_PX = 110;
+const CHANTIER_LIST_FADE_MS = 150;
 
 function readSafeAreaBottomInsetPx(): number {
   const probe = document.createElement("div");
@@ -223,6 +224,11 @@ function suppressListSheetVeil(veil: HTMLElement | null) {
   veil.classList.remove("sheet-veil--animating");
   veil.style.opacity = "0";
   veil.style.pointerEvents = "none";
+}
+
+function applyListSheetFadeTransition(el: HTMLElement | null) {
+  if (!el) return;
+  el.style.transition = `opacity ${CHANTIER_LIST_FADE_MS}ms ease`;
 }
 
 function readChantierListSheetAlign(): ChantierListSheetAlign {
@@ -335,6 +341,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const [ficheChantierId, setFicheChantierId] = useState<string | null>(null);
   const [ficheSheetAlign, setFicheSheetAlign] =
     useState<ChantierListSheetAlign | null>(null);
+  const [ficheEnterToken, setFicheEnterToken] = useState(0);
   const ficheChantier = useMemo(
     () =>
       ficheChantierId
@@ -359,30 +366,65 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const revealChantierListSheet = useCallback(() => {
     const frozenY = listSheetFrozenYRef.current;
     const listSheet = chantierListSheetEl();
+    const veil = chantierListSheetVeilEl();
     if (listSheet != null && frozenY != null) {
       setListSheetTranslateInstant(listSheet, frozenY);
     }
+    applyListSheetFadeTransition(listSheet);
+    applyListSheetFadeTransition(veil);
     listSheet?.classList.remove("chantier-list-sheet--masked");
-    const veil = chantierListSheetVeilEl();
+    veil?.style.removeProperty("opacity");
+    veil?.style.removeProperty("pointer-events");
     suppressListSheetVeil(veil);
     veil?.classList.add("chantier-list-sheet--masked");
   }, []);
 
   const maskChantierListSheet = useCallback(() => {
+    const listSheet = chantierListSheetEl();
     const veil = chantierListSheetVeilEl();
     veil?.style.removeProperty("opacity");
     veil?.style.removeProperty("pointer-events");
-    for (const el of [chantierListSheetEl(), veil]) {
-      el?.classList.add("chantier-list-sheet--masked");
-    }
+    applyListSheetFadeTransition(listSheet);
+    applyListSheetFadeTransition(veil);
+    listSheet?.classList.add("chantier-list-sheet--masked");
+    veil?.classList.add("chantier-list-sheet--masked");
   }, []);
 
-  const handleOpenChantierFiche = useCallback((chantier: Chantier) => {
-    const align = readChantierListSheetAlign();
-    listSheetFrozenYRef.current = align.translateY;
-    setFicheSheetAlign(align);
-    setFicheChantierId(chantier.id);
-  }, []);
+  const focusMapOnChantier = useCallback(
+    (chantier: Chantier) => {
+      if (mapkitFailed) return;
+      focusChantierOnMap(chantier.lat, chantier.lng, {
+        sheetCoverBottomFraction: mapSheetCoverFraction(mapRootRef.current),
+      });
+    },
+    [mapkitFailed],
+  );
+
+  const handleOpenChantierFiche = useCallback(
+    (chantier: Chantier) => {
+      if (ficheChantierId === chantier.id) return;
+      const switching = ficheChantierId != null;
+
+      if (switching) {
+        flushSync(() => {
+          setFicheChantierId(chantier.id);
+        });
+        focusMapOnChantier(chantier);
+        return;
+      }
+
+      const align = readChantierListSheetAlign();
+      listSheetFrozenYRef.current = align.translateY;
+      flushSync(() => {
+        setFicheSheetAlign(align);
+        setFicheChantierId(chantier.id);
+        setFicheEnterToken((v) => v + 1);
+      });
+      maskChantierListSheet();
+      focusMapOnChantier(chantier);
+    },
+    [ficheChantierId, focusMapOnChantier, maskChantierListSheet],
+  );
 
   const handleCloseChantierFiche = useCallback(() => {
     setFicheChantierId(null);
@@ -391,18 +433,16 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
 
   const handleFicheCloseStart = useCallback(() => {
     revealChantierListSheet();
-    if (!mapkitFailed) {
-      requestAnimationFrame(() => {
-        const root = mapRootRef.current;
-        if (!root) return;
-        const rect = root.getBoundingClientRect();
-        fitAllVisibleChantiersOnMap(
-          visibleChantierMapPoints(chantiers),
-          chantierMapShowAllPadding(root),
-          { width: rect.width, height: rect.height },
-        );
-      });
-    }
+    if (mapkitFailed) return;
+    const root = mapRootRef.current;
+    if (!root) return;
+    const rect = root.getBoundingClientRect();
+    fitAllVisibleChantiersOnMap(
+      visibleChantierMapPoints(chantiers),
+      chantierMapShowAllPadding(root),
+      { width: rect.width, height: rect.height },
+      true,
+    );
   }, [chantiers, mapkitFailed, revealChantierListSheet]);
 
   const handleChantierMarkerSelect = useCallback(
@@ -412,18 +452,6 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     },
     [chantiers, handleOpenChantierFiche],
   );
-
-  useLayoutEffect(() => {
-    if (!ficheChantierId) return;
-    maskChantierListSheet();
-  }, [ficheChantierId, maskChantierListSheet]);
-
-  useLayoutEffect(() => {
-    if (!ficheChantier || mapkitFailed) return;
-    focusChantierOnMap(ficheChantier.lat, ficheChantier.lng, {
-      sheetCoverBottomFraction: mapSheetCoverFraction(mapRootRef.current),
-    });
-  }, [ficheChantier, ficheSheetAlign, mapkitFailed]);
 
   useEffect(() => {
     openNewChantierHandler = () => setNewOpen(true);
@@ -519,7 +547,10 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       </div>
       <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
         {hasSheetChantiers ? (
-          <ChantierList onSelect={handleOpenChantierFiche} />
+          <ChantierList
+            onSelect={handleOpenChantierFiche}
+            listSuppressed={ficheChantierId != null}
+          />
         ) : (
           <div className="chantier-sheet-placeholder" aria-hidden>
             <ul className="recall-list">
@@ -541,6 +572,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
           chantier={ficheChantier}
           openSnap={ficheSheetAlign.snap}
           openTranslateY={ficheSheetAlign.translateY}
+          enterToken={ficheEnterToken}
           onCloseStart={handleFicheCloseStart}
           onClose={handleCloseChantierFiche}
         />
