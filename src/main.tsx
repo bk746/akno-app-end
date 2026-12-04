@@ -16,6 +16,18 @@ const setH = () => {
 setH();
 window.addEventListener("resize", setH);
 
+const blockPinchZoom = (e: Event) => e.preventDefault();
+document.addEventListener("gesturestart", blockPinchZoom, { passive: false });
+document.addEventListener("gesturechange", blockPinchZoom, { passive: false });
+document.addEventListener("gestureend", blockPinchZoom, { passive: false });
+document.addEventListener(
+  "touchmove",
+  (e) => {
+    if (e.touches.length > 1) e.preventDefault();
+  },
+  { passive: false },
+);
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />
