@@ -1,8 +1,8 @@
 import { useCallback, useId, useState } from "react";
 import { motion } from "motion/react";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
-import { PushPage } from "../components/PushPage/PushPage";
 import { supabase } from "../lib/supabase";
+import { OnboardingEmailPush } from "./OnboardingEmailPush";
 import {
   motionTransitionStandard,
   useMotionPrefs,
@@ -117,10 +117,14 @@ export function Welcome() {
         provider,
         options: { redirectTo: window.location.origin },
       });
-      if (error) setOauthAlert(true);
+      if (error) {
+        setOauthAlert(true);
+        setBusy(null);
+        return;
+      }
+      window.setTimeout(() => setBusy(null), 400);
     } catch {
       setOauthAlert(true);
-    } finally {
       setBusy(null);
     }
   }, []);
@@ -150,8 +154,8 @@ export function Welcome() {
               <button
                 type="button"
                 className="welcome__btn welcome__btn--apple"
-                disabled={busy !== null}
-                onClick={() => oauth("apple")}
+                disabled={busy === "apple"}
+                onClick={() => void oauth("apple")}
               >
                 <span className="welcome__btn-content">
                   <AppleLogo className="welcome__btn-icon" />
@@ -161,8 +165,8 @@ export function Welcome() {
               <button
                 type="button"
                 className="welcome__btn welcome__btn--muted"
-                disabled={busy !== null}
-                onClick={() => oauth("google")}
+                disabled={busy === "google"}
+                onClick={() => void oauth("google")}
               >
                 <span className="welcome__btn-content">
                   <GoogleLogo className="welcome__btn-icon" />
@@ -172,7 +176,6 @@ export function Welcome() {
               <button
                 type="button"
                 className="welcome__btn welcome__btn--muted welcome__btn--email"
-                disabled={busy !== null}
                 onClick={() => setEmailOpen(true)}
               >
                 <span className="welcome__btn-content">
@@ -191,16 +194,12 @@ export function Welcome() {
         </div>
       </div>
 
-      <PushPage
+      <OnboardingEmailPush
         open={emailOpen}
         onClose={() => setEmailOpen(false)}
-        title=""
-        transparentHeader
       >
-        {emailOpen ? (
-          <EmailAuth onDone={() => setEmailOpen(false)} />
-        ) : null}
-      </PushPage>
+        <EmailAuth onDone={() => setEmailOpen(false)} />
+      </OnboardingEmailPush>
 
       {oauthAlert ? (
         <IOSAlert

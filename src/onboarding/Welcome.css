@@ -15,7 +15,8 @@
 .welcome {
   position: fixed;
   inset: 0;
-  z-index: 0;
+  z-index: 10;
+  isolation: isolate;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -53,6 +54,7 @@
   min-height: 0;
   padding: 24px 0 32px;
   text-align: center;
+  pointer-events: none;
 }
 
 .welcome__bot {
@@ -88,6 +90,7 @@
   flex-direction: column;
   align-items: center;
   max-width: 20em;
+  pointer-events: none;
 }
 
 .welcome__title {
@@ -117,8 +120,12 @@
 }
 
 .welcome__footer {
+  position: relative;
+  z-index: 2;
   flex: none;
+  flex-shrink: 0;
   padding-bottom: 4px;
+  pointer-events: auto;
 }
 
 .welcome__actions {
@@ -128,6 +135,8 @@
 }
 
 .welcome__btn {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -144,6 +153,7 @@
   letter-spacing: -0.02em;
   line-height: 1;
   cursor: pointer;
+  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   transition: opacity 0.15s ease, transform 0.15s ease;
 }
@@ -205,10 +215,70 @@
 }
 
 /* Alerte type iOS */
+.welcome-push {
+  position: fixed;
+  inset: 0;
+  z-index: 25000;
+  pointer-events: auto;
+}
+
+.welcome-push__sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: #f2f2f7;
+  transform: translate3d(100%, 0, 0);
+  transition: transform 0.5s cubic-bezier(0.32, 0.72, 0, 1);
+  touch-action: manipulation;
+}
+
+.welcome-push__sheet--open {
+  transform: translate3d(0, 0, 0);
+}
+
+.welcome-push__back {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 6px);
+  left: 16px;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0.5px solid rgba(0, 0, 0, 0.08);
+  border-radius: 50%;
+  color: #000;
+  background: rgba(255, 255, 255, 0.88);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.welcome-push__back-icon {
+  display: block;
+  margin-right: 2px;
+}
+
+.welcome-push__content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .welcome-alert {
   position: fixed;
   inset: 0;
   z-index: 30000;
+  pointer-events: auto;
   display: flex;
   align-items: center;
   justify-content: center;
