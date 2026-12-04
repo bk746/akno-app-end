@@ -30,7 +30,7 @@
   padding:
     calc(env(safe-area-inset-top, 0px) + 4px)
     20px
-    12px;
+    24px;
   font-size: 34px;
   font-weight: 700;
   line-height: 1.1;
