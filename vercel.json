@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/mapkit-token",
+      "destination": "/api/voice-token?action=mapkit"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

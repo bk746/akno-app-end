@@ -1,4 +1,5 @@
 import { nativeCors } from "./_lib/http.js"
+import { mintMapkitToken } from "./_lib/mapkitToken.js"
 import { createClient } from "@supabase/supabase-js"
 import { can, loadEntitlements, upgradeError } from "./_lib/plans.js"
 import { consume, dayKey, monthKey, rateLimit, usage } from "./_lib/limits.js"
@@ -102,12 +103,39 @@ export async function mintVoiceToken(authorization?: string): Promise<{ status: 
   }
 }
 
-type Res = { status: (n: number) => Res; json: (b: unknown) => void; setHeader: (k: string, v: string) => void; end: () => void }
+type Res = {
+  status: (n: number) => Res
+  json: (b: unknown) => void
+  setHeader: (k: string, v: string) => void
+  end: (b?: string) => void
+}
 
-export default async function handler(req: { method?: string; headers: Record<string, string | string[] | undefined> }, res: Res) {
+function mapkitAction(
+  req: { method?: string; query?: Record<string, string | string[] | undefined> },
+): boolean {
+  const raw = req.query?.action
+  const action = Array.isArray(raw) ? raw[0] : raw
+  return req.method === "GET" && action === "mapkit"
+}
+
+export default async function handler(
+  req: {
+    method?: string
+    headers: Record<string, string | string[] | undefined>
+    query?: Record<string, string | string[] | undefined>
+  },
+  res: Res,
+) {
   res.setHeader("Cache-Control", "no-store")
   nativeCors(req.headers, res) // update70 · app native (Capacitor)
   if (req.method === "OPTIONS") { res.status(204).end(); return }
+  if (mapkitAction(req)) {
+    const { status, body, contentType, cacheControl } = await mintMapkitToken()
+    res.setHeader("Content-Type", contentType)
+    res.setHeader("Cache-Control", cacheControl)
+    res.status(status).end(body)
+    return
+  }
   if (req.method !== "POST") {
     res.status(405).json({ error: "Méthode non autorisée." })
     return
