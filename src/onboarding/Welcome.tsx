@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { motion } from "motion/react";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import { supabase } from "../lib/supabase";
@@ -7,10 +7,19 @@ import {
   motionTransitionStandard,
   useMotionPrefs,
 } from "../lib/motion";
+import {
+  isOAuthProviderEnabled,
+  loadOAuthProviderSettings,
+} from "./authProviderSettings";
 import { EmailAuth } from "./EmailAuth";
 import "./Welcome.css";
 
 const STAGGER_S = 0.08;
+const OAUTH_SOON_TITLE = "Bientôt disponible";
+const OAUTH_SOON_DISABLED =
+  "La connexion avec Apple/Google arrive très vite. Utilisez votre e-mail en attendant.";
+const OAUTH_SOON_FALLBACK =
+  "Cette méthode de connexion n’est pas encore activée. Utilisez votre e-mail pour continuer.";
 
 function AppleLogo({ className }: { className?: string }) {
   return (
@@ -99,7 +108,12 @@ export function Welcome() {
   const transition = motionTransitionStandard(reduceMotion);
   const [emailOpen, setEmailOpen] = useState(false);
   const [oauthAlert, setOauthAlert] = useState(false);
+  const [oauthAlertMessage, setOauthAlertMessage] = useState(OAUTH_SOON_FALLBACK);
   const [busy, setBusy] = useState<"apple" | "google" | null>(null);
+
+  useEffect(() => {
+    void loadOAuthProviderSettings();
+  }, []);
 
   const appear = (delaySteps: number) =>
     reduceMotion
@@ -110,24 +124,38 @@ export function Welcome() {
           transition: { ...transition, delay: delaySteps * STAGGER_S },
         };
 
-  const oauth = useCallback(async (provider: "apple" | "google") => {
-    setBusy(provider);
-    try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider,
-        options: { redirectTo: window.location.origin },
-      });
-      if (error) {
-        setOauthAlert(true);
-        setBusy(null);
+  const showOAuthSoon = useCallback((message: string) => {
+    setOauthAlertMessage(message);
+    setOauthAlert(true);
+  }, []);
+
+  const oauth = useCallback(
+    async (provider: "apple" | "google") => {
+      const flags = await loadOAuthProviderSettings();
+      if (!isOAuthProviderEnabled(flags, provider)) {
+        showOAuthSoon(OAUTH_SOON_DISABLED);
         return;
       }
-      window.setTimeout(() => setBusy(null), 400);
-    } catch {
-      setOauthAlert(true);
-      setBusy(null);
-    }
-  }, []);
+
+      setBusy(provider);
+      try {
+        const { error } = await supabase.auth.signInWithOAuth({
+          provider,
+          options: { redirectTo: window.location.origin },
+        });
+        if (error) {
+          showOAuthSoon(OAUTH_SOON_FALLBACK);
+          setBusy(null);
+          return;
+        }
+        window.setTimeout(() => setBusy(null), 400);
+      } catch {
+        showOAuthSoon(OAUTH_SOON_FALLBACK);
+        setBusy(null);
+      }
+    },
+    [showOAuthSoon],
+  );
 
   return (
     <>
@@ -203,8 +231,8 @@ export function Welcome() {
 
       {oauthAlert ? (
         <IOSAlert
-          title="Bientôt disponible"
-          message="Cette méthode de connexion n’est pas encore activée. Utilisez votre e-mail pour continuer."
+          title={OAUTH_SOON_TITLE}
+          message={oauthAlertMessage}
           onClose={() => setOauthAlert(false)}
         />
       ) : null}
