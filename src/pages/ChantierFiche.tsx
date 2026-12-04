@@ -30,11 +30,6 @@ import {
   useTeam,
   type TeamMember,
 } from "../store/team";
-import {
-  clearChantierFicheMapLayout,
-  focusChantierOnMap,
-  reportChantierFicheMapLayout,
-} from "./ChantierMapMarkers";
 import "./ChantierFiche.css";
 
 const FICHE_STATUS_COLOR = {
@@ -374,82 +369,13 @@ function ChantierFicheSurface({
     initialSnap: openSnap,
   });
 
-  const syncMapFocusForSheet = useCallback(
-    (animate: boolean) => {
-      const sheet = sheetRef.current;
-      const mapRoot = document.querySelector<HTMLDivElement>(".chantier-map-root");
-      if (!sheet || !mapRoot || !isPresent) return;
-      reportChantierFicheMapLayout(
-        mapRoot.getBoundingClientRect(),
-        sheet.getBoundingClientRect(),
-      );
-      const lat = Number(chantier.lat);
-      const lng = Number(chantier.lng);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-      focusChantierOnMap(lat, lng, {
-        animate,
-        annotationId: chantier.id,
-      });
-    },
-    [chantier.id, chantier.lat, chantier.lng, isPresent],
-  );
-
-  useEffect(() => {
-    if (!isPresent) {
-      clearChantierFicheMapLayout();
-      return undefined;
-    }
-
-    const sheet = sheetRef.current;
-    if (!sheet) return undefined;
-
-    let dragRaf = 0;
-    let dragging = false;
-
-    const tickWhileDrag = () => {
-      syncMapFocusForSheet(false);
-      if (dragging) dragRaf = requestAnimationFrame(tickWhileDrag);
-    };
-
-    const onPointerDown = () => {
-      dragging = true;
-      dragRaf = requestAnimationFrame(tickWhileDrag);
-    };
-    const onPointerUp = () => {
-      dragging = false;
-      window.cancelAnimationFrame(dragRaf);
-      syncMapFocusForSheet(true);
-    };
-
-    const ro = new ResizeObserver(() => syncMapFocusForSheet(false));
-    ro.observe(sheet);
-
-    sheet.addEventListener("pointerdown", onPointerDown);
-    sheet.addEventListener("pointerup", onPointerUp);
-    sheet.addEventListener("pointercancel", onPointerUp);
-    syncMapFocusForSheet(true);
-
-    return () => {
-      dragging = false;
-      window.cancelAnimationFrame(dragRaf);
-      ro.disconnect();
-      sheet.removeEventListener("pointerdown", onPointerDown);
-      sheet.removeEventListener("pointerup", onPointerUp);
-      sheet.removeEventListener("pointercancel", onPointerUp);
-      clearChantierFicheMapLayout();
-    };
-  }, [chantier.id, isPresent, syncMapFocusForSheet]);
-
   const finishSheetMotion = useCallback(() => {
     const sheet = sheetRef.current;
     syncContentScrollLock();
     if (sheet) {
-      requestAnimationFrame(() => {
-        nudgeSheetGestureSync(sheet);
-        syncMapFocusForSheet(true);
-      });
+      requestAnimationFrame(() => nudgeSheetGestureSync(sheet));
     }
-  }, [syncContentScrollLock, syncMapFocusForSheet]);
+  }, [syncContentScrollLock]);
 
   const readSheetTranslateY = useCallback((sheet: HTMLDivElement): number => {
     return (

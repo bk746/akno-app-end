@@ -30,7 +30,6 @@ type MapkitMapLike = {
     options?: boolean | AddEventListenerOptions,
   ) => void;
   setRegionAnimated?: (region: unknown, animate: boolean) => void;
-  padding?: unknown;
   showItems?: (
     items: unknown[],
     options: {
@@ -273,101 +272,6 @@ function chantierListSheetEl(): HTMLDivElement | null {
   return null;
 }
 
-function chantierFicheSheetEl(): HTMLElement | null {
-  return document.querySelector<HTMLElement>(".chantier-fiche-sheet");
-}
-
-/** Mise à jour depuis ChantierFiche (glissement / ressort). */
-let ficheSheetBottomPaddingPx: number | null = null;
-
-export function reportChantierFicheMapLayout(
-  mapRect: DOMRectReadOnly,
-  sheetRect: DOMRectReadOnly,
-): void {
-  ficheSheetBottomPaddingPx = Math.max(0, mapRect.bottom - sheetRect.top);
-}
-
-export function clearChantierFicheMapLayout(): void {
-  ficheSheetBottomPaddingPx = null;
-}
-
-let mapFocusTarget: { lat: number; lng: number } | null = null;
-let lastFocusAnnotationId: string | null = null;
-
-function resetMapKitPadding(): void {
-  const map = mapkitMapRef.current;
-  const mk = window.mapkit;
-  if (!map || !mk?.Padding) return;
-  try {
-    map.padding = new mk.Padding(0, 0, 0, 0);
-  } catch {
-    /* ignore */
-  }
-}
-
-function applyMapKitPadding(padding: ChantierMapPadding): void {
-  const map = mapkitMapRef.current;
-  const mk = window.mapkit;
-  if (!map || !mk?.Padding) return;
-  try {
-    map.padding = new mk.Padding(
-      padding.top,
-      padding.right,
-      padding.bottom,
-      padding.left,
-    );
-  } catch {
-    /* ignore */
-  }
-}
-
-/** Zone visible carte : sous la barre « Chantier », au-dessus du haut de la fiche. */
-function chantierMapFocusPadding(
-  mapRoot: HTMLDivElement | null,
-): ChantierMapPadding {
-  const mapRect = mapRoot?.getBoundingClientRect();
-  const topBar = document.querySelector<HTMLElement>(".chantier-page__top-bar");
-  let top = MAP_FLY_TOP_FALLBACK_PX + readSafeAreaInsetTopPx();
-  if (mapRect && topBar) {
-    top = Math.max(0, topBar.getBoundingClientRect().bottom - mapRect.top);
-  }
-
-  let bottom = 280;
-  let bottomFromFicheLayout = false;
-  if (mapRect) {
-    if (ficheSheetBottomPaddingPx != null) {
-      bottom = ficheSheetBottomPaddingPx;
-      bottomFromFicheLayout = true;
-    } else {
-      const fiche = chantierFicheSheetEl();
-      if (fiche) {
-        bottom = Math.max(0, mapRect.bottom - fiche.getBoundingClientRect().top);
-        bottomFromFicheLayout = true;
-      } else {
-        const listSheet = chantierListSheetEl();
-        if (listSheet) {
-          bottom = Math.max(
-            0,
-            mapRect.bottom - listSheet.getBoundingClientRect().top,
-          );
-        } else if (mapRoot) {
-          bottom = mapRoot.getBoundingClientRect().height * 0.65;
-        }
-      }
-    }
-  }
-  if (!bottomFromFicheLayout) {
-    bottom += readSafeAreaBottomInsetPx();
-  }
-
-  return {
-    top,
-    right: MAP_FLY_SIDE_PX,
-    bottom,
-    left: MAP_FLY_SIDE_PX,
-  };
-}
-
 function chantierMapShowAllPadding(
   mapRoot: HTMLDivElement | null,
 ): ChantierMapPadding {
@@ -457,7 +361,7 @@ function createPlansMarkerElement(
   root.style.cursor = "pointer";
   if (selected) {
     root.style.position = "relative";
-    root.style.zIndex = "100000";
+    root.style.zIndex = "4";
   }
 
   if (onMarkerTap && chantierId) {
@@ -534,89 +438,20 @@ export type ChantierMapPadding = {
 export function focusChantierOnMap(
   lat: number,
   lng: number,
-  opts?: {
-    sheetCoverBottomFraction?: number;
-    mapRoot?: HTMLDivElement | null;
-    animate?: boolean;
-    annotationId?: string | null;
-  },
+  opts: { sheetCoverBottomFraction: number },
 ): void {
   const mk = window.mapkit;
   const map = mapkitMapRef.current;
   if (!mk?.Coordinate || !mk.CoordinateRegion || !map?.setRegionAnimated) return;
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
 
-  mapFocusTarget = { lat, lng };
-  lastFocusAnnotationId = opts?.annotationId ?? lastFocusAnnotationId;
-
-  const mapRoot =
-    opts?.mapRoot ??
-    document.querySelector<HTMLDivElement>(".chantier-map-root");
-  const mapRect = mapRoot?.getBoundingClientRect();
-  if (!mapRoot || !mapRect || mapRect.width <= 0 || mapRect.height <= 0) {
-    const center = new mk.Coordinate(lat, lng);
-    map.setRegionAnimated(
-      new mk.CoordinateRegion(
-        center,
-        new mk.CoordinateSpan(FOCUS_SPAN_DEG, FOCUS_SPAN_DEG),
-      ),
-      opts?.animate ?? true,
-    );
-    return;
-  }
-
-  const padding = chantierMapFocusPadding(mapRoot);
-  const visibleH = mapRect.height - padding.top - padding.bottom;
-  if (visibleH < 48) return;
-
-  const animate = opts?.animate ?? true;
-  const annotationId = opts?.annotationId ?? lastFocusAnnotationId;
-  const annotation = annotationId
-    ? globalAnnotations.get(annotationId)
-    : undefined;
-
-  if (
-    annotation &&
-    map.showItems &&
-    mk.Padding &&
-    mk.CoordinateSpan
-  ) {
-    try {
-      resetMapKitPadding();
-      map.showItems([annotation], {
-        animate,
-        padding: new mk.Padding(
-          padding.top,
-          padding.right,
-          padding.bottom,
-          padding.left,
-        ),
-        minimumSpan: new mk.CoordinateSpan(FOCUS_SPAN_DEG, FOCUS_SPAN_DEG),
-      });
-      return;
-    } catch {
-      /* fallback setRegion */
-    }
-  }
-
-  applyMapKitPadding(padding);
-  setMapRegionWithPadding(
-    lat,
-    lng,
-    FOCUS_SPAN_DEG,
-    FOCUS_SPAN_DEG,
-    padding,
-    { width: mapRect.width, height: mapRect.height },
-    animate,
+  const latShift = Math.max(0, opts.sheetCoverBottomFraction) * FOCUS_SPAN_DEG * 0.42;
+  const center = new mk.Coordinate(lat + latShift, lng);
+  const region = new mk.CoordinateRegion(
+    center,
+    new mk.CoordinateSpan(FOCUS_SPAN_DEG, FOCUS_SPAN_DEG),
   );
-}
-
-export function refreshChantierMapFocus(animate = true): void {
-  if (!mapFocusTarget) return;
-  focusChantierOnMap(mapFocusTarget.lat, mapFocusTarget.lng, {
-    animate,
-    annotationId: lastFocusAnnotationId,
-  });
+  map.setRegionAnimated(region, true);
 }
 
 export function visibleChantierMapPoints(
@@ -655,8 +490,6 @@ export function fitAllVisibleChantiersOnMap(
   ) {
     return;
   }
-
-  resetMapKitPadding();
 
   const valid = sanitizeMapPoints(points);
 
@@ -1006,27 +839,7 @@ export function ChantierMapMarkers({
   useEffect(() => {
     if (selectedChantierId !== null) return;
     clearMapkitMarkerSelection();
-    clearChantierFicheMapLayout();
-    mapFocusTarget = null;
-    lastFocusAnnotationId = null;
-    resetMapKitPadding();
   }, [selectedChantierId]);
-
-  useEffect(() => {
-    if (mapkitFailed || !selectedChantierId) return;
-    const chantier = visible.find((c) => c.id === selectedChantierId);
-    if (!chantier) return;
-    const coords = chantierCoords(chantier);
-    if (!coords) return;
-    const run = () => {
-      focusChantierOnMap(coords.lat, coords.lng, {
-        mapRoot: mapRootRef.current,
-        animate: true,
-        annotationId: selectedChantierId,
-      });
-    };
-    requestAnimationFrame(run);
-  }, [mapRootRef, mapkitFailed, selectedChantierId, visible]);
 
   return null;
 }
