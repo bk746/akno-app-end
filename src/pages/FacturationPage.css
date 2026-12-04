@@ -31,9 +31,13 @@
   margin: 16px 0 0;
 }
 
-.facturation-page-root .facturation-animated-number__value-clip {
+.facturation-page-root .facturation-animated-number__value-slot {
   height: 64px !important;
   margin-top: 0 !important;
+}
+
+.facturation-page-root .facturation-animated-number__value-clip {
+  overflow: visible;
 }
 
 .facturation-page-root
@@ -42,13 +46,17 @@
   margin: 0 !important;
   font-size: 64px;
   font-weight: 700;
-  line-height: 1;
+  line-height: 1.2;
   letter-spacing: -0.02em;
 }
 
-.facturation-page-root .facturation-animated-number__caption-clip {
+.facturation-page-root .facturation-animated-number__caption-slot {
   height: 25px !important;
   margin-top: 8px !important;
+}
+
+.facturation-page-root .facturation-animated-number__caption-clip {
+  overflow: visible;
 }
 
 .facturation-page-root
