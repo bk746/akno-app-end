@@ -30,6 +30,7 @@ import {
   useTeam,
   type TeamMember,
 } from "../store/team";
+import { syncChantierMapAfterFicheSheetSettled } from "./ChantierMapMarkers";
 import "./ChantierFiche.css";
 
 const FICHE_STATUS_COLOR = {
@@ -368,6 +369,33 @@ function ChantierFicheSurface({
     topBarRef: topBarFallbackRef,
     initialSnap: openSnap,
   });
+
+  useEffect(() => {
+    if (!isPresent) return undefined;
+    const sheet = sheetRef.current;
+    if (!sheet) return undefined;
+
+    const onSheetGestureEnd = () => {
+      const mapRoot = document.querySelector<HTMLDivElement>(".chantier-map-root");
+      if (!mapRoot) return;
+      const lat = Number(chantier.lat);
+      const lng = Number(chantier.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      syncChantierMapAfterFicheSheetSettled(
+        lat,
+        lng,
+        mapRoot.getBoundingClientRect(),
+        sheet.getBoundingClientRect(),
+      );
+    };
+
+    sheet.addEventListener("pointerup", onSheetGestureEnd);
+    sheet.addEventListener("pointercancel", onSheetGestureEnd);
+    return () => {
+      sheet.removeEventListener("pointerup", onSheetGestureEnd);
+      sheet.removeEventListener("pointercancel", onSheetGestureEnd);
+    };
+  }, [chantier.id, chantier.lat, chantier.lng, isPresent]);
 
   const finishSheetMotion = useCallback(() => {
     const sheet = sheetRef.current;
