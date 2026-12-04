@@ -1,0 +1,178 @@
+.chantier-ctx {
+  position: fixed;
+  inset: 0;
+  z-index: 22000;
+  pointer-events: auto;
+}
+
+.chantier-ctx__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.32);
+  -webkit-backdrop-filter: blur(18px) saturate(120%);
+  backdrop-filter: blur(18px) saturate(120%);
+}
+
+.chantier-ctx__card-float {
+  position: fixed;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.chantier-ctx__card-shadow {
+  border-radius: 0;
+  background: #fff;
+  box-shadow:
+    0 4px 24px rgba(0, 0, 0, 0.12),
+    0 0 0 0.5px rgba(60, 60, 67, 0.08);
+}
+
+.chantier-ctx__menu {
+  position: fixed;
+  z-index: 2;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.82);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  backdrop-filter: blur(40px) saturate(180%);
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.14),
+    0 0 0 0.5px rgba(60, 60, 67, 0.12);
+}
+
+.chantier-ctx__menu li + li {
+  border-top: 0.5px solid #c6c6c8;
+}
+
+.chantier-ctx__action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  border: none;
+  background: transparent;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.2;
+  color: #000;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chantier-ctx__action:active {
+  background: rgba(60, 60, 67, 0.08);
+}
+
+.chantier-ctx__action span {
+  flex: 1;
+  min-width: 0;
+}
+
+.chantier-ctx__action svg {
+  flex: none;
+  color: #3c3c43;
+}
+
+.chantier-ctx__action--destructive {
+  color: #ff3b30;
+}
+
+.chantier-ctx__action--destructive svg {
+  color: #ff3b30;
+}
+
+/* Feuille de confirmation suppression */
+.chantier-ctx-delete {
+  position: fixed;
+  inset: 0;
+  z-index: 23000;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 0 8px calc(8px + env(safe-area-inset-bottom, 0px));
+  background: rgba(0, 0, 0, 0);
+  transition: background 0.25s ease;
+}
+
+.chantier-ctx-delete--shown {
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.chantier-ctx-delete__sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transform: translateY(110%);
+  transition: transform 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.chantier-ctx-delete--shown .chantier-ctx-delete__sheet {
+  transform: translateY(0);
+}
+
+.chantier-ctx-delete__group {
+  overflow: hidden;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.chantier-ctx-delete__title {
+  margin: 0;
+  padding: 14px 16px;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: center;
+  color: #8e8e93;
+  border-bottom: 0.5px solid rgba(60, 60, 67, 0.2);
+}
+
+.chantier-ctx-delete__danger {
+  display: block;
+  width: 100%;
+  min-height: 57px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 20px;
+  font-weight: 400;
+  color: #ff3b30;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chantier-ctx-delete__danger:active {
+  background: rgba(60, 60, 67, 0.08);
+}
+
+.chantier-ctx-delete__cancel {
+  display: block;
+  width: 100%;
+  min-height: 57px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+  font-family: inherit;
+  font-size: 20px;
+  font-weight: 600;
+  color: #007aff;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chantier-ctx-delete__cancel:active {
+  background: rgba(60, 60, 67, 0.08);
+}

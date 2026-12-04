@@ -55,6 +55,8 @@ export type Chantier = {
   documents: ChantierDocument[];
   history: ChantierEvent[];
   journal: JournalEntry[];
+  /** Épinglé en tête de la liste Chantier. */
+  favori?: boolean;
 };
 
 export type JournalEntry = {
@@ -262,6 +264,7 @@ function withCompatFields(raw: ChantierInput): Chantier {
     documents: Array.isArray(raw.documents)
       ? raw.documents
       : (DEMO_DOCUMENTS[raw.id] ?? []),
+    favori: Boolean(raw.favori),
   };
 }
 
@@ -351,6 +354,8 @@ type ChantiersContextValue = {
   deleteJournalEntry: (chantierId: string, entryId: string) => void;
   /** Supprime définitivement le chantier. */
   deleteChantier: (chantierId: string) => void;
+  /** Bascule l’épingle favori (liste Chantier). */
+  toggleChantierFavorite: (chantierId: string) => void;
   /** Passe le chantier en Terminé (100 %). */
   markChantierDone: (chantierId: string) => void;
 };
@@ -548,6 +553,14 @@ function useChantiersState(): ChantiersContextValue {
     setChantiers((prev) => prev.filter((c) => c.id !== chantierId));
   }, []);
 
+  const toggleChantierFavorite = useCallback((chantierId: string) => {
+    setChantiers((prev) =>
+      prev.map((c) =>
+        c.id === chantierId ? { ...c, favori: !c.favori } : c,
+      ),
+    );
+  }, []);
+
   const markChantierDone = useCallback((chantierId: string) => {
     setChantiers((prev) =>
       prev.map((c) =>
@@ -580,6 +593,7 @@ function useChantiersState(): ChantiersContextValue {
     addJournalEntry,
     deleteJournalEntry,
     deleteChantier,
+    toggleChantierFavorite,
   };
 }
 

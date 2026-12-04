@@ -20,6 +20,22 @@
   min-height: 44px;
 }
 
+.chantier-list__row--hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.chantier-list__row-hit {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .chantier-list__row:not(:last-child)::after {
   content: "";
   position: absolute;
@@ -59,6 +75,9 @@
 }
 
 .chantier-list__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex: 1;
   min-width: 0;
   margin: 0;
@@ -69,6 +88,10 @@
   font-weight: 600;
   line-height: 1.25;
   color: #000;
+}
+
+.chantier-list__fav {
+  flex: none;
 }
 
 .chantier-list__pct {

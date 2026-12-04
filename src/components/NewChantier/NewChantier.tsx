@@ -29,6 +29,7 @@ import {
   getClientSnapshotByContactId,
   listDevisForClientContact,
   registerUserClientProfile,
+  resolveContactIdByName,
   type ClientDevisListItem,
   type DevisClientSnapshot,
 } from "../../store/devis";
@@ -156,8 +157,34 @@ function encodeChantierMeta(
   meta: { clientId?: string; devisId?: string; lat?: number; lng?: number },
 ): string {
   const tag = `<!--akno-chantier-meta:${encodeURIComponent(JSON.stringify(meta))}-->`;
-  const trimmed = notes.trim();
+  const trimmed = stripChantierMeta(notes).trim();
   return trimmed ? `${tag}\n${trimmed}` : tag;
+}
+
+function stripChantierMeta(notes: string): string {
+  return notes
+    .replace(/<!--akno-chantier-meta:[^>]+-->\n?/g, "")
+    .trimStart();
+}
+
+function decodeChantierMeta(notes: string): {
+  clientId?: string;
+  devisId?: string;
+  lat?: number;
+  lng?: number;
+} {
+  const m = notes.match(/<!--akno-chantier-meta:([^>]+)-->/);
+  if (!m?.[1]) return {};
+  try {
+    return JSON.parse(decodeURIComponent(m[1])) as {
+      clientId?: string;
+      devisId?: string;
+      lat?: number;
+      lng?: number;
+    };
+  } catch {
+    return {};
+  }
 }
 
 type OpenCalendarTarget = "start" | "end" | null;
@@ -298,10 +325,15 @@ export function NewChantier({
     [devisItems, devisId],
   );
 
+  const resolvedContactId =
+    contactId ??
+    (initial ? resolveContactIdByName(initial.client) : undefined) ??
+    null;
+
   const canSave =
     title.trim().length > 0 &&
     address.trim().length > 0 &&
-    Boolean(contactId) &&
+    Boolean(resolvedContactId) &&
     !saving;
 
   const sortedMembers = useMemo(
@@ -388,6 +420,7 @@ export function NewChantier({
 
   useEffect(() => {
     mountedRef.current = true;
+    if (initial) return;
     const id = requestAnimationFrame(() => titleRef.current?.focus());
     const vv = window.visualViewport;
     if (vv) {
@@ -423,7 +456,7 @@ export function NewChantier({
         clearTimeout(focusScrollTimerRef.current);
       }
     };
-  }, []);
+  }, [initial]);
 
   const growNotes = () => {
     const el = notesRef.current;
@@ -432,18 +465,39 @@ export function NewChantier({
     el.style.height = `${el.scrollHeight}px`;
   };
 
+  useEffect(() => {
+    if (!initial) return;
+    const meta = decodeChantierMeta(initial.notes);
+    setNotes(stripChantierMeta(initial.notes));
+    setGeoLat(meta.lat ?? initial.lat);
+    setGeoLng(meta.lng ?? initial.lng);
+    const cid =
+      meta.clientId ?? resolveContactIdByName(initial.client) ?? null;
+    if (cid) {
+      setContactId(cid);
+      setClientSnapshot(getClientSnapshotByContactId(cid) ?? null);
+    }
+    if (meta.devisId) setDevisId(meta.devisId);
+    requestAnimationFrame(() => growNotes());
+  }, [initial]);
+
   const toggleMember = (id: string) =>
     setTeamIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
 
   const handleSave = async () => {
-    if (!canSave || !contactId) return;
+    const saveContactId = resolvedContactId;
+    if (!canSave || !saveContactId) return;
     setSaving(true);
     try {
-      const clientName = clientLabel.trim();
+      const clientName =
+        clientLabel.trim() ||
+        getClientSnapshotByContactId(saveContactId)?.name ||
+        initial?.client ||
+        "";
       const metaNotes = encodeChantierMeta(notes, {
-        clientId: contactId,
+        clientId: saveContactId,
         devisId: devisId ?? undefined,
         lat: geoLat,
         lng: geoLng,
@@ -458,20 +512,22 @@ export function NewChantier({
         status,
         equipe: teamIds,
         notes: metaNotes,
-        clientId: contactId,
+        clientId: saveContactId,
         devisId: devisId ?? undefined,
         lat: geoLat,
         lng: geoLng,
       });
-      persistChantierDemoLink({
-        title: title.trim(),
-        client: clientName,
-        clientId: contactId,
-        devisId: devisId ?? undefined,
-        lat: geoLat,
-        lng: geoLng,
-        createdAt: new Date().toISOString(),
-      });
+      if (!initial?.id) {
+        persistChantierDemoLink({
+          title: title.trim(),
+          client: clientName,
+          clientId: saveContactId,
+          devisId: devisId ?? undefined,
+          lat: geoLat,
+          lng: geoLng,
+          createdAt: new Date().toISOString(),
+        });
+      }
     } finally {
       if (mountedRef.current) setSaving(false);
     }
