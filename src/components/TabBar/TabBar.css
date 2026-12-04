@@ -75,12 +75,7 @@
   background: rgba(118, 118, 128, 0.12);
   box-shadow: none;
   pointer-events: none;
-  will-change: transform;
-}
-
-.tab-bar__capsule--loupe {
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+  opacity: 1;
 }
 
 .tab-bar__btn {
@@ -100,11 +95,10 @@
   color: #1c1c1e;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: color 0.2s ease;
+  transition: color 150ms ease;
 }
 
-.tab-bar__btn--active,
-.tab-bar__btn--active .tab-bar__label {
+.tab-bar__btn--active {
   color: #007aff;
 }
 
@@ -116,6 +110,7 @@
   width: 21px;
   height: 21px;
   color: inherit;
+  transition: color 150ms ease;
 }
 
 .tab-bar__label {
@@ -124,24 +119,18 @@
   line-height: 1.1;
   letter-spacing: -0.01em;
   color: #1c1c1e;
-  transition: color 0.2s ease;
-}
-
-.tab-bar__btn--active .tab-bar__label {
-  font-weight: 600;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tab-bar__capsule {
-    transition: none;
-  }
-
-  .tab-bar__btn,
-  .tab-bar__label {
-    transition: none;
-  }
+  transition: color 150ms ease;
 }
 
 .tab-bar__btn--active .tab-bar__label {
   color: #007aff;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-bar__btn,
+  .tab-bar__icon,
+  .tab-bar__label {
+    transition: none;
+  }
 }
