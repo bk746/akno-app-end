@@ -1,6 +1,7 @@
-import { forwardRef, type RefObject } from "react";
+import { forwardRef, useCallback, type RefObject } from "react";
 import { ChevronRight } from "lucide-react";
 import pkg from "../../../package.json";
+import { supabase } from "../../lib/supabase";
 import "./AccountPage.css";
 
 const APP_VERSION = pkg.version;
@@ -63,9 +64,15 @@ function SettingsRowWithDetail({
   );
 }
 
-function DestructiveRow({ label }: { label: string }) {
+function DestructiveRow({
+  label,
+  onClick,
+}: {
+  label: string;
+  onClick?: () => void;
+}) {
   return (
-    <button type="button" className="account-page__logout">
+    <button type="button" className="account-page__logout" onClick={onClick}>
       {label}
     </button>
   );
@@ -83,6 +90,10 @@ export const AccountTopBar = forwardRef<HTMLDivElement>(
 );
 
 export function AccountPage(_props: AccountPageProps) {
+  const signOut = useCallback(() => {
+    void supabase.auth.signOut();
+  }, []);
+
   return (
     <div className="account-page">
       <div className="account-page__scroll">
@@ -146,7 +157,7 @@ export function AccountPage(_props: AccountPageProps) {
             </div>
 
             <section className="account-page__card account-page__card--solo">
-              <DestructiveRow label="Se déconnecter" />
+              <DestructiveRow label="Se déconnecter" onClick={signOut} />
             </section>
           </div>
         </div>

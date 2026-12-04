@@ -1,0 +1,422 @@
+/* Accueil onboarding — fond et typo alignés sur Réception (noir, SF, 20px latéraux). */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.welcome {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  min-height: -webkit-fill-available;
+  padding:
+    calc(env(safe-area-inset-top, 0px) + 12px)
+    20px
+    calc(env(safe-area-inset-bottom, 0px) + 20px);
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    system-ui, sans-serif;
+  color: #fff;
+  background: #000;
+  -webkit-font-smoothing: antialiased;
+}
+
+.welcome__inner {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  min-height: 0;
+}
+
+.welcome__hero {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: clamp(32px, 12vh, 88px);
+  text-align: center;
+}
+
+.welcome__logo {
+  width: 56px;
+  height: 56px;
+  margin-bottom: 28px;
+  border-radius: 14px;
+  background:
+    radial-gradient(120% 120% at 20% 0%, #5ac8fa 0%, transparent 55%),
+    linear-gradient(145deg, #1c1c1e 0%, #0a0a0c 100%);
+  box-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    0 12px 40px rgba(0, 0, 0, 0.45);
+  position: relative;
+}
+
+.welcome__logo::after {
+  content: "A";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: #fff;
+}
+
+.welcome__title {
+  margin: 0 0 12px;
+  max-width: 16em;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.welcome__subtitle {
+  margin: 0;
+  max-width: 18em;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: rgba(235, 235, 245, 0.6);
+  text-wrap: balance;
+}
+
+.welcome__footer {
+  flex: none;
+  padding-bottom: 4px;
+}
+
+.welcome__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.welcome__btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  height: 50px;
+  margin: 0;
+  padding: 0 16px;
+  border: none;
+  border-radius: 14px;
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.welcome__btn:active:not(:disabled) {
+  transform: scale(0.98);
+  opacity: 0.88;
+}
+
+.welcome__btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.welcome__btn--apple,
+.welcome__btn--google {
+  color: #000;
+  background: #fff;
+}
+
+.welcome__btn--email {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  font-weight: 500;
+}
+
+.welcome__btn-icon {
+  flex: none;
+}
+
+.welcome__legal {
+  margin: 16px 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: center;
+  color: rgba(235, 235, 245, 0.45);
+}
+
+.welcome__legal-link {
+  color: rgba(235, 235, 245, 0.72);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Alerte type iOS */
+.welcome-alert {
+  position: fixed;
+  inset: 0;
+  z-index: 30000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  box-sizing: border-box;
+}
+
+.welcome-alert__scrim {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: rgba(0, 0, 0, 0.4);
+  cursor: default;
+}
+
+.welcome-alert__card {
+  position: relative;
+  z-index: 1;
+  width: min(270px, 100%);
+  padding: 20px 16px 12px;
+  border-radius: 14px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.92);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35);
+}
+
+.welcome-alert__title {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #000;
+}
+
+.welcome-alert__message {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: rgba(60, 60, 67, 0.85);
+}
+
+.welcome-alert__ok {
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  border: none;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  color: #007aff;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* Écran e-mail (PushPage) */
+.welcome-email {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  color: #000;
+}
+
+.welcome-email__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding:
+    calc(env(safe-area-inset-top, 0px) + 56px)
+    20px
+    calc(24px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+}
+
+.welcome-email__title {
+  margin: 0 0 24px;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.welcome-email__banner {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 15px;
+  line-height: 1.35;
+  color: #1c1c1e;
+  background: rgba(52, 199, 89, 0.16);
+}
+
+.welcome-email__global-error {
+  margin: 0 0 12px;
+  font-size: 15px;
+  line-height: 1.35;
+  color: #ff3b30;
+}
+
+.welcome-email__card {
+  overflow: hidden;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.welcome-email__field {
+  border-bottom: 0.5px solid rgba(60, 60, 67, 0.16);
+}
+
+.welcome-email__field--last {
+  border-bottom: none;
+}
+
+.welcome-email__field-label {
+  display: block;
+  padding: 10px 16px 8px;
+}
+
+.welcome-email__field-name {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 400;
+  color: rgba(60, 60, 67, 0.6);
+}
+
+.welcome-email__field-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.welcome-email__input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  font-family: inherit;
+  font-size: 17px;
+  letter-spacing: -0.02em;
+  color: #000;
+  background: transparent;
+  outline: none;
+}
+
+.welcome-email__input::placeholder {
+  color: rgba(60, 60, 67, 0.3);
+}
+
+.welcome-email__clear {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  font-size: 20px;
+  line-height: 1;
+  color: rgba(60, 60, 67, 0.55);
+  background: rgba(120, 120, 128, 0.16);
+  cursor: pointer;
+}
+
+.welcome-email__field-error {
+  display: block;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.3;
+  color: #ff3b30;
+}
+
+.welcome-email__forgot {
+  display: block;
+  margin: 16px 0 0;
+  padding: 0;
+  border: none;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 400;
+  color: #007aff;
+  background: none;
+  cursor: pointer;
+}
+
+.welcome-email__primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 50px;
+  margin-top: 24px;
+  border: none;
+  border-radius: 14px;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #fff;
+  background: #007aff;
+  cursor: pointer;
+}
+
+.welcome-email__primary:disabled {
+  opacity: 0.55;
+}
+
+.welcome-email__secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 50px;
+  margin-top: 12px;
+  border: none;
+  border-radius: 14px;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #007aff;
+  background: rgba(0, 122, 255, 0.12);
+  cursor: pointer;
+}
+
+.welcome-email__secondary:disabled {
+  opacity: 0.55;
+}

@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
 import AppleMap, {
   APPLE_MAP_PRELOAD_INITIAL,
   setAppleMapPreloadMount,
@@ -20,6 +21,8 @@ import {
   type TabId,
 } from "./components/TabBar/TabBar";
 import { setTopColor } from "./lib/statusBarColor";
+import { supabase } from "./lib/supabase";
+import { Welcome } from "./onboarding/Welcome";
 
 export function App() {
   const topBarRef = useRef<HTMLDivElement>(null);
@@ -30,6 +33,15 @@ export function App() {
   const rootRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<TabId>("reception");
   const appleMapPreloadRef = useRef<HTMLDivElement>(null);
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+
+  useEffect(() => {
+    void supabase.auth.getSession().then(({ data: { session: s } }) => setSession(s));
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+    return () => subscription.unsubscribe();
+  }, []);
 
   useLayoutEffect(() => {
     setAppleMapPreloadMount(appleMapPreloadRef.current);
@@ -39,6 +51,14 @@ export function App() {
   useLayoutEffect(() => {
     setTopColor("#000");
   }, [tab]);
+
+  if (session === undefined) {
+    return <div className="root" aria-busy="true" />;
+  }
+
+  if (!session) {
+    return <Welcome />;
+  }
 
   return (
     <div ref={rootRef} className="root">
