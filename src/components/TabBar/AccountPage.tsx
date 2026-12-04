@@ -1,6 +1,9 @@
 import { forwardRef, type RefObject } from "react";
 import { ChevronRight } from "lucide-react";
+import pkg from "../../../package.json";
 import "./AccountPage.css";
+
+const APP_VERSION = pkg.version;
 
 const DEMO_PROFILE = {
   name: "Keryan Bouzerda",
@@ -8,14 +11,18 @@ const DEMO_PROFILE = {
   initials: "KB",
 } as const;
 
-const MENU_PRIMARY = [
-  "Abonnement",
+const ORGANISATION_ROWS = [
   "Entreprise",
+  "Réceptionniste",
   "Équipe",
   "Notifications",
 ] as const;
 
-const MENU_SECONDARY = ["Sécurité et Face ID", "Aide et contact"] as const;
+const LEGAL_ROWS = [
+  "Sécurité et Face ID",
+  "Aide et contact",
+  "Conditions et confidentialité",
+] as const;
 
 export type AccountPageProps = {
   headerRef?: RefObject<HTMLElement | null>;
@@ -31,6 +38,35 @@ function SettingsRow({ label }: { label: string }) {
         strokeWidth={2.4}
         aria-hidden
       />
+    </button>
+  );
+}
+
+function SettingsRowWithDetail({
+  label,
+  detail,
+}: {
+  label: string;
+  detail: string;
+}) {
+  return (
+    <button type="button" className="account-page__row">
+      <span className="account-page__row-label">{label}</span>
+      <span className="account-page__row-detail">{detail}</span>
+      <ChevronRight
+        className="account-page__chevron"
+        size={14}
+        strokeWidth={2.4}
+        aria-hidden
+      />
+    </button>
+  );
+}
+
+function DestructiveRow({ label }: { label: string }) {
+  return (
+    <button type="button" className="account-page__logout">
+      {label}
     </button>
   );
 }
@@ -77,32 +113,44 @@ export function AccountPage(_props: AccountPageProps) {
             </button>
 
             <div className="account-page__group">
+              <section className="account-page__card" aria-label="Abonnement">
+                <SettingsRowWithDetail
+                  label="Abonnement"
+                  detail="Standard · essai 12 j"
+                />
+              </section>
+              <p className="account-page__footnote">
+                Plan, crédits du mois, paiement et factures Akno.
+              </p>
+            </div>
+
+            <div className="account-page__group">
               <section className="account-page__card" aria-label="Organisation">
-                {MENU_PRIMARY.map((label) => (
+                {ORGANISATION_ROWS.map((label) => (
                   <SettingsRow key={label} label={label} />
                 ))}
               </section>
               <p className="account-page__footnote">
-                Gérez votre abonnement, votre entreprise et les notifications de
-                l&apos;équipe.
+                Informations légales, logo, IBAN, réglages de la réceptionniste
+                et de l&apos;équipe.
               </p>
             </div>
 
             <div className="account-page__group">
               <section className="account-page__card" aria-label="Assistance">
-                {MENU_SECONDARY.map((label) => (
+                {LEGAL_ROWS.map((label) => (
                   <SettingsRow key={label} label={label} />
                 ))}
               </section>
-              <p className="account-page__footnote">
-                Sécurisez votre compte ou contactez le support AKNO.
-              </p>
+              <p className="account-page__footnote">Version {APP_VERSION}</p>
             </div>
 
             <section className="account-page__card account-page__card--solo">
-              <button type="button" className="account-page__logout">
-                Se déconnecter
-              </button>
+              <DestructiveRow label="Se déconnecter" />
+            </section>
+
+            <section className="account-page__card account-page__card--solo">
+              <DestructiveRow label="Supprimer mon compte" />
             </section>
           </div>
         </div>

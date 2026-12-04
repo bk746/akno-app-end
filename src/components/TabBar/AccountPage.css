@@ -164,6 +164,19 @@
   min-width: 0;
 }
 
+.account-page__row-detail {
+  flex: none;
+  max-width: 58%;
+  overflow: hidden;
+  color: #8e8e93;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.25;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .account-page__chevron {
   flex: none;
   color: #c6c6c8;
