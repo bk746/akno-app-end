@@ -52,57 +52,59 @@ export function AccountPage(_props: AccountPageProps) {
       <div className="account-page__scroll">
         <h1 className="account-page__title">Compte</h1>
         <div className="account-page__content">
-          <button
-            type="button"
-            className="account-page__card account-page__profile"
-          >
-            <span className="account-page__avatar" aria-hidden>
-              {DEMO_PROFILE.initials}
-            </span>
-            <span className="account-page__profile-text">
-              <span className="account-page__profile-name">
-                {DEMO_PROFILE.name}
+          <div className="account-page__sections">
+            <button
+              type="button"
+              className="account-page__card account-page__profile"
+            >
+              <span className="account-page__avatar" aria-hidden>
+                {DEMO_PROFILE.initials}
               </span>
-              <span className="account-page__profile-company">
-                {DEMO_PROFILE.company}
+              <span className="account-page__profile-text">
+                <span className="account-page__profile-name">
+                  {DEMO_PROFILE.name}
+                </span>
+                <span className="account-page__profile-company">
+                  {DEMO_PROFILE.company}
+                </span>
               </span>
-            </span>
-            <ChevronRight
-              className="account-page__chevron"
-              size={14}
-              strokeWidth={2.4}
-              aria-hidden
-            />
-          </button>
-
-          <div className="account-page__group">
-            <section className="account-page__card" aria-label="Organisation">
-              {MENU_PRIMARY.map((label) => (
-                <SettingsRow key={label} label={label} />
-              ))}
-            </section>
-            <p className="account-page__footnote">
-              Gérez votre abonnement, votre entreprise et les notifications de
-              l&apos;équipe.
-            </p>
-          </div>
-
-          <div className="account-page__group">
-            <section className="account-page__card" aria-label="Assistance">
-              {MENU_SECONDARY.map((label) => (
-                <SettingsRow key={label} label={label} />
-              ))}
-            </section>
-            <p className="account-page__footnote">
-              Sécurisez votre compte ou contactez le support AKNO.
-            </p>
-          </div>
-
-          <section className="account-page__card account-page__card--solo">
-            <button type="button" className="account-page__logout">
-              Se déconnecter
+              <ChevronRight
+                className="account-page__chevron"
+                size={14}
+                strokeWidth={2.4}
+                aria-hidden
+              />
             </button>
-          </section>
+
+            <div className="account-page__group">
+              <section className="account-page__card" aria-label="Organisation">
+                {MENU_PRIMARY.map((label) => (
+                  <SettingsRow key={label} label={label} />
+                ))}
+              </section>
+              <p className="account-page__footnote">
+                Gérez votre abonnement, votre entreprise et les notifications de
+                l&apos;équipe.
+              </p>
+            </div>
+
+            <div className="account-page__group">
+              <section className="account-page__card" aria-label="Assistance">
+                {MENU_SECONDARY.map((label) => (
+                  <SettingsRow key={label} label={label} />
+                ))}
+              </section>
+              <p className="account-page__footnote">
+                Sécurisez votre compte ou contactez le support AKNO.
+              </p>
+            </div>
+
+            <section className="account-page__card account-page__card--solo">
+              <button type="button" className="account-page__logout">
+                Se déconnecter
+              </button>
+            </section>
+          </div>
         </div>
       </div>
     </div>
