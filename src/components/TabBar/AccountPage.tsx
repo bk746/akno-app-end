@@ -148,10 +148,6 @@ export function AccountPage(_props: AccountPageProps) {
             <section className="account-page__card account-page__card--solo">
               <DestructiveRow label="Se déconnecter" />
             </section>
-
-            <section className="account-page__card account-page__card--solo">
-              <DestructiveRow label="Supprimer mon compte" />
-            </section>
           </div>
         </div>
       </div>
