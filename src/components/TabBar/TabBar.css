@@ -35,28 +35,12 @@
   letter-spacing: -0.02em;
 }
 
-.tab-bar-row {
+.tab-bar {
   position: fixed;
   left: 20px;
   right: 20px;
   bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) - 4px));
   z-index: 30000;
-  display: flex;
-  align-items: stretch;
-  gap: 8px;
-  height: 58px;
-  box-sizing: border-box;
-}
-
-.tab-bar-row--account-open .tab-bar {
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.tab-bar {
-  position: relative;
-  flex: 1;
-  min-width: 0;
   height: 58px;
   padding: 4px;
   box-sizing: border-box;
@@ -73,42 +57,28 @@
   -webkit-user-select: none;
 }
 
-.tab-bar__account {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 58px;
-  height: 58px;
-  min-width: 44px;
-  min-height: 44px;
-  margin: 0;
-  padding: 4px;
-  box-sizing: border-box;
-  border: 0.5px solid rgba(255, 255, 255, 0.5);
-  border-radius: 29px;
-  background: rgba(255, 255, 255, 0.6);
-  -webkit-backdrop-filter: blur(30px) saturate(200%);
-  backdrop-filter: blur(30px) saturate(200%);
-  box-shadow:
-    0 4px 24px rgba(0, 0, 0, 0.1),
-    inset 0 1px 0 rgba(255, 255, 255, 0.6);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+.tab-bar--account-open {
+  visibility: hidden;
+  pointer-events: none;
 }
 
-.tab-bar__account-initials {
+.tab-bar__btn--account .tab-bar__icon {
+  width: 24px;
+  height: 24px;
+}
+
+.tab-bar__avatar {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: #8e8e93;
   color: #fff;
-  font-size: 15px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   line-height: 1;
   user-select: none;
   -webkit-user-select: none;

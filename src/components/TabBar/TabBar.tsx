@@ -24,6 +24,10 @@ const TABS: {
   { id: "devis", label: "Facturation", Icon: FileText },
 ];
 
+/** 4 onglets + créneau Compte (sans pastille). */
+const TRACK_SLOT_COUNT = TABS.length + 1;
+const LAST_TAB_INDEX = TABS.length - 1;
+
 export type TabBarProps = {
   active: TabId;
   onChange: (id: TabId) => void;
@@ -49,6 +53,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
     startX: 0,
     startOffset: 0,
     pendingTab: null as TabId | null,
+    pendingAccount: false,
   });
 
   const x = useSpring(0, TAB_SPRING);
@@ -72,7 +77,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
   const measureSegmentWidth = useCallback(() => {
     const track = trackRef.current;
     if (!track) return;
-    segmentRef.current = track.clientWidth / TABS.length;
+    segmentRef.current = track.clientWidth / TRACK_SLOT_COUNT;
   }, []);
 
   useLayoutEffect(() => {
@@ -91,7 +96,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
   }, [active, goToX, reduceMotion, targetX]);
 
   const selectIndex = (index: number, haptic = true) => {
-    const clamped = Math.max(0, Math.min(TABS.length - 1, index));
+    const clamped = Math.max(0, Math.min(LAST_TAB_INDEX, index));
     const next = TABS[clamped]!.id;
     goToX(targetX(clamped), false);
     if (next !== active) {
@@ -102,10 +107,19 @@ export function TabBar({ active, onChange }: TabBarProps) {
     }
   };
 
+  const openAccount = () => {
+    if (accountOpen) return;
+    setAccountOpen(true);
+    void hapticTap("light");
+  };
+
   const onTrackPointerDown = (e: React.PointerEvent) => {
     const track = trackRef.current;
     if (!track) return;
     measureSegmentWidth();
+    const accountBtn = (e.target as HTMLElement).closest<HTMLElement>(
+      "[data-tab-action='account']",
+    );
     const btn = (e.target as HTMLElement).closest<HTMLElement>(
       "[data-tab-id]",
     );
@@ -115,7 +129,10 @@ export function TabBar({ active, onChange }: TabBarProps) {
       pointerId: e.pointerId,
       startX: e.clientX,
       startOffset: idx * segmentRef.current,
-      pendingTab: (btn?.dataset.tabId as TabId | undefined) ?? null,
+      pendingTab: accountBtn
+        ? null
+        : ((btn?.dataset.tabId as TabId | undefined) ?? null),
+      pendingAccount: Boolean(accountBtn),
     };
     track.setPointerCapture(e.pointerId);
   };
@@ -129,9 +146,10 @@ export function TabBar({ active, onChange }: TabBarProps) {
       if (Math.abs(dx) < TAP_SLOP_PX) return;
       drag.dragging = true;
       drag.pendingTab = null;
+      drag.pendingAccount = false;
     }
 
-    const max = segmentRef.current * (TABS.length - 1);
+    const max = segmentRef.current * LAST_TAB_INDEX;
     goToX(Math.max(0, Math.min(drag.startOffset + dx, max)), true);
   };
 
@@ -145,7 +163,9 @@ export function TabBar({ active, onChange }: TabBarProps) {
       /* ignore */
     }
 
-    if (!drag.dragging && drag.pendingTab) {
+    if (!drag.dragging && drag.pendingAccount) {
+      openAccount();
+    } else if (!drag.dragging && drag.pendingTab) {
       selectIndex(indexOfTab(drag.pendingTab));
     } else if (drag.dragging) {
       const nearest = Math.round(
@@ -160,77 +180,68 @@ export function TabBar({ active, onChange }: TabBarProps) {
       startX: 0,
       startOffset: 0,
       pendingTab: null,
+      pendingAccount: false,
     };
   };
 
   const seg = segmentRef.current;
 
-  const openAccount = () => {
-    if (accountOpen) return;
-    setAccountOpen(true);
-    void hapticTap("light");
-  };
-
   return (
-  <>
-    <nav
-      className={`tab-bar-row${accountOpen ? " tab-bar-row--account-open" : ""}`}
-      aria-label="Navigation principale"
-    >
-      <div className="tab-bar">
-      <div
-        ref={trackRef}
-        className="tab-bar__track"
-        onPointerDown={onTrackPointerDown}
-        onPointerMove={onTrackPointerMove}
-        onPointerUp={onTrackPointerUp}
-        onPointerCancel={onTrackPointerUp}
+    <>
+      <nav
+        className={`tab-bar${accountOpen ? " tab-bar--account-open" : ""}`}
+        aria-label="Navigation principale"
       >
-        <motion.div
-          className="tab-bar__capsule"
-          style={{
-            width: seg || `${100 / TABS.length}%`,
-            x,
-          }}
-        />
-        {TABS.map((tab) => {
-          const isActive = tab.id === active;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              data-tab-id={tab.id}
-              className={`tab-bar__btn${isActive ? " tab-bar__btn--active" : ""}`}
-              aria-current={isActive ? "page" : undefined}
-            >
-              <span className="tab-bar__icon" aria-hidden>
-                <tab.Icon size={21} strokeWidth={2} />
-              </span>
-              <span className="tab-bar__label">{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-      </div>
-      <button
-        type="button"
-        className="tab-bar__account"
-        aria-label="Compte"
-        onPointerUp={(e) => {
-          e.stopPropagation();
-          openAccount();
-        }}
-      >
-        <span className="tab-bar__account-initials" aria-hidden>
-          {DEMO_INITIALS}
-        </span>
-      </button>
-    </nav>
-    <AccountPage
-      open={accountOpen}
-      onClose={() => setAccountOpen(false)}
-    />
-  </>
+        <div
+          ref={trackRef}
+          className="tab-bar__track"
+          onPointerDown={onTrackPointerDown}
+          onPointerMove={onTrackPointerMove}
+          onPointerUp={onTrackPointerUp}
+          onPointerCancel={onTrackPointerUp}
+        >
+          <motion.div
+            className="tab-bar__capsule"
+            style={{
+              width: seg || `${100 / TRACK_SLOT_COUNT}%`,
+              x,
+            }}
+          />
+          {TABS.map((tab) => {
+            const isActive = tab.id === active;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                data-tab-id={tab.id}
+                className={`tab-bar__btn${isActive ? " tab-bar__btn--active" : ""}`}
+                aria-current={isActive ? "page" : undefined}
+              >
+                <span className="tab-bar__icon" aria-hidden>
+                  <tab.Icon size={21} strokeWidth={2} />
+                </span>
+                <span className="tab-bar__label">{tab.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            className="tab-bar__btn tab-bar__btn--account"
+            data-tab-action="account"
+            aria-label="Compte"
+          >
+            <span className="tab-bar__icon" aria-hidden>
+              <span className="tab-bar__avatar">{DEMO_INITIALS}</span>
+            </span>
+            <span className="tab-bar__label">Compte</span>
+          </button>
+        </div>
+      </nav>
+      <AccountPage
+        open={accountOpen}
+        onClose={() => setAccountOpen(false)}
+      />
+    </>
   );
 }
 
