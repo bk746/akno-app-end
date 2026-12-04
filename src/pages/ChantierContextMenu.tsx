@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type MouseEvent,
   type PointerEvent,
@@ -26,6 +27,7 @@ export type ChantierContextMenuAnchor = {
 type ChantierContextMenuProps = {
   anchor: ChantierContextMenuAnchor | null;
   onClose: () => void;
+  onExitComplete: () => void;
   onOpenChantier: (chantier: Chantier) => void;
   onEdit: (chantier: Chantier) => void;
   onToggleFavorite: (chantier: Chantier) => void;
@@ -37,7 +39,6 @@ const MENU_WIDTH = 250;
 const MENU_GAP = 8;
 const MENU_ITEM_COUNT = 3;
 
-/** ~220 ms, spring critiquement amorti (sans rebond). */
 const OPEN_TRANSITION: Transition = {
   type: "spring",
   stiffness: 420,
@@ -45,40 +46,67 @@ const OPEN_TRANSITION: Transition = {
   mass: 1,
 };
 
+/** ~250 ms, sans rebond. */
 const CLOSE_TRANSITION: Transition = {
-  duration: 0.18,
-  ease: [0.32, 0.72, 0, 1],
+  type: "spring",
+  stiffness: 400,
+  damping: 38,
+  mass: 1,
 };
 
-function menuPlacement(rect: DOMRect) {
-  const cardLeft = CARD_SIDE_MARGIN;
-  const cardWidth = window.innerWidth - CARD_SIDE_MARGIN * 2;
-  const cardTop = rect.top;
-  const cardHeight = rect.height;
-  const menuLeft = cardLeft;
+const CARD_SHADOW_LIFTED = "0 8px 30px rgba(0, 0, 0, 0.18)";
+const CARD_SHADOW_FLAT = "0 0 0 rgba(0, 0, 0, 0)";
+
+type Placement = {
+  rest: { top: number; left: number; width: number; height: number };
+  float: { top: number; left: number; width: number; height: number };
+  menu: {
+    top: number;
+    left: number;
+    width: number;
+    menuTransformOrigin: string;
+  };
+};
+
+function menuPlacement(rect: DOMRect): Placement {
+  const rest = {
+    top: rect.top,
+    left: rect.left,
+    width: rect.width,
+    height: rect.height,
+  };
+  const float = {
+    top: rect.top,
+    left: CARD_SIDE_MARGIN,
+    width: window.innerWidth - CARD_SIDE_MARGIN * 2,
+    height: rect.height,
+  };
+  const menuLeft = float.left;
   const menuHeight = MENU_ITEM_COUNT * 44 + 2;
   let menuBelow = true;
-  let menuTop = cardTop + cardHeight + MENU_GAP;
+  let menuTop = float.top + float.height + MENU_GAP;
   if (menuTop + menuHeight > window.innerHeight - CARD_SIDE_MARGIN) {
     menuBelow = false;
-    menuTop = cardTop - MENU_GAP - menuHeight;
+    menuTop = float.top - MENU_GAP - menuHeight;
   }
   const menuTransformOrigin = menuBelow ? "0% 0%" : "0% 100%";
 
   return {
-    card: {
-      top: cardTop,
-      left: cardLeft,
-      width: cardWidth,
-      height: cardHeight,
+    rest,
+    float,
+    menu: {
+      top: menuTop,
+      left: menuLeft,
+      width: MENU_WIDTH,
+      menuTransformOrigin,
     },
-    menu: { top: menuTop, left: menuLeft, width: MENU_WIDTH, menuTransformOrigin },
   };
 }
 
 export function ChantierContextMenu({
   anchor,
   onClose,
+  onExitComplete,
   onOpenChantier,
   onEdit,
   onToggleFavorite,
@@ -87,11 +115,15 @@ export function ChantierContextMenu({
   const reduceMotion = useReducedMotion() ?? false;
   const [session, setSession] = useState<ChantierContextMenuAnchor | null>(null);
   const [present, setPresent] = useState(false);
+  const cardOpenedRef = useRef(false);
+  const pendingActionRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (anchor) {
       setSession(anchor);
       setPresent(true);
+      cardOpenedRef.current = false;
+      pendingActionRef.current = null;
       return;
     }
     setPresent(false);
@@ -100,7 +132,7 @@ export function ChantierContextMenu({
   const placement = session ? menuPlacement(session.rect) : null;
   const favori = Boolean(session?.chantier.favori);
   const openT = reduceMotion ? { duration: 0.15 } : OPEN_TRANSITION;
-  const closeT = reduceMotion ? { duration: 0.12 } : CLOSE_TRANSITION;
+  const closeT = reduceMotion ? { duration: 0.18 } : CLOSE_TRANSITION;
 
   useEffect(() => {
     if (!session) return;
@@ -111,13 +143,18 @@ export function ChantierContextMenu({
     };
   }, [session]);
 
-  const dismiss = useCallback(() => {
+  const dismiss = useCallback((after?: () => void) => {
+    pendingActionRef.current = after ?? null;
     onClose();
   }, [onClose]);
 
   const handleExitComplete = useCallback(() => {
+    const action = pendingActionRef.current;
+    pendingActionRef.current = null;
     setSession(null);
-  }, []);
+    onExitComplete();
+    action?.();
+  }, [onExitComplete]);
 
   const stopMenuBubble = useCallback((e: PointerEvent | MouseEvent) => {
     e.stopPropagation();
@@ -133,16 +170,30 @@ export function ChantierContextMenu({
   );
 
   const handleCardOpen = useCallback(
-    (e: PointerEvent<HTMLDivElement>) => {
+    (e: PointerEvent<HTMLDivElement> | MouseEvent<HTMLDivElement>) => {
       e.preventDefault();
       e.stopPropagation();
-      if (!session) return;
+      if (!session || cardOpenedRef.current) return;
+      cardOpenedRef.current = true;
       const chantier = session.chantier;
-      dismiss();
-      onOpenChantier(chantier);
+      dismiss(() => {
+        onOpenChantier(chantier);
+      });
     },
     [dismiss, onOpenChantier, session],
   );
+
+  const fadeLayerVariants = {
+    hide: { opacity: 0 },
+    show: {
+      opacity: 1,
+      transition: openT,
+    },
+    exitHide: {
+      opacity: 0,
+      transition: closeT,
+    },
+  };
 
   return createPortal(
     <AnimatePresence onExitComplete={handleExitComplete}>
@@ -151,51 +202,60 @@ export function ChantierContextMenu({
           key={session.chantier.id}
           className="chantier-ctx"
           role="presentation"
-          initial="initial"
-          animate="animate"
-          exit="exit"
+          initial="show"
+          animate="show"
+          exit="exitHide"
           variants={{
-            initial: {},
-            animate: { transition: { staggerChildren: 0, delayChildren: 0 } },
-            exit: { transition: { staggerChildren: 0, delayChildren: 0 } },
+            show: {
+              transition: { staggerChildren: 0, delayChildren: 0 },
+            },
+            exitHide: {
+              transition: {
+                when: "afterChildren",
+                staggerChildren: 0,
+                delayChildren: 0,
+              },
+            },
           }}
         >
           <motion.button
             type="button"
             className="chantier-ctx__backdrop"
             aria-label="Fermer le menu"
-            variants={{
-              initial: { opacity: 0 },
-              animate: {
-                opacity: 1,
-                transition: openT,
-              },
-              exit: {
-                opacity: 0,
-                transition: closeT,
-              },
-            }}
+            initial="hide"
+            animate="show"
+            exit="exitHide"
+            variants={fadeLayerVariants}
             onPointerDown={handleBackdropDismiss}
             onClick={handleBackdropDismiss}
           />
           <motion.div
             className="chantier-ctx__card-float"
-            style={{
-              top: placement.card.top,
-              left: placement.card.left,
-              width: placement.card.width,
-              height: placement.card.height,
-            }}
+            initial="hide"
+            animate="show"
+            exit="exitHide"
             variants={{
-              initial: { scale: 1, y: 0 },
-              animate: {
+              hide: {
+                top: placement.rest.top,
+                left: placement.rest.left,
+                width: placement.rest.width,
+                height: placement.rest.height,
+                scale: 1,
+              },
+              show: {
+                top: placement.float.top,
+                left: placement.float.left,
+                width: placement.float.width,
+                height: placement.float.height,
                 scale: reduceMotion ? 1 : 1.03,
-                y: reduceMotion ? 0 : -4,
                 transition: openT,
               },
-              exit: {
+              exitHide: {
+                top: placement.rest.top,
+                left: placement.rest.left,
+                width: placement.rest.width,
+                height: placement.rest.height,
                 scale: 1,
-                y: 0,
                 transition: closeT,
               },
             }}
@@ -205,7 +265,30 @@ export function ChantierContextMenu({
             tabIndex={0}
             aria-label={`Ouvrir ${session.chantier.title}`}
           >
-            <div className="chantier-ctx__card-shadow">{session.card}</div>
+            <motion.div
+              className="chantier-ctx__card-shadow"
+              initial="hide"
+              animate="show"
+              exit="exitHide"
+              variants={{
+                hide: {
+                  borderRadius: 0,
+                  boxShadow: CARD_SHADOW_FLAT,
+                },
+                show: {
+                  borderRadius: 14,
+                  boxShadow: CARD_SHADOW_LIFTED,
+                  transition: openT,
+                },
+                exitHide: {
+                  borderRadius: 0,
+                  boxShadow: CARD_SHADOW_FLAT,
+                  transition: closeT,
+                },
+              }}
+            >
+              {session.card}
+            </motion.div>
           </motion.div>
           <motion.ul
             className="chantier-ctx__menu"
@@ -215,14 +298,17 @@ export function ChantierContextMenu({
               width: placement.menu.width,
               transformOrigin: placement.menu.menuTransformOrigin,
             }}
+            initial="hide"
+            animate="show"
+            exit="exitHide"
             variants={{
-              initial: { opacity: 0, scale: 0.6 },
-              animate: {
+              hide: { opacity: 0, scale: 0.6 },
+              show: {
                 opacity: 1,
                 scale: 1,
                 transition: openT,
               },
-              exit: {
+              exitHide: {
                 opacity: 0,
                 scale: 0.6,
                 transition: closeT,
@@ -238,8 +324,7 @@ export function ChantierContextMenu({
                 type="button"
                 className="chantier-ctx__action"
                 onClick={() => {
-                  onEdit(session.chantier);
-                  dismiss();
+                  dismiss(() => onEdit(session.chantier));
                 }}
               >
                 <span>Modifier</span>
@@ -251,8 +336,7 @@ export function ChantierContextMenu({
                 type="button"
                 className="chantier-ctx__action"
                 onClick={() => {
-                  onToggleFavorite(session.chantier);
-                  dismiss();
+                  dismiss(() => onToggleFavorite(session.chantier));
                 }}
               >
                 <span>
@@ -271,8 +355,7 @@ export function ChantierContextMenu({
                 type="button"
                 className="chantier-ctx__action chantier-ctx__action--destructive"
                 onClick={() => {
-                  onDelete(session.chantier);
-                  dismiss();
+                  dismiss(() => onDelete(session.chantier));
                 }}
               >
                 <span>Supprimer</span>

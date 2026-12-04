@@ -32,9 +32,12 @@
 .chantier-ctx__card-float {
   position: fixed;
   z-index: 1;
+  top: 0;
+  left: 0;
   pointer-events: auto;
   cursor: pointer;
-  will-change: transform;
+  will-change: transform, top, left, width, height;
+  transform-origin: center center;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -42,9 +45,8 @@
   box-sizing: border-box;
   height: 100%;
   overflow: hidden;
-  border-radius: 14px;
   background: #fff;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
+  will-change: border-radius, box-shadow;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;

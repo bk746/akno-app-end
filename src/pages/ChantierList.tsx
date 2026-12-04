@@ -286,6 +286,7 @@ export function ChantierList({ onSelect }: ChantierListProps) {
   const openLongPressMenu = useCallback(
     (chantier: Chantier, rect: DOMRect) => {
       const card: ReactNode = <ChantierListCardBody chantier={chantier} />;
+      setHiddenRowId(chantier.id);
       setMenuAnchor({ chantier, rect, card });
     },
     [],
@@ -321,12 +322,18 @@ export function ChantierList({ onSelect }: ChantierListProps) {
     [editChantier, updateChantier],
   );
 
+  const [hiddenRowId, setHiddenRowId] = useState<string | null>(null);
+
   const closeMenu = useCallback(() => {
     setMenuAnchor(null);
+  }, []);
+
+  const handleMenuExitComplete = useCallback(() => {
+    setHiddenRowId(null);
     suppressClickRef.current = false;
   }, []);
 
-  const menuChantierId = menuAnchor?.chantier.id ?? null;
+  const menuChantierId = hiddenRowId;
 
   if (rows.length === 0) {
     return (
@@ -362,6 +369,7 @@ export function ChantierList({ onSelect }: ChantierListProps) {
       <ChantierContextMenu
         anchor={menuAnchor}
         onClose={closeMenu}
+        onExitComplete={handleMenuExitComplete}
         onOpenChantier={(c) => {
           suppressClickRef.current = true;
           (onSelect ?? (() => {}))(c);
