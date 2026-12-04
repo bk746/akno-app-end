@@ -1,8 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import {
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+  type Transition,
+} from "motion/react";
 import { Pencil, Star, Trash2 } from "lucide-react";
-import { MOTION_SPRING_SOFT } from "../lib/motion";
 import type { Chantier } from "../store/chantiers";
 import "./ChantierContextMenu.css";
 
@@ -25,11 +29,17 @@ const MENU_WIDTH = 250;
 const MENU_GAP = 8;
 const MENU_ITEM_COUNT = 3;
 
-const MENU_SPRING = {
-  type: "spring" as const,
-  stiffness: 520,
-  damping: 34,
-  mass: 0.85,
+/** ~220 ms, spring critiquement amorti (sans rebond). */
+const OPEN_TRANSITION: Transition = {
+  type: "spring",
+  stiffness: 420,
+  damping: 44,
+  mass: 1,
+};
+
+const CLOSE_TRANSITION: Transition = {
+  duration: 0.18,
+  ease: [0.32, 0.72, 0, 1],
 };
 
 function menuPlacement(rect: DOMRect) {
@@ -66,60 +76,63 @@ export function ChantierContextMenu({
   onDelete,
 }: ChantierContextMenuProps) {
   const reduceMotion = useReducedMotion() ?? false;
-  const placement = anchor ? menuPlacement(anchor.rect) : null;
-  const favori = Boolean(anchor?.chantier.favori);
+  const [session, setSession] = useState<ChantierContextMenuAnchor | null>(null);
 
   useEffect(() => {
-    if (!anchor) return;
+    if (anchor) setSession(anchor);
+  }, [anchor]);
+
+  const active = anchor ?? session;
+  const placement = active ? menuPlacement(active.rect) : null;
+  const favori = Boolean(active?.chantier.favori);
+  const openT = reduceMotion ? { duration: 0.15 } : OPEN_TRANSITION;
+  const closeT = reduceMotion ? { duration: 0.12 } : CLOSE_TRANSITION;
+
+  useEffect(() => {
+    if (!session) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prev;
     };
-  }, [anchor]);
+  }, [session]);
 
-  const menuMotion = reduceMotion
-    ? {
-        initial: { opacity: 0 },
-        animate: { opacity: 1 },
-        exit: { opacity: 0 },
-        transition: { duration: 0.15 },
-      }
-    : {
-        initial: { opacity: 0, scale: 0.6 },
-        animate: { opacity: 1, scale: 1 },
-        exit: { opacity: 0, scale: 0.6 },
-        transition: MENU_SPRING,
-      };
-
-  const cardMotion = reduceMotion
-    ? {
-        initial: { scale: 1, y: 0 },
-        animate: { scale: 1, y: 0 },
-        exit: { scale: 1, y: 0 },
-        transition: { duration: 0.15 },
-      }
-    : {
-        initial: { scale: 1, y: 0 },
-        animate: { scale: 1.03, y: -4 },
-        exit: { scale: 1, y: 0 },
-        transition: MOTION_SPRING_SOFT,
-      };
+  const clearSession = () => {
+    if (!anchor) setSession(null);
+  };
 
   return createPortal(
-    <AnimatePresence>
-      {anchor && placement ? (
+    <AnimatePresence onExitComplete={clearSession}>
+      {session && active && placement ? (
         <motion.div
-          key={anchor.chantier.id}
+          key={active.chantier.id}
           className="chantier-ctx"
           role="presentation"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: reduceMotion ? 0.12 : 0.22 }}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          variants={{
+            initial: {},
+            animate: { transition: { staggerChildren: 0, delayChildren: 0 } },
+            exit: { transition: { staggerChildren: 0, delayChildren: 0 } },
+          }}
           onClick={onClose}
         >
-          <div className="chantier-ctx__backdrop" aria-hidden />
+          <motion.div
+            className="chantier-ctx__backdrop"
+            aria-hidden
+            variants={{
+              initial: { opacity: 0 },
+              animate: {
+                opacity: 1,
+                transition: openT,
+              },
+              exit: {
+                opacity: 0,
+                transition: closeT,
+              },
+            }}
+          />
           <motion.div
             className="chantier-ctx__card-float"
             style={{
@@ -128,10 +141,22 @@ export function ChantierContextMenu({
               width: placement.card.width,
               height: placement.card.height,
             }}
-            {...cardMotion}
+            variants={{
+              initial: { scale: 1, y: 0 },
+              animate: {
+                scale: reduceMotion ? 1 : 1.03,
+                y: reduceMotion ? 0 : -4,
+                transition: openT,
+              },
+              exit: {
+                scale: 1,
+                y: 0,
+                transition: closeT,
+              },
+            }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="chantier-ctx__card-shadow">{anchor.card}</div>
+            <div className="chantier-ctx__card-shadow">{active.card}</div>
           </motion.div>
           <motion.ul
             className="chantier-ctx__menu"
@@ -141,8 +166,21 @@ export function ChantierContextMenu({
               width: placement.menu.width,
               transformOrigin: placement.menu.menuTransformOrigin,
             }}
-            {...menuMotion}
+            variants={{
+              initial: { opacity: 0, scale: 0.6 },
+              animate: {
+                opacity: 1,
+                scale: 1,
+                transition: openT,
+              },
+              exit: {
+                opacity: 0,
+                scale: 0.6,
+                transition: closeT,
+              },
+            }}
             onClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
             aria-label="Actions chantier"
           >
             <li>
@@ -150,7 +188,7 @@ export function ChantierContextMenu({
                 type="button"
                 className="chantier-ctx__action"
                 onClick={() => {
-                  onEdit(anchor.chantier);
+                  onEdit(active.chantier);
                   onClose();
                 }}
               >
@@ -163,7 +201,7 @@ export function ChantierContextMenu({
                 type="button"
                 className="chantier-ctx__action"
                 onClick={() => {
-                  onToggleFavorite(anchor.chantier);
+                  onToggleFavorite(active.chantier);
                   onClose();
                 }}
               >
@@ -183,7 +221,7 @@ export function ChantierContextMenu({
                 type="button"
                 className="chantier-ctx__action chantier-ctx__action--destructive"
                 onClick={() => {
-                  onDelete(anchor.chantier);
+                  onDelete(active.chantier);
                   onClose();
                 }}
               >

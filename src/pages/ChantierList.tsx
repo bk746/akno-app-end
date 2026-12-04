@@ -325,17 +325,23 @@ export function ChantierList({ onSelect }: ChantierListProps) {
 
   if (rows.length === 0) {
     return (
-      <p className="chantier-list__empty">Aucun chantier en cours</p>
+      <div
+        className="chantier-list-host"
+        onContextMenu={blockNativeMenu}
+        onSelectCapture={blockNativeMenu}
+      >
+        <p className="chantier-list__empty">Aucun chantier en cours</p>
+      </div>
     );
   }
 
   return (
-    <>
-      <ul
-        className="chantier-list"
-        onContextMenu={blockNativeMenu}
-        onSelectCapture={blockNativeMenu}
-      >
+    <div
+      className="chantier-list-host"
+      onContextMenu={blockNativeMenu}
+      onSelectCapture={blockNativeMenu}
+    >
+      <ul className="chantier-list">
         {rows.map((c) => (
           <ChantierListRow
             key={c.id}
@@ -386,6 +392,6 @@ export function ChantierList({ onSelect }: ChantierListProps) {
           />
         ) : null}
       </ModalSheet>
-    </>
+    </div>
   );
 }

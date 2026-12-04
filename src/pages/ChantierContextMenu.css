@@ -15,6 +15,8 @@
   background: rgba(0, 0, 0, 0.2);
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
+  will-change: opacity;
+  transform: translateZ(0);
 }
 
 .chantier-ctx__card-float {
@@ -58,6 +60,16 @@
     0 8px 24px rgba(0, 0, 0, 0.12),
     0 0 0 0.5px rgba(60, 60, 67, 0.1);
   will-change: transform, opacity;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.chantier-ctx__menu,
+.chantier-ctx__menu * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .chantier-ctx__menu li + li {
