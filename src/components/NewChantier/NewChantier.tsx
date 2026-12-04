@@ -6,6 +6,7 @@ import {
   useState,
   type FocusEventHandler,
 } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Check, ChevronRight, MapPin, Phone, Plus } from "lucide-react";
 import {
   ClientsPickerPushBody,
@@ -48,6 +49,9 @@ const STATUS_OPTIONS: ChantierStatusInput[] = [
   "Terminé",
   "En retard",
 ];
+
+const FORM_EXIT_MS = 280;
+const SHEET_DISMISS_HIDE_PX = 20;
 
 const AKNO_USER_CONTACTS_KEY = "akno-user-contacts";
 const CHANTIER_DEMO_LINKS_KEY = "akno.chantier.demo-links.v1";
@@ -312,6 +316,11 @@ export function NewChantier({
   const [newClientOpen, setNewClientOpen] = useState(false);
   const [openCalendar, setOpenCalendar] = useState<OpenCalendarTarget>(null);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [present, setPresent] = useState(true);
+
+  const closeIntentRef = useRef<"user" | null>(null);
+  const formShellRef = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion();
 
   const clientLabel = clientSnapshot?.name ?? "";
 
@@ -389,6 +398,22 @@ export function NewChantier({
     setNewClientOpen(false);
   }, []);
 
+  const hideFormShellImmediate = useCallback(() => {
+    formShellRef.current?.classList.add("chantier-form--gone");
+  }, []);
+
+  const requestClose = useCallback(() => {
+    closeIntentRef.current = "user";
+    setPresent(false);
+  }, []);
+
+  const handleExitComplete = useCallback(() => {
+    if (closeIntentRef.current === "user") {
+      closeIntentRef.current = null;
+      onClose();
+    }
+  }, [onClose]);
+
   const handleDevisSelect = useCallback(
     (id: string | null) => {
       setDevisId(id);
@@ -457,6 +482,39 @@ export function NewChantier({
       }
     };
   }, [initial]);
+
+  useEffect(() => {
+    if (!present) return undefined;
+    const shell = formShellRef.current;
+    const sheet = shell?.closest(".modal-sheet") as HTMLElement | null;
+    if (!sheet) return undefined;
+
+    let raf = 0;
+    const readDismissY = () => {
+      const m = sheet.style.transform.match(
+        /translate3d\(\s*[^,]+,\s*([^,)]+)/,
+      );
+      return m ? parseFloat(m[1]) || 0 : 0;
+    };
+
+    const maybeHideForSheetDismiss = () => {
+      if (closeIntentRef.current === "user") return;
+      if (readDismissY() >= SHEET_DISMISS_HIDE_PX) {
+        setPresent(false);
+      }
+    };
+
+    const obs = new MutationObserver(() => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(maybeHideForSheetDismiss);
+    });
+    obs.observe(sheet, { attributes: true, attributeFilter: ["style"] });
+
+    return () => {
+      cancelAnimationFrame(raf);
+      obs.disconnect();
+    };
+  }, [present]);
 
   const growNotes = () => {
     const el = notesRef.current;
@@ -528,6 +586,7 @@ export function NewChantier({
           createdAt: new Date().toISOString(),
         });
       }
+      hideFormShellImmediate();
     } finally {
       if (mountedRef.current) setSaving(false);
     }
@@ -541,8 +600,33 @@ export function NewChantier({
     closeClientFlow();
   }, [closeClientFlow, newClientOpen]);
 
+  const formExit = reduceMotion
+    ? {
+        visibility: "hidden" as const,
+        opacity: 0,
+        pointerEvents: "none" as const,
+      }
+    : {
+        y: "100%",
+        visibility: "hidden" as const,
+        opacity: 0,
+        pointerEvents: "none" as const,
+      };
+
   return (
-    <div className="chantier-form">
+    <AnimatePresence mode="wait" onExitComplete={handleExitComplete}>
+      {present ? (
+        <motion.div
+          ref={formShellRef}
+          key="chantier-form-shell"
+          className="chantier-form"
+          initial={false}
+          exit={formExit}
+          transition={{
+            duration: FORM_EXIT_MS / 1000,
+            ease: [0.32, 0.72, 0, 1],
+          }}
+        >
       <NouveauDocPickerStyles />
       {clientPickerOpen ? (
         <header
@@ -595,7 +679,7 @@ export function NewChantier({
           <button
             type="button"
             className="chantier-form__nav-btn chantier-form__nav-btn--cancel"
-            onClick={onClose}
+            onClick={requestClose}
           >
             Annuler
           </button>
@@ -910,7 +994,9 @@ export function NewChantier({
         ) : null}
       </PushPage>
 
-    </div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
   );
 }
 
