@@ -36,10 +36,11 @@ type ScreenId =
   | "questionnaire";
 
 export type OnboardingAppProps = {
-  onAuthenticated?: (session: AuthSession) => void;
+  onExit?: () => void;
+  onLoginSuccess?: () => void;
 };
 
-export function OnboardingApp({ onAuthenticated }: OnboardingAppProps) {
+export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
   const [screen, setScreen] = useState<ScreenId>("signup-email");
   const [direction, setDirection] = useState(1);
   const [email, setEmail] = useState("");
@@ -173,11 +174,10 @@ export function OnboardingApp({ onAuthenticated }: OnboardingAppProps) {
     setBusy(true);
     setError(null);
     try {
-      await updateUserPassword(session.access_token, password);
+      await updateUserPassword(password);
       const e164 = toE164French(phoneDigits);
-      await updateArtisanTelephone(session.access_token, session.user.id, e164);
+      await updateArtisanTelephone(session.user.id, e164);
       go("questionnaire", 1);
-      onAuthenticated?.(session);
     } catch (err) {
       if (err instanceof Error && err.message === "ARTISAN_ROW_MISSING") {
         setError(mapAuthError("ARTISAN_ROW_MISSING"));
@@ -205,7 +205,7 @@ export function OnboardingApp({ onAuthenticated }: OnboardingAppProps) {
     try {
       const nextSession = await signInWithPassword(trimmed, password);
       setSession(nextSession);
-      onAuthenticated?.(nextSession);
+      onLoginSuccess?.();
     } catch (err) {
       setError(mapAuthError(err));
     } finally {

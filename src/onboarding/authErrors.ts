@@ -1,6 +1,9 @@
-import type { AuthErrorPayload } from "./supabaseClient";
-
-function payloadText(err: AuthErrorPayload): string {
+function payloadText(err: {
+  error_description?: string;
+  msg?: string;
+  message?: string;
+  error?: string;
+}): string {
   return (
     err.error_description ??
     err.msg ??
@@ -22,7 +25,13 @@ export function mapAuthError(err: unknown, context?: string): string {
     return err;
   }
 
-  const payload = err as AuthErrorPayload;
+  const payload = err as {
+    code?: string;
+    message?: string;
+    error?: string;
+    error_description?: string;
+    msg?: string;
+  };
   const text = payloadText(payload);
   const code = String(payload.code ?? payload.error ?? "").toLowerCase();
 
