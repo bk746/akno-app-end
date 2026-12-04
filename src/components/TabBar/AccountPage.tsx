@@ -50,6 +50,7 @@ export function AccountPage(_props: AccountPageProps) {
   return (
     <div className="account-page">
       <div className="account-page__scroll">
+        <h1 className="account-page__title">Compte</h1>
         <div className="account-page__content">
           <button
             type="button"
