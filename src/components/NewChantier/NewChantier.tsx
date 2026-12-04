@@ -320,6 +320,8 @@ export function NewChantier({
 
   const closeIntentRef = useRef<"user" | null>(null);
   const formShellRef = useRef<HTMLDivElement>(null);
+  const lastSheetYRef = useRef<number | null>(null);
+  const sheetSettledOpenRef = useRef(false);
   const reduceMotion = useReducedMotion();
 
   const clientLabel = clientSnapshot?.name ?? "";
@@ -484,6 +486,14 @@ export function NewChantier({
   }, [initial]);
 
   useEffect(() => {
+    setPresent(true);
+    closeIntentRef.current = null;
+    sheetSettledOpenRef.current = false;
+    lastSheetYRef.current = null;
+    formShellRef.current?.classList.remove("chantier-form--gone");
+  }, []);
+
+  useEffect(() => {
     if (!present) return undefined;
     const shell = formShellRef.current;
     const sheet = shell?.closest(".modal-sheet") as HTMLElement | null;
@@ -499,7 +509,21 @@ export function NewChantier({
 
     const maybeHideForSheetDismiss = () => {
       if (closeIntentRef.current === "user") return;
-      if (readDismissY() >= SHEET_DISMISS_HIDE_PX) {
+      const y = readDismissY();
+      const prev = lastSheetYRef.current;
+      lastSheetYRef.current = y;
+
+      if (!sheetSettledOpenRef.current) {
+        if (y <= 12) sheetSettledOpenRef.current = true;
+        return;
+      }
+
+      if (
+        prev !== null &&
+        prev <= 12 &&
+        y >= SHEET_DISMISS_HIDE_PX &&
+        y > prev
+      ) {
         setPresent(false);
       }
     };
@@ -600,18 +624,11 @@ export function NewChantier({
     closeClientFlow();
   }, [closeClientFlow, newClientOpen]);
 
-  const formExit = reduceMotion
-    ? {
-        visibility: "hidden" as const,
-        opacity: 0,
-        pointerEvents: "none" as const,
-      }
-    : {
-        y: "100%",
-        visibility: "hidden" as const,
-        opacity: 0,
-        pointerEvents: "none" as const,
-      };
+  const formExit = {
+    visibility: "hidden" as const,
+    opacity: 0,
+    pointerEvents: "none" as const,
+  };
 
   return (
     <AnimatePresence mode="wait" onExitComplete={handleExitComplete}>
@@ -620,10 +637,11 @@ export function NewChantier({
           ref={formShellRef}
           key="chantier-form-shell"
           className="chantier-form"
-          initial={false}
+          initial={{ opacity: 1, visibility: "visible" }}
+          animate={{ opacity: 1, visibility: "visible" }}
           exit={formExit}
           transition={{
-            duration: FORM_EXIT_MS / 1000,
+            duration: reduceMotion ? 0 : FORM_EXIT_MS / 1000,
             ease: [0.32, 0.72, 0, 1],
           }}
         >

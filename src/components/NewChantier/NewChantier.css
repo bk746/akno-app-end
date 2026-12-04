@@ -30,7 +30,6 @@
 .chantier-form--gone {
   visibility: hidden !important;
   pointer-events: none !important;
-  transform: translate3d(0, 100%, 0);
   opacity: 0;
 }
 
