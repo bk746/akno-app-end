@@ -3,10 +3,17 @@
   transition: opacity 150ms ease;
 }
 
-.app-pages .sheet:not(.chantier-fiche-sheet).chantier-list-sheet--masked,
-.app-pages .sheet-veil.chantier-list-sheet--masked {
+.app-pages .sheet:not(.chantier-fiche-sheet).chantier-list-sheet--selection-hidden,
+.app-pages .sheet-veil.chantier-list-sheet--selection-hidden {
   opacity: 0;
   pointer-events: none !important;
+}
+
+.chantier-fiche-presence {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
 }
 
 .chantier-fiche-layer {

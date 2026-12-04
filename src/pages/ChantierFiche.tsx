@@ -11,6 +11,7 @@ import {
   AnimatePresence,
   animate,
   motion,
+  useIsPresent,
   useReducedMotion,
 } from "motion/react";
 import { Check, FileText, Navigation, X } from "lucide-react";
@@ -110,7 +111,8 @@ const FICHE_SHEET_SPRING = {
 
 const FICHE_CONTENT_CROSSFADE_S = 0.12;
 
-const LIST_SHEET_FADE_MS = 150;
+/** Durée max de sortie AnimatePresence (spring feuille en parallèle). */
+const FICHE_PRESENCE_EXIT_MS = 480;
 
 const CSS_LOW_TOP = 0.65;
 const HIGH_SNAP_TOLERANCE = 2;
@@ -220,9 +222,6 @@ export type ChantierFicheProps = {
   chantier: Chantier;
   openSnap: ChantierFicheOpenSnap;
   openTranslateY: number;
-  /** Incrémenté à chaque ouverture depuis la liste / carte (pas au changement de chantier). */
-  enterToken: number;
-  onCloseStart: () => void;
   onClose: () => void;
 };
 
@@ -230,19 +229,23 @@ export function ChantierFiche({
   chantier,
   openSnap,
   openTranslateY,
-  enterToken,
-  onCloseStart,
   onClose,
 }: ChantierFicheProps) {
   return (
-    <ChantierFicheSurface
-      chantier={chantier}
-      openSnap={openSnap}
-      openTranslateY={openTranslateY}
-      enterToken={enterToken}
-      onCloseStart={onCloseStart}
-      onClose={onClose}
-    />
+    <motion.div
+      className="chantier-fiche-presence"
+      initial={false}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 1 }}
+      transition={{ duration: FICHE_PRESENCE_EXIT_MS / 1000 }}
+    >
+      <ChantierFicheSurface
+        chantier={chantier}
+        openSnap={openSnap}
+        openTranslateY={openTranslateY}
+        onClose={onClose}
+      />
+    </motion.div>
   );
 }
 
@@ -250,8 +253,6 @@ type ChantierFicheSurfaceProps = {
   chantier: Chantier;
   openSnap: ChantierFicheOpenSnap;
   openTranslateY: number;
-  enterToken: number;
-  onCloseStart: () => void;
   onClose: () => void;
 };
 
@@ -259,16 +260,13 @@ function ChantierFicheSurface({
   chantier,
   openSnap,
   openTranslateY,
-  enterToken,
-  onCloseStart,
   onClose,
 }: ChantierFicheSurfaceProps) {
+  const isPresent = useIsPresent();
   const reduceMotion = useReducedMotion();
   const sheetRef = useRef<HTMLDivElement>(null);
   const springAnimRef = useRef<ReturnType<typeof animate> | null>(null);
-  const closingRef = useRef(false);
   const prevChantierIdRef = useRef<string | null>(null);
-  const prevEnterTokenRef = useRef(0);
   const contentCrossfade =
     prevChantierIdRef.current != null &&
     prevChantierIdRef.current !== chantier.id;
@@ -421,83 +419,63 @@ function ChantierFicheSurface({
     prevChantierIdRef.current = chantier.id;
   }, [chantier.id]);
 
-  useLayoutEffect(() => {
-    if (prevEnterTokenRef.current === enterToken) return undefined;
-    prevEnterTokenRef.current = enterToken;
+  const openedRef = useRef(false);
 
-    closingRef.current = false;
+  useLayoutEffect(() => {
+    if (!isPresent) return undefined;
+
     const sheet = sheetRef.current;
     if (!sheet) return undefined;
 
     const { closedY } = readSheetMotionOffsets(sheet);
     const targetY = openTranslateY;
-    const currentY = readSheetTranslateY(sheet);
-    const interrupted =
-      Math.abs(currentY - closedY) > 4 && Math.abs(currentY - targetY) > 4;
-    const fromY = interrupted ? currentY : closedY;
-    if (!interrupted) {
+
+    if (!openedRef.current) {
+      openedRef.current = true;
       setSheetTranslate(sheet, closedY);
+      runSheetSpring(closedY, targetY, finishSheetMotion);
+      return () => {
+        springAnimRef.current?.stop();
+        springAnimRef.current = null;
+      };
     }
 
-    runSheetSpring(fromY, targetY, finishSheetMotion);
+    const currentY = readSheetTranslateY(sheet);
+    if (Math.abs(currentY - targetY) > 2) {
+      springAnimRef.current?.stop();
+      runSheetSpring(currentY, targetY, finishSheetMotion);
+    }
 
     return () => {
       springAnimRef.current?.stop();
       springAnimRef.current = null;
     };
   }, [
-    enterToken,
+    isPresent,
     openTranslateY,
     finishSheetMotion,
     readSheetTranslateY,
     runSheetSpring,
   ]);
 
-  useEffect(() => {
-    if (!closingRef.current) return;
-    closingRef.current = false;
-    springAnimRef.current?.stop();
-    springAnimRef.current = null;
-    const sheet = sheetRef.current;
-    if (!sheet) return;
-    const currentY = readSheetTranslateY(sheet);
-    if (Math.abs(currentY - openTranslateY) > 2) {
-      runSheetSpring(currentY, openTranslateY, finishSheetMotion);
-    }
-  }, [
-    chantier.id,
-    enterToken,
-    finishSheetMotion,
-    openTranslateY,
-    readSheetTranslateY,
-    runSheetSpring,
-  ]);
+  useLayoutEffect(() => {
+    if (isPresent) return undefined;
 
-  const requestDismiss = () => {
-    if (closingRef.current) return;
-    closingRef.current = true;
-    onCloseStart();
-    const veil = veilRef.current;
-    if (veil) {
-      veil.style.transition = `opacity ${LIST_SHEET_FADE_MS}ms ease`;
-      veil.style.opacity = "0";
-      veil.style.pointerEvents = "none";
-    }
     const sheet = sheetRef.current;
-
-    if (!sheet || reduceMotion) {
-      onClose();
-      closingRef.current = false;
-      return;
-    }
+    if (!sheet) return undefined;
 
     const { closedY } = readSheetMotionOffsets(sheet);
     const currentY = readSheetTranslateY(sheet);
+    runSheetSpring(currentY, closedY);
 
-    runSheetSpring(currentY, closedY, () => {
-      closingRef.current = false;
-      onClose();
-    });
+    return () => {
+      springAnimRef.current?.stop();
+      springAnimRef.current = null;
+    };
+  }, [isPresent, readSheetTranslateY, runSheetSpring]);
+
+  const requestDismiss = () => {
+    onClose();
   };
 
   const status = getStatus(chantier);

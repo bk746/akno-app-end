@@ -256,11 +256,11 @@ function ChantierListRow({
 
 export type ChantierListProps = {
   onSelect?: (chantier: Chantier) => void;
-  /** Liste masquée par la fiche (fondu feuille parente) — évite l’interaction sans retirer le nœud. */
-  listSuppressed?: boolean;
+  /** Lié à `selectedChantierId === null` sur la page Chantier. */
+  listVisible?: boolean;
 };
 
-export function ChantierList({ onSelect, listSuppressed = false }: ChantierListProps) {
+export function ChantierList({ onSelect, listVisible = true }: ChantierListProps) {
   const {
     chantiers,
     updateChantier,
@@ -340,8 +340,8 @@ export function ChantierList({ onSelect, listSuppressed = false }: ChantierListP
   if (rows.length === 0) {
     return (
       <div
-        className={`chantier-list-host${listSuppressed ? " chantier-list-host--suppressed" : ""}`}
-        aria-hidden={listSuppressed}
+        className={`chantier-list-host${listVisible ? "" : " chantier-list-host--hidden"}`}
+        aria-hidden={!listVisible}
         onContextMenu={blockNativeMenu}
         onSelectCapture={blockNativeMenu}
       >
@@ -352,8 +352,8 @@ export function ChantierList({ onSelect, listSuppressed = false }: ChantierListP
 
   return (
     <div
-      className={`chantier-list-host${listSuppressed ? " chantier-list-host--suppressed" : ""}`}
-      aria-hidden={listSuppressed}
+      className={`chantier-list-host${listVisible ? "" : " chantier-list-host--hidden"}`}
+      aria-hidden={!listVisible}
       onContextMenu={blockNativeMenu}
       onSelectCapture={blockNativeMenu}
     >

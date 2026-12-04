@@ -6,7 +6,7 @@
   transition: opacity 150ms ease;
 }
 
-.chantier-list-host--suppressed {
+.chantier-list-host--hidden {
   pointer-events: none;
 }
 
