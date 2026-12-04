@@ -182,10 +182,9 @@ export function Welcome() {
             </div>
             <p className="welcome__legal">
               En continuant, vous acceptez les{" "}
-              <span className="welcome__legal-link">Conditions</span> et la{" "}
-              <span className="welcome__legal-link">
-                Politique de confidentialité
-              </span>
+              <button type="button" className="welcome__legal-link">
+                Conditions d&apos;utilisation
+              </button>
               .
             </p>
           </motion.footer>

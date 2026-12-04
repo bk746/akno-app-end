@@ -56,11 +56,30 @@
 }
 
 .welcome__bot {
+  position: relative;
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
   margin-bottom: 28px;
+  pointer-events: none;
+}
+
+.welcome__bot::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: -1;
+  width: 240px;
+  height: 240px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(255, 255, 255, 0.04) 45%,
+    rgba(255, 255, 255, 0) 72%
+  );
   pointer-events: none;
 }
 
@@ -171,9 +190,18 @@
 }
 
 .welcome__legal-link {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: none;
+  font: inherit;
   color: inherit;
+  vertical-align: baseline;
+  background: none;
   text-decoration: underline;
   text-underline-offset: 2px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* Alerte type iOS */
