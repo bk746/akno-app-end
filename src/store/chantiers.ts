@@ -115,7 +115,10 @@ function todayStart(): number {
   return d.getTime();
 }
 
-type DatedChantier = Pick<Chantier, "startDate" | "endDate" | "status">;
+type DatedChantier = Pick<
+  Chantier,
+  "startDate" | "endDate" | "status" | "progress"
+>;
 
 /**
  * Statut calculé : Terminé reste Terminé ; sinon À venir (avant le début),
@@ -142,7 +145,15 @@ export function getProgress(c: DatedChantier): number {
   if (today <= start) return 0;
   const total = Math.max(1, Math.round((end - start) / DAY_MS));
   const elapsed = Math.round((today - start) / DAY_MS);
-  return Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
+  const computed = Math.min(
+    100,
+    Math.max(0, Math.round((elapsed / total) * 100)),
+  );
+  // Données de démo : avancement saisi < calculé quand la fin est dépassée (ex. Isolation combles).
+  if (today > end && c.progress > 0 && c.progress < computed) {
+    return c.progress;
+  }
+  return computed;
 }
 
 function toIsoDay(ms: number): string {
@@ -276,8 +287,8 @@ export const DEMO_CHANTIERS: Chantier[] = [
     title: "Rénovation salle de bain",
     adresse: "12 rue Royale, 74000 Annecy",
     equipe: ["demo-lucas-martin", "demo-sarah-benali", "demo-enzo-petit"],
-    lng: 6.1294,
     lat: 45.8992,
+    lng: 6.1294,
     status: "En cours",
     progress: 62,
     startDate: "2026-11-03",
@@ -291,8 +302,8 @@ export const DEMO_CHANTIERS: Chantier[] = [
     title: "Extension cuisine",
     adresse: "8 chemin des Fins, 74600 Seynod",
     equipe: ["demo-thomas-garnier"],
-    lng: 6.0985,
-    lat: 45.8785,
+    lat: 45.8847,
+    lng: 6.098,
     status: "À venir",
     progress: 0,
     startDate: "2026-12-01",
@@ -306,10 +317,10 @@ export const DEMO_CHANTIERS: Chantier[] = [
     title: "Isolation combles",
     adresse: "22 route de Poisy, 74330 Poisy",
     equipe: ["demo-enzo-petit", "demo-lucas-martin"],
-    lng: 6.1568,
-    lat: 45.9155,
+    lat: 45.922,
+    lng: 6.0627,
     status: "En cours",
-    progress: 38,
+    progress: 85,
     startDate: "2026-10-20",
     endDate: "2026-11-25",
     notes: "Laine de bois livrée, deux pans restants.",
@@ -321,8 +332,8 @@ export const DEMO_CHANTIERS: Chantier[] = [
     title: "Mise aux normes électriques",
     adresse: "18 avenue d'Albigny, 74940 Annecy-le-Vieux",
     equipe: ["demo-thomas-garnier", "demo-sarah-benali"],
-    lng: 6.1622,
-    lat: 45.9081,
+    lat: 45.9197,
+    lng: 6.1389,
     status: "Terminé",
     progress: 100,
     startDate: "2026-09-01",
