@@ -53,6 +53,40 @@
   display: none !important;
 }
 
+/* Page Clients : un seul blanc du haut de la feuille jusqu'à la liste (sauf champ recherche). */
+.modal-sheet:has(.chantier-form .nouveau-doc__nav--push-clients) {
+  background: #fff;
+}
+
+.modal-sheet:has(.chantier-form .nouveau-doc__nav--push-clients)::after {
+  background: #fff;
+}
+
+.modal-sheet:has(.chantier-form .nouveau-doc__nav--push-clients) .modal-sheet-grabber {
+  background: #fff !important;
+}
+
+.chantier-form:has(> .nouveau-doc__nav--push-clients) {
+  background: #fff;
+}
+
+.chantier-form:has(> .nouveau-doc__nav--push-clients)::after {
+  background: #fff;
+}
+
+.chantier-form:has(> .nouveau-doc__nav--push-clients)
+  .nouveau-doc__push-panel.nouveau-doc__push-panel--clients {
+  background: #fff;
+}
+
+.chantier-form .nouveau-doc__clients-push {
+  background: #fff;
+}
+
+.chantier-form .nouveau-doc__clients-search {
+  background: rgba(118, 118, 128, 0.12);
+}
+
 /* Nouveau devis : header ModalSheet 44px + nav absolue (top: -44px / 0 en push).
    Chantier : header masqué — nav push en flux sous la poignée, pas au-dessus de la feuille. */
 .chantier-form > .nouveau-doc__nav.nouveau-doc__nav--push {
