@@ -26,11 +26,7 @@
   z-index: -1;
 }
 
-html.modal-sheet-open:has(.chantier-form),
-html.modal-sheet-open:has(.chantier-form) body {
-  background: #f2f2f7 !important;
-}
-
+/* Ne pas éclaircir html/body : ModalSheet garde #000 derrière la feuille réduite. */
 .modal-sheet:has(.chantier-form) {
   background: #f2f2f7;
 }
