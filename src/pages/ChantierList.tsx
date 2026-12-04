@@ -120,10 +120,10 @@ export function ChantierListCardBody({ chantier }: { chantier: Chantier }) {
                 fill="#FFCC00"
                 stroke="#FFCC00"
                 strokeWidth={1.5}
-                aria-label="Favori"
+                aria-hidden
               />
             ) : null}
-            {chantier.title}
+            <span className="chantier-list__title-text">{chantier.title}</span>
           </p>
           <span className="chantier-list__pct">{pct} %</span>
         </div>

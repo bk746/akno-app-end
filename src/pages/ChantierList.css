@@ -94,6 +94,14 @@
   flex: none;
 }
 
+.chantier-list__title-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chantier-list__pct {
   flex: none;
   font-size: 15px;
