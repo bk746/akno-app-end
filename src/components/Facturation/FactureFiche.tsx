@@ -64,6 +64,8 @@ const NAV_H = 44;
 const NAV_Z = 70;
 const PUSH_BACK_GUTTER = 60;
 const COLLAPSE_PX = 100;
+const NAV_SCROLL_THRESHOLD_PX = 4;
+const NAV_BAR_FADE_MS = 150;
 const FOOTER_PAD_Y = 12;
 const FOOTER_BTN_H = 50;
 
@@ -675,12 +677,14 @@ function statusDotColor(facture: FactureDetail): string {
 function TopNav({
   clientName,
   scrollProgress,
+  navBarElevated,
   menuOpen,
   menuBtnRef,
   onMenuToggle,
 }: {
   clientName: string;
   scrollProgress: number;
+  navBarElevated: boolean;
   menuOpen: boolean;
   menuBtnRef: RefObject<HTMLButtonElement | null>;
   onMenuToggle: () => void;
@@ -697,7 +701,24 @@ function TopNav({
       }}
     >
       <div
+        aria-hidden
         style={{
+          position: "absolute",
+          inset: 0,
+          background: "rgba(242, 242, 247, 0.8)",
+          WebkitBackdropFilter: "saturate(180%) blur(20px)",
+          backdropFilter: "saturate(180%) blur(20px)",
+          borderBottom: navBarElevated
+            ? "0.5px solid #c6c6c8"
+            : "0.5px solid transparent",
+          opacity: navBarElevated ? 1 : 0,
+          transition: `opacity ${NAV_BAR_FADE_MS}ms ease, border-color ${NAV_BAR_FADE_MS}ms ease`,
+          pointerEvents: "none",
+        }}
+      />
+      <div
+        style={{
+          position: "relative",
           display: "flex",
           alignItems: "center",
           height: NAV_H,
@@ -1077,6 +1098,7 @@ export function FactureFiche({
   const menuBtnRef = useRef<HTMLButtonElement>(null);
   const [displayFactureId, setDisplayFactureId] = useState(factureId);
   const [scrollProgress, setScrollProgress] = useState(0);
+  const [navBarElevated, setNavBarElevated] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = useState(false);
   const [blockedAlertOpen, setBlockedAlertOpen] = useState(false);
@@ -1167,8 +1189,9 @@ export function FactureFiche({
     const el = scrollRef.current;
     if (!el) return;
     const update = () => {
-      const p = Math.min(1, Math.max(0, el.scrollTop / COLLAPSE_PX));
-      setScrollProgress(p);
+      const top = el.scrollTop;
+      setNavBarElevated(top > NAV_SCROLL_THRESHOLD_PX);
+      setScrollProgress(Math.min(1, Math.max(0, top / COLLAPSE_PX)));
     };
     update();
     el.addEventListener("scroll", update, { passive: true });
@@ -1182,6 +1205,8 @@ export function FactureFiche({
     const el = scrollRef.current;
     if (!el) return;
     el.scrollTop = 0;
+    setNavBarElevated(false);
+    setScrollProgress(0);
     const lock = () => {
       if (el.scrollTop !== 0) el.scrollTop = 0;
     };
@@ -1234,6 +1259,7 @@ export function FactureFiche({
       <TopNav
         clientName={facture.clientName}
         scrollProgress={scrollProgress}
+        navBarElevated={navBarElevated}
         menuOpen={menuOpen}
         menuBtnRef={menuBtnRef}
         onMenuToggle={() => setMenuOpen((v) => !v)}
