@@ -1,5 +1,6 @@
 import { useCallback, useId, useState } from "react";
 import { motion } from "motion/react";
+import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import { PushPage } from "../components/PushPage/PushPage";
 import { supabase } from "../lib/supabase";
 import {
@@ -8,6 +9,8 @@ import {
 } from "../lib/motion";
 import { EmailAuth } from "./EmailAuth";
 import "./Welcome.css";
+
+const STAGGER_S = 0.08;
 
 function AppleLogo({ className }: { className?: string }) {
   return (
@@ -28,7 +31,13 @@ function AppleLogo({ className }: { className?: string }) {
 
 function GoogleLogo({ className }: { className?: string }) {
   return (
-    <svg className={className} width="20" height="20" viewBox="0 0 48 48" aria-hidden>
+    <svg
+      className={className}
+      width="20"
+      height="20"
+      viewBox="0 0 48 48"
+      aria-hidden
+    >
       <path
         fill="#FFC107"
         d="M43.611 20.083H42V20H24v8h11.303C33.654 32.657 29.203 36 24 36c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C33.64 6.053 28.991 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"
@@ -92,6 +101,15 @@ export function Welcome() {
   const [oauthAlert, setOauthAlert] = useState(false);
   const [busy, setBusy] = useState<"apple" | "google" | null>(null);
 
+  const appear = (delaySteps: number) =>
+    reduceMotion
+      ? { initial: false as const, animate: { opacity: 1, y: 0 }, transition }
+      : {
+          initial: { opacity: 0, y: 12 },
+          animate: { opacity: 1, y: 0 },
+          transition: { ...transition, delay: delaySteps * STAGGER_S },
+        };
+
   const oauth = useCallback(async (provider: "apple" | "google") => {
     setBusy(provider);
     try {
@@ -110,44 +128,20 @@ export function Welcome() {
   return (
     <>
       <div className="welcome">
-        <motion.div
-          className="welcome__inner"
-          initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={transition}
-        >
+        <div className="welcome__inner">
           <header className="welcome__hero">
-            <motion.div
-              className="welcome__logo"
-              aria-label="Akno"
-              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ ...transition, delay: reduceMotion ? 0 : 0.04 }}
-            />
-            <motion.h1
-              className="welcome__title"
-              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ ...transition, delay: reduceMotion ? 0 : 0.08 }}
-            >
-              Votre bureau tient dans votre poche.
-            </motion.h1>
-            <motion.p
-              className="welcome__subtitle"
-              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ ...transition, delay: reduceMotion ? 0 : 0.12 }}
-            >
-              Réceptionniste, devis et chantiers, au même endroit.
-            </motion.p>
+            <motion.div className="welcome__bot" {...appear(0)}>
+              <ReceptionBot size={120} />
+            </motion.div>
+            <motion.div className="welcome__copy" {...appear(1)}>
+              <h1 className="welcome__title">Bonjour.</h1>
+              <p className="welcome__subtitle">
+                Je réponds à vos clients pendant que vous êtes sur le chantier.
+              </p>
+            </motion.div>
           </header>
 
-          <motion.footer
-            className="welcome__footer"
-            initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...transition, delay: reduceMotion ? 0 : 0.16 }}
-          >
+          <motion.footer className="welcome__footer" {...appear(2)}>
             <h2 className="visually-hidden">Connexion</h2>
             <div className="welcome__actions">
               <button
@@ -157,24 +151,30 @@ export function Welcome() {
                 onClick={() => oauth("apple")}
               >
                 <AppleLogo className="welcome__btn-icon" />
-                <span>Continuer avec Apple</span>
+                <span className="welcome__btn-label">
+                  Continuer avec Apple
+                </span>
               </button>
               <button
                 type="button"
-                className="welcome__btn welcome__btn--google"
+                className="welcome__btn welcome__btn--muted"
                 disabled={busy !== null}
                 onClick={() => oauth("google")}
               >
                 <GoogleLogo className="welcome__btn-icon" />
-                <span>Continuer avec Google</span>
+                <span className="welcome__btn-label">
+                  Continuer avec Google
+                </span>
               </button>
               <button
                 type="button"
-                className="welcome__btn welcome__btn--email"
+                className="welcome__btn welcome__btn--muted welcome__btn--email"
                 disabled={busy !== null}
                 onClick={() => setEmailOpen(true)}
               >
-                Continuer avec un e-mail
+                <span className="welcome__btn-label">
+                  Continuer avec un e-mail
+                </span>
               </button>
             </div>
             <p className="welcome__legal">
@@ -186,7 +186,7 @@ export function Welcome() {
               .
             </p>
           </motion.footer>
-        </motion.div>
+        </div>
       </div>
 
       <PushPage
