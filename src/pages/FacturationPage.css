@@ -37,6 +37,8 @@
 }
 
 .facturation-page-root .facturation-animated-number__value-clip {
+  display: grid;
+  place-items: center;
   overflow: visible;
 }
 
@@ -56,6 +58,8 @@
 }
 
 .facturation-page-root .facturation-animated-number__caption-clip {
+  display: grid;
+  place-items: center;
   overflow: visible;
 }
 

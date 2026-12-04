@@ -85,19 +85,19 @@ function AnimatedValue({
           bottom: -VALUE_BLEED_V_PX,
           left: -VALUE_BLEED_H_PX,
           boxSizing: "border-box",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
+          display: "grid",
+          placeItems: "center",
           overflow: "visible",
           padding: `${VALUE_BLEED_V_PX}px ${VALUE_BLEED_H_PX}px`,
         }}
       >
-        <AnimatePresence initial={false}>
+        <AnimatePresence initial={false} mode="sync">
           <motion.div
             key={value}
             className={VALUE_ROW_CLASS}
             aria-label={value}
             style={{
+              gridArea: "1 / 1",
               display: "flex",
               flexWrap: "nowrap",
               alignItems: "center",
@@ -149,14 +149,13 @@ function AnimatedCaption({ caption }: { caption: string }) {
           right: -CAPTION_BLEED_PX,
           bottom: -CAPTION_BLEED_PX,
           left: -CAPTION_BLEED_PX,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
+          display: "grid",
+          placeItems: "center",
           overflow: "visible",
           padding: CAPTION_BLEED_PX,
         }}
       >
-        <AnimatePresence initial={false}>
+        <AnimatePresence initial={false} mode="sync">
           <motion.p
             key={caption}
             className="bot-header__caption"
@@ -165,6 +164,7 @@ function AnimatedCaption({ caption }: { caption: string }) {
             exit={{ opacity: 0, y: -6, filter: "blur(4px)" }}
             transition={CAPTION_TRANSITION}
             style={{
+              gridArea: "1 / 1",
               margin: 0,
               width: "max-content",
               maxWidth: "calc(100% - 8px)",
