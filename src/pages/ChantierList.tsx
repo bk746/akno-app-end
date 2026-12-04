@@ -5,6 +5,7 @@ import {
   useState,
   type MutableRefObject,
   type ReactNode,
+  type SyntheticEvent,
 } from "react";
 import { Star } from "lucide-react";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
@@ -36,6 +37,10 @@ const STATUS_SORT: Record<ListStatus, number> = {
 
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_MOVE_PX = 10;
+
+function blockNativeMenu(e: SyntheticEvent) {
+  e.preventDefault();
+}
 
 function cityFromAdresse(adresse: string) {
   const parts = adresse.split(",").map((s) => s.trim());
@@ -233,6 +238,8 @@ function ChantierListRow({
         onPointerDown={onPointerDown}
         onPointerLeave={() => setPressed(false)}
         onPointerCancel={() => setPressed(false)}
+        onContextMenu={blockNativeMenu}
+        onSelect={blockNativeMenu}
         onClick={() => {
           if (suppressClickRef.current) {
             suppressClickRef.current = false;
@@ -324,7 +331,11 @@ export function ChantierList({ onSelect }: ChantierListProps) {
 
   return (
     <>
-      <ul className="chantier-list">
+      <ul
+        className="chantier-list"
+        onContextMenu={blockNativeMenu}
+        onSelectCapture={blockNativeMenu}
+      >
         {rows.map((c) => (
           <ChantierListRow
             key={c.id}

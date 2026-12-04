@@ -3,6 +3,9 @@
   margin: 0;
   padding: 0 0 calc(96px + env(safe-area-inset-bottom, 0px) + 16px);
   list-style: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .chantier-list__empty {
@@ -33,7 +36,18 @@
   border: none;
   text-align: left;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+.chantier-list__row-hit,
+.chantier-list__row-hit * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .chantier-list__row:not(:last-child)::after {

@@ -20,30 +20,41 @@ type ChantierContextMenuProps = {
   onDelete: (chantier: Chantier) => void;
 };
 
-const LONG_MENU_EXIT_MS = 0.2;
+const CARD_SIDE_MARGIN = 16;
+const MENU_WIDTH = 250;
+const MENU_GAP = 8;
+const MENU_ITEM_COUNT = 3;
+
+const MENU_SPRING = {
+  type: "spring" as const,
+  stiffness: 520,
+  damping: 34,
+  mass: 0.85,
+};
 
 function menuPlacement(rect: DOMRect) {
-  const margin = 16;
-  const gap = 8;
-  const maxW = Math.min(400, window.innerWidth - margin * 2);
-  const width = Math.min(maxW, rect.width);
-  const left = Math.min(
-    Math.max(margin, rect.left + (rect.width - width) / 2),
-    window.innerWidth - margin - width,
-  );
-  let top = rect.bottom + gap;
-  const menuEstimate = 44 * 3 + 2;
-  if (top + menuEstimate > window.innerHeight - margin) {
-    top = Math.max(margin, rect.top - gap - menuEstimate);
+  const cardLeft = CARD_SIDE_MARGIN;
+  const cardWidth = window.innerWidth - CARD_SIDE_MARGIN * 2;
+  const cardTop = rect.top;
+  const cardHeight = rect.height;
+  const menuLeft = cardLeft;
+  const menuHeight = MENU_ITEM_COUNT * 44 + 2;
+  let menuBelow = true;
+  let menuTop = cardTop + cardHeight + MENU_GAP;
+  if (menuTop + menuHeight > window.innerHeight - CARD_SIDE_MARGIN) {
+    menuBelow = false;
+    menuTop = cardTop - MENU_GAP - menuHeight;
   }
+  const menuTransformOrigin = menuBelow ? "0% 0%" : "0% 100%";
+
   return {
     card: {
-      top: rect.top,
-      left: rect.left,
-      width: rect.width,
-      height: rect.height,
+      top: cardTop,
+      left: cardLeft,
+      width: cardWidth,
+      height: cardHeight,
     },
-    menu: { top, left, width },
+    menu: { top: menuTop, left: menuLeft, width: MENU_WIDTH, menuTransformOrigin },
   };
 }
 
@@ -67,6 +78,34 @@ export function ChantierContextMenu({
     };
   }, [anchor]);
 
+  const menuMotion = reduceMotion
+    ? {
+        initial: { opacity: 0 },
+        animate: { opacity: 1 },
+        exit: { opacity: 0 },
+        transition: { duration: 0.15 },
+      }
+    : {
+        initial: { opacity: 0, scale: 0.6 },
+        animate: { opacity: 1, scale: 1 },
+        exit: { opacity: 0, scale: 0.6 },
+        transition: MENU_SPRING,
+      };
+
+  const cardMotion = reduceMotion
+    ? {
+        initial: { scale: 1, y: 0 },
+        animate: { scale: 1, y: 0 },
+        exit: { scale: 1, y: 0 },
+        transition: { duration: 0.15 },
+      }
+    : {
+        initial: { scale: 1, y: 0 },
+        animate: { scale: 1.03, y: -4 },
+        exit: { scale: 1, y: 0 },
+        transition: MOTION_SPRING_SOFT,
+      };
+
   return createPortal(
     <AnimatePresence>
       {anchor && placement ? (
@@ -77,11 +116,7 @@ export function ChantierContextMenu({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={
-            reduceMotion
-              ? { duration: 0.15 }
-              : { duration: LONG_MENU_EXIT_MS, ease: [0.32, 0.72, 0, 1] }
-          }
+          transition={{ duration: reduceMotion ? 0.12 : 0.22 }}
           onClick={onClose}
         >
           <div className="chantier-ctx__backdrop" aria-hidden />
@@ -91,38 +126,22 @@ export function ChantierContextMenu({
               top: placement.card.top,
               left: placement.card.left,
               width: placement.card.width,
+              height: placement.card.height,
             }}
-            initial={{ scale: 1 }}
-            animate={{ scale: reduceMotion ? 1 : 1.03 }}
-            exit={{ scale: 1 }}
-            transition={reduceMotion ? { duration: 0.15 } : MOTION_SPRING_SOFT}
+            {...cardMotion}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="chantier-ctx__card-shadow">{anchor.card}</div>
           </motion.div>
-          <motion.menu
+          <motion.ul
             className="chantier-ctx__menu"
             style={{
               top: placement.menu.top,
               left: placement.menu.left,
               width: placement.menu.width,
+              transformOrigin: placement.menu.menuTransformOrigin,
             }}
-            initial={
-              reduceMotion
-                ? { opacity: 0 }
-                : { opacity: 0, y: 6, scale: 0.98 }
-            }
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={
-              reduceMotion
-                ? { opacity: 0 }
-                : { opacity: 0, y: 4, scale: 0.98 }
-            }
-            transition={
-              reduceMotion
-                ? { duration: 0.15 }
-                : { ...MOTION_SPRING_SOFT, opacity: { duration: 0.18 } }
-            }
+            {...menuMotion}
             onClick={(e) => e.stopPropagation()}
             aria-label="Actions chantier"
           >
@@ -172,7 +191,7 @@ export function ChantierContextMenu({
                 <Trash2 size={20} strokeWidth={2} aria-hidden />
               </button>
             </li>
-          </motion.menu>
+          </motion.ul>
         </motion.div>
       ) : null}
     </AnimatePresence>,
