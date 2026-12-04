@@ -198,6 +198,15 @@ const DEMO_DOCUMENTS: Record<string, ChantierDocument[]> = {
       status: "En attente",
     },
   ],
+  "demo-chantier-literie": [
+    {
+      id: "doc-literie-devis-2",
+      title: "Devis N° 2",
+      amount: 4200,
+      date: "2026-11-10",
+      status: "Signé",
+    },
+  ],
   "demo-chantier-poisy": [
     {
       id: "doc-poisy-devis-5",
@@ -310,6 +319,21 @@ export const DEMO_CHANTIERS: Chantier[] = [
     endDate: "2027-02-28",
     notes: "Permis validé, démarrage après les fêtes.",
     phone: "04 50 45 22 18",
+  }),
+  withCompatFields({
+    id: "demo-chantier-literie",
+    client: "Charlie",
+    title: "Literie",
+    adresse: "17 allée Paul Gauguin, 74600 Annecy",
+    equipe: ["demo-sarah-benali"],
+    lat: 45.8912,
+    lng: 6.1094,
+    status: "En cours",
+    progress: 42,
+    startDate: "2026-11-10",
+    endDate: "2026-12-20",
+    notes: "Livraison et montage chambre principale.",
+    phone: "06 45 33 18 07",
   }),
   withCompatFields({
     id: "demo-chantier-poisy",

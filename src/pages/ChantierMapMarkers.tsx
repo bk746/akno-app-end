@@ -118,14 +118,56 @@ function shortChantierLabel(title: string) {
   return `${t.slice(0, 13)}…`;
 }
 
+function warnIgnoredChantier(
+  c: Chantier,
+  reason: string,
+  extra?: Record<string, unknown>,
+) {
+  console.warn(
+    `[ChantierMap] Chantier ignoré (${reason}) :`,
+    c.id,
+    c.title,
+    { lat: c.lat, lng: c.lng, ...extra },
+  );
+}
+
+function isInAnnecyArea(lat: number, lng: number): boolean {
+  return (
+    lat >= ANNECY_AREA.minLat &&
+    lat <= ANNECY_AREA.maxLat &&
+    lng >= ANNECY_AREA.minLng &&
+    lng <= ANNECY_AREA.maxLng
+  );
+}
+
 function chantierCoords(
   c: Chantier,
 ): { lat: number; lng: number } | null {
-  const lat = Number(c.lat);
-  const lng = Number(c.lng);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
-  if (lat === 0 && lng === 0) return null;
+  let lat = Number(c.lat);
+  let lng = Number(c.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    warnIgnoredChantier(c, "coordonnées non numériques");
+    return null;
+  }
+  if (Math.abs(lat) < 20 && Math.abs(lng) > 35) {
+    warnIgnoredChantier(c, "lat/lng probablement inversés — correction appliquée");
+    const swappedLat = lng;
+    const swappedLng = lat;
+    lat = swappedLat;
+    lng = swappedLng;
+  }
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    warnIgnoredChantier(c, "coordonnées hors bornes");
+    return null;
+  }
+  if (lat === 0 && lng === 0) {
+    warnIgnoredChantier(c, "coordonnées nulles (0,0)");
+    return null;
+  }
+  if (!isInAnnecyArea(lat, lng)) {
+    warnIgnoredChantier(c, "hors zone Annecy", { lat, lng });
+    return null;
+  }
   return { lat, lng };
 }
 
@@ -139,9 +181,21 @@ function sanitizeMapPoints(
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
     if (lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
     if (lat === 0 && lng === 0) continue;
+    if (!isInAnnecyArea(lat, lng)) continue;
     out.push({ lat, lng });
   }
   return out;
+}
+
+function capOverviewSpan(spanLat: number, spanLng: number): [number, number] {
+  let lat = spanLat;
+  let lng = spanLng;
+  if (lat > FIT_MAX_SPAN_DEG || lng > FIT_MAX_SPAN_DEG) {
+    const scale = FIT_MAX_SPAN_DEG / Math.max(lat, lng);
+    lat *= scale;
+    lng *= scale;
+  }
+  return [lat, lng];
 }
 
 function readSafeAreaInsetTopPx(): number {
@@ -303,6 +357,14 @@ const FIT_MARKER_HEADROOM_PX = 36;
 
 const ANNECY_CENTER = { lat: 45.899, lng: 6.129 };
 const ANNECY_FALLBACK_SPAN_DEG = 0.1;
+/** Zone carte chantiers (Haute-Savoie / bassin d’Annecy) — hors zone = ignoré pour le cadrage. */
+const ANNECY_AREA = {
+  minLat: 45.75,
+  maxLat: 46.05,
+  minLng: 5.85,
+  maxLng: 6.25,
+};
+const FIT_MAX_SPAN_DEG = 0.22;
 
 const MAP_FLY_SIDE_PX = 40;
 const MAP_FLY_TOP_FALLBACK_PX = 110;
@@ -346,7 +408,7 @@ export function visibleChantierMapPoints(
     const coords = chantierCoords(c);
     if (coords) points.push(coords);
   }
-  return points;
+  return sanitizeMapPoints(points);
 }
 
 export type ChantierMapViewport = {
@@ -408,6 +470,15 @@ export function fitAllVisibleChantiersOnMap(
     height <= 0 ||
     ![top, right, bottom, left].every((n) => Number.isFinite(n) && n >= 0)
   ) {
+    setMapRegionWithPadding(
+      ANNECY_CENTER.lat,
+      ANNECY_CENTER.lng,
+      ANNECY_FALLBACK_SPAN_DEG,
+      ANNECY_FALLBACK_SPAN_DEG,
+      padding,
+      { width: Math.max(width, 1), height: Math.max(height, 1) },
+      animate,
+    );
     return;
   }
 
@@ -476,6 +547,8 @@ export function fitAllVisibleChantiersOnMap(
       spanLng = spanLat * needAspect;
     }
   }
+
+  ;[spanLat, spanLng] = capOverviewSpan(spanLat, spanLng);
 
   const contentLat = (maxLat + minLat) / 2;
   const contentLng = (maxLng + minLng) / 2;
@@ -556,7 +629,8 @@ export function ChantierMapMarkers({
         const status = getStatus(c);
         if (status === "Terminé") return false;
         if (!(status in MARKER_STATUS_COLOR)) return false;
-        return chantierCoords(c) !== null;
+        if (chantierCoords(c) !== null) return true;
+        return false;
       }),
     [chantiers],
   );
