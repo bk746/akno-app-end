@@ -46,6 +46,49 @@ let mapkitMapRef: { current: MapkitMapLike | null } = { current: null };
 let mapkitCaptureHooksInstalled = false;
 let onMapkitMapReady: (() => void) | null = null;
 
+let mapSelectListenerMap: MapkitMapLike | null = null;
+let mapSelectListenerFn: ((event: Event) => void) | null = null;
+
+function detachMapSelectListener(): void {
+  if (mapSelectListenerMap && mapSelectListenerFn) {
+    mapSelectListenerMap.removeEventListener?.("select", mapSelectListenerFn);
+  }
+  mapSelectListenerMap = null;
+  mapSelectListenerFn = null;
+}
+
+function attachMapSelectListener(handler: ((event: Event) => void) | null): void {
+  detachMapSelectListener();
+  if (!handler) return;
+  const map = mapkitMapRef.current;
+  if (!map?.addEventListener) return;
+  map.addEventListener("select", handler);
+  mapSelectListenerMap = map;
+  mapSelectListenerFn = handler;
+}
+
+function chantierIdFromMapSelectEvent(event: Event): string | null {
+  const e = event as { annotation?: MkAnnotation };
+  const data = e.annotation?.data as
+    | { planMarker?: string; id?: string }
+    | undefined;
+  const id = data?.planMarker ?? data?.id;
+  return typeof id === "string" ? id : null;
+}
+
+function clearMapkitMarkerSelection(): void {
+  const map = mapkitMapRef.current;
+  if (!map) return;
+  const selected = map.selectedAnnotation as MkAnnotation | null | undefined;
+  if (selected) {
+    if (selected.selected) selected.selected = false;
+    map.selectedAnnotation = null;
+  }
+  for (const ann of globalAnnotations.values()) {
+    if (ann?.selected) ann.selected = false;
+  }
+}
+
 function adoptMapkitMap(candidate: unknown) {
   if (!candidate || typeof candidate !== "object") return;
   const map = candidate as MapkitMapLike;
@@ -54,6 +97,9 @@ function adoptMapkitMap(candidate: unknown) {
     typeof map.addAnnotations === "function"
   ) {
     mapkitMapRef.current = map;
+    if (mapSelectListenerFn) {
+      attachMapSelectListener(mapSelectListenerFn);
+    }
     onMapkitMapReady?.();
   }
 }
@@ -306,6 +352,8 @@ function createPlansMarkerElement(
   label: string,
   color: string,
   selected: boolean,
+  onMarkerTap?: (chantierId: string) => void,
+  chantierId?: string,
 ): HTMLElement {
   const root = document.createElement("div");
   root.className = "chantier-plans-marker__factory-root";
@@ -314,6 +362,15 @@ function createPlansMarkerElement(
   if (selected) {
     root.style.position = "relative";
     root.style.zIndex = "4";
+  }
+
+  if (onMarkerTap && chantierId) {
+    const activate = (ev: Event) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      onMarkerTap(chantierId);
+    };
+    root.addEventListener("click", activate, { capture: true });
   }
 
   const anchor = document.createElement("div");
@@ -622,6 +679,15 @@ export function ChantierMapMarkers({
 }: ChantierMapMarkersProps) {
   const rowsRef = useRef<Map<string, PlansMarkerRow>>(new Map());
   const prevSelectedIdRef = useRef<string | null>(null);
+  const onMarkerSelectRef = useRef(onChantierMarkerSelect);
+  onMarkerSelectRef.current = onChantierMarkerSelect;
+
+  const activateMarker = useRef((chantierId: string) => {
+    onMarkerSelectRef.current?.(chantierId);
+  });
+  activateMarker.current = (chantierId: string) => {
+    onMarkerSelectRef.current?.(chantierId);
+  };
 
   const visible = useMemo(
     () =>
@@ -701,7 +767,14 @@ export function ChantierMapMarkers({
         const isSelected = id === selectedId;
         const annotation = new mk.Annotation(
           new mk.Coordinate(row.lat, row.lng),
-          () => createPlansMarkerElement(label, color, isSelected),
+          () =>
+            createPlansMarkerElement(
+              label,
+              color,
+              isSelected,
+              (cid) => activateMarker.current(cid),
+              id,
+            ),
           {
             calloutEnabled: false,
             draggable: false,
@@ -749,21 +822,24 @@ export function ChantierMapMarkers({
   }, [chantiers, mapkitFailed, mapRootRef, selectedChantierId, visible]);
 
   useEffect(() => {
-    const map = mapkitMapRef.current;
-    if (!map || mapkitFailed || !onChantierMarkerSelect) return undefined;
+    if (mapkitFailed || !onChantierMarkerSelect) {
+      attachMapSelectListener(null);
+      return undefined;
+    }
 
     const onSelect = (event: Event) => {
-      const e = event as { annotation?: MkAnnotation };
-      const data = e.annotation?.data as { planMarker?: string; id?: string } | undefined;
-      const id = data?.planMarker ?? data?.id;
-      if (typeof id === "string") onChantierMarkerSelect(id);
-      if (e.annotation) e.annotation.selected = false;
-      if ("selectedAnnotation" in map) map.selectedAnnotation = null;
+      const id = chantierIdFromMapSelectEvent(event);
+      if (id) activateMarker.current(id);
     };
 
-    map.addEventListener?.("select", onSelect);
-    return () => map.removeEventListener?.("select", onSelect);
+    attachMapSelectListener(onSelect);
+    return () => attachMapSelectListener(null);
   }, [mapkitFailed, onChantierMarkerSelect]);
+
+  useEffect(() => {
+    if (selectedChantierId !== null) return;
+    clearMapkitMarkerSelection();
+  }, [selectedChantierId]);
 
   return null;
 }

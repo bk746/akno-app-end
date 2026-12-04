@@ -492,7 +492,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
               layer="sat"
               me={null}
               initial={{ lat: ANNECY.lat, lng: ANNECY.lng, zoom: 12 }}
-              onSelect={() => {}}
+              onSelect={handleChantierMarkerSelect}
             />
           ) : (
             <AppleMap
@@ -502,7 +502,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
               layer="sat"
               me={null}
               initial={{ lat: ANNECY.lat, lng: ANNECY.lng, zoom: 12 }}
-              onSelect={() => {}}
+              onSelect={handleChantierMarkerSelect}
               onUnavailable={handleMapkitUnavailable}
               active
             />
