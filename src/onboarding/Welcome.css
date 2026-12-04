@@ -229,7 +229,7 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  background: #f2f2f7;
+  background: #000;
   transform: translate3d(100%, 0, 0);
   transition: transform 0.5s cubic-bezier(0.32, 0.72, 0, 1);
   touch-action: manipulation;
@@ -251,12 +251,10 @@
   height: 44px;
   margin: 0;
   padding: 0;
-  border: 0.5px solid rgba(0, 0, 0, 0.08);
+  border: none;
   border-radius: 50%;
-  color: #000;
-  background: rgba(255, 255, 255, 0.88);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  backdrop-filter: blur(24px) saturate(180%);
+  color: #fff;
+  background: #1c1c1e;
   touch-action: manipulation;
   cursor: pointer;
 }
@@ -339,13 +337,14 @@
   cursor: pointer;
 }
 
-/* Écran e-mail (PushPage) */
+/* Écran e-mail */
 .welcome-email {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  color: #000;
+  color: #fff;
+  background: #000;
 }
 
 .welcome-email__scroll {
@@ -353,19 +352,65 @@
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   padding:
     calc(env(safe-area-inset-top, 0px) + 56px)
     20px
-    calc(24px + env(safe-area-inset-bottom, 0px));
+    calc(20px + env(safe-area-inset-bottom, 0px) + var(--welcome-email-kb, 0px));
   box-sizing: border-box;
 }
 
+.welcome-email__header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 28px;
+  text-align: center;
+}
+
+.welcome-email__bot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 20px;
+  pointer-events: none;
+}
+
+.welcome-email__bot::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: -1;
+  width: 112px;
+  height: 112px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(255, 255, 255, 0.04) 45%,
+    rgba(255, 255, 255, 0) 72%
+  );
+  pointer-events: none;
+}
+
 .welcome-email__title {
-  margin: 0 0 24px;
+  margin: 0;
   font-size: 34px;
   font-weight: 700;
-  line-height: 1.1;
+  line-height: 1.08;
   letter-spacing: -0.02em;
+  color: #fff;
+}
+
+.welcome-email__subtitle {
+  margin: 8px 0 0;
+  max-width: 18em;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: #8e8e93;
 }
 
 .welcome-email__banner {
@@ -374,106 +419,93 @@
   border-radius: 12px;
   font-size: 15px;
   line-height: 1.35;
-  color: #1c1c1e;
-  background: rgba(52, 199, 89, 0.16);
-}
-
-.welcome-email__global-error {
-  margin: 0 0 12px;
-  font-size: 15px;
-  line-height: 1.35;
-  color: #ff3b30;
+  color: #fff;
+  background: rgba(52, 199, 89, 0.18);
 }
 
 .welcome-email__card {
   overflow: hidden;
-  border-radius: 12px;
-  background: #fff;
+  border-radius: 14px;
+  background: #1c1c1e;
 }
 
-.welcome-email__field {
-  border-bottom: 0.5px solid rgba(60, 60, 67, 0.16);
-}
-
-.welcome-email__field--last {
-  border-bottom: none;
-}
-
-.welcome-email__field-label {
-  display: block;
-  padding: 10px 16px 8px;
-}
-
-.welcome-email__field-name {
-  display: block;
-  margin-bottom: 4px;
-  font-size: 13px;
-  font-weight: 400;
-  color: rgba(60, 60, 67, 0.6);
-}
-
-.welcome-email__field-control {
+.welcome-email__row {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 52px;
+  padding: 0 16px;
+  border-bottom: 0.5px solid #38383a;
+  box-sizing: border-box;
+}
+
+.welcome-email__row--last {
+  border-bottom: none;
 }
 
 .welcome-email__input {
   flex: 1;
   min-width: 0;
-  height: 28px;
+  height: 52px;
   margin: 0;
   padding: 0;
   border: none;
   font-family: inherit;
   font-size: 17px;
   letter-spacing: -0.02em;
-  color: #000;
+  color: #fff;
   background: transparent;
   outline: none;
 }
 
 .welcome-email__input::placeholder {
-  color: rgba(60, 60, 67, 0.3);
+  color: #636366;
 }
 
-.welcome-email__clear {
+.welcome-email__eye {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   margin: 0;
   padding: 0;
   border: none;
   border-radius: 50%;
-  font-size: 20px;
-  line-height: 1;
-  color: rgba(60, 60, 67, 0.55);
-  background: rgba(120, 120, 128, 0.16);
+  color: #8e8e93;
+  background: transparent;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
-.welcome-email__field-error {
-  display: block;
-  margin-top: 6px;
+.welcome-email__error {
+  margin: 10px 4px 0;
   font-size: 13px;
-  line-height: 1.3;
-  color: #ff3b30;
+  line-height: 1.35;
+  color: #ff453a;
 }
 
 .welcome-email__forgot {
   display: block;
-  margin: 16px 0 0;
+  width: 100%;
+  margin: 12px 0 0;
   padding: 0;
   border: none;
   font-family: inherit;
   font-size: 15px;
   font-weight: 400;
-  color: #007aff;
+  text-align: right;
+  color: #aeaeb2;
   background: none;
   cursor: pointer;
+  touch-action: manipulation;
+}
+
+.welcome-email__forgot--spacer {
+  visibility: hidden;
+  pointer-events: none;
+  min-height: 1.35em;
 }
 
 .welcome-email__primary {
@@ -482,40 +514,60 @@
   justify-content: center;
   width: 100%;
   height: 50px;
-  margin-top: 24px;
+  margin-top: 28px;
   border: none;
-  border-radius: 14px;
+  border-radius: 25px;
   font-family: inherit;
   font-size: 17px;
   font-weight: 600;
   letter-spacing: -0.02em;
-  color: #fff;
-  background: #007aff;
+  color: #000;
+  background: #fff;
   cursor: pointer;
+  touch-action: manipulation;
+}
+
+.welcome-email__primary--dim {
+  opacity: 0.4;
 }
 
 .welcome-email__primary:disabled {
-  opacity: 0.55;
+  cursor: default;
 }
 
-.welcome-email__secondary {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 50px;
-  margin-top: 12px;
+.welcome-email__spinner {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border: 2px solid rgba(0, 0, 0, 0.12);
+  border-top-color: #000;
+  border-radius: 50%;
+  animation: welcome-email-spin 0.65s linear infinite;
+}
+
+@keyframes welcome-email-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.welcome-email__switch {
+  margin: 20px 0 8px;
+  font-size: 15px;
+  line-height: 1.35;
+  text-align: center;
+  color: #8e8e93;
+}
+
+.welcome-email__switch-link {
+  margin: 0;
+  padding: 0;
   border: none;
-  border-radius: 14px;
   font-family: inherit;
-  font-size: 17px;
+  font-size: inherit;
   font-weight: 600;
-  letter-spacing: -0.02em;
-  color: #007aff;
-  background: rgba(0, 122, 255, 0.12);
+  color: #fff;
+  background: none;
   cursor: pointer;
-}
-
-.welcome-email__secondary:disabled {
-  opacity: 0.55;
+  touch-action: manipulation;
 }

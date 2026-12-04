@@ -1,9 +1,13 @@
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
+import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import { supabase } from "../lib/supabase";
 
 type EmailAuthProps = {
   onDone: () => void;
 };
+
+type AuthMode = "signin" | "signup";
 
 type FieldErrors = {
   email?: string;
@@ -35,16 +39,48 @@ function frAuthError(message: string): string {
 }
 
 export function EmailAuth({ onDone }: EmailAuthProps) {
+  const [mode, setMode] = useState<AuthMode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [showCreate, setShowCreate] = useState(false);
   const [verifyBanner, setVerifyBanner] = useState(false);
   const [resetSent, setResetSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const passwordRef = useRef<HTMLInputElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   const redirectTo = window.location.origin;
+  const filled = email.trim().length > 0 && password.length > 0;
+
+  const blockError =
+    errors.email || errors.password || errors.global || undefined;
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const sync = () => {
+      const inset = Math.max(
+        0,
+        window.innerHeight - vv.height - vv.offsetTop,
+      );
+      document.documentElement.style.setProperty(
+        "--welcome-email-kb",
+        `${inset}px`,
+      );
+      if (inset > 0 && scrollRef.current) {
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      }
+    };
+    vv.addEventListener("resize", sync);
+    vv.addEventListener("scroll", sync);
+    sync();
+    return () => {
+      vv.removeEventListener("resize", sync);
+      vv.removeEventListener("scroll", sync);
+      document.documentElement.style.removeProperty("--welcome-email-kb");
+    };
+  }, []);
 
   const clearFieldError = (field: keyof FieldErrors) => {
     setErrors((prev) => {
@@ -72,12 +108,10 @@ export function EmailAuth({ onDone }: EmailAuthProps) {
     const v = validate();
     if (v.email || v.password) {
       setErrors(v);
-      setShowCreate(false);
       return;
     }
     setBusy(true);
     setErrors({});
-    setShowCreate(false);
     setVerifyBanner(false);
     const { error } = await supabase.auth.signInWithPassword({
       email: email.trim(),
@@ -88,7 +122,6 @@ export function EmailAuth({ onDone }: EmailAuthProps) {
       const msg = frAuthError(error.message);
       if (error.message.toLowerCase().includes("invalid login credentials")) {
         setErrors({ password: msg });
-        setShowCreate(true);
       } else if (error.message.toLowerCase().includes("email not confirmed")) {
         setErrors({ email: msg });
       } else {
@@ -128,7 +161,6 @@ export function EmailAuth({ onDone }: EmailAuthProps) {
       return;
     }
     setVerifyBanner(true);
-    setShowCreate(false);
   }, [email, password, redirectTo]);
 
   const resetPassword = useCallback(async () => {
@@ -151,10 +183,31 @@ export function EmailAuth({ onDone }: EmailAuthProps) {
     setResetSent(true);
   }, [email, redirectTo]);
 
+  const onContinue = () => {
+    if (mode === "signup") void signUp();
+    else void signIn();
+  };
+
+  const toggleMode = () => {
+    setMode((m) => (m === "signin" ? "signup" : "signin"));
+    setErrors({});
+    setVerifyBanner(false);
+  };
+
   return (
     <div className="welcome-email">
-      <div className="welcome-email__scroll">
-        <h1 className="welcome-email__title">Connexion</h1>
+      <div ref={scrollRef} className="welcome-email__scroll">
+        <header className="welcome-email__header">
+          <div className="welcome-email__bot" aria-hidden>
+            <ReceptionBot size={56} />
+          </div>
+          <h1 className="welcome-email__title">
+            {mode === "signup" ? "Créer un compte" : "Connexion"}
+          </h1>
+          <p className="welcome-email__subtitle">
+            Entrez votre e-mail pour continuer.
+          </p>
+        </header>
 
         {verifyBanner ? (
           <div className="welcome-email__banner" role="status">
@@ -167,159 +220,137 @@ export function EmailAuth({ onDone }: EmailAuthProps) {
             envoyé.
           </div>
         ) : null}
-        {errors.global ? (
-          <p className="welcome-email__global-error" role="alert">
-            {errors.global}
+
+        <div className="welcome-email__card" role="group" aria-label="Identifiants">
+          <div className="welcome-email__row">
+            <input
+              className="welcome-email__input"
+              type="email"
+              name="email"
+              inputMode="email"
+              autoComplete="username email"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="next"
+              placeholder="E-mail"
+              value={email}
+              disabled={busy}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                clearFieldError("email");
+                setResetSent(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") passwordRef.current?.focus();
+              }}
+            />
+          </div>
+          <div className="welcome-email__row welcome-email__row--last">
+            <input
+              ref={passwordRef}
+              className="welcome-email__input welcome-email__input--password"
+              type={showPassword ? "text" : "password"}
+              name="password"
+              autoComplete={
+                mode === "signup" ? "new-password" : "current-password"
+              }
+              enterKeyHint="done"
+              placeholder="Mot de passe"
+              value={password}
+              disabled={busy}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                clearFieldError("password");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") onContinue();
+              }}
+            />
+            <button
+              type="button"
+              className="welcome-email__eye"
+              aria-label={
+                showPassword
+                  ? "Masquer le mot de passe"
+                  : "Afficher le mot de passe"
+              }
+              disabled={busy}
+              onClick={() => setShowPassword((v) => !v)}
+            >
+              {showPassword ? (
+                <EyeOff size={20} strokeWidth={2} aria-hidden />
+              ) : (
+                <Eye size={20} strokeWidth={2} aria-hidden />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {blockError ? (
+          <p className="welcome-email__error" role="alert">
+            {blockError}
           </p>
         ) : null}
 
-        <div className="welcome-email__card" role="group" aria-label="Identifiants">
-          <FieldRow
-            label="E-mail"
-            error={errors.email}
-            input={
-              <input
-                className="welcome-email__input"
-                type="email"
-                name="email"
-                inputMode="email"
-                autoComplete="username email"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                enterKeyHint="next"
-                placeholder="nom@exemple.fr"
-                value={email}
-                disabled={busy}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  clearFieldError("email");
-                  setResetSent(false);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") passwordRef.current?.focus();
-                }}
-              />
-            }
-            onClear={
-              email
-                ? () => {
-                    setEmail("");
-                    clearFieldError("email");
-                  }
-                : undefined
-            }
-          />
-          <FieldRow
-            label="Mot de passe"
-            error={errors.password}
-            last
-            input={
-              <input
-                ref={passwordRef}
-                className="welcome-email__input"
-                type="password"
-                name="password"
-                autoComplete="current-password"
-                enterKeyHint="done"
-                placeholder="••••••••"
-                value={password}
-                disabled={busy}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  clearFieldError("password");
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void signIn();
-                }}
-              />
-            }
-            onClear={
-              password
-                ? () => {
-                    setPassword("");
-                    clearFieldError("password");
-                  }
-                : undefined
-            }
-          />
-        </div>
-
-        <button
-          type="button"
-          className="welcome-email__forgot"
-          disabled={busy}
-          onClick={() => void resetPassword()}
-        >
-          Mot de passe oublié ?
-        </button>
-
-        <button
-          type="button"
-          className="welcome-email__primary"
-          disabled={busy}
-          onClick={() => void signIn()}
-        >
-          {busy ? "Patientez…" : "Continuer"}
-        </button>
-
-        {showCreate ? (
+        {mode === "signin" ? (
           <button
             type="button"
-            className="welcome-email__secondary"
+            className="welcome-email__forgot"
             disabled={busy}
-            onClick={() => void signUp()}
+            onClick={() => void resetPassword()}
           >
-            Créer mon compte
+            Mot de passe oublié ?
           </button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
+        ) : (
+          <div className="welcome-email__forgot welcome-email__forgot--spacer" />
+        )}
 
-function FieldRow({
-  label,
-  input,
-  error,
-  onClear,
-  last,
-}: {
-  label: string;
-  input: ReactNode;
-  error?: string;
-  onClear?: () => void;
-  last?: boolean;
-}) {
-  return (
-    <div
-      className={
-        last
-          ? "welcome-email__field welcome-email__field--last"
-          : "welcome-email__field"
-      }
-    >
-      <label className="welcome-email__field-label">
-        <span className="welcome-email__field-name">{label}</span>
-        <span className="welcome-email__field-control">
-          {input}
-          {onClear ? (
-            <button
-              type="button"
-              className="welcome-email__clear"
-              aria-label={`Effacer ${label}`}
-              onClick={onClear}
-            >
-              ×
-            </button>
-          ) : null}
-        </span>
-        {error ? (
-          <span className="welcome-email__field-error" role="alert">
-            {error}
-          </span>
-        ) : null}
-      </label>
+        <button
+          type="button"
+          className={
+            filled
+              ? "welcome-email__primary"
+              : "welcome-email__primary welcome-email__primary--dim"
+          }
+          disabled={busy || !filled}
+          onClick={onContinue}
+        >
+          {busy ? (
+            <span className="welcome-email__spinner" aria-label="Chargement" />
+          ) : (
+            "Continuer"
+          )}
+        </button>
+
+        <p className="welcome-email__switch">
+          {mode === "signin" ? (
+            <>
+              Pas encore de compte ?{" "}
+              <button
+                type="button"
+                className="welcome-email__switch-link"
+                disabled={busy}
+                onClick={toggleMode}
+              >
+                Créer un compte
+              </button>
+            </>
+          ) : (
+            <>
+              Déjà un compte ?{" "}
+              <button
+                type="button"
+                className="welcome-email__switch-link"
+                disabled={busy}
+                onClick={toggleMode}
+              >
+                Se connecter
+              </button>
+            </>
+          )}
+        </p>
+      </div>
     </div>
   );
 }
