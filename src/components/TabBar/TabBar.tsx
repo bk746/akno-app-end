@@ -2,8 +2,10 @@ import {
   useCallback,
   useLayoutEffect,
   useRef,
+  useState,
   type ComponentType,
 } from "react";
+import { AccountSheet } from "./AccountSheet";
 import { motion, useReducedMotion, useSpring } from "motion/react";
 import { Calendar, FileText, HardHat, Phone } from "lucide-react";
 import { hapticTap } from "../ClientFiche/haptics";
@@ -30,12 +32,14 @@ export type TabBarProps = {
 /** Identique à `FacturationSegmented` (SEG_SPRING). */
 const TAB_SPRING = { stiffness: 400, damping: 32 };
 const TAP_SLOP_PX = 8;
+const DEMO_INITIALS = "KB";
 
 function indexOfTab(id: TabId): number {
   return TABS.findIndex((t) => t.id === id);
 }
 
 export function TabBar({ active, onChange }: TabBarProps) {
+  const [accountOpen, setAccountOpen] = useState(false);
   const reduceMotion = useReducedMotion();
   const trackRef = useRef<HTMLDivElement>(null);
   const segmentRef = useRef(0);
@@ -161,8 +165,18 @@ export function TabBar({ active, onChange }: TabBarProps) {
 
   const seg = segmentRef.current;
 
+  const toggleAccount = () => {
+    setAccountOpen((open) => {
+      if (open) return false;
+      void hapticTap("light");
+      return true;
+    });
+  };
+
   return (
-    <nav className="tab-bar" aria-label="Navigation principale">
+  <>
+    <nav className="tab-bar-row" aria-label="Navigation principale">
+      <div className="tab-bar">
       <div
         ref={trackRef}
         className="tab-bar__track"
@@ -196,7 +210,26 @@ export function TabBar({ active, onChange }: TabBarProps) {
           );
         })}
       </div>
+      </div>
+      <button
+        type="button"
+        className="tab-bar__account"
+        aria-label="Compte"
+        onPointerUp={(e) => {
+          e.stopPropagation();
+          toggleAccount();
+        }}
+      >
+        <span className="tab-bar__account-initials" aria-hidden>
+          {DEMO_INITIALS}
+        </span>
+      </button>
     </nav>
+    <AccountSheet
+      open={accountOpen}
+      onClose={() => setAccountOpen(false)}
+    />
+  </>
   );
 }
 
