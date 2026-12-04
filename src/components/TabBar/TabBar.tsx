@@ -5,7 +5,7 @@ import {
   useState,
   type ComponentType,
 } from "react";
-import { AccountSheet } from "./AccountSheet";
+import { AccountPage } from "./AccountPage";
 import { motion, useReducedMotion, useSpring } from "motion/react";
 import { Calendar, FileText, HardHat, Phone } from "lucide-react";
 import { hapticTap } from "../ClientFiche/haptics";
@@ -165,17 +165,18 @@ export function TabBar({ active, onChange }: TabBarProps) {
 
   const seg = segmentRef.current;
 
-  const toggleAccount = () => {
-    setAccountOpen((open) => {
-      if (open) return false;
-      void hapticTap("light");
-      return true;
-    });
+  const openAccount = () => {
+    if (accountOpen) return;
+    setAccountOpen(true);
+    void hapticTap("light");
   };
 
   return (
   <>
-    <nav className="tab-bar-row" aria-label="Navigation principale">
+    <nav
+      className={`tab-bar-row${accountOpen ? " tab-bar-row--account-open" : ""}`}
+      aria-label="Navigation principale"
+    >
       <div className="tab-bar">
       <div
         ref={trackRef}
@@ -217,7 +218,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
         aria-label="Compte"
         onPointerUp={(e) => {
           e.stopPropagation();
-          toggleAccount();
+          openAccount();
         }}
       >
         <span className="tab-bar__account-initials" aria-hidden>
@@ -225,7 +226,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
         </span>
       </button>
     </nav>
-    <AccountSheet
+    <AccountPage
       open={accountOpen}
       onClose={() => setAccountOpen(false)}
     />

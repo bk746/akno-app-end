@@ -1,0 +1,241 @@
+.account-page-host {
+  position: fixed;
+  inset: 0;
+  z-index: 31000;
+  pointer-events: none;
+}
+
+.account-page-peek {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 10px;
+  background: rgba(0, 0, 0, 0.42);
+  pointer-events: none;
+}
+
+.account-page-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 10px;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: 38px 38px 0 0;
+  background: #f2f2f7;
+  overflow: hidden;
+  touch-action: pan-y;
+  pointer-events: auto;
+  box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.08);
+}
+
+.account-page__header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding:
+    calc(env(safe-area-inset-top, 0px) + 8px)
+    20px
+    12px;
+  box-sizing: border-box;
+  touch-action: none;
+}
+
+.account-page__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #000;
+}
+
+.account-page__close {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #fff;
+  color: #3c3c43;
+  box-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.08),
+    0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.account-page__close:active {
+  opacity: 0.85;
+}
+
+.account-page__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.account-page__content {
+  box-sizing: border-box;
+  padding:
+    0
+    20px
+    calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+.account-page__group {
+  margin-top: 32px;
+}
+
+.account-page__group:first-of-type {
+  margin-top: 32px;
+}
+
+.account-page__card {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 26px;
+  background: #fff;
+  overflow: hidden;
+  box-sizing: border-box;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.account-page__card--solo {
+  margin-top: 32px;
+  cursor: default;
+}
+
+.account-page__profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 12px 16px;
+}
+
+.account-page__avatar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: #8e8e93;
+  color: #fff;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.account-page__profile-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.account-page__profile-name {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #000;
+}
+
+.account-page__profile-company {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: #8e8e93;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.account-page__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 56px;
+  margin: 0;
+  padding: 0 16px;
+  border: none;
+  background: transparent;
+  box-sizing: border-box;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: #000;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.account-page__row:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 0;
+  bottom: 0;
+  height: 0.5px;
+  background: #c6c6c8;
+}
+
+.account-page__row-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.account-page__chevron {
+  flex: none;
+  color: #c6c6c8;
+}
+
+.account-page__footnote {
+  margin: 8px 16px 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: #8e8e93;
+}
+
+.account-page__logout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 56px;
+  margin: 0;
+  padding: 0 16px;
+  border: none;
+  background: transparent;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: #ff3b30;
+  text-align: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}

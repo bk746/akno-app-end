@@ -48,6 +48,11 @@
   box-sizing: border-box;
 }
 
+.tab-bar-row--account-open .tab-bar {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .tab-bar {
   position: relative;
   flex: 1;
