@@ -16,8 +16,8 @@ function AppleLogo({ className }: { className?: string }) {
   return (
     <svg
       className={className}
-      width="20"
-      height="20"
+      width="18"
+      height="18"
       viewBox="0 0 24 24"
       aria-hidden
     >
@@ -33,8 +33,8 @@ function GoogleLogo({ className }: { className?: string }) {
   return (
     <svg
       className={className}
-      width="20"
-      height="20"
+      width="18"
+      height="18"
       viewBox="0 0 48 48"
       aria-hidden
     >
@@ -134,9 +134,12 @@ export function Welcome() {
               <ReceptionBot size={120} />
             </motion.div>
             <motion.div className="welcome__copy" {...appear(1)}>
-              <h1 className="welcome__title">Bonjour.</h1>
+              <h1 className="welcome__title">
+                <span className="welcome__title-line">Concentrez-vous</span>
+                <span className="welcome__title-line">sur le chantier.</span>
+              </h1>
               <p className="welcome__subtitle">
-                Je réponds à vos clients pendant que vous êtes sur le chantier.
+                Akno s&apos;occupe du reste.
               </p>
             </motion.div>
           </header>
@@ -150,9 +153,9 @@ export function Welcome() {
                 disabled={busy !== null}
                 onClick={() => oauth("apple")}
               >
-                <AppleLogo className="welcome__btn-icon" />
-                <span className="welcome__btn-label">
-                  Continuer avec Apple
+                <span className="welcome__btn-content">
+                  <AppleLogo className="welcome__btn-icon" />
+                  <span>Continuer avec Apple</span>
                 </span>
               </button>
               <button
@@ -161,9 +164,9 @@ export function Welcome() {
                 disabled={busy !== null}
                 onClick={() => oauth("google")}
               >
-                <GoogleLogo className="welcome__btn-icon" />
-                <span className="welcome__btn-label">
-                  Continuer avec Google
+                <span className="welcome__btn-content">
+                  <GoogleLogo className="welcome__btn-icon" />
+                  <span>Continuer avec Google</span>
                 </span>
               </button>
               <button
@@ -172,7 +175,7 @@ export function Welcome() {
                 disabled={busy !== null}
                 onClick={() => setEmailOpen(true)}
               >
-                <span className="welcome__btn-label">
+                <span className="welcome__btn-content">
                   Continuer avec un e-mail
                 </span>
               </button>
