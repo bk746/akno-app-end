@@ -8,8 +8,11 @@ import {
   type PointerEvent,
 } from "react";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
+import { supabase } from "../lib/supabase";
 import { setTopColor } from "../lib/statusBarColor";
 import { mapAuthError } from "./authErrors";
+import { dismissKeyboardAndWait } from "./keyboardDismiss";
+import { ONBOARDING_PHONE_STORAGE_KEY } from "./onboardingPending";
 import { OnboardingContentTransition } from "./OnboardingStack";
 import { OtpCodeInput, type OtpCodeInputHandle } from "./OtpCodeInput";
 import {
@@ -38,8 +41,11 @@ type ScreenId =
   | "questionnaire";
 
 export type OnboardingAppProps = {
+  initialScreen?: ScreenId;
+  resumePending?: boolean;
   onExit?: () => void;
   onLoginSuccess?: () => void;
+  onSignupComplete?: () => void;
 };
 
 function focusInput(el: HTMLInputElement | null | undefined) {
@@ -55,8 +61,16 @@ function preventSubmitBlur(e: PointerEvent) {
   e.preventDefault();
 }
 
-export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
-  const [screen, setScreen] = useState<ScreenId>("signup-email");
+export function OnboardingApp({
+  initialScreen = "signup-email",
+  resumePending = false,
+  onExit,
+  onLoginSuccess,
+  onSignupComplete,
+}: OnboardingAppProps) {
+  const [screen, setScreen] = useState<ScreenId>(initialScreen);
+  const [fadeOut, setFadeOut] = useState(false);
+  const completingRef = useRef(false);
   const [direction, setDirection] = useState(1);
   const [email, setEmail] = useState("");
   const [phoneDigits, setPhoneDigits] = useState("");
@@ -93,6 +107,22 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
   useEffect(() => {
     setTopColor("#000");
   }, []);
+
+  useEffect(() => {
+    if (!resumePending) return;
+    void supabase.auth.getSession().then(({ data: { session: s } }) => {
+      if (s?.user.email) setEmail(s.user.email);
+      if (s) {
+        setSession({
+          access_token: s.access_token,
+          refresh_token: s.refresh_token,
+          user: { id: s.user.id, email: s.user.email },
+        });
+      }
+      const storedPhone = sessionStorage.getItem(ONBOARDING_PHONE_STORAGE_KEY);
+      if (storedPhone) setPhoneDigits(storedPhone);
+    });
+  }, [resumePending]);
 
   useEffect(() => {
     const html = document.documentElement;
@@ -208,6 +238,7 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
       try {
         const nextSession = await verifyEmailOtp(email, code);
         setSession(nextSession);
+        sessionStorage.setItem(ONBOARDING_PHONE_STORAGE_KEY, phoneDigits);
         go("signup-password", 1);
         focusInput(passwordRef.current);
       } catch (err) {
@@ -220,8 +251,22 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
         verifyingOtpRef.current = false;
       }
     },
-    [email, go],
+    [email, go, phoneDigits],
   );
+
+  const finishSignup = useCallback(async () => {
+    if (completingRef.current) return;
+    completingRef.current = true;
+    sessionStorage.removeItem(ONBOARDING_PHONE_STORAGE_KEY);
+    if (onSignupComplete) {
+      await dismissKeyboardAndWait();
+      setFadeOut(true);
+      await new Promise((r) => window.setTimeout(r, 300));
+      onSignupComplete();
+      return;
+    }
+    completingRef.current = false;
+  }, [onSignupComplete]);
 
   useEffect(() => {
     if (screen === "signup-otp" && otp.length === 6) {
@@ -253,16 +298,22 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
       setError("Les mots de passe ne correspondent pas.");
       return;
     }
-    if (!session) {
-      setError("Session expirée. Recommencez l'inscription.");
-      return;
-    }
     setBusy(true);
     setError(null);
     try {
+      const { data: { session: liveSession } } = await supabase.auth.getSession();
+      const userId = session?.user.id ?? liveSession?.user.id;
+      if (!userId) {
+        setError("Session expirée. Recommencez l'inscription.");
+        return;
+      }
       await updateUserPassword(password);
       const e164 = toE164French(phoneDigits);
-      await updateArtisanTelephone(session.user.id, e164);
+      await updateArtisanTelephone(userId, e164);
+      if (onSignupComplete) {
+        await finishSignup();
+        return;
+      }
       go("questionnaire", 1);
     } catch (err) {
       if (err instanceof Error && err.message === "ARTISAN_ROW_MISSING") {
@@ -302,7 +353,7 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
   const showBack =
     screen === "signup-phone" ||
     screen === "signup-otp" ||
-    screen === "signup-password" ||
+    (screen === "signup-password" && !resumePending) ||
     screen === "login";
 
   const primaryButtonProps = {
@@ -536,7 +587,12 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
     }
   };
 
+  const shellClass = fadeOut
+    ? "email-auth-shell email-auth-shell--out"
+    : "email-auth-shell";
+
   return (
+    <div className={onSignupComplete ? shellClass : "onboarding__host"}>
     <div className="onboarding">
       <header className="onboarding__chrome">
         {showBack ? (
@@ -563,6 +619,7 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
           {renderScreen()}
         </OnboardingContentTransition>
       </div>
+    </div>
     </div>
   );
 }

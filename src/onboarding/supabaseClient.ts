@@ -27,7 +27,10 @@ function toSession(data: {
 export async function signInWithOtpEmail(email: string): Promise<void> {
   const { error } = await supabase.auth.signInWithOtp({
     email,
-    options: { shouldCreateUser: true },
+    options: {
+      shouldCreateUser: true,
+      data: { onboarding_pending: true },
+    },
   });
   if (error) throw error;
 }
@@ -58,8 +61,13 @@ export async function signInWithPassword(
 }
 
 export async function updateUserPassword(password: string): Promise<void> {
-  const { error } = await supabase.auth.updateUser({ password });
+  const { error } = await supabase.auth.updateUser({
+    password,
+    data: { onboarding_pending: false },
+  });
   if (error) throw error;
+  const { error: refreshError } = await supabase.auth.refreshSession();
+  if (refreshError) throw refreshError;
 }
 
 /** Colonne confirmée sur `public.artisans` : `telephone` (text). */

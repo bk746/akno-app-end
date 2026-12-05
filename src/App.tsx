@@ -22,6 +22,8 @@ import {
 } from "./components/TabBar/TabBar";
 import { setTopColor } from "./lib/statusBarColor";
 import { supabase } from "./lib/supabase";
+import { OnboardingApp } from "./onboarding/OnboardingApp";
+import { isOnboardingPending } from "./onboarding/onboardingPending";
 import { Welcome } from "./onboarding/Welcome";
 
 export function App() {
@@ -58,6 +60,21 @@ export function App() {
 
   if (!session) {
     return <Welcome />;
+  }
+
+  if (isOnboardingPending(session.user.user_metadata)) {
+    return (
+      <OnboardingApp
+        initialScreen="signup-password"
+        resumePending
+        onSignupComplete={() => {
+          void supabase.auth.refreshSession().then(({ data: { session: s } }) => {
+            setSession(s);
+            setTab("reception");
+          });
+        }}
+      />
+    );
   }
 
   return (
