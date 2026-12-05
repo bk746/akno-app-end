@@ -101,12 +101,36 @@ export function bootFlowScreen(
   return resumeScreenToFlowScreen(resume);
 }
 
+const ONBOARDING_PRE_SIGNUP_STEPS = 4;
+
+/** Nombre d’étapes affichées dans la barre (e-mail → forfaits). */
+export const ONBOARDING_FLOW_SCREEN_TOTAL =
+  ONBOARDING_PRE_SIGNUP_STEPS + ONBOARDING_PROGRESS_TOTAL + 1;
+
 export function progressIndexForFlowScreen(
   screen: FlowScreenId | string,
   qStep: number,
-): number | null {
-  if (screen === "questionnaire") return qStep;
-  if (screen === "entreprise") return QUESTIONNAIRE_STEP_COUNT;
-  if (screen === "verif") return QUESTIONNAIRE_STEP_COUNT + 1;
-  return null;
+): number {
+  const pre = ONBOARDING_PRE_SIGNUP_STEPS;
+  switch (screen) {
+    case "signup-email":
+    case "login":
+      return 0;
+    case "signup-phone":
+      return 1;
+    case "signup-otp":
+      return 2;
+    case "signup-password":
+      return 3;
+    case "questionnaire":
+      return pre + qStep;
+    case "entreprise":
+      return pre + QUESTIONNAIRE_STEP_COUNT;
+    case "verif":
+      return pre + QUESTIONNAIRE_STEP_COUNT + 1;
+    case "forfaits":
+      return pre + QUESTIONNAIRE_STEP_COUNT + 2;
+    default:
+      return 0;
+  }
 }

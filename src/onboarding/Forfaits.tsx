@@ -29,6 +29,7 @@ import {
   OB_SPRING_ENTER,
   lightHaptic,
 } from "./onboardingMotion";
+import { ObScrollWrapAs } from "./scrollFade";
 import "./Forfaits.css";
 
 const FORFAITS_STAGGER_S = 0.04;
@@ -264,7 +265,8 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
                 reduceMotion={reduceMotion}
               />
             </motion.div>
-            <ul
+            <ObScrollWrapAs
+              as="ul"
               className="forfaits__list"
               role="radiogroup"
               aria-label="Forfaits"
@@ -331,7 +333,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
                   </motion.li>
                 );
               })}
-            </ul>
+            </ObScrollWrapAs>
             {error ? (
               <p className="ob-screen__error forfaits__scroll-error" role="alert">
                 {error}

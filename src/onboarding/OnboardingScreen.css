@@ -37,7 +37,7 @@
   overscroll-behavior: none;
 }
 
-.ob-root .ob-screen__scroll {
+.ob-root .ob-scroll-region {
   flex: 1;
   min-height: 0;
   overflow-x: hidden;
@@ -60,11 +60,23 @@
   padding-top: env(safe-area-inset-top, 0px);
 }
 
-.ob-nav {
+.ob-chrome__bar {
   display: flex;
   align-items: center;
   height: 44px;
-  padding-inline: 24px;
+  padding-left: 24px;
+  padding-right: 20px;
+  gap: 12px;
+  box-sizing: border-box;
+}
+
+.ob-chrome__leading {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
 }
 
 .ob-nav__back {
@@ -73,7 +85,7 @@
   justify-content: center;
   width: 44px;
   height: 44px;
-  margin: 0 0 0 -10px;
+  margin: 0;
   padding: 0;
   border: none;
   border-radius: 22px;
@@ -95,7 +107,49 @@
 }
 
 .ob-chrome__progress {
-  margin: 0 24px 0;
+  flex: 1;
+  min-width: 0;
+  height: 3px;
+  margin: 0;
+  border-radius: 1.5px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+
+.ob-scroll-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ob-scroll-wrap::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 24px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0), #000);
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.15s ease;
+  z-index: 1;
+}
+
+.ob-scroll-wrap.ob-scroll--at-bottom::after,
+.ob-scroll-wrap.ob-scroll--no-overflow::after {
+  opacity: 0;
+}
+
+.ob-scroll-region {
+  box-sizing: border-box;
+}
+
+.ob-screen--scroll .ob-scroll-wrap {
+  flex: 1;
+  min-height: 0;
 }
 
 .ob-bot {
@@ -160,7 +214,7 @@
 }
 
 .ob-screen--scroll
-  .ob-screen__scroll:has(+ .ob-screen__footer-dock)
+  .ob-scroll-region.ob-screen__scroll:has(+ .ob-screen__footer-dock)
   .ob-screen__subtitle {
   color: rgba(255, 255, 255, 0.6);
 }
@@ -232,7 +286,7 @@
   overflow: hidden;
 }
 
-.ob-screen--scroll .ob-screen__scroll {
+.ob-screen--scroll .ob-screen__scroll.ob-scroll-region {
   flex: 1;
   min-height: 0;
   overflow-x: hidden;
@@ -240,7 +294,7 @@
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  padding-bottom: 24px;
+  padding-bottom: 32px;
 }
 
 .ob-screen__footer-dock {
@@ -403,6 +457,8 @@
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding-bottom: 32px;
 }
 
 /* signup-password : lien « autre e-mail » sous Continuer (comme « J'ai déjà un compte »). */

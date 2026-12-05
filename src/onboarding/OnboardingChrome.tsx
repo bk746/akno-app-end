@@ -83,27 +83,29 @@ export const OnboardingChrome = memo(function OnboardingChrome({
 
   return (
     <header className="ob-chrome">
-      <nav
-        className={navBetween ? "ob-nav ob-nav--between" : "ob-nav"}
-        aria-label="Navigation"
-      >
-        {showBack ? (
-          <button
-            type="button"
-            className="ob-nav__back"
-            aria-label="Retour"
-            onClick={onBack}
-          >
-            <svg width="12" height="20" viewBox="0 0 12 20" aria-hidden>
-              <path
-                fill="currentColor"
-                d="M10.5 1.2a1 1 0 0 1 0 1.4L3.6 9.5l6.9 6.9a1 1 0 0 1-1.4 1.4l-7.6-7.6a1 1 0 0 1 0-1.4l7.6-7.6a1 1 0 0 1 1.4 0Z"
-              />
-            </svg>
-          </button>
-        ) : (
-          <span className="ob-nav__spacer" aria-hidden />
-        )}
+      <div className="ob-chrome__bar" aria-label="Navigation">
+        <div className="ob-chrome__leading">
+          {showBack ? (
+            <button
+              type="button"
+              className="ob-nav__back"
+              aria-label="Retour"
+              onClick={onBack}
+            >
+              <svg width="12" height="20" viewBox="0 0 12 20" aria-hidden>
+                <path
+                  fill="currentColor"
+                  d="M10.5 1.2a1 1 0 0 1 0 1.4L3.6 9.5l6.9 6.9a1 1 0 0 1-1.4 1.4l-7.6-7.6a1 1 0 0 1 0-1.4l7.6-7.6a1 1 0 0 1 1.4 0Z"
+                />
+              </svg>
+            </button>
+          ) : (
+            <span className="ob-nav__spacer" aria-hidden />
+          )}
+        </div>
+        {progressStep !== null ? (
+          <QuestionnaireProgress step={progressStep} total={progressTotal} />
+        ) : null}
         {navBetween ? (
           <button
             type="button"
@@ -114,10 +116,7 @@ export const OnboardingChrome = memo(function OnboardingChrome({
             {skipLabel}
           </button>
         ) : null}
-      </nav>
-      {progressStep !== null ? (
-        <QuestionnaireProgress step={progressStep} total={progressTotal} />
-      ) : null}
+      </div>
       <div className="ob-bot" aria-hidden>
         <OnboardingBot bounceKey={botBounceKey} />
       </div>

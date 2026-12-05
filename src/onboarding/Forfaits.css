@@ -3,18 +3,6 @@
   display: none;
 }
 
-.ob-root:has(.forfaits-screen) .questionnaire__progress.ob-chrome__progress {
-  height: 3px;
-  margin-bottom: 8px;
-  border-radius: 1.5px;
-  background: #3a3a3c;
-  overflow: hidden;
-}
-
-.ob-root:has(.forfaits-screen) .questionnaire__progress-fill {
-  border-radius: 1.5px;
-}
-
 .forfaits-screen {
   height: 100%;
 }
@@ -35,11 +23,17 @@
   padding-bottom: 0;
 }
 
-.forfaits-screen .forfaits__scroll > *:not(.forfaits__list) {
+.forfaits-screen .forfaits__scroll > *:not(.ob-scroll-wrap) {
   flex: none;
 }
 
-.forfaits-screen .forfaits__list {
+.forfaits-screen .forfaits__scroll > .ob-scroll-wrap {
+  flex: 1;
+  min-height: 0;
+  margin-top: 16px;
+}
+
+.forfaits-screen .forfaits__list.ob-scroll-region {
   flex: 1;
   min-height: 0;
   overflow-x: hidden;
@@ -47,20 +41,7 @@
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  margin-top: 16px;
-  padding-bottom: 0;
-  mask-image: linear-gradient(
-    to bottom,
-    #000 0,
-    #000 calc(100% - 24px),
-    transparent 100%
-  );
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    #000 0,
-    #000 calc(100% - 24px),
-    transparent 100%
-  );
+  padding-bottom: 32px;
 }
 
 .forfaits-screen .forfaits__scroll-error {

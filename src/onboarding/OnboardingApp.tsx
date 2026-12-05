@@ -37,9 +37,9 @@ import {
   type QuestionnaireState,
 } from "./Questionnaire";
 import {
-  ONBOARDING_PROGRESS_TOTAL,
   bootFlowScreen,
   isPastPasswordStep,
+  ONBOARDING_FLOW_SCREEN_TOTAL,
   progressIndexForFlowScreen,
   resolveQuestionnaireResumeStep,
   resolveResumeScreen,
@@ -72,8 +72,6 @@ import "./Questionnaire.css";
 import "./Entreprise.css";
 import "./VerifEntreprise.css";
 import "./Forfaits.css";
-
-const ONBOARDING_FLOW_PROGRESS_TOTAL = ONBOARDING_PROGRESS_TOTAL + 1;
 
 type ScreenId =
   | "signup-email"
@@ -121,6 +119,8 @@ export type OnboardingAppProps = {
   resumePending?: boolean;
   bootOnboardingStep?: unknown;
   onExit?: () => void;
+  /** Retour depuis l’écran e-mail vers l’accueil (feuille welcome). */
+  onWelcomeBack?: () => void;
   onLoginSuccess?: () => void;
   /** Monte l’app (Réception) sous la couche d’onboarding pendant la sortie finale. */
   onRevealAppUnderlay?: () => void;
@@ -249,6 +249,7 @@ export function OnboardingApp({
   resumePending = false,
   bootOnboardingStep,
   onExit,
+  onWelcomeBack,
   onLoginSuccess,
   onRevealAppUnderlay,
   onSignupComplete,
@@ -608,7 +609,9 @@ export function OnboardingApp({
       void (async () => {
         emailRef.current?.blur();
         await dismissKeyboardAndWait();
-        if (onExit) {
+        if (onWelcomeBack) {
+          onWelcomeBack();
+        } else if (onExit) {
           onExit();
         } else {
           await supabase.auth.signOut();
@@ -649,7 +652,7 @@ export function OnboardingApp({
     };
     const target = back[screen];
     if (target) go(target, -1);
-  }, [go, goQuestionnaireStep, onExit, qStep, screen]);
+  }, [go, goQuestionnaireStep, onExit, onWelcomeBack, qStep, screen]);
 
   const startResendCooldown = () => setResendIn(60);
 
@@ -1424,13 +1427,7 @@ export function OnboardingApp({
   };
 
   const progressStep =
-    phase === "flow"
-      ? screen === "forfaits"
-        ? ONBOARDING_FLOW_PROGRESS_TOTAL - 2
-        : screen === "verif"
-          ? ONBOARDING_FLOW_PROGRESS_TOTAL - 3
-          : progressIndexForFlowScreen(screen, qStep)
-      : null;
+    phase === "flow" ? progressIndexForFlowScreen(screen, qStep) : null;
 
   const showUseAnotherEmail =
     phase === "flow" &&
@@ -1483,7 +1480,7 @@ export function OnboardingApp({
           transitionKey={transitionKey}
           direction={direction}
           progressStep={progressStep}
-          progressTotal={ONBOARDING_FLOW_PROGRESS_TOTAL}
+          progressTotal={ONBOARDING_FLOW_SCREEN_TOTAL}
           botBounceKey={botBounceKey}
           welcomeMode={phase === "welcome"}
           chromeHidden={phase === "welcome"}

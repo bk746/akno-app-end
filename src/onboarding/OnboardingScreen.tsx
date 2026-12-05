@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { OnboardingChrome } from "./OnboardingChrome";
 import { OnboardingContentTransition } from "./OnboardingStack";
 import { obItemVariants } from "./onboardingMotion";
+import { ObScrollWrap } from "./scrollFade";
 import "./OnboardingScreen.css";
 
 function StaggerBlock({
@@ -167,7 +168,7 @@ export const OnboardingScreen = memo(function OnboardingScreen({
 
   const inner = scrollBody ? (
     <>
-      <div className="ob-screen__scroll">{scrollMain}</div>
+      <ObScrollWrap className="ob-screen__scroll">{scrollMain}</ObScrollWrap>
       {footer ? (
         <StaggerBlock
           index={footerIdx}
