@@ -270,3 +270,37 @@
   opacity: 0.5;
   cursor: default;
 }
+
+.ob-use-another-email {
+  position: fixed;
+  left: 24px;
+  right: 24px;
+  bottom: env(safe-area-inset-bottom, 0px);
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #8e8e93;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ob-use-another-email:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.onboarding__host--another-email .ob-screen__footer-dock,
+.onboarding__host--another-email .ob-screen__footer:not(.ob-screen__footer-dock) {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px + 44px);
+}

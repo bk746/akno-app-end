@@ -80,6 +80,14 @@ type ScreenId =
   | "verif"
   | "forfaits";
 
+const USE_ANOTHER_EMAIL_SCREENS: ScreenId[] = [
+  "signup-password",
+  "questionnaire",
+  "entreprise",
+  "verif",
+  "forfaits",
+];
+
 function bootInitialScreen(
   resumePending: boolean,
   initialScreen: ScreenId,
@@ -157,6 +165,8 @@ export function OnboardingApp({
   const verifyingOtpRef = useRef(false);
   const otpSendKeyRef = useRef<string | null>(null);
   const otpSendingRef = useRef(false);
+  const switchingEmailRef = useRef(false);
+  const [exitToWelcomeFade, setExitToWelcomeFade] = useState(false);
 
   const emailRef = useRef<HTMLInputElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
@@ -320,6 +330,62 @@ export function OnboardingApp({
     setError(null);
     setScreen(next);
   }, []);
+
+  const resetLocalOnboardingState = useCallback(() => {
+    resumeHydratedRef.current = false;
+    passwordDoneRef.current = false;
+    pendingFinishRef.current = null;
+    completingRef.current = false;
+    verifyingOtpRef.current = false;
+    otpSendKeyRef.current = null;
+    otpSendingRef.current = false;
+    setScreen("signup-email");
+    setPhase("flow");
+    setOverlayOut(false);
+    setDirection(1);
+    setEntrepriseDraft(null);
+    setEmail("");
+    setPhoneDigits("");
+    setOtp("");
+    setLoginPassword("");
+    setError(null);
+    setBusy(false);
+    setOtpSending(false);
+    setSession(null);
+    setResendIn(0);
+    setOtpInvalidSignal(0);
+    setQStep(0);
+    setQValues({
+      prenom: "",
+      nom: "",
+      metier: "",
+      teamSize: "",
+      timeLosses: [],
+      source: "",
+    });
+    sessionStorage.removeItem(ONBOARDING_PHONE_STORAGE_KEY);
+  }, []);
+
+  const onUseAnotherEmail = useCallback(async () => {
+    if (busy || switchingEmailRef.current) return;
+    switchingEmailRef.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await dismissKeyboardAndWait();
+      setExitToWelcomeFade(true);
+      await new Promise((r) => window.setTimeout(r, 250));
+      await supabase.auth.signOut();
+      resetLocalOnboardingState();
+      setExitToWelcomeFade(false);
+    } catch (err) {
+      setExitToWelcomeFade(false);
+      setError(mapAuthError(err));
+    } finally {
+      setBusy(false);
+      switchingEmailRef.current = false;
+    }
+  }, [busy, resetLocalOnboardingState]);
 
   useLayoutEffect(() => {
     const id = requestAnimationFrame(() => {
@@ -1088,12 +1154,21 @@ export function OnboardingApp({
           : progressIndexForFlowScreen(screen, qStep)
       : null;
 
-  const shellClass =
+  const showUseAnotherEmail =
+    phase === "flow" &&
+    USE_ANOTHER_EMAIL_SCREENS.includes(screen) &&
+    !exitToWelcomeFade;
+
+  const shellClass = [
     phase === "welcome"
       ? "email-auth-shell email-auth-shell--welcome"
       : onRevealAppUnderlay
         ? "email-auth-shell"
-        : "onboarding__host";
+        : "onboarding__host",
+    showUseAnotherEmail ? "onboarding__host--another-email" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const handleWelcomeExitComplete = useCallback(() => {
     completingRef.current = true;
@@ -1109,15 +1184,20 @@ export function OnboardingApp({
       style={{ transformOrigin: "center center" }}
       initial={false}
       animate={
-        overlayOut
-          ? reduceMotion
-            ? { opacity: 0, transition: { duration: 0.15, ease: "easeOut" } }
-            : {
-                opacity: 0,
-                scale: 1.06,
-                transition: { duration: 0.45, ease: "easeOut" },
-              }
-          : { opacity: 1, scale: 1 }
+        exitToWelcomeFade
+          ? {
+              opacity: 0,
+              transition: { duration: 0.25, ease: "easeOut" },
+            }
+          : overlayOut
+            ? reduceMotion
+              ? { opacity: 0, transition: { duration: 0.15, ease: "easeOut" } }
+              : {
+                  opacity: 0,
+                  scale: 1.06,
+                  transition: { duration: 0.45, ease: "easeOut" },
+                }
+            : { opacity: 1, scale: 1 }
       }
     >
       <OnboardingFrame
@@ -1144,6 +1224,17 @@ export function OnboardingApp({
           renderScreen()
         )}
       </OnboardingFrame>
+      {showUseAnotherEmail ? (
+        <button
+          type="button"
+          className="ob-use-another-email"
+          disabled={busy}
+          onPointerDown={preventSubmitBlur}
+          onClick={() => void onUseAnotherEmail()}
+        >
+          Utiliser une autre adresse e-mail
+        </button>
+      ) : null}
     </motion.div>
   );
 }
