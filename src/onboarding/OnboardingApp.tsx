@@ -7,6 +7,7 @@ import {
   type FormEvent,
   type PointerEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { supabase } from "../lib/supabase";
 import { setTopColor } from "../lib/statusBarColor";
@@ -121,6 +122,110 @@ function focusInput(el: HTMLInputElement | null | undefined) {
 
 function preventSubmitBlur(e: PointerEvent) {
   e.preventDefault();
+}
+
+function UseAnotherEmailLink({
+  busy,
+  onClick,
+}: {
+  busy: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="ob-use-another-email ob-use-another-email--in-scroll"
+      disabled={busy}
+      onPointerDown={preventSubmitBlur}
+      onClick={onClick}
+    >
+      Utiliser une autre adresse e-mail
+    </button>
+  );
+}
+
+function AnotherEmailScrollPortal({
+  active,
+  transitionKey,
+  busy,
+  onClick,
+}: {
+  active: boolean;
+  transitionKey: string;
+  busy: boolean;
+  onClick: () => void;
+}) {
+  const [mount, setMount] = useState<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (!active) {
+      setMount(null);
+      return;
+    }
+
+    let mountEl: HTMLElement | null = null;
+
+    const attach = () => {
+      const host = document.querySelector(".onboarding__host--another-email");
+      const panel = host?.querySelector(
+        ".onboarding__content .ob-screen",
+      ) as HTMLElement | null;
+      if (!panel || panel.classList.contains("forfaits-screen")) {
+        setMount(null);
+        return;
+      }
+
+      const scroll = panel.querySelector(
+        ".ob-screen__scroll",
+      ) as HTMLElement | null;
+      const form = panel.querySelector(
+        ".ob-screen__form",
+      ) as HTMLElement | null;
+      const container = scroll ?? form;
+      if (!container) {
+        setMount(null);
+        return;
+      }
+
+      let el = container.querySelector(
+        ".ob-another-email-mount",
+      ) as HTMLElement | null;
+      if (!el) {
+        el = document.createElement("div");
+        el.className = "ob-another-email-mount";
+        if (scroll) {
+          scroll.appendChild(el);
+        } else if (form) {
+          const footer = form.querySelector(
+            ".ob-screen__footer-dock, .ob-screen__footer",
+          );
+          if (footer) {
+            form.insertBefore(el, footer);
+          } else {
+            form.appendChild(el);
+          }
+        }
+      }
+      mountEl = el;
+      setMount(el);
+    };
+
+    const frame = requestAnimationFrame(attach);
+    return () => {
+      cancelAnimationFrame(frame);
+      mountEl?.remove();
+      document
+        .querySelectorAll(".ob-another-email-mount")
+        .forEach((node) => node.remove());
+      setMount(null);
+    };
+  }, [active, transitionKey]);
+
+  if (!active || !mount) return null;
+  return createPortal(
+    <UseAnotherEmailLink busy={busy} onClick={onClick} />,
+    mount,
+  );
 }
 
 export function OnboardingApp({
@@ -1116,6 +1221,8 @@ export function OnboardingApp({
             busy={busy}
             error={error}
             preventSubmitBlur={preventSubmitBlur}
+            showAnotherEmail={showUseAnotherEmail}
+            onUseAnotherEmail={() => void onUseAnotherEmail()}
             onConfirm={(id) => void onConfirmForfaits(id)}
           />
         );
@@ -1224,17 +1331,12 @@ export function OnboardingApp({
           renderScreen()
         )}
       </OnboardingFrame>
-      {showUseAnotherEmail ? (
-        <button
-          type="button"
-          className="ob-use-another-email"
-          disabled={busy}
-          onPointerDown={preventSubmitBlur}
-          onClick={() => void onUseAnotherEmail()}
-        >
-          Utiliser une autre adresse e-mail
-        </button>
-      ) : null}
+      <AnotherEmailScrollPortal
+        active={showUseAnotherEmail && screen !== "forfaits"}
+        transitionKey={transitionKey}
+        busy={busy}
+        onClick={() => void onUseAnotherEmail()}
+      />
     </motion.div>
   );
 }

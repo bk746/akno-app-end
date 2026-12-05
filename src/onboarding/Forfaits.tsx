@@ -17,6 +17,8 @@ type ForfaitsScreenProps = {
   busy: boolean;
   error: string | null;
   preventSubmitBlur: (e: PointerEvent) => void;
+  showAnotherEmail: boolean;
+  onUseAnotherEmail: () => void;
   onConfirm: (planId: PlanId) => void;
 };
 
@@ -43,6 +45,8 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
   busy,
   error,
   preventSubmitBlur,
+  showAnotherEmail,
+  onUseAnotherEmail,
   onConfirm,
 }: ForfaitsScreenProps) {
   const reduceMotion = useReducedMotion() ?? false;
@@ -161,6 +165,20 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
                 );
               })}
             </ul>
+            <p className="forfaits__legal forfaits__legal--scroll">
+              Prix hors taxes. Sans engagement.
+            </p>
+            {showAnotherEmail ? (
+              <button
+                type="button"
+                className="ob-use-another-email ob-use-another-email--in-scroll"
+                disabled={busy}
+                onPointerDown={preventSubmitBlur}
+                onClick={onUseAnotherEmail}
+              >
+                Utiliser une autre adresse e-mail
+              </button>
+            ) : null}
             {error ? (
               <p className="ob-screen__error" role="alert">
                 {error}
@@ -168,7 +186,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
             ) : null}
           </div>
           <motion.div
-            className="ob-screen__footer-dock ob-screen__footer ob-screen__footer--stack"
+            className="ob-screen__footer-dock ob-screen__footer"
             variants={blockVariants(3 + PLANS.length, d, reduceMotion)}
             initial="hidden"
             animate="show"
@@ -181,9 +199,6 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
             >
               {ctaLabelForPlan(selected)}
             </button>
-            <p className="forfaits__legal">
-              Prix hors taxes. Sans engagement.
-            </p>
           </motion.div>
         </form>
       </div>
