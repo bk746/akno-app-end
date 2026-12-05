@@ -89,6 +89,7 @@
   overflow: hidden;
   padding: 0;
   isolation: isolate;
+  align-items: stretch;
 }
 
 .onboarding__content {
@@ -231,6 +232,8 @@
   z-index: 30000;
   display: flex;
   flex-direction: column;
+  height: 100lvh;
+  max-height: 100lvh;
   opacity: 1;
 }
 
@@ -255,8 +258,25 @@
 .app-onboarding-exit {
   position: relative;
   width: 100%;
-  min-height: 100dvh;
+  min-height: 100lvh;
+  height: 100lvh;
+  max-height: 100lvh;
   overflow: hidden;
+}
+
+.ob-keyboard-ghost,
+.ob-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .app-onboarding-exit__underlay {

@@ -282,6 +282,7 @@ export function OnboardingApp({
   const otpSendKeyRef = useRef<string | null>(null);
   const otpSendingRef = useRef(false);
   const switchingEmailRef = useRef(false);
+  const skipAutoFocusRef = useRef(false);
   const [exitToWelcomeFade, setExitToWelcomeFade] = useState(false);
 
   const emailRef = useRef<HTMLInputElement>(null);
@@ -509,11 +510,54 @@ export function OnboardingApp({
   }, [busy, resetLocalOnboardingState]);
 
   useLayoutEffect(() => {
+    const lockHeight = (selector: string) => {
+      const el = document.querySelector<HTMLElement>(selector);
+      if (!el || el.dataset.obHeightLocked === "1") return;
+      const h = window.innerHeight;
+      el.style.height = `${h}px`;
+      el.style.maxHeight = `${h}px`;
+      el.dataset.obHeightLocked = "1";
+    };
+    lockHeight(".email-auth-shell");
+    lockHeight(".ob-root");
+    lockHeight(".app-onboarding-exit");
+  }, []);
+
+  useLayoutEffect(() => {
+    if (skipAutoFocusRef.current) {
+      skipAutoFocusRef.current = false;
+      return;
+    }
     const id = requestAnimationFrame(() => {
       focusForScreen(screen, qStep);
     });
     return () => cancelAnimationFrame(id);
   }, [screen, qStep, focusForScreen]);
+
+  useEffect(() => {
+    if (screen !== "signup-password" || !email.trim()) return;
+    const form = document.querySelector<HTMLFormElement>(
+      ".onboarding__content form.ob-screen__form",
+    );
+    if (!form) return;
+    let bridge = form.querySelector<HTMLInputElement>(
+      "[data-ob-username-bridge]",
+    );
+    if (!bridge) {
+      bridge = document.createElement("input");
+      bridge.type = "email";
+      bridge.name = "username";
+      bridge.autocomplete = "username";
+      bridge.tabIndex = -1;
+      bridge.className = "ob-sr-only";
+      bridge.setAttribute("data-ob-username-bridge", "1");
+      form.prepend(bridge);
+    }
+    bridge.value = email.trim();
+    return () => {
+      bridge?.remove();
+    };
+  }, [email, screen, qStep]);
 
   const runBackgroundSync = useCallback((task: () => Promise<void>) => {
     void (async () => {
@@ -644,7 +688,8 @@ export function OnboardingApp({
       return;
     }
     setEmail(trimmed);
-    go("signup-phone", 1);
+    skipAutoFocusRef.current = true;
+    flushSync(() => go("signup-phone", 1));
     focusInput(phoneRef.current);
   };
 
@@ -659,7 +704,8 @@ export function OnboardingApp({
     }
     otpSendKeyRef.current = null;
     setError(null);
-    go("signup-otp", 1);
+    skipAutoFocusRef.current = true;
+    flushSync(() => go("signup-otp", 1));
     otpRef.current?.focus();
     void sendOtpForCurrentEmail();
   };
@@ -670,14 +716,16 @@ export function OnboardingApp({
       verifyingOtpRef.current = true;
       setOtpVerifying(true);
       setError(null);
+      focusInput(passwordRef.current);
+      skipAutoFocusRef.current = true;
+      flushSync(() => {
+        go("signup-password", 1);
+      });
+      focusInput(passwordRef.current);
       try {
         const nextSession = await verifyEmailOtp(email, code);
         sessionStorage.setItem(ONBOARDING_PHONE_STORAGE_KEY, phoneDigits);
-        flushSync(() => {
-          setSession(nextSession);
-          go("signup-password", 1);
-        });
-        focusInput(passwordRef.current);
+        setSession(nextSession);
         runBackgroundSync(async () => {
           await updateOnboardingStep("password");
         });
@@ -685,6 +733,10 @@ export function OnboardingApp({
         setError(mapAuthError(err, "otp"));
         setOtpInvalidSignal((n) => n + 1);
         setOtp("");
+        skipAutoFocusRef.current = true;
+        flushSync(() => {
+          go("signup-otp", -1);
+        });
         otpRef.current?.focus();
       } finally {
         setOtpVerifying(false);
@@ -719,35 +771,51 @@ export function OnboardingApp({
     otpRef.current?.focus();
   };
 
-  const onSubmitPassword = async (password: string) => {
-    setBusy(true);
+  const onSubmitPassword = (password: string) => {
     setError(null);
-    try {
-      const { data: { session: liveSession } } = await supabase.auth.getSession();
-      const userId = session?.user.id ?? liveSession?.user.id;
-      if (!userId) {
-        setError("Session expirée. Recommencez l'inscription.");
-        return;
-      }
-      const alreadyPastPassword = passwordDoneRef.current;
-      await updateUserPassword(password);
-      passwordDoneRef.current = true;
-      if (!alreadyPastPassword) {
-        const e164 = toE164French(phoneDigits);
-        await updateArtisanTelephone(userId, e164);
-      }
+    const alreadyPastPassword = passwordDoneRef.current;
+    skipAutoFocusRef.current = true;
+    flushSync(() => {
       setQStep(0);
       go("questionnaire", 1);
-      focusInput(qPrenomRef.current);
-    } catch (err) {
-      if (err instanceof Error && err.message === "ARTISAN_ROW_MISSING") {
-        setError(mapAuthError("ARTISAN_ROW_MISSING"));
-      } else {
-        setError(mapAuthError(err));
+    });
+    focusInput(qPrenomRef.current);
+
+    void (async () => {
+      for (let attempt = 0; attempt < BACKGROUND_RETRY_MS.length; attempt++) {
+        if (BACKGROUND_RETRY_MS[attempt] > 0) {
+          await new Promise((r) =>
+            window.setTimeout(r, BACKGROUND_RETRY_MS[attempt]),
+          );
+        }
+        try {
+          const { data: { session: liveSession } } =
+            await supabase.auth.getSession();
+          const userId = session?.user.id ?? liveSession?.user.id;
+          if (!userId) throw new Error("Session expirée.");
+          await updateUserPassword(password);
+          passwordDoneRef.current = true;
+          if (!alreadyPastPassword) {
+            const e164 = toE164French(phoneDigits);
+            await updateArtisanTelephone(userId, e164);
+          }
+          return;
+        } catch (err) {
+          if (attempt === BACKGROUND_RETRY_MS.length - 1) {
+            setError(
+              err instanceof Error && err.message === "ARTISAN_ROW_MISSING"
+                ? mapAuthError("ARTISAN_ROW_MISSING")
+                : mapAuthError(err),
+            );
+            skipAutoFocusRef.current = true;
+            flushSync(() => {
+              go("signup-password", -1);
+            });
+            focusInput(passwordRef.current);
+          }
+        }
       }
-    } finally {
-      setBusy(false);
-    }
+    })();
   };
 
   const onSubmitLogin = async (e: FormEvent) => {
@@ -783,7 +851,8 @@ export function OnboardingApp({
       return;
     }
     setError(null);
-    goQuestionnaireStep(1, 1);
+    skipAutoFocusRef.current = true;
+    flushSync(() => goQuestionnaireStep(1, 1));
     bumpBot();
     runBackgroundSync(async () => {
       const userId = await getUserId();
@@ -1079,9 +1148,12 @@ export function OnboardingApp({
                 <button
                   type="button"
                   className="ob-help-btn"
-                  disabled={otpVerifying}
+                  aria-disabled={otpVerifying}
                   onPointerDown={preventSubmitBlur}
-                  onClick={() => void onPasteOtp()}
+                  onClick={() => {
+                    if (otpVerifying) return;
+                    void onPasteOtp();
+                  }}
                 >
                   Coller le code
                 </button>
@@ -1106,6 +1178,15 @@ export function OnboardingApp({
               </button>
             }
           >
+            <div className="ob-keyboard-ghost" aria-hidden>
+              <input
+                ref={passwordRef}
+                type="password"
+                name="new-password"
+                autoComplete="new-password"
+                tabIndex={-1}
+              />
+            </div>
             <OtpCodeInput
               ref={otpRef}
               value={otp}
@@ -1120,7 +1201,7 @@ export function OnboardingApp({
         return (
           <SignupPasswordScreen
             direction={direction}
-            busy={busy}
+            busy={false}
             error={error}
             passwordRef={passwordRef}
             preventSubmitBlur={preventSubmitBlur}

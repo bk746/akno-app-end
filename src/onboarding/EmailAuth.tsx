@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { OnboardingApp } from "./OnboardingApp";
 import { dismissKeyboardAndWait } from "./keyboardDismiss";
 import "./OnboardingLayout.css";
@@ -16,6 +16,15 @@ export function EmailAuth({ onDone }: EmailAuthProps) {
   const [onEmailScreen, setOnEmailScreen] = useState(true);
   const leavingRef = useRef(false);
   const shellRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const el = shellRef.current;
+    if (!el || el.dataset.obHeightLocked === "1") return;
+    const h = window.innerHeight;
+    el.style.height = `${h}px`;
+    el.style.maxHeight = `${h}px`;
+    el.dataset.obHeightLocked = "1";
+  }, []);
 
   useEffect(() => {
     const root = shellRef.current;
