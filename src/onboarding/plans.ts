@@ -16,15 +16,53 @@ export type PlanDefinition = {
   ctaLabel: string;
 };
 
+/** null = illimité (à brancher plus tard côté produit / billing). */
+export type PlanLimits = {
+  envoisParMois: number | null;
+  chantiersActifs: number | null;
+  receptionniste: boolean;
+  minutesAppel?: number;
+  sms: boolean;
+  relancesAuto: boolean;
+  siteWeb?: boolean;
+};
+
+export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
+  lite: {
+    envoisParMois: 10,
+    chantiersActifs: 1,
+    receptionniste: false,
+    sms: false,
+    relancesAuto: false,
+  },
+  standard: {
+    envoisParMois: null,
+    chantiersActifs: null,
+    receptionniste: true,
+    minutesAppel: 300,
+    sms: true,
+    relancesAuto: true,
+  },
+  pro: {
+    envoisParMois: null,
+    chantiersActifs: null,
+    receptionniste: true,
+    minutesAppel: 1000,
+    sms: true,
+    relancesAuto: true,
+    siteWeb: true,
+  },
+};
+
 export const PLANS: PlanDefinition[] = [
   {
     id: "lite",
     name: "Lite",
     price: "0 €",
     features: [
-      { text: "Devis et factures (10/mois chacun)" },
+      { text: "Devis et factures illimités" },
+      { text: "10 envois par mois" },
       { text: "1 chantier actif" },
-      { text: "Agenda et clients" },
       { text: "Sans réceptionniste IA", muted: true },
     ],
     ctaLabel: "Commencer gratuitement",
@@ -37,7 +75,7 @@ export const PLANS: PlanDefinition[] = [
     badge: "Le plus choisi",
     features: [
       { text: "Réceptionniste IA (300 min/mois)" },
-      { text: "100 devis et 100 factures/mois" },
+      { text: "Envois illimités et relances automatiques" },
       { text: "Chantiers illimités" },
     ],
     ctaLabel: "Choisir Standard",
@@ -50,7 +88,6 @@ export const PLANS: PlanDefinition[] = [
     features: [
       { text: "Tout Standard" },
       { text: "Réceptionniste IA (1 000 min/mois)" },
-      { text: "300 devis et 300 factures/mois" },
       { text: "Site web inclus" },
     ],
     ctaLabel: "Choisir Pro",
