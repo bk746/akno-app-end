@@ -252,9 +252,6 @@ export function OnboardingApp({
   const passwordDoneRef = useRef(
     resumePending && isPastPasswordStep(bootOnboardingStep),
   );
-  const [passwordDone, setPasswordDone] = useState(
-    () => resumePending && isPastPasswordStep(bootOnboardingStep),
-  );
   const [screen, setScreen] = useState<ScreenId>(() =>
     bootInitialScreen(resumePending, initialScreen, bootOnboardingStep),
   );
@@ -387,7 +384,6 @@ export function OnboardingApp({
 
       if (isPastPasswordStep(meta.onboarding_step)) {
         passwordDoneRef.current = true;
-        setPasswordDone(true);
       }
 
       if (entrepriseRow) {
@@ -467,7 +463,6 @@ export function OnboardingApp({
     setScreen("signup-email");
     setPhase("flow");
     setDirection(1);
-    setPasswordDone(false);
     setEntrepriseDraft(null);
     setEmail("");
     setPhoneDigits("");
@@ -593,9 +588,7 @@ export function OnboardingApp({
         goQuestionnaireStep(qStep - 1, -1);
         return;
       }
-      if (!passwordDoneRef.current) {
-        go("signup-password", -1);
-      }
+      go("signup-password", -1);
       return;
     }
     const back: Partial<Record<ScreenId, ScreenId>> = {
@@ -722,11 +715,13 @@ export function OnboardingApp({
         setError("Session expirée. Recommencez l'inscription.");
         return;
       }
+      const alreadyPastPassword = passwordDoneRef.current;
       await updateUserPassword(password);
       passwordDoneRef.current = true;
-      setPasswordDone(true);
-      const e164 = toE164French(phoneDigits);
-      await updateArtisanTelephone(userId, e164);
+      if (!alreadyPastPassword) {
+        const e164 = toE164French(phoneDigits);
+        await updateArtisanTelephone(userId, e164);
+      }
       setQStep(0);
       go("questionnaire", 1);
       focusInput(qPrenomRef.current);
@@ -958,26 +953,6 @@ export function OnboardingApp({
 
   const isFirstScreen = screen === "signup-email";
   const showBack = !isFirstScreen;
-  const backInert =
-    phase === "flow" &&
-    screen === "questionnaire" &&
-    qStep === 0 &&
-    passwordDone;
-
-  useEffect(() => {
-    if (phase !== "flow") return;
-    const btn = document.querySelector<HTMLButtonElement>(
-      ".ob-root .ob-nav__back",
-    );
-    if (!btn) return;
-    if (backInert) {
-      btn.setAttribute("aria-hidden", "true");
-      btn.tabIndex = -1;
-    } else {
-      btn.removeAttribute("aria-hidden");
-      btn.tabIndex = 0;
-    }
-  }, [backInert, phase, screen, qStep, transitionKey]);
 
   const primaryButtonProps = {
     onPointerDown: preventSubmitBlur,
@@ -1271,7 +1246,6 @@ export function OnboardingApp({
         ? "email-auth-shell"
         : "onboarding__host",
     showUseAnotherEmail ? "onboarding__host--another-email" : "",
-    backInert ? "onboarding__host--back-inert" : "",
   ]
     .filter(Boolean)
     .join(" ");
