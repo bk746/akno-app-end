@@ -1,5 +1,13 @@
-import { memo, useState, type FormEvent, type PointerEvent } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import {
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type PointerEvent,
+} from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { supabase } from "../lib/supabase";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import {
@@ -11,11 +19,17 @@ import {
   planPeriodeForSelection,
   planPriceDisplay,
 } from "./plans";
-import { OB_REDUCED_FADE, OB_SPRING_ENTER } from "./onboardingMotion";
+import {
+  OB_REDUCED_FADE,
+  OB_SPRING_ENTER,
+  lightHaptic,
+} from "./onboardingMotion";
 import "./Forfaits.css";
 
 const FORFAITS_STAGGER_S = 0.04;
-const PRICE_FADE_S = 0.2;
+const PRICE_ANIM_S = 0.22;
+const SUBLINE_FADE_S = 0.15;
+const BILLING_SPRING = { type: "spring" as const, stiffness: 400, damping: 35 };
 
 type ForfaitsScreenProps = {
   direction: number;
@@ -43,6 +57,162 @@ function blockVariants(index: number, d: number, reduceMotion: boolean) {
       transition: { ...OB_SPRING_ENTER, delay },
     },
   };
+}
+
+function planBillingSubline(planId: PlanId, billing: PlanPeriode): string {
+  if (billing === "mensuel" || planId === "lite") {
+    return "Facturé chaque mois";
+  }
+  return (
+    planPriceDisplay(planId, "annuel").billedAnnual ?? "Facturé chaque mois"
+  );
+}
+
+function BillingSegment({
+  billing,
+  onBillingChange,
+  reduceMotion,
+}: {
+  billing: PlanPeriode;
+  onBillingChange: (next: PlanPeriode) => void;
+  reduceMotion: boolean;
+}) {
+  const segmentRef = useRef<HTMLDivElement>(null);
+  const mensuelRef = useRef<HTMLButtonElement>(null);
+  const annuelRef = useRef<HTMLButtonElement>(null);
+  const [thumb, setThumb] = useState({ x: 0, width: 0 });
+
+  const measureThumb = useCallback(() => {
+    const segment = segmentRef.current;
+    const active =
+      billing === "mensuel" ? mensuelRef.current : annuelRef.current;
+    if (!segment || !active) return;
+    const segmentRect = segment.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    setThumb({
+      x: activeRect.left - segmentRect.left,
+      width: activeRect.width,
+    });
+  }, [billing]);
+
+  useLayoutEffect(() => {
+    measureThumb();
+    const segment = segmentRef.current;
+    if (!segment || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => measureThumb());
+    ro.observe(segment);
+    return () => ro.disconnect();
+  }, [measureThumb]);
+
+  const pick = (next: PlanPeriode) => {
+    if (next === billing) return;
+    lightHaptic();
+    onBillingChange(next);
+  };
+
+  return (
+    <div
+      ref={segmentRef}
+      className="forfaits__billing-segment"
+      role="tablist"
+      aria-label="Facturation"
+    >
+      <motion.div
+        className="forfaits__billing-thumb"
+        initial={false}
+        animate={{ x: thumb.x, width: thumb.width }}
+        transition={
+          reduceMotion ? { duration: 0 } : BILLING_SPRING
+        }
+        aria-hidden
+      />
+      <button
+        ref={mensuelRef}
+        type="button"
+        role="tab"
+        aria-selected={billing === "mensuel"}
+        className={`forfaits__billing-option${billing === "mensuel" ? " forfaits__billing-option--on" : ""}`}
+        onClick={() => pick("mensuel")}
+      >
+        Mensuel
+      </button>
+      <button
+        ref={annuelRef}
+        type="button"
+        role="tab"
+        aria-selected={billing === "annuel"}
+        className={`forfaits__billing-option forfaits__billing-option--annual${billing === "annuel" ? " forfaits__billing-option--on" : ""}`}
+        onClick={() => pick("annuel")}
+      >
+        Annuel
+        <span className="forfaits__billing-discount">−20 %</span>
+      </button>
+    </div>
+  );
+}
+
+function PlanCardPrice({
+  planId,
+  billing,
+  reduceMotion,
+}: {
+  planId: PlanId;
+  billing: PlanPeriode;
+  reduceMotion: boolean;
+}) {
+  const priceView = planPriceDisplay(planId, billing);
+  const subline = planBillingSubline(planId, billing);
+  const priceKey = `${planId}-${billing}-price`;
+  const subKey = `${planId}-${billing}-sub`;
+
+  const priceMotion = reduceMotion
+    ? {
+        initial: { opacity: 0 },
+        animate: { opacity: 1 },
+        exit: { opacity: 0 },
+        transition: { duration: SUBLINE_FADE_S, ease: "easeOut" as const },
+      }
+    : {
+        initial: { opacity: 0, y: 6 },
+        animate: { opacity: 1, y: 0 },
+        exit: { opacity: 0, y: -6 },
+        transition: { duration: PRICE_ANIM_S, ease: "easeOut" as const },
+      };
+
+  return (
+    <div className="forfaits__price-block">
+      <div className="forfaits__price-stack">
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.div
+            key={priceKey}
+            className="forfaits__price-row"
+            {...priceMotion}
+          >
+            <span className="forfaits__price">{priceView.price}</span>
+            {priceView.priceSuffix ? (
+              <span className="forfaits__price-suffix">
+                {priceView.priceSuffix}
+              </span>
+            ) : null}
+          </motion.div>
+        </AnimatePresence>
+      </div>
+      <div className="forfaits__billed-line-wrap">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.p
+            key={subKey}
+            className="forfaits__billed-line"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: SUBLINE_FADE_S, ease: "easeOut" }}
+          >
+            {subline}
+          </motion.p>
+        </AnimatePresence>
+      </div>
+    </div>
+  );
 }
 
 export const ForfaitsScreen = memo(function ForfaitsScreen({
@@ -110,31 +280,11 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
               initial="hidden"
               animate="show"
             >
-              <div
-                className="forfaits__billing-segment"
-                role="tablist"
-                aria-label="Facturation"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={billing === "mensuel"}
-                  className={`forfaits__billing-option${billing === "mensuel" ? " forfaits__billing-option--on" : ""}`}
-                  onClick={() => setBilling("mensuel")}
-                >
-                  Mensuel
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={billing === "annuel"}
-                  className={`forfaits__billing-option forfaits__billing-option--annual${billing === "annuel" ? " forfaits__billing-option--on" : ""}`}
-                  onClick={() => setBilling("annuel")}
-                >
-                  <span>Annuel</span>
-                  <span className="forfaits__billing-discount">−20 %</span>
-                </button>
-              </div>
+              <BillingSegment
+                billing={billing}
+                onBillingChange={setBilling}
+                reduceMotion={reduceMotion}
+              />
             </motion.div>
             <ul
               className="forfaits__list"
@@ -144,8 +294,6 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
               {PLANS.map((plan, index) => {
                 const isSelected = selected === plan.id;
                 const cardIndex = 4 + index;
-                const priceView = planPriceDisplay(plan.id, billing);
-                const priceKey = `${plan.id}-${billing}`;
                 return (
                   <motion.li
                     key={plan.id}
@@ -177,33 +325,11 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
                               </span>
                             ) : null}
                           </div>
-                          <motion.div
-                            key={priceKey}
-                            className="forfaits__price-block"
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            transition={
-                              reduceMotion
-                                ? { duration: 0 }
-                                : { duration: PRICE_FADE_S, ease: "easeOut" }
-                            }
-                          >
-                            <div className="forfaits__price-row">
-                              <span className="forfaits__price">
-                                {priceView.price}
-                              </span>
-                              {priceView.priceSuffix ? (
-                                <span className="forfaits__price-suffix">
-                                  {priceView.priceSuffix}
-                                </span>
-                              ) : null}
-                            </div>
-                            {priceView.billedAnnual ? (
-                              <p className="forfaits__billed-annual">
-                                {priceView.billedAnnual}
-                              </p>
-                            ) : null}
-                          </motion.div>
+                          <PlanCardPrice
+                            planId={plan.id}
+                            billing={billing}
+                            reduceMotion={reduceMotion}
+                          />
                         </div>
                         <span
                           className={`forfaits__check${isSelected ? " forfaits__check--on" : ""}`}
