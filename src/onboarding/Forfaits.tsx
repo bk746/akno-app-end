@@ -1,16 +1,21 @@
 import { memo, useState, type FormEvent, type PointerEvent } from "react";
 import { motion, useReducedMotion } from "motion/react";
+import { supabase } from "../lib/supabase";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import {
   DEFAULT_PLAN_ID,
   PLANS,
   type PlanId,
+  type PlanPeriode,
   ctaLabelForPlan,
+  planPeriodeForSelection,
+  planPriceDisplay,
 } from "./plans";
 import { OB_REDUCED_FADE, OB_SPRING_ENTER } from "./onboardingMotion";
 import "./Forfaits.css";
 
 const FORFAITS_STAGGER_S = 0.04;
+const PRICE_FADE_S = 0.2;
 
 type ForfaitsScreenProps = {
   direction: number;
@@ -51,12 +56,20 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
 }: ForfaitsScreenProps) {
   const reduceMotion = useReducedMotion() ?? false;
   const [selected, setSelected] = useState<PlanId>(DEFAULT_PLAN_ID);
+  const [billing, setBilling] = useState<PlanPeriode>("mensuel");
   const d = direction >= 0 ? 1 : -1;
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    onConfirm(selected);
+    void (async () => {
+      const planPeriode = planPeriodeForSelection(selected, billing);
+      const { error: periodeErr } = await supabase.auth.updateUser({
+        data: { plan_periode: planPeriode },
+      });
+      if (periodeErr) return;
+      onConfirm(selected);
+    })();
   };
 
   return (
@@ -91,6 +104,38 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
             >
               Sans engagement. Changez quand vous voulez.
             </motion.p>
+            <motion.div
+              className="forfaits__billing"
+              variants={blockVariants(3, d, reduceMotion)}
+              initial="hidden"
+              animate="show"
+            >
+              <div
+                className="forfaits__billing-segment"
+                role="tablist"
+                aria-label="Facturation"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={billing === "mensuel"}
+                  className={`forfaits__billing-option${billing === "mensuel" ? " forfaits__billing-option--on" : ""}`}
+                  onClick={() => setBilling("mensuel")}
+                >
+                  Mensuel
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={billing === "annuel"}
+                  className={`forfaits__billing-option forfaits__billing-option--annual${billing === "annuel" ? " forfaits__billing-option--on" : ""}`}
+                  onClick={() => setBilling("annuel")}
+                >
+                  <span>Annuel</span>
+                  <span className="forfaits__billing-discount">−20 %</span>
+                </button>
+              </div>
+            </motion.div>
             <ul
               className="forfaits__list"
               role="radiogroup"
@@ -98,7 +143,9 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
             >
               {PLANS.map((plan, index) => {
                 const isSelected = selected === plan.id;
-                const cardIndex = 3 + index;
+                const cardIndex = 4 + index;
+                const priceView = planPriceDisplay(plan.id, billing);
+                const priceKey = `${plan.id}-${billing}`;
                 return (
                   <motion.li
                     key={plan.id}
@@ -130,14 +177,33 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
                               </span>
                             ) : null}
                           </div>
-                          <div className="forfaits__price-row">
-                            <span className="forfaits__price">{plan.price}</span>
-                            {plan.priceSuffix ? (
-                              <span className="forfaits__price-suffix">
-                                {plan.priceSuffix}
+                          <motion.div
+                            key={priceKey}
+                            className="forfaits__price-block"
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            transition={
+                              reduceMotion
+                                ? { duration: 0 }
+                                : { duration: PRICE_FADE_S, ease: "easeOut" }
+                            }
+                          >
+                            <div className="forfaits__price-row">
+                              <span className="forfaits__price">
+                                {priceView.price}
                               </span>
+                              {priceView.priceSuffix ? (
+                                <span className="forfaits__price-suffix">
+                                  {priceView.priceSuffix}
+                                </span>
+                              ) : null}
+                            </div>
+                            {priceView.billedAnnual ? (
+                              <p className="forfaits__billed-annual">
+                                {priceView.billedAnnual}
+                              </p>
                             ) : null}
-                          </div>
+                          </motion.div>
                         </div>
                         <span
                           className={`forfaits__check${isSelected ? " forfaits__check--on" : ""}`}
@@ -187,7 +253,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
           </div>
           <motion.div
             className="ob-screen__footer-dock ob-screen__footer"
-            variants={blockVariants(3 + PLANS.length, d, reduceMotion)}
+            variants={blockVariants(4 + PLANS.length, d, reduceMotion)}
             initial="hidden"
             animate="show"
           >

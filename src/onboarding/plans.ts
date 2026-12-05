@@ -1,5 +1,12 @@
 export type PlanId = "lite" | "standard" | "pro";
 
+export type PlanPeriode = "mensuel" | "annuel";
+
+export type PlanAnnualPricing = {
+  yearlyTotalHt: number;
+  monthlyEquivalentHt: number;
+};
+
 export type PlanFeature = {
   text: string;
   /** Affiché sans coche, en gris (ex. mention négative). */
@@ -95,6 +102,54 @@ export const PLANS: PlanDefinition[] = [
 ];
 
 export const DEFAULT_PLAN_ID: PlanId = "standard";
+
+export const PLAN_ANNUAL_PRICING: Partial<Record<PlanId, PlanAnnualPricing>> = {
+  standard: { yearlyTotalHt: 854.4, monthlyEquivalentHt: 71.2 },
+  pro: { yearlyTotalHt: 1430.4, monthlyEquivalentHt: 119.2 },
+};
+
+function formatEuroAmount(amount: number): string {
+  const formatted = new Intl.NumberFormat("fr-FR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount);
+  return `${formatted.replace(/\u202f/g, " ")} €`;
+}
+
+export type PlanPriceDisplay = {
+  price: string;
+  priceSuffix?: string;
+  billedAnnual?: string;
+};
+
+export function planPriceDisplay(
+  id: PlanId,
+  periode: PlanPeriode,
+): PlanPriceDisplay {
+  const plan = PLANS.find((p) => p.id === id);
+  if (!plan) {
+    return { price: "" };
+  }
+  if (id === "lite" || periode === "mensuel") {
+    return { price: plan.price, priceSuffix: plan.priceSuffix };
+  }
+  const annual = PLAN_ANNUAL_PRICING[id];
+  if (!annual) {
+    return { price: plan.price, priceSuffix: plan.priceSuffix };
+  }
+  return {
+    price: formatEuroAmount(annual.monthlyEquivalentHt),
+    priceSuffix: "HT / mois",
+    billedAnnual: `Facturé ${formatEuroAmount(annual.yearlyTotalHt)} HT par an`,
+  };
+}
+
+export function planPeriodeForSelection(
+  planId: PlanId,
+  billing: PlanPeriode,
+): PlanPeriode {
+  return planId === "lite" ? "mensuel" : billing;
+}
 
 export function planStatutFor(
   id: PlanId,
