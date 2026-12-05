@@ -88,21 +88,26 @@
 }
 
 .ob-screen {
+  width: 100%;
+  max-width: 100%;
   height: auto;
   box-sizing: border-box;
   overflow: visible;
-  max-width: 100%;
   flex: none;
+  align-self: stretch;
 }
 
 .ob-screen__form {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: 100%;
   min-height: 0;
   height: 100%;
   margin: 0;
   padding: 0;
   border: none;
+  box-sizing: border-box;
 }
 
 .ob-screen__column {
