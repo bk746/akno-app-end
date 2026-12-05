@@ -40,6 +40,7 @@ type EntrepriseScreenProps = {
   direction: number;
   busy: boolean;
   error: string | null;
+  initialDraft?: EntrepriseSubmitPayload | null;
   preventSubmitBlur: (e: PointerEvent) => void;
   onSubmit: (payload: EntrepriseSubmitPayload) => void;
 };
@@ -81,18 +82,34 @@ function DetailField({
   );
 }
 
+function payloadToLookup(d: EntrepriseSubmitPayload): EntrepriseLookup {
+  return {
+    nom: d.nom,
+    adresse: d.adresse,
+    cpVille: d.cpVille,
+    forme: d.forme,
+    ape: d.ape,
+  };
+}
+
 export const EntrepriseScreen = memo(function EntrepriseScreen({
   direction,
   busy,
   error,
+  initialDraft,
   preventSubmitBlur,
   onSubmit,
 }: EntrepriseScreenProps) {
-  const [siretDigits, setSiretDigits] = useState("");
-  const [lookup, setLookup] = useState<EntrepriseLookup>(EMPTY_LOOKUP);
-  const [showDetails, setShowDetails] = useState(false);
+  const [siretDigits, setSiretDigits] = useState(
+    () => initialDraft?.siret ?? "",
+  );
+  const [lookup, setLookup] = useState<EntrepriseLookup>(() =>
+    initialDraft ? payloadToLookup(initialDraft) : EMPTY_LOOKUP,
+  );
+  const [showDetails, setShowDetails] = useState(() => Boolean(initialDraft));
   const [fetching, setFetching] = useState(false);
   const fetchGen = useRef(0);
+  const skipFetchRef = useRef(Boolean(initialDraft?.siret));
 
   const siretInvalid = useMemo(
     () => isCompleteSiret(siretDigits) && !isValidSiret(siretDigits),
@@ -101,8 +118,13 @@ export const EntrepriseScreen = memo(function EntrepriseScreen({
 
   useEffect(() => {
     if (!isValidSiret(siretDigits)) {
-      setShowDetails(false);
+      if (!initialDraft?.siret) setShowDetails(false);
       setFetching(false);
+      return;
+    }
+
+    if (skipFetchRef.current) {
+      skipFetchRef.current = false;
       return;
     }
 
@@ -171,6 +193,7 @@ export const EntrepriseScreen = memo(function EntrepriseScreen({
         </button>
       }
     >
+      <>
       <div className="onboarding__card">
         <div className="entreprise__siret-wrap">
           <input
@@ -243,6 +266,7 @@ export const EntrepriseScreen = memo(function EntrepriseScreen({
           />
         </div>
       ) : null}
+      </>
     </OnboardingScreen>
   );
 });

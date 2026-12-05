@@ -1,0 +1,24 @@
+.verif-ent__card {
+  padding: 0 16px;
+}
+
+.verif-ent__row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 0;
+  text-align: left;
+}
+
+.verif-ent__label {
+  font-size: 13px;
+  line-height: 1.3;
+  color: #8e8e93;
+}
+
+.verif-ent__value {
+  font-size: 17px;
+  line-height: 1.35;
+  color: #fff;
+  word-break: break-word;
+}

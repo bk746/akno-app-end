@@ -88,8 +88,9 @@ export function App() {
           </motion.div>
         )}
         <OnboardingApp
-          initialScreen="signup-password"
+          key={`onboarding-${session.user.id}`}
           resumePending={pending}
+          bootOnboardingStep={session.user.user_metadata?.onboarding_step}
           onRevealAppUnderlay={() => {
             setOnboardingOverlay(true);
             setTab("reception");

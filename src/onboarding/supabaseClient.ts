@@ -1,5 +1,5 @@
 import { supabase } from "../lib/supabase";
-import type { QuestionnaireStepId } from "./questionnaireSteps";
+import type { OnboardingStepId } from "./questionnaireSteps";
 
 export type AuthSession = {
   access_token: string;
@@ -64,11 +64,9 @@ export async function signInWithPassword(
 export async function updateUserPassword(password: string): Promise<void> {
   const { error } = await supabase.auth.updateUser({
     password,
-    data: { onboarding_step: "q1" as QuestionnaireStepId },
+    data: { onboarding_step: "q1" satisfies OnboardingStepId },
   });
   if (error) throw error;
-  const { error: refreshError } = await supabase.auth.refreshSession();
-  if (refreshError) throw refreshError;
 }
 
 export async function updateArtisanEntreprise(
@@ -92,7 +90,7 @@ export async function updateArtisanEntreprise(
   if (!data?.length) throw new Error("ARTISAN_ROW_MISSING");
 }
 
-export async function updateOnboardingStep(step: QuestionnaireStepId): Promise<void> {
+export async function updateOnboardingStep(step: OnboardingStepId): Promise<void> {
   const { error } = await supabase.auth.updateUser({
     data: { onboarding_step: step },
   });
@@ -190,6 +188,26 @@ export async function fetchArtisanOnboardingProfile(userId: string): Promise<{
   const { data, error } = await supabase
     .from("artisans")
     .select("prenom, nom_entreprise, entreprise_metier")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (error) throw error;
+  return data;
+}
+
+export async function fetchArtisanEntrepriseFields(userId: string): Promise<{
+  entreprise_siret: string | null;
+  entreprise_nom: string | null;
+  entreprise_adresse: string | null;
+  entreprise_cp_ville: string | null;
+  entreprise_forme: string | null;
+  entreprise_ape: string | null;
+} | null> {
+  const { data, error } = await supabase
+    .from("artisans")
+    .select(
+      "entreprise_siret, entreprise_nom, entreprise_adresse, entreprise_cp_ville, entreprise_forme, entreprise_ape",
+    )
     .eq("id", userId)
     .maybeSingle();
 

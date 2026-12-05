@@ -32,11 +32,16 @@ import {
 } from "./Questionnaire";
 import {
   ONBOARDING_PROGRESS_TOTAL,
+  bootFlowScreen,
+  isPastPasswordStep,
+  progressIndexForFlowScreen,
   resolveQuestionnaireResumeStep,
   resolveResumeScreen,
+  resumeScreenToFlowScreen,
 } from "./questionnaireSteps";
 import {
   completeOnboarding,
+  fetchArtisanEntrepriseFields,
   fetchArtisanOnboardingProfile,
   saveQuestionnaireMetadata,
   signInWithOtpEmail,
@@ -50,10 +55,12 @@ import {
   verifyEmailOtp,
 } from "./supabaseClient";
 import { EntrepriseScreen, type EntrepriseSubmitPayload } from "./Entreprise";
+import { VerifEntrepriseScreen } from "./VerifEntreprise";
 import "./OnboardingLayout.css";
 import "./OnboardingScreen.css";
 import "./Questionnaire.css";
 import "./Entreprise.css";
+import "./VerifEntreprise.css";
 
 type ScreenId =
   | "signup-email"
@@ -62,11 +69,13 @@ type ScreenId =
   | "signup-password"
   | "login"
   | "questionnaire"
-  | "entreprise";
+  | "entreprise"
+  | "verif";
 
 export type OnboardingAppProps = {
   initialScreen?: ScreenId;
   resumePending?: boolean;
+  bootOnboardingStep?: unknown;
   onExit?: () => void;
   onLoginSuccess?: () => void;
   /** Monte l’app (Réception) sous la couche d’onboarding pendant la sortie finale. */
@@ -90,12 +99,21 @@ function preventSubmitBlur(e: PointerEvent) {
 export function OnboardingApp({
   initialScreen = "signup-email",
   resumePending = false,
+  bootOnboardingStep,
   onExit,
   onLoginSuccess,
   onRevealAppUnderlay,
   onSignupComplete,
 }: OnboardingAppProps) {
-  const [screen, setScreen] = useState<ScreenId>(initialScreen);
+  const resumeHydratedRef = useRef(false);
+  const passwordDoneRef = useRef(
+    resumePending && isPastPasswordStep(bootOnboardingStep),
+  );
+  const [screen, setScreen] = useState<ScreenId>(
+    () => bootFlowScreen(resumePending, initialScreen, bootOnboardingStep) as ScreenId,
+  );
+  const [entrepriseDraft, setEntrepriseDraft] =
+    useState<EntrepriseSubmitPayload | null>(null);
   const [phase, setPhase] = useState<"flow" | "welcome">("flow");
   const [overlayOut, setOverlayOut] = useState(false);
   const reduceMotion = useReducedMotion() ?? false;
@@ -127,7 +145,9 @@ export function OnboardingApp({
   const passwordRef = useRef<HTMLInputElement>(null);
   const loginEmailRef = useRef<HTMLInputElement>(null);
   const qPrenomRef = useRef<HTMLInputElement>(null);
-  const [qStep, setQStep] = useState(0);
+  const [qStep, setQStep] = useState(() =>
+    resumePending ? resolveQuestionnaireResumeStep(bootOnboardingStep) : 0,
+  );
   const [qValues, setQValues] = useState<QuestionnaireState>({
     prenom: "",
     nom: "",
@@ -156,7 +176,8 @@ export function OnboardingApp({
   }, []);
 
   useEffect(() => {
-    if (!resumePending) return;
+    if (!resumePending || resumeHydratedRef.current) return;
+    resumeHydratedRef.current = true;
     void (async () => {
       const { data: { session: s } } = await supabase.auth.getSession();
       if (!s?.user) return;
@@ -172,6 +193,7 @@ export function OnboardingApp({
       const meta = s.user.user_metadata ?? {};
       const resumeScreen = resolveResumeScreen(meta.onboarding_step);
       const artisan = await fetchArtisanOnboardingProfile(s.user.id);
+      const entrepriseRow = await fetchArtisanEntrepriseFields(s.user.id);
       setQValues({
         prenom: artisan?.prenom ?? "",
         nom: artisan?.nom_entreprise ?? "",
@@ -189,28 +211,52 @@ export function OnboardingApp({
             : "",
       });
 
-      if (resumeScreen === "questionnaire") {
-        const idx = resolveQuestionnaireResumeStep(meta.onboarding_step);
-        setQStep(idx);
-        setScreen("questionnaire");
-      } else if (resumeScreen === "entreprise") {
-        pendingFinishRef.current = {
-          taille_entreprise:
-            typeof meta.taille_entreprise === "string"
-              ? meta.taille_entreprise
-              : "",
-          pertes_temps: Array.isArray(meta.pertes_temps)
-            ? (meta.pertes_temps as string[])
-            : [],
-          source_acquisition:
-            typeof meta.source_acquisition === "string"
-              ? meta.source_acquisition
-              : "",
-        };
-        setScreen("entreprise");
-      } else {
-        setScreen("signup-password");
+      pendingFinishRef.current = {
+        taille_entreprise:
+          typeof meta.taille_entreprise === "string"
+            ? meta.taille_entreprise
+            : "",
+        pertes_temps: Array.isArray(meta.pertes_temps)
+          ? (meta.pertes_temps as string[])
+          : [],
+        source_acquisition:
+          typeof meta.source_acquisition === "string"
+            ? meta.source_acquisition
+            : "",
+      };
+
+      let flowScreen = resumeScreenToFlowScreen(resumeScreen);
+      if (
+        flowScreen === "signup-password" &&
+        isPastPasswordStep(meta.onboarding_step)
+      ) {
+        flowScreen = "questionnaire";
       }
+
+      if (resumeScreen === "questionnaire") {
+        setQStep(resolveQuestionnaireResumeStep(meta.onboarding_step));
+      }
+
+      if (entrepriseRow) {
+        const draft: EntrepriseSubmitPayload = {
+          siret: entrepriseRow.entreprise_siret ?? "",
+          nom: entrepriseRow.entreprise_nom ?? "",
+          adresse: entrepriseRow.entreprise_adresse ?? "",
+          cpVille: entrepriseRow.entreprise_cp_ville ?? "",
+          forme: entrepriseRow.entreprise_forme ?? "",
+          ape: entrepriseRow.entreprise_ape ?? "",
+        };
+        if (
+          draft.siret ||
+          draft.nom ||
+          resumeScreen === "verif" ||
+          resumeScreen === "entreprise"
+        ) {
+          setEntrepriseDraft(draft);
+        }
+      }
+
+      setScreen(flowScreen);
     })();
   }, [resumePending]);
 
@@ -279,13 +325,14 @@ export function OnboardingApp({
     try {
       const userId = await getUserId();
       if (!userId) throw new Error("Session expirée.");
+      onRevealAppUnderlay?.();
+      await updateOnboardingStep("bienvenue");
       await completeOnboarding({
         userId,
         taille_entreprise: pending.taille_entreprise,
         pertes_temps: pending.pertes_temps,
         source_acquisition: pending.source_acquisition,
       });
-      onRevealAppUnderlay?.();
       sessionStorage.removeItem(ONBOARDING_PHONE_STORAGE_KEY);
       await dismissKeyboardAndWait();
       setPhase("welcome");
@@ -297,6 +344,11 @@ export function OnboardingApp({
   }, [getUserId, onRevealAppUnderlay]);
 
   const goBack = useCallback(() => {
+    if (screen === "verif") {
+      setError(null);
+      go("entreprise", -1);
+      return;
+    }
     if (screen === "entreprise") {
       setError(null);
       setQStep(4);
@@ -382,6 +434,7 @@ export function OnboardingApp({
         const nextSession = await verifyEmailOtp(email, code);
         setSession(nextSession);
         sessionStorage.setItem(ONBOARDING_PHONE_STORAGE_KEY, phoneDigits);
+        await updateOnboardingStep("password");
         go("signup-password", 1);
         focusInput(passwordRef.current);
       } catch (err) {
@@ -598,25 +651,46 @@ export function OnboardingApp({
       setBusy(true);
       setError(null);
       try {
-        const userId = await getUserId();
-        if (!userId) throw new Error("Session expirée.");
-        await updateArtisanEntreprise(userId, {
-          entreprise_siret: payload.siret,
-          entreprise_nom: payload.nom,
-          entreprise_adresse: payload.adresse,
-          entreprise_cp_ville: payload.cpVille,
-          entreprise_forme: payload.forme,
-          entreprise_ape: payload.ape,
-        });
-        await finishToWelcome();
+        setEntrepriseDraft(payload);
+        await updateOnboardingStep("verif");
+        go("verif", 1);
       } catch (err) {
         setError(mapAuthError(err));
       } finally {
         setBusy(false);
       }
     },
-    [finishToWelcome, getUserId],
+    [go],
   );
+
+  const onConfirmVerif = useCallback(async () => {
+    const payload = entrepriseDraft;
+    if (!payload) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const userId = await getUserId();
+      if (!userId) throw new Error("Session expirée.");
+      await updateArtisanEntreprise(userId, {
+        entreprise_siret: payload.siret,
+        entreprise_nom: payload.nom,
+        entreprise_adresse: payload.adresse,
+        entreprise_cp_ville: payload.cpVille,
+        entreprise_forme: payload.forme,
+        entreprise_ape: payload.ape,
+      });
+      await finishToWelcome();
+    } catch (err) {
+      setError(mapAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  }, [entrepriseDraft, finishToWelcome, getUserId]);
+
+  const onEditVerif = useCallback(() => {
+    setError(null);
+    go("entreprise", -1);
+  }, [go]);
 
   const isFirstScreen = screen === "signup-email";
   const showBack = !isFirstScreen;
@@ -838,10 +912,24 @@ export function OnboardingApp({
             direction={direction}
             busy={busy}
             error={error}
+            initialDraft={entrepriseDraft}
             preventSubmitBlur={preventSubmitBlur}
             onSubmit={(p) => void onSubmitEntreprise(p)}
           />
         );
+
+      case "verif":
+        return entrepriseDraft ? (
+          <VerifEntrepriseScreen
+            direction={direction}
+            busy={busy}
+            error={error}
+            data={entrepriseDraft}
+            preventSubmitBlur={preventSubmitBlur}
+            onConfirm={() => void onConfirmVerif()}
+            onEdit={onEditVerif}
+          />
+        ) : null;
 
       case "questionnaire":
         return (
@@ -869,11 +957,7 @@ export function OnboardingApp({
   };
 
   const progressStep =
-    phase === "flow" && screen === "questionnaire"
-      ? qStep
-      : phase === "flow" && screen === "entreprise"
-        ? ONBOARDING_PROGRESS_TOTAL - 1
-        : null;
+    phase === "flow" ? progressIndexForFlowScreen(screen, qStep) : null;
 
   const shellClass =
     phase === "welcome"
