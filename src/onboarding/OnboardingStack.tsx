@@ -20,7 +20,7 @@ export function OnboardingContentTransition({
     <AnimatePresence initial={false} custom={direction} mode="popLayout">
       <motion.div
         key={screenKey}
-        className="ob-anim-panel"
+        className="onboarding__content ob-anim-panel"
         custom={direction}
         variants={
           reduceMotion

@@ -238,9 +238,7 @@ export function OnboardingApp({
         goQuestionnaireStep(qStep - 1, -1);
         return;
       }
-      if (!resumePending) {
-        go("signup-password", -1);
-      }
+      go("signup-password", -1);
       return;
     }
     const back: Partial<Record<ScreenId, ScreenId>> = {
@@ -537,7 +535,8 @@ export function OnboardingApp({
     }
   };
 
-  const showBack = screen !== "signup-email";
+  const isFirstScreen = screen === "signup-email";
+  const showBack = !isFirstScreen;
 
   const primaryButtonProps = {
     onPointerDown: preventSubmitBlur,

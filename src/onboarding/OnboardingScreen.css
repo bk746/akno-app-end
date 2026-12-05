@@ -20,6 +20,8 @@
 }
 
 .ob-chrome {
+  position: relative;
+  z-index: 3;
   flex: none;
   box-sizing: border-box;
   padding-top: env(safe-area-inset-top, 0px);
@@ -65,24 +67,11 @@
   margin-top: 24px;
 }
 
-.ob-stage {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.ob-anim-panel {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  background: #000;
-}
-
 .ob-screen {
   height: 100%;
   box-sizing: border-box;
   overflow: hidden;
+  max-width: 100%;
 }
 
 .ob-screen__form {
@@ -97,10 +86,9 @@
 
 .ob-screen__column {
   width: 100%;
-  max-width: 400px;
   height: 100%;
-  margin: 0 auto;
-  padding-inline: 24px;
+  margin: 0;
+  padding: 0;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;

@@ -44,7 +44,7 @@ export function OnboardingFrame({
           <ReceptionBot size={72} />
         </div>
       </header>
-      <div className="ob-stage">
+      <div className="onboarding__stage ob-stage">
         <OnboardingContentTransition
           screenKey={transitionKey}
           direction={direction}
