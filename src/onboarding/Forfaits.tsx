@@ -1,8 +1,5 @@
 import {
   memo,
-  useCallback,
-  useLayoutEffect,
-  useRef,
   useState,
   type FormEvent,
   type PointerEvent,
@@ -27,9 +24,10 @@ import {
 import "./Forfaits.css";
 
 const FORFAITS_STAGGER_S = 0.04;
-const PRICE_FADE_EXIT = { duration: 0.1, ease: "easeOut" as const };
-const PRICE_FADE_ENTER = { duration: 0.16, ease: "easeOut" as const };
-const BILLING_SPRING = { type: "spring" as const, stiffness: 400, damping: 35 };
+const PRICE_FADE_EXIT = { duration: 0.07, ease: "easeOut" as const };
+const PRICE_FADE_ENTER = { duration: 0.12, ease: "easeOut" as const };
+const SWITCH_SPRING = { type: "spring" as const, stiffness: 500, damping: 30 };
+const SWITCH_KNOB_TRAVEL_PX = 20;
 
 type ForfaitsScreenProps = {
   direction: number;
@@ -68,7 +66,7 @@ function planBillingSubline(planId: PlanId, billing: PlanPeriode): string {
   );
 }
 
-function BillingSegment({
+function BillingToggle({
   billing,
   onBillingChange,
   reduceMotion,
@@ -77,77 +75,41 @@ function BillingSegment({
   onBillingChange: (next: PlanPeriode) => void;
   reduceMotion: boolean;
 }) {
-  const segmentRef = useRef<HTMLDivElement>(null);
-  const mensuelRef = useRef<HTMLButtonElement>(null);
-  const annuelRef = useRef<HTMLButtonElement>(null);
-  const [thumb, setThumb] = useState({ x: 0, width: 0 });
+  const annual = billing === "annuel";
 
-  const measureThumb = useCallback(() => {
-    const segment = segmentRef.current;
-    const active =
-      billing === "mensuel" ? mensuelRef.current : annuelRef.current;
-    if (!segment || !active) return;
-    const segmentRect = segment.getBoundingClientRect();
-    const activeRect = active.getBoundingClientRect();
-    setThumb({
-      x: activeRect.left - segmentRect.left,
-      width: activeRect.width,
-    });
-  }, [billing]);
-
-  useLayoutEffect(() => {
-    measureThumb();
-    const segment = segmentRef.current;
-    if (!segment || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => measureThumb());
-    ro.observe(segment);
-    return () => ro.disconnect();
-  }, [measureThumb]);
-
-  const pick = (next: PlanPeriode) => {
+  const toggle = () => {
+    const next: PlanPeriode = annual ? "mensuel" : "annuel";
     if (next === billing) return;
     lightHaptic();
     onBillingChange(next);
   };
 
   return (
-    <div
-      ref={segmentRef}
-      className="forfaits__billing-segment"
-      role="tablist"
-      aria-label="Facturation"
+    <button
+      type="button"
+      className="forfaits__billing-row"
+      role="switch"
+      aria-checked={annual}
+      aria-label="Payer à l'année, moins 20 pourcent"
+      onClick={toggle}
     >
-      <motion.div
-        className="forfaits__billing-thumb"
-        initial={false}
-        animate={{ x: thumb.x, width: thumb.width }}
-        transition={
-          reduceMotion ? { duration: 0 } : BILLING_SPRING
-        }
-        aria-hidden
-      />
-      <button
-        ref={mensuelRef}
-        type="button"
-        role="tab"
-        aria-selected={billing === "mensuel"}
-        className={`forfaits__billing-option${billing === "mensuel" ? " forfaits__billing-option--on" : ""}`}
-        onClick={() => pick("mensuel")}
-      >
-        Mensuel
-      </button>
-      <button
-        ref={annuelRef}
-        type="button"
-        role="tab"
-        aria-selected={billing === "annuel"}
-        className={`forfaits__billing-option forfaits__billing-option--annual${billing === "annuel" ? " forfaits__billing-option--on" : ""}`}
-        onClick={() => pick("annuel")}
-      >
-        Annuel
+      <span className="forfaits__billing-label">
+        Payer à l&apos;année
         <span className="forfaits__billing-discount">−20 %</span>
-      </button>
-    </div>
+      </span>
+      <span
+        className={`forfaits__switch${annual ? " forfaits__switch--on" : ""}`}
+        aria-hidden
+      >
+        <motion.span
+          className="forfaits__switch-knob"
+          initial={false}
+          animate={{ x: annual ? SWITCH_KNOB_TRAVEL_PX : 0 }}
+          transition={reduceMotion ? { duration: 0 } : SWITCH_SPRING}
+          style={{ willChange: "transform" }}
+        />
+      </span>
+    </button>
   );
 }
 
@@ -279,7 +241,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
               initial="hidden"
               animate="show"
             >
-              <BillingSegment
+              <BillingToggle
                 billing={billing}
                 onBillingChange={setBilling}
                 reduceMotion={reduceMotion}
