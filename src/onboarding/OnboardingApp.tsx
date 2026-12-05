@@ -6,6 +6,7 @@ import {
   useState,
   type FormEvent,
   type PointerEvent,
+  type ReactNode,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
@@ -16,6 +17,7 @@ import { dismissKeyboardAndWait } from "./keyboardDismiss";
 import { ONBOARDING_PHONE_STORAGE_KEY } from "./onboardingPending";
 import { OnboardingWelcomeExit } from "./OnboardingWelcomeExit";
 import { OnboardingFrame, OnboardingScreen } from "./OnboardingScreen";
+import { ObPanelSnapshotsContext } from "./OnboardingStack";
 import { SignupPasswordScreen } from "./SignupPasswordScreen";
 import { lightHaptic } from "./onboardingMotion";
 import { OtpCodeInput, type OtpCodeInputHandle } from "./OtpCodeInput";
@@ -283,6 +285,7 @@ export function OnboardingApp({
   const otpSendingRef = useRef(false);
   const switchingEmailRef = useRef(false);
   const skipAutoFocusRef = useRef(false);
+  const panelSnapshotsRef = useRef<Map<string, ReactNode>>(new Map());
   const [exitToWelcomeFade, setExitToWelcomeFade] = useState(false);
 
   const emailRef = useRef<HTMLInputElement>(null);
@@ -508,20 +511,6 @@ export function OnboardingApp({
       switchingEmailRef.current = false;
     }
   }, [busy, resetLocalOnboardingState]);
-
-  useLayoutEffect(() => {
-    const lockHeight = (selector: string) => {
-      const el = document.querySelector<HTMLElement>(selector);
-      if (!el || el.dataset.obHeightLocked === "1") return;
-      const h = window.innerHeight;
-      el.style.height = `${h}px`;
-      el.style.maxHeight = `${h}px`;
-      el.dataset.obHeightLocked = "1";
-    };
-    lockHeight(".email-auth-shell");
-    lockHeight(".ob-root");
-    lockHeight(".app-onboarding-exit");
-  }, []);
 
   useLayoutEffect(() => {
     if (skipAutoFocusRef.current) {
@@ -1352,6 +1341,11 @@ export function OnboardingApp({
 
   const welcomePrenom = qValues.prenom.trim() || "vous";
 
+  const flowPanelContent = phase === "flow" ? renderScreen() : null;
+  if (flowPanelContent !== null) {
+    panelSnapshotsRef.current.set(transitionKey, flowPanelContent);
+  }
+
   return (
     <motion.div
       className={shellClass}
@@ -1366,29 +1360,35 @@ export function OnboardingApp({
           : { opacity: 1, scale: 1 }
       }
     >
-      <OnboardingFrame
-        showBack={showBack}
-        onBack={goBack}
-        transitionKey={transitionKey}
-        direction={direction}
-        progressStep={progressStep}
-        progressTotal={ONBOARDING_FLOW_PROGRESS_TOTAL}
-        botBounceKey={botBounceKey}
-        welcomeMode={phase === "welcome"}
-        chromeHidden={phase === "welcome"}
-        skipLabel={screen === "entreprise" && phase === "flow" ? "Passer" : null}
-        onSkip={screen === "entreprise" && phase === "flow" ? onSkipEntreprise : null}
-        skipDisabled={busy}
-      >
-        {phase === "welcome" ? (
-          <OnboardingWelcomeExit
-            prenom={welcomePrenom}
-            onExitComplete={handleWelcomeExitComplete}
-          />
-        ) : (
-          renderScreen()
-        )}
-      </OnboardingFrame>
+      <ObPanelSnapshotsContext.Provider value={panelSnapshotsRef}>
+        <OnboardingFrame
+          showBack={showBack}
+          onBack={goBack}
+          transitionKey={transitionKey}
+          direction={direction}
+          progressStep={progressStep}
+          progressTotal={ONBOARDING_FLOW_PROGRESS_TOTAL}
+          botBounceKey={botBounceKey}
+          welcomeMode={phase === "welcome"}
+          chromeHidden={phase === "welcome"}
+          skipLabel={
+            screen === "entreprise" && phase === "flow" ? "Passer" : null
+          }
+          onSkip={
+            screen === "entreprise" && phase === "flow" ? onSkipEntreprise : null
+          }
+          skipDisabled={busy}
+        >
+          {phase === "welcome" ? (
+            <OnboardingWelcomeExit
+              prenom={welcomePrenom}
+              onExitComplete={handleWelcomeExitComplete}
+            />
+          ) : (
+            flowPanelContent
+          )}
+        </OnboardingFrame>
+      </ObPanelSnapshotsContext.Provider>
       <AnotherEmailScrollPortal
         active={showUseAnotherEmail && screen !== "forfaits"}
         transitionKey={transitionKey}

@@ -6,6 +6,12 @@ export const OB_NAV_SPRING: Transition = {
   damping: 38,
 };
 
+export const OB_IOS_NAV_SPRING: Transition = {
+  type: "spring",
+  visualDuration: 0.45,
+  bounce: 0,
+};
+
 export const OB_SPRING_ENTER: Transition = OB_NAV_SPRING;
 
 export const OB_EXIT_TRANSITION: Transition = {
@@ -18,6 +24,11 @@ export const OB_REDUCED_FADE: Transition = {
   ease: "easeOut",
 };
 
+export const OB_REDUCED_NAV_FADE: Transition = {
+  duration: 0.2,
+  ease: "easeOut",
+};
+
 export const OB_PROGRESS_TRANSITION: Transition = {
   duration: 0.3,
   ease: "easeInOut",
@@ -25,44 +36,85 @@ export const OB_PROGRESS_TRANSITION: Transition = {
 
 export const OB_STAGGER_MS = 0;
 
-/** Variants panneau : `custom` = direction (1 avancer, −1 reculer), propagée par AnimatePresence à la sortie. */
-export function obPanelVariants(reduceMotion: boolean): Variants {
+function navTransition(reduceMotion: boolean): Transition {
+  return reduceMotion ? OB_REDUCED_NAV_FADE : OB_IOS_NAV_SPRING;
+}
+
+/** Panneau (transform uniquement, contenu toujours opaque). */
+export function obPanelShellVariants(reduceMotion: boolean): Variants {
+  if (reduceMotion) {
+    return {
+      initial: { opacity: 0 },
+      animate: { opacity: 1, transition: OB_REDUCED_NAV_FADE },
+      exit: { opacity: 0, transition: OB_REDUCED_NAV_FADE },
+    };
+  }
   return {
-    initial: (d: number) => {
-      if (reduceMotion) {
-        return { opacity: 0, zIndex: 0 };
-      }
-      if (d >= 0) {
-        return { opacity: 1, x: "100%", zIndex: 1 };
-      }
-      return { opacity: 0.6, x: "-25%", zIndex: 0 };
-    },
+    initial: (d: number) => ({
+      x: d >= 0 ? "100%" : "-30%",
+      zIndex: d >= 0 ? 2 : 0,
+    }),
     animate: {
-      opacity: 1,
       x: 0,
       zIndex: 1,
-      transition: reduceMotion ? OB_REDUCED_FADE : OB_NAV_SPRING,
+      transition: navTransition(false),
     },
-    exit: (d: number) => {
-      if (reduceMotion) {
-        return { opacity: 0, transition: OB_REDUCED_FADE };
-      }
-      if (d >= 0) {
-        return {
-          opacity: 0,
-          x: "-25%",
-          zIndex: 0,
-          transition: OB_NAV_SPRING,
-        };
-      }
-      return {
-        opacity: 1,
-        x: "100%",
-        zIndex: 2,
-        transition: OB_NAV_SPRING,
-      };
-    },
+    exit: (d: number) => ({
+      x: d >= 0 ? "-30%" : "100%",
+      zIndex: d >= 0 ? 0 : 2,
+      transition: navTransition(false),
+    }),
   };
+}
+
+/** Assombrissement du panneau qui recule (opacity overlay, pas le contenu). */
+export function obPanelOverlayVariants(reduceMotion: boolean): Variants {
+  if (reduceMotion) {
+    return {
+      initial: { opacity: 0 },
+      animate: { opacity: 0 },
+      exit: { opacity: 0 },
+    };
+  }
+  return {
+    initial: (d: number) => ({
+      opacity: d >= 0 ? 0 : 0.4,
+    }),
+    animate: {
+      opacity: 0,
+      transition: navTransition(false),
+    },
+    exit: (d: number) => ({
+      opacity: d >= 0 ? 0.4 : 0,
+      transition: navTransition(false),
+    }),
+  };
+}
+
+/** Ombre sur le bord gauche du panneau entrant (avancer). */
+export function obPanelEdgeShadowVariants(reduceMotion: boolean): Variants {
+  if (reduceMotion) {
+    return {
+      initial: { opacity: 0 },
+      animate: { opacity: 0 },
+      exit: { opacity: 0 },
+    };
+  }
+  return {
+    initial: (d: number) => ({
+      opacity: d >= 0 ? 1 : 0,
+    }),
+    animate: {
+      opacity: 0,
+      transition: navTransition(false),
+    },
+    exit: { opacity: 0 },
+  };
+}
+
+/** @deprecated Panneau unique — utiliser obPanelShellVariants. */
+export function obPanelVariants(reduceMotion: boolean): Variants {
+  return obPanelShellVariants(reduceMotion);
 }
 
 export function obItemVariants(
