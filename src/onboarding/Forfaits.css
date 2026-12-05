@@ -1,29 +1,11 @@
-/* Chrome + mise en page : uniquement quand l’écran Forfaits est affiché */
+/* Bot du chrome masqué : le bot défile avec le contenu */
 .ob-root:has(.forfaits-screen) .ob-bot {
-  margin-top: 12px;
-}
-
-.ob-root:has(.forfaits-screen) .ob-bot .orb,
-.ob-root:has(.forfaits-screen) .ob-bot .orb-ey {
-  width: 56px !important;
-  height: 56px !important;
-}
-
-.ob-root:has(.forfaits-screen) .ob-screen__title {
-  margin-top: 8px;
-}
-
-.ob-root:has(.forfaits-screen) .ob-screen__subtitle {
-  margin-top: 4px;
-}
-
-.ob-root:has(.forfaits-screen) .ob-screen__body {
-  margin-top: 12px;
+  display: none;
 }
 
 .ob-root:has(.forfaits-screen) .questionnaire__progress.ob-chrome__progress {
   height: 3px;
-  margin-bottom: 12px;
+  margin-bottom: 0;
   border-radius: 1.5px;
   background: #3a3a3c;
   overflow: hidden;
@@ -34,14 +16,54 @@
 }
 
 .forfaits-screen {
-  display: contents;
+  height: 100%;
+}
+
+.forfaits__scroll {
+  position: relative;
+  padding-top: 4px;
+}
+
+.forfaits__scroll::before {
+  content: "";
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: block;
+  height: 24px;
+  margin-bottom: -24px;
+  background: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0) 100%);
+  pointer-events: none;
+}
+
+.forfaits__bot {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 8px;
+}
+
+.forfaits__title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-align: center;
+}
+
+.forfaits__subtitle {
+  margin: 4px 0 0;
+  font-size: 15px;
+  line-height: 1.35;
+  color: #8e8e93;
+  text-align: center;
 }
 
 .forfaits__list {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin: 0;
+  margin: 12px 0 0;
   padding: 0;
   list-style: none;
 }
