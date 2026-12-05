@@ -7,12 +7,7 @@ import {
   type FormEvent,
   type PointerEvent,
 } from "react";
-import {
-  AnimatePresence,
-  motion,
-  useReducedMotion,
-  useSpring,
-} from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { supabase } from "../lib/supabase";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import {
@@ -77,44 +72,51 @@ function BillingSegmented({
 }) {
   const active = billing === "annuel" ? 1 : 0;
   const trackRef = useRef<HTMLDivElement>(null);
-  const segmentRef = useRef(0);
-  const x = useSpring(0, reduceMotion ? { stiffness: 400, damping: 32 } : BILLING_SEG_SPRING);
+  const [segmentPx, setSegmentPx] = useState(0);
+  const animateCapsule = useRef(false);
 
   const measure = useCallback(() => {
     const track = trackRef.current;
     if (!track) return;
-    segmentRef.current = track.clientWidth / 2;
-    x.set(active * segmentRef.current);
-  }, [active, x]);
+    const half = track.clientWidth / 2;
+    if (half > 0) setSegmentPx(half);
+  }, []);
 
   useLayoutEffect(() => {
     measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
+    const track = trackRef.current;
+    if (!track || typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(track);
+    return () => ro.disconnect();
   }, [measure]);
-
-  useLayoutEffect(() => {
-    x.set(active * segmentRef.current);
-  }, [active, x]);
-
-  const seg = segmentRef.current;
 
   const pick = (index: number) => {
     const next: PlanPeriode = index === 1 ? "annuel" : "mensuel";
     if (next === billing) return;
+    animateCapsule.current = true;
     lightHaptic();
     onBillingChange(next);
   };
+
+  const capsuleX = segmentPx > 0 ? active * segmentPx : 0;
 
   return (
     <div className="forfaits__seg" role="tablist" aria-label="Facturation">
       <div ref={trackRef} className="forfaits__seg-track">
         <motion.div
           className="forfaits__seg-capsule"
-          style={{
-            width: seg || "50%",
-            x,
-          }}
+          initial={false}
+          animate={{ x: capsuleX }}
+          transition={
+            animateCapsule.current && !reduceMotion
+              ? BILLING_SEG_SPRING
+              : { duration: 0 }
+          }
+          style={{ width: segmentPx > 0 ? segmentPx : "50%" }}
         />
         <button
           type="button"
@@ -144,24 +146,27 @@ function PlanCardPrice({
   planId,
   billing,
   reduceMotion,
+  billingChangeCount,
 }: {
   planId: PlanId;
   billing: PlanPeriode;
   reduceMotion: boolean;
+  billingChangeCount: number;
 }) {
   if (planId === "lite") {
     return <p className="forfaits__price-lite">Gratuit</p>;
   }
 
   const view = planPriceDisplay(planId, billing);
+  const animateEntry = billingChangeCount > 0;
   const priceMotion = reduceMotion
     ? {
-        initial: { opacity: 0 },
+        initial: animateEntry ? { opacity: 0 } : false,
         animate: { opacity: 1, transition: PRICE_ENTER },
         exit: { opacity: 0, transition: PRICE_EXIT },
       }
-  : {
-        initial: { opacity: 0, y: 6 },
+    : {
+        initial: animateEntry ? { opacity: 0, y: 6 } : false,
         animate: { opacity: 1, y: 0, transition: PRICE_ENTER },
         exit: { opacity: 0, y: -6, transition: PRICE_EXIT },
       };
@@ -207,7 +212,13 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
   const reduceMotion = useReducedMotion() ?? false;
   const [selected, setSelected] = useState<PlanId>(DEFAULT_PLAN_ID);
   const [billing, setBilling] = useState<PlanPeriode>("mensuel");
+  const [billingChangeCount, setBillingChangeCount] = useState(0);
   const d = direction >= 0 ? 1 : -1;
+
+  const onBillingChange = useCallback((next: PlanPeriode) => {
+    setBillingChangeCount((n) => n + 1);
+    setBilling(next);
+  }, []);
 
   const pickPlan = (planId: PlanId) => {
     if (planId === selected) return;
@@ -261,7 +272,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
             >
               <BillingSegmented
                 billing={billing}
-                onBillingChange={setBilling}
+                onBillingChange={onBillingChange}
                 reduceMotion={reduceMotion}
               />
             </motion.div>
@@ -306,6 +317,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
                         planId={plan.id}
                         billing={billing}
                         reduceMotion={reduceMotion}
+                        billingChangeCount={billingChangeCount}
                       />
                       <div className="forfaits__card-divider" aria-hidden />
                       <ul className="forfaits__features">

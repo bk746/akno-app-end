@@ -181,7 +181,7 @@ export const OnboardingScreen = memo(function OnboardingScreen({
     </>
   ) : (
     <>
-      {scrollMain}
+      <div className="ob-screen__main">{scrollMain}</div>
       {footer ? (
         <StaggerBlock
           index={footerIdx}
