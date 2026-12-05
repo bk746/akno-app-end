@@ -236,10 +236,15 @@
   line-height: 1;
   cursor: pointer;
   touch-action: manipulation;
+  transition: opacity 0.15s ease;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .ob-primary:disabled {
   opacity: 0.35;
+  background: #fff;
+  color: #000;
   cursor: default;
 }
 
@@ -336,4 +341,34 @@
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+}
+
+/* signup-password : lien « autre e-mail » sous Continuer (comme « J'ai déjà un compte »). */
+.ob-screen:has(.ob-pwd) .ob-screen__footer.ob-screen__footer--stack {
+  order: 2;
+  padding-bottom: 0;
+}
+
+.ob-screen:has(.ob-pwd) .ob-another-email-mount {
+  order: 3;
+  flex: none;
+  margin-top: 16px;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+}
+
+.ob-screen:has(.ob-pwd) .ob-another-email-mount .ob-use-another-email--in-scroll {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #0a84ff;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
 }
