@@ -102,13 +102,17 @@ function OptionButton({
       >
         <span className="questionnaire__option-label">{label}</span>
         {checked !== undefined ? (
-          <span
-            className={
-              checked
-                ? "questionnaire__check questionnaire__check--on"
-                : "questionnaire__check"
-            }
+          <motion.span
+            key={checked ? "on" : "off"}
+            className={`ob-option-check${checked ? " ob-option-check--on" : ""}`}
             aria-hidden
+            initial={{ scale: checked ? 0.8 : 1 }}
+            animate={{ scale: 1 }}
+            transition={
+              reduceMotion
+                ? { duration: 0.15, ease: "easeOut" }
+                : { type: "spring", stiffness: 520, damping: 32, mass: 0.55 }
+            }
           />
         ) : null}
       </button>
@@ -218,7 +222,7 @@ export function Questionnaire({
         direction={direction}
         scrollBody
         bodyStagger={false}
-        title="Vous êtes combien dans l'entreprise ?"
+        title="Vous êtes combien dans l’entreprise ?"
         error={error}
       >
         <ul className="questionnaire__options">
@@ -248,7 +252,8 @@ export function Questionnaire({
         bodyStagger={false}
         as="form"
         onSubmit={onStep4Submit}
-        title="Qu'est-ce qui vous fait perdre le plus de temps ?"
+        title="Qu’est-ce qui vous fait perdre le plus de temps ?"
+        subtitle="Plusieurs réponses possibles."
         error={error}
         footer={
           <button
@@ -277,7 +282,10 @@ export function Questionnaire({
                 disabled={busy}
                 checked={on}
                 onPointerDown={preventBlur}
-                onClick={() => onToggleTimeLoss(opt)}
+                onClick={() => {
+                  lightHaptic();
+                  onToggleTimeLoss(opt);
+                }}
               />
             );
           })}

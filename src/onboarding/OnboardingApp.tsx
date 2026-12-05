@@ -1176,7 +1176,7 @@ export function OnboardingApp({
                     focusInput(loginEmailRef.current);
                   }}
                 >
-                  J&apos;ai déjà un compte
+                  J’ai déjà un compte
                 </button>
               </>
             }
