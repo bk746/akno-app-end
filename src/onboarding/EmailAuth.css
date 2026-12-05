@@ -1,0 +1,36 @@
+.welcome-push__sheet:has(.email-auth-shell) > .welcome-push__back {
+  display: none;
+}
+
+.email-auth__back-slot {
+  position: absolute;
+  top: env(safe-area-inset-top, 0px);
+  left: 0;
+  right: 0;
+  z-index: 5;
+  box-sizing: border-box;
+  height: 44px;
+  padding-inline: 24px;
+  pointer-events: none;
+}
+
+.email-auth__back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 0 0 -10px;
+  padding: 0;
+  border: none;
+  border-radius: 22px;
+  background: rgba(120, 120, 128, 0.24);
+  color: #fff;
+  cursor: pointer;
+  touch-action: manipulation;
+  pointer-events: auto;
+}
+
+.email-auth__back:active {
+  opacity: 0.6;
+}
