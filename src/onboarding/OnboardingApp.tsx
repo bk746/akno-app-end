@@ -57,11 +57,17 @@ import {
 import { EntrepriseScreen, type EntrepriseSubmitPayload } from "./Entreprise";
 import { resolveFormeJuridique } from "./natureJuridique";
 import { VerifEntrepriseScreen } from "./VerifEntreprise";
+import { ForfaitsScreen } from "./Forfaits";
+import type { PlanId } from "./plans";
+import { planStatutFor } from "./plans";
 import "./OnboardingLayout.css";
 import "./OnboardingScreen.css";
 import "./Questionnaire.css";
 import "./Entreprise.css";
 import "./VerifEntreprise.css";
+import "./Forfaits.css";
+
+const ONBOARDING_FLOW_PROGRESS_TOTAL = ONBOARDING_PROGRESS_TOTAL + 1;
 
 type ScreenId =
   | "signup-email"
@@ -71,7 +77,19 @@ type ScreenId =
   | "login"
   | "questionnaire"
   | "entreprise"
-  | "verif";
+  | "verif"
+  | "forfaits";
+
+function bootInitialScreen(
+  resumePending: boolean,
+  initialScreen: ScreenId,
+  bootStep: unknown,
+): ScreenId {
+  if (resumePending && bootStep === "forfait") {
+    return "forfaits";
+  }
+  return bootFlowScreen(resumePending, initialScreen, bootStep) as ScreenId;
+}
 
 export type OnboardingAppProps = {
   initialScreen?: ScreenId;
@@ -110,8 +128,8 @@ export function OnboardingApp({
   const passwordDoneRef = useRef(
     resumePending && isPastPasswordStep(bootOnboardingStep),
   );
-  const [screen, setScreen] = useState<ScreenId>(
-    () => bootFlowScreen(resumePending, initialScreen, bootOnboardingStep) as ScreenId,
+  const [screen, setScreen] = useState<ScreenId>(() =>
+    bootInitialScreen(resumePending, initialScreen, bootOnboardingStep),
   );
   const [entrepriseDraft, setEntrepriseDraft] =
     useState<EntrepriseSubmitPayload | null>(null);
@@ -251,10 +269,16 @@ export function OnboardingApp({
           draft.siret ||
           draft.nom ||
           resumeScreen === "verif" ||
-          resumeScreen === "entreprise"
+          resumeScreen === "entreprise" ||
+          meta.onboarding_step === "forfait"
         ) {
           setEntrepriseDraft(draft);
         }
+      }
+
+      if (meta.onboarding_step === "forfait") {
+        setScreen("forfaits");
+        return;
       }
 
       setScreen(flowScreen);
@@ -351,6 +375,11 @@ export function OnboardingApp({
   }, [getUserId, onRevealAppUnderlay]);
 
   const goBack = useCallback(() => {
+    if (screen === "forfaits") {
+      setError(null);
+      go("verif", -1);
+      return;
+    }
     if (screen === "verif") {
       setError(null);
       go("entreprise", -1);
@@ -651,10 +680,31 @@ export function OnboardingApp({
     }
   };
 
+  const enterForfaitsStep = useCallback(async () => {
+    const { error: stepErr } = await supabase.auth.updateUser({
+      data: { onboarding_step: "forfait" },
+    });
+    if (stepErr) throw stepErr;
+    go("forfaits", 1);
+    bumpBot();
+  }, [go, bumpBot]);
+
+  const goToForfaits = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await enterForfaitsStep();
+    } catch (err) {
+      setError(mapAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  }, [enterForfaitsStep]);
+
   const onSkipEntreprise = useCallback(() => {
     if (busy) return;
-    void finishToWelcome();
-  }, [busy, finishToWelcome]);
+    void goToForfaits();
+  }, [busy, goToForfaits]);
 
   const withFormeLabel = useCallback((payload: EntrepriseSubmitPayload) => ({
     ...payload,
@@ -695,13 +745,56 @@ export function OnboardingApp({
         entreprise_forme: row.forme,
         entreprise_ape: row.ape,
       });
-      await finishToWelcome();
+      await enterForfaitsStep();
     } catch (err) {
       setError(mapAuthError(err));
     } finally {
       setBusy(false);
     }
-  }, [entrepriseDraft, finishToWelcome, getUserId, withFormeLabel]);
+  }, [entrepriseDraft, enterForfaitsStep, getUserId, withFormeLabel]);
+
+  const onConfirmForfaits = useCallback(
+    async (planId: PlanId) => {
+      setBusy(true);
+      setError(null);
+      try {
+        const { error: metaErr } = await supabase.auth.updateUser({
+          data: {
+            plan: planId,
+            plan_statut: planStatutFor(planId),
+            onboarding_step: "bienvenue",
+          },
+        });
+        if (metaErr) throw metaErr;
+        await finishToWelcome();
+      } catch (err) {
+        setError(mapAuthError(err));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [finishToWelcome],
+  );
+
+  useEffect(() => {
+    if (screen !== "forfaits") return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { error: stepErr } = await supabase.auth.updateUser({
+          data: { onboarding_step: "forfait" },
+        });
+        if (stepErr && !cancelled) {
+          setError(mapAuthError(stepErr));
+        }
+      } catch (err) {
+        if (!cancelled) setError(mapAuthError(err));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [screen]);
 
   const onEditVerif = useCallback(() => {
     setError(null);
@@ -950,6 +1043,17 @@ export function OnboardingApp({
           />
         );
 
+      case "forfaits":
+        return (
+          <ForfaitsScreen
+            direction={direction}
+            busy={busy}
+            error={error}
+            preventSubmitBlur={preventSubmitBlur}
+            onConfirm={(id) => void onConfirmForfaits(id)}
+          />
+        );
+
       case "questionnaire":
         return (
           <Questionnaire
@@ -976,7 +1080,11 @@ export function OnboardingApp({
   };
 
   const progressStep =
-    phase === "flow" ? progressIndexForFlowScreen(screen, qStep) : null;
+    phase === "flow"
+      ? screen === "forfaits"
+        ? ONBOARDING_PROGRESS_TOTAL
+        : progressIndexForFlowScreen(screen, qStep)
+      : null;
 
   const shellClass =
     phase === "welcome"
@@ -1016,7 +1124,7 @@ export function OnboardingApp({
         transitionKey={transitionKey}
         direction={direction}
         progressStep={progressStep}
-        progressTotal={ONBOARDING_PROGRESS_TOTAL}
+        progressTotal={ONBOARDING_FLOW_PROGRESS_TOTAL}
         botBounceKey={botBounceKey}
         welcomeMode={phase === "welcome"}
         chromeHidden={phase === "welcome"}
