@@ -566,6 +566,16 @@ export function OnboardingApp({
   }, [getUserId]);
 
   const goBack = useCallback(() => {
+    if (screen === "signup-email") {
+      setError(null);
+      setDirection(-1);
+      void (async () => {
+        emailRef.current?.blur();
+        await dismissKeyboardAndWait();
+        onExit?.();
+      })();
+      return;
+    }
     if (screen === "forfaits") {
       setError(null);
       go("verif", -1);
@@ -599,7 +609,7 @@ export function OnboardingApp({
     };
     const target = back[screen];
     if (target) go(target, -1);
-  }, [go, goQuestionnaireStep, qStep, screen]);
+  }, [go, goQuestionnaireStep, onExit, qStep, screen]);
 
   const startResendCooldown = () => setResendIn(60);
 
@@ -951,8 +961,7 @@ export function OnboardingApp({
   const transitionKey =
     screen === "questionnaire" ? `questionnaire-${qStep}` : screen;
 
-  const isFirstScreen = screen === "signup-email";
-  const showBack = !isFirstScreen;
+  const showBack = phase === "flow";
 
   const primaryButtonProps = {
     onPointerDown: preventSubmitBlur,
@@ -1273,7 +1282,7 @@ export function OnboardingApp({
       }
     >
       <OnboardingFrame
-        showBack={showBack && phase === "flow"}
+        showBack={showBack}
         onBack={goBack}
         transitionKey={transitionKey}
         direction={direction}
