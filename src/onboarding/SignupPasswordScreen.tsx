@@ -128,7 +128,7 @@ export const SignupPasswordScreen = memo(function SignupPasswordScreen({
         </button>
       }
     >
-      <motion.div layout={false} className="ob-pwd">
+      <div className="ob-pwd">
         <div className="onboarding__card ob-pwd__card">
           <div className="ob-pwd__field-wrap">
             <input
@@ -205,7 +205,7 @@ export const SignupPasswordScreen = memo(function SignupPasswordScreen({
             {typing ? SECURITY_HELP_LABEL[strength] : DEFAULT_HINT}
           </p>
         )}
-      </motion.div>
+      </div>
     </OnboardingScreen>
   );
 });
