@@ -131,6 +131,7 @@
   line-height: 1.15;
   letter-spacing: -0.02em;
   text-align: center;
+  text-wrap: balance;
 }
 
 .ob-screen__subtitle {

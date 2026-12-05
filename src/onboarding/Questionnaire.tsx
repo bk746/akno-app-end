@@ -133,6 +133,8 @@ export function Questionnaire({
   onChange,
 }: QuestionnaireProps) {
   const nomRef = useRef<HTMLInputElement>(null);
+  const nameStepReady =
+    values.prenom.trim().length > 0 && values.nom.trim().length > 0;
 
   if (step === 0) {
     return (
@@ -140,13 +142,13 @@ export function Questionnaire({
         direction={direction}
         as="form"
         onSubmit={onStep1Submit}
-        title="Comment vous appelez-vous ?"
+        title="Comment vous appelez‑vous ?"
         error={error}
         footer={
           <button
             className={`ob-primary${busy ? " ob-primary--busy" : ""}`}
             type="submit"
-            disabled={busy}
+            disabled={busy || !nameStepReady}
             onPointerDown={preventBlur}
           >
             {busy ? (
