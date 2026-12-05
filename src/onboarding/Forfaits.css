@@ -5,7 +5,7 @@
 
 .ob-root:has(.forfaits-screen) .questionnaire__progress.ob-chrome__progress {
   height: 3px;
-  margin-bottom: 0;
+  margin-bottom: 8px;
   border-radius: 1.5px;
   background: #3a3a3c;
   overflow: hidden;
@@ -19,21 +19,23 @@
   height: 100%;
 }
 
-.forfaits__scroll {
-  position: relative;
-  padding-top: 4px;
-}
-
-.forfaits__scroll::before {
-  content: "";
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: block;
-  height: 24px;
-  margin-bottom: -24px;
-  background: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0) 100%);
-  pointer-events: none;
+.forfaits-screen .forfaits__scroll {
+  padding-top: 20px;
+  padding-bottom: 20px;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 20px,
+    #000 calc(100% - 20px),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 20px,
+    #000 calc(100% - 20px),
+    transparent 100%
+  );
 }
 
 .forfaits__bot {
