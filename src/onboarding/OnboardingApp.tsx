@@ -303,6 +303,12 @@ export function OnboardingApp({
     return () => cancelAnimationFrame(id);
   }, [screen, qStep, focusForScreen]);
 
+  useEffect(() => {
+    if (screen === "verif" && !entrepriseDraft && phase === "flow") {
+      go("entreprise", -1);
+    }
+  }, [entrepriseDraft, go, phase, screen]);
+
   const goQuestionnaireStep = useCallback((next: number, dir: number) => {
     setDirection(dir);
     setError(null);
@@ -360,7 +366,9 @@ export function OnboardingApp({
         goQuestionnaireStep(qStep - 1, -1);
         return;
       }
-      go("signup-password", -1);
+      if (!passwordDoneRef.current) {
+        go("signup-password", -1);
+      }
       return;
     }
     const back: Partial<Record<ScreenId, ScreenId>> = {
@@ -486,6 +494,7 @@ export function OnboardingApp({
         return;
       }
       await updateUserPassword(password);
+      passwordDoneRef.current = true;
       const e164 = toE164French(phoneDigits);
       await updateArtisanTelephone(userId, e164);
       setQStep(0);
@@ -919,7 +928,10 @@ export function OnboardingApp({
         );
 
       case "verif":
-        return entrepriseDraft ? (
+        if (!entrepriseDraft) {
+          return null;
+        }
+        return (
           <VerifEntrepriseScreen
             direction={direction}
             busy={busy}
@@ -929,7 +941,7 @@ export function OnboardingApp({
             onConfirm={() => void onConfirmVerif()}
             onEdit={onEditVerif}
           />
-        ) : null;
+        );
 
       case "questionnaire":
         return (
