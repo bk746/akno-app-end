@@ -20,6 +20,8 @@ type OtpCodeInputProps = {
   value: string;
   onChange: (next: string) => void;
   disabled?: boolean;
+  /** Bloque la saisie sans retirer le focus ni fermer le clavier. */
+  inputLocked?: boolean;
   invalidSignal?: number;
 };
 
@@ -39,7 +41,7 @@ function hapticOtpError() {
 
 export const OtpCodeInput = forwardRef<OtpCodeInputHandle, OtpCodeInputProps>(
   function OtpCodeInput(
-    { value, onChange, disabled = false, invalidSignal = 0 },
+    { value, onChange, disabled = false, inputLocked = false, invalidSignal = 0 },
     ref,
   ) {
     const hiddenRef = useRef<HTMLInputElement>(null);
@@ -50,9 +52,10 @@ export const OtpCodeInput = forwardRef<OtpCodeInputHandle, OtpCodeInputProps>(
 
     const setDigits = useCallback(
       (raw: string) => {
+        if (inputLocked) return;
         onChange(extractSixDigits(raw));
       },
-      [onChange],
+      [inputLocked, onChange],
     );
 
     useImperativeHandle(ref, () => ({
@@ -100,6 +103,7 @@ export const OtpCodeInput = forwardRef<OtpCodeInputHandle, OtpCodeInputProps>(
     }, [invalidSignal]);
 
     const onHiddenKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+      if (inputLocked) return;
       if (e.key === "Backspace") {
         setDigits(value.slice(0, -1));
         e.preventDefault();
@@ -107,6 +111,7 @@ export const OtpCodeInput = forwardRef<OtpCodeInputHandle, OtpCodeInputProps>(
     };
 
     const onPaste = (e: ClipboardEvent<HTMLInputElement>) => {
+      if (inputLocked) return;
       const text = e.clipboardData.getData("text");
       if (text) {
         setDigits(text);
@@ -170,6 +175,8 @@ export const OtpCodeInput = forwardRef<OtpCodeInputHandle, OtpCodeInputProps>(
             maxLength={LEN}
             value={value}
             disabled={disabled}
+            readOnly={inputLocked}
+            aria-busy={inputLocked || undefined}
             onChange={(e) => setDigits(e.target.value)}
             onKeyDown={onHiddenKeyDown}
             onPaste={onPaste}

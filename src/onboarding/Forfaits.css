@@ -199,6 +199,10 @@
   margin-top: 8px;
 }
 
+.forfaits__price-block--lite .forfaits__price-row {
+  min-height: calc(28px * 1.1);
+}
+
 .forfaits__price-stack {
   position: relative;
   overflow: hidden;

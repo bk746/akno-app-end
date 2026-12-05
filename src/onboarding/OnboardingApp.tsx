@@ -7,7 +7,7 @@ import {
   type FormEvent,
   type PointerEvent,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { supabase } from "../lib/supabase";
 import { setTopColor } from "../lib/statusBarColor";
@@ -274,6 +274,7 @@ export function OnboardingApp({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
   const [session, setSession] = useState<AuthSession | null>(null);
   const [resendIn, setResendIn] = useState(0);
   const [otpInvalidSignal, setOtpInvalidSignal] = useState(0);
@@ -465,6 +466,7 @@ export function OnboardingApp({
     setError(null);
     setBusy(false);
     setOtpSending(false);
+    setOtpVerifying(false);
     setSession(null);
     setResendIn(0);
     setOtpInvalidSignal(0);
@@ -647,26 +649,30 @@ export function OnboardingApp({
     async (code: string) => {
       if (code.length !== 6 || verifyingOtpRef.current) return;
       verifyingOtpRef.current = true;
-      setBusy(true);
+      setOtpVerifying(true);
       setError(null);
       try {
         const nextSession = await verifyEmailOtp(email, code);
-        setSession(nextSession);
         sessionStorage.setItem(ONBOARDING_PHONE_STORAGE_KEY, phoneDigits);
-        await updateOnboardingStep("password");
-        go("signup-password", 1);
+        flushSync(() => {
+          setSession(nextSession);
+          go("signup-password", 1);
+        });
         focusInput(passwordRef.current);
+        runBackgroundSync(async () => {
+          await updateOnboardingStep("password");
+        });
       } catch (err) {
         setError(mapAuthError(err, "otp"));
         setOtpInvalidSignal((n) => n + 1);
         setOtp("");
         otpRef.current?.focus();
       } finally {
-        setBusy(false);
+        setOtpVerifying(false);
         verifyingOtpRef.current = false;
       }
     },
-    [email, go, phoneDigits],
+    [email, go, phoneDigits, runBackgroundSync],
   );
 
   const bumpBot = useCallback(() => {
@@ -681,7 +687,7 @@ export function OnboardingApp({
   }, [otp, screen, verifyOtp]);
 
   const onResendCode = async () => {
-    if (resendIn > 0 || busy || otpSending) return;
+    if (resendIn > 0 || otpVerifying || otpSending) return;
     otpSendKeyRef.current = null;
     setOtp("");
     await sendOtpForCurrentEmail();
@@ -1052,7 +1058,7 @@ export function OnboardingApp({
                 <button
                   type="button"
                   className="ob-help-btn"
-                  disabled={busy}
+                  disabled={otpVerifying}
                   onPointerDown={preventSubmitBlur}
                   onClick={() => void onPasteOtp()}
                 >
@@ -1065,11 +1071,11 @@ export function OnboardingApp({
               <button
                 type="button"
                 className={
-                  resendIn > 0 || busy || otpSending
+                  resendIn > 0 || otpVerifying || otpSending
                     ? "ob-link ob-link--muted"
                     : "ob-link ob-link--active"
                 }
-                disabled={resendIn > 0 || busy || otpSending}
+                disabled={resendIn > 0 || otpVerifying || otpSending}
                 onPointerDown={preventSubmitBlur}
                 onClick={() => void onResendCode()}
               >
@@ -1083,7 +1089,7 @@ export function OnboardingApp({
               ref={otpRef}
               value={otp}
               onChange={setOtp}
-              disabled={busy}
+              inputLocked={otpVerifying}
               invalidSignal={otpInvalidSignal}
             />
           </OnboardingScreen>

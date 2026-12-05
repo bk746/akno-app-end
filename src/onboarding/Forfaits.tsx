@@ -27,8 +27,8 @@ import {
 import "./Forfaits.css";
 
 const FORFAITS_STAGGER_S = 0.04;
-const PRICE_ANIM_S = 0.22;
-const SUBLINE_FADE_S = 0.15;
+const PRICE_FADE_EXIT = { duration: 0.1, ease: "easeOut" as const };
+const PRICE_FADE_ENTER = { duration: 0.16, ease: "easeOut" as const };
 const BILLING_SPRING = { type: "spring" as const, stiffness: 400, damping: 35 };
 
 type ForfaitsScreenProps = {
@@ -60,7 +60,7 @@ function blockVariants(index: number, d: number, reduceMotion: boolean) {
 }
 
 function planBillingSubline(planId: PlanId, billing: PlanPeriode): string {
-  if (billing === "mensuel" || planId === "lite") {
+  if (billing === "mensuel") {
     return "Facturé chaque mois";
   }
   return (
@@ -154,39 +154,39 @@ function BillingSegment({
 function PlanCardPrice({
   planId,
   billing,
-  reduceMotion,
 }: {
   planId: PlanId;
   billing: PlanPeriode;
-  reduceMotion: boolean;
 }) {
   const priceView = planPriceDisplay(planId, billing);
-  const subline = planBillingSubline(planId, billing);
-  const priceKey = `${planId}-${billing}-price`;
-  const subKey = `${planId}-${billing}-sub`;
 
-  const priceMotion = reduceMotion
-    ? {
-        initial: { opacity: 0 },
-        animate: { opacity: 1 },
-        exit: { opacity: 0 },
-        transition: { duration: SUBLINE_FADE_S, ease: "easeOut" as const },
-      }
-    : {
-        initial: { opacity: 0, y: 6 },
-        animate: { opacity: 1, y: 0 },
-        exit: { opacity: 0, y: -6 },
-        transition: { duration: PRICE_ANIM_S, ease: "easeOut" as const },
-      };
+  if (planId === "lite") {
+    return (
+      <div className="forfaits__price-block forfaits__price-block--lite">
+        <div className="forfaits__price-row">
+          <span className="forfaits__price">{priceView.price}</span>
+          {priceView.priceSuffix ? (
+            <span className="forfaits__price-suffix">{priceView.priceSuffix}</span>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  const subline = planBillingSubline(planId, billing);
+  const priceKey = `${billing}-price`;
+  const subKey = `${billing}-sub`;
 
   return (
     <div className="forfaits__price-block">
       <div className="forfaits__price-stack">
-        <AnimatePresence mode="popLayout" initial={false}>
+        <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={priceKey}
             className="forfaits__price-row"
-            {...priceMotion}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: PRICE_FADE_ENTER }}
+            exit={{ opacity: 0, transition: PRICE_FADE_EXIT }}
           >
             <span className="forfaits__price">{priceView.price}</span>
             {priceView.priceSuffix ? (
@@ -203,9 +203,8 @@ function PlanCardPrice({
             key={subKey}
             className="forfaits__billed-line"
             initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: SUBLINE_FADE_S, ease: "easeOut" }}
+            animate={{ opacity: 1, transition: PRICE_FADE_ENTER }}
+            exit={{ opacity: 0, transition: PRICE_FADE_EXIT }}
           >
             {subline}
           </motion.p>
@@ -328,7 +327,6 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
                           <PlanCardPrice
                             planId={plan.id}
                             billing={billing}
-                            reduceMotion={reduceMotion}
                           />
                         </div>
                         <span
