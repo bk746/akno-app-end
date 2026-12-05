@@ -1082,8 +1082,10 @@ export function OnboardingApp({
   const progressStep =
     phase === "flow"
       ? screen === "forfaits"
-        ? ONBOARDING_PROGRESS_TOTAL
-        : progressIndexForFlowScreen(screen, qStep)
+        ? ONBOARDING_FLOW_PROGRESS_TOTAL - 2
+        : screen === "verif"
+          ? ONBOARDING_FLOW_PROGRESS_TOTAL - 3
+          : progressIndexForFlowScreen(screen, qStep)
       : null;
 
   const shellClass =

@@ -1,7 +1,46 @@
+/* Chrome + mise en page : uniquement quand l’écran Forfaits est affiché */
+.ob-root:has(.forfaits-screen) .ob-bot {
+  margin-top: 12px;
+}
+
+.ob-root:has(.forfaits-screen) .ob-bot .orb,
+.ob-root:has(.forfaits-screen) .ob-bot .orb-ey {
+  width: 56px !important;
+  height: 56px !important;
+}
+
+.ob-root:has(.forfaits-screen) .ob-screen__title {
+  margin-top: 8px;
+}
+
+.ob-root:has(.forfaits-screen) .ob-screen__subtitle {
+  margin-top: 4px;
+}
+
+.ob-root:has(.forfaits-screen) .ob-screen__body {
+  margin-top: 12px;
+}
+
+.ob-root:has(.forfaits-screen) .questionnaire__progress.ob-chrome__progress {
+  height: 3px;
+  margin-bottom: 12px;
+  border-radius: 1.5px;
+  background: #3a3a3c;
+  overflow: hidden;
+}
+
+.ob-root:has(.forfaits-screen) .questionnaire__progress-fill {
+  border-radius: 1.5px;
+}
+
+.forfaits-screen {
+  display: contents;
+}
+
 .forfaits__list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -12,7 +51,7 @@
   display: block;
   width: 100%;
   margin: 0;
-  padding: 16px;
+  padding: 14px;
   border: 2px solid transparent;
   border-radius: 16px;
   background: #1c1c1e;
@@ -40,6 +79,13 @@
   min-width: 0;
 }
 
+.forfaits__card-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .forfaits__card-name {
   margin: 0;
   font-size: 17px;
@@ -48,12 +94,17 @@
 }
 
 .forfaits__badge {
-  display: inline-block;
-  margin: 6px 0 0;
-  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #fff;
+  color: #000;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
-  color: #fff;
+  white-space: nowrap;
 }
 
 .forfaits__price-row {

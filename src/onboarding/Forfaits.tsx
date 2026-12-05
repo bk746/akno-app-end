@@ -55,6 +55,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
   };
 
   return (
+    <div className="forfaits-screen">
     <OnboardingScreen
       direction={direction}
       scrollBody
@@ -106,10 +107,12 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
               >
                 <div className="forfaits__card-head">
                   <div className="forfaits__card-main">
-                    <p className="forfaits__card-name">{plan.name}</p>
-                    {plan.badge ? (
-                      <span className="forfaits__badge">{plan.badge}</span>
-                    ) : null}
+                    <div className="forfaits__card-name-row">
+                      <p className="forfaits__card-name">{plan.name}</p>
+                      {plan.badge ? (
+                        <span className="forfaits__badge">{plan.badge}</span>
+                      ) : null}
+                    </div>
                     <div className="forfaits__price-row">
                       <span className="forfaits__price">{plan.price}</span>
                       {plan.priceSuffix ? (
@@ -143,5 +146,6 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
         })}
       </ul>
     </OnboardingScreen>
+    </div>
   );
 });
