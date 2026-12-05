@@ -572,7 +572,11 @@ export function OnboardingApp({
       void (async () => {
         emailRef.current?.blur();
         await dismissKeyboardAndWait();
-        onExit?.();
+        if (onExit) {
+          onExit();
+        } else {
+          await supabase.auth.signOut();
+        }
       })();
       return;
     }
