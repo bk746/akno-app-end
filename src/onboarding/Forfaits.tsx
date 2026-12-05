@@ -197,10 +197,12 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
   busy,
   error,
   preventSubmitBlur,
-  showAnotherEmail,
-  onUseAnotherEmail,
+  showAnotherEmail: _showAnotherEmail,
+  onUseAnotherEmail: _onUseAnotherEmail,
   onConfirm,
 }: ForfaitsScreenProps) {
+  void _showAnotherEmail;
+  void _onUseAnotherEmail;
   const reduceMotion = useReducedMotion() ?? false;
   const [selected, setSelected] = useState<PlanId>(DEFAULT_PLAN_ID);
   const [billing, setBilling] = useState<PlanPeriode>("mensuel");
@@ -330,28 +332,14 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
                 );
               })}
             </ul>
-            <p className="forfaits__legal forfaits__legal--scroll">
-              Prix hors taxes. Sans engagement.
-            </p>
-            {showAnotherEmail ? (
-              <button
-                type="button"
-                className="ob-use-another-email ob-use-another-email--in-scroll"
-                disabled={busy}
-                onPointerDown={preventSubmitBlur}
-                onClick={onUseAnotherEmail}
-              >
-                Utiliser une autre adresse e-mail
-              </button>
-            ) : null}
             {error ? (
-              <p className="ob-screen__error" role="alert">
+              <p className="ob-screen__error forfaits__scroll-error" role="alert">
                 {error}
               </p>
             ) : null}
           </div>
           <motion.div
-            className="ob-screen__footer-dock ob-screen__footer"
+            className="ob-screen__footer-dock ob-screen__footer forfaits__footer"
             variants={blockVariants(footerIndex, d, reduceMotion)}
             initial="hidden"
             animate="show"
@@ -364,6 +352,9 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
             >
               {ctaLabelForPlan(selected)}
             </button>
+            <p className="forfaits__legal">
+              Prix hors taxes. Sans engagement.
+            </p>
           </motion.div>
         </form>
       </div>
