@@ -1,11 +1,7 @@
 import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
-import {
-  OB_EXIT_TRANSITION,
-  OB_REDUCED_FADE,
-  OB_SPRING_ENTER,
-} from "./onboardingMotion";
+import { OB_REDUCED_FADE, OB_SPRING_ENTER } from "./onboardingMotion";
 
 type OnboardingWelcomeExitProps = {
   prenom: string;
@@ -27,7 +23,7 @@ export function OnboardingWelcomeExit({
       onBeginOverlayOut();
     }, 1200);
     return () => window.clearTimeout(t1);
-  }, []);
+  }, [onBeginOverlayOut]);
 
   useEffect(() => {
     if (phase !== "overlay-out") return;

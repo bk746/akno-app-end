@@ -1,8 +1,8 @@
-import { Children, type FormEvent, type ReactNode } from "react";
+import { Children, memo, type FormEvent, type ReactNode } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import ReceptionBot from "../components/BotHeader/ReceptionBot";
+import { OnboardingChrome } from "./OnboardingChrome";
 import { OnboardingContentTransition } from "./OnboardingStack";
-import { OB_REDUCED_FADE, OB_SPRING_ENTER, obItemVariants } from "./onboardingMotion";
+import { obItemVariants } from "./onboardingMotion";
 import "./OnboardingScreen.css";
 
 function StaggerBlock({
@@ -24,6 +24,7 @@ function StaggerBlock({
       variants={obItemVariants(index, d, reduceMotion)}
       initial="hidden"
       animate="show"
+      style={{ willChange: "transform, opacity" }}
     >
       {children}
     </motion.div>
@@ -42,28 +43,7 @@ export type OnboardingFrameProps = {
   chromeHidden?: boolean;
 };
 
-function QuestionnaireProgress({ step }: { step: number }) {
-  const reduceMotion = useReducedMotion() ?? false;
-  const progress = ((step + 1) / 5) * 100;
-  return (
-    <div
-      className="questionnaire__progress ob-chrome__progress"
-      role="progressbar"
-      aria-valuemin={1}
-      aria-valuemax={5}
-      aria-valuenow={step + 1}
-    >
-      <motion.span
-        className="questionnaire__progress-fill"
-        initial={false}
-        animate={{ width: `${progress}%` }}
-        transition={reduceMotion ? OB_REDUCED_FADE : OB_SPRING_ENTER}
-      />
-    </div>
-  );
-}
-
-export function OnboardingFrame({
+export const OnboardingFrame = memo(function OnboardingFrame({
   showBack,
   onBack,
   transitionKey,
@@ -74,53 +54,15 @@ export function OnboardingFrame({
   welcomeMode = false,
   chromeHidden = false,
 }: OnboardingFrameProps) {
-  const reduceMotion = useReducedMotion() ?? false;
-
   return (
     <div className="ob-root">
       {!chromeHidden && !welcomeMode ? (
-        <header className="ob-chrome">
-          <nav className="ob-nav" aria-label="Navigation">
-            {showBack ? (
-              <button
-                type="button"
-                className="ob-nav__back"
-                aria-label="Retour"
-                onClick={onBack}
-              >
-                <svg width="12" height="20" viewBox="0 0 12 20" aria-hidden>
-                  <path
-                    fill="currentColor"
-                    d="M10.5 1.2a1 1 0 0 1 0 1.4L3.6 9.5l6.9 6.9a1 1 0 0 1-1.4 1.4l-7.6-7.6a1 1 0 0 1 0-1.4l7.6-7.6a1 1 0 0 1 1.4 0Z"
-                  />
-                </svg>
-              </button>
-            ) : (
-              <span className="ob-nav__spacer" aria-hidden />
-            )}
-          </nav>
-          {progressStep !== null ? (
-            <QuestionnaireProgress step={progressStep} />
-          ) : null}
-          <div className="ob-bot" aria-hidden>
-            <motion.div
-              key={botBounceKey}
-              initial={false}
-              animate={
-                botBounceKey > 0 && !reduceMotion
-                  ? { scale: [1, 1.08, 1] }
-                  : { scale: 1 }
-              }
-              transition={
-                reduceMotion
-                  ? OB_REDUCED_FADE
-                  : { duration: 0.3, ease: "easeOut" }
-              }
-            >
-              <ReceptionBot size={72} />
-            </motion.div>
-          </div>
-        </header>
+        <OnboardingChrome
+          showBack={showBack}
+          onBack={onBack}
+          progressStep={progressStep ?? null}
+          botBounceKey={botBounceKey}
+        />
       ) : null}
       <div className="onboarding__stage ob-stage">
         {welcomeMode ? (
@@ -136,7 +78,7 @@ export function OnboardingFrame({
       </div>
     </div>
   );
-}
+});
 
 export type OnboardingScreenProps = {
   title: string;
@@ -152,7 +94,7 @@ export type OnboardingScreenProps = {
   bodyStagger?: boolean;
 };
 
-export function OnboardingScreen({
+export const OnboardingScreen = memo(function OnboardingScreen({
   title,
   subtitle,
   error,
@@ -230,4 +172,4 @@ export function OnboardingScreen({
       </div>
     </div>
   );
-}
+});

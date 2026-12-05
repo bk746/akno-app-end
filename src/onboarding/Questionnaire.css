@@ -9,9 +9,11 @@
 
 .questionnaire__progress-fill {
   display: block;
+  width: 100%;
   height: 100%;
   border-radius: 1px;
   background: #fff;
+  transform: scaleX(0);
 }
 
 .questionnaire__options {

@@ -44,20 +44,21 @@ export function scorePasswordStrength(password: string): PasswordStrength {
   return "weak";
 }
 
-export const STRENGTH_LABEL: Record<PasswordStrength, string> = {
-  weak: "Faible",
-  medium: "Moyen",
-  strong: "Fort",
-};
-
 export const STRENGTH_COLOR: Record<PasswordStrength, string> = {
   weak: "#FF453A",
   medium: "#FF9F0A",
   strong: "#30D158",
 };
 
-export const STRENGTH_SEGMENTS: Record<PasswordStrength, number> = {
-  weak: 1,
-  medium: 2,
-  strong: 3,
+/** Remplissage barre (scaleX). */
+export const STRENGTH_SCALE: Record<PasswordStrength, number> = {
+  weak: 1 / 3,
+  medium: 2 / 3,
+  strong: 1,
+};
+
+export const SECURITY_HELP_LABEL: Record<PasswordStrength, string> = {
+  weak: "Sécurité : faible",
+  medium: "Sécurité : moyenne",
+  strong: "Sécurité : bonne",
 };

@@ -15,10 +15,7 @@ import { dismissKeyboardAndWait } from "./keyboardDismiss";
 import { ONBOARDING_PHONE_STORAGE_KEY } from "./onboardingPending";
 import { OnboardingWelcomeExit } from "./OnboardingWelcomeExit";
 import { OnboardingFrame, OnboardingScreen } from "./OnboardingScreen";
-import {
-  PasswordSignupFields,
-  passwordSignupCanContinue,
-} from "./PasswordSignupFields";
+import { SignupPasswordScreen } from "./SignupPasswordScreen";
 import { lightHaptic } from "./onboardingMotion";
 import { OtpCodeInput, type OtpCodeInputHandle } from "./OtpCodeInput";
 import {
@@ -103,8 +100,7 @@ export function OnboardingApp({
   const [email, setEmail] = useState("");
   const [phoneDigits, setPhoneDigits] = useState("");
   const [otp, setOtp] = useState("");
-  const [password, setPassword] = useState("");
-  const [passwordConfirm, setPasswordConfirm] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [otpSending, setOtpSending] = useState(false);
@@ -370,16 +366,7 @@ export function OnboardingApp({
     otpRef.current?.focus();
   };
 
-  const onSubmitPassword = async (e: FormEvent) => {
-    e.preventDefault();
-    if (password.length < 8) {
-      setError("Le mot de passe doit contenir au moins 8 caractères.");
-      return;
-    }
-    if (password !== passwordConfirm) {
-      setError("Les mots de passe ne correspondent pas.");
-      return;
-    }
+  const onSubmitPassword = async (password: string) => {
     setBusy(true);
     setError(null);
     try {
@@ -412,14 +399,14 @@ export function OnboardingApp({
       setError("Adresse e-mail invalide.");
       return;
     }
-    if (!password) {
+    if (!loginPassword) {
       setError("Saisissez votre mot de passe.");
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const nextSession = await signInWithPassword(trimmed, password);
+      const nextSession = await signInWithPassword(trimmed, loginPassword);
       setSession(nextSession);
       onLoginSuccess?.();
     } catch (err) {
@@ -581,7 +568,7 @@ export function OnboardingApp({
                   className="ob-link ob-link--active"
                   onPointerDown={preventSubmitBlur}
                   onClick={() => {
-                    setPassword("");
+                    setLoginPassword("");
                     go("login", 1);
                     focusInput(loginEmailRef.current);
                   }}
@@ -704,40 +691,14 @@ export function OnboardingApp({
 
       case "signup-password":
         return (
-          <OnboardingScreen
+          <SignupPasswordScreen
             direction={direction}
-            as="form"
-            onSubmit={(ev) => void onSubmitPassword(ev)}
-            title="Créez un mot de passe"
+            busy={busy}
             error={error}
-            footer={
-              <button
-                className={`ob-primary${busy ? " ob-primary--busy" : ""}`}
-                type="submit"
-                disabled={
-                  busy ||
-                  !passwordSignupCanContinue(password, passwordConfirm)
-                }
-                {...primaryButtonProps}
-              >
-                {busy ? (
-                  <span className="onboarding__spinner" aria-label="Enregistrement" />
-                ) : (
-                  "Continuer"
-                )}
-              </button>
-            }
-          >
-            <div className="onboarding__card">
-              <PasswordSignupFields
-                password={password}
-                passwordConfirm={passwordConfirm}
-                onPasswordChange={setPassword}
-                onConfirmChange={setPasswordConfirm}
-                passwordRef={passwordRef}
-              />
-            </div>
-          </OnboardingScreen>
+            passwordRef={passwordRef}
+            preventSubmitBlur={preventSubmitBlur}
+            onSubmit={(pwd) => void onSubmitPassword(pwd)}
+          />
         );
 
       case "login":
@@ -780,8 +741,8 @@ export function OnboardingApp({
                 type="password"
                 autoComplete="current-password"
                 placeholder="Mot de passe"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
               />
             </div>
           </OnboardingScreen>

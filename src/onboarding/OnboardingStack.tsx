@@ -34,6 +34,7 @@ export function OnboardingContentTransition({
             : { opacity: 1, y: 0, scale: 1, transition: OB_SPRING_ENTER }
         }
         exit={obPanelExit(d, reduceMotion)}
+        style={{ willChange: "transform, opacity" }}
       >
         {children}
       </motion.div>
