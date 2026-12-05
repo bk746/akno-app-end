@@ -1,11 +1,14 @@
 import {
   forwardRef,
   useCallback,
+  useEffect,
   useImperativeHandle,
   useRef,
+  useState,
   type ClipboardEvent,
   type KeyboardEvent,
 } from "react";
+import { motion, useReducedMotion } from "motion/react";
 
 export type OtpCodeInputHandle = {
   focus: () => void;
@@ -16,6 +19,7 @@ type OtpCodeInputProps = {
   value: string;
   onChange: (next: string) => void;
   disabled?: boolean;
+  invalidSignal?: number;
 };
 
 const LEN = 6;
@@ -24,10 +28,24 @@ function extractSixDigits(raw: string): string {
   return raw.replace(/\D/g, "").slice(0, LEN);
 }
 
+function hapticOtpError() {
+  try {
+    navigator.vibrate?.([12, 36, 12, 36, 12]);
+  } catch {
+    /* ignore */
+  }
+}
+
 export const OtpCodeInput = forwardRef<OtpCodeInputHandle, OtpCodeInputProps>(
-  function OtpCodeInput({ value, onChange, disabled = false }, ref) {
+  function OtpCodeInput(
+    { value, onChange, disabled = false, invalidSignal = 0 },
+    ref,
+  ) {
     const hiddenRef = useRef<HTMLInputElement>(null);
-    const cells = value.padEnd(LEN, " ").split("").slice(0, LEN);
+    const reduceMotion = useReducedMotion() ?? false;
+    const [shake, setShake] = useState(false);
+    const focusIndex =
+      value.length < LEN ? value.length : LEN - 1;
 
     const setDigits = useCallback(
       (raw: string) => {
@@ -59,6 +77,14 @@ export const OtpCodeInput = forwardRef<OtpCodeInputHandle, OtpCodeInputProps>(
       },
     }));
 
+    useEffect(() => {
+      if (invalidSignal <= 0) return;
+      hapticOtpError();
+      setShake(true);
+      const t = window.setTimeout(() => setShake(false), 420);
+      return () => window.clearTimeout(t);
+    }, [invalidSignal]);
+
     const onHiddenKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
       if (e.key === "Backspace") {
         setDigits(value.slice(0, -1));
@@ -74,17 +100,50 @@ export const OtpCodeInput = forwardRef<OtpCodeInputHandle, OtpCodeInputProps>(
       }
     };
 
+    const digits = value.split("");
+
     return (
-      <div
+      <motion.div
         className="onboarding__otp-wrap"
+        animate={
+          shake && !reduceMotion ? { x: [0, -10, 10, -8, 8, -4, 4, 0] } : { x: 0 }
+        }
+        transition={{ duration: 0.4, ease: "easeInOut" }}
         onClick={() => hiddenRef.current?.focus({ preventScroll: true })}
       >
         <div className="onboarding__otp-row">
-          {cells.map((ch, i) => (
-            <div key={i} className="onboarding__otp-cell" aria-hidden>
-              {ch.trim() ? ch : ""}
-            </div>
-          ))}
+          {Array.from({ length: LEN }, (_, i) => {
+            const ch = digits[i] ?? "";
+            const isActive = !disabled && i === focusIndex;
+            const showCursor = isActive && !ch;
+
+            return (
+              <div
+                key={i}
+                className={
+                  isActive
+                    ? "onboarding__otp-cell onboarding__otp-cell--active"
+                    : "onboarding__otp-cell"
+                }
+                aria-hidden
+              >
+                {ch ? (
+                  <motion.span
+                    className="onboarding__otp-digit"
+                    initial={
+                      reduceMotion ? false : { scale: 0.8, opacity: 0 }
+                    }
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ duration: 0.15, ease: "easeOut" }}
+                  >
+                    {ch}
+                  </motion.span>
+                ) : showCursor ? (
+                  <span className="onboarding__otp-cursor" aria-hidden />
+                ) : null}
+              </div>
+            );
+          })}
           <input
             ref={hiddenRef}
             className="onboarding__otp-hidden"
@@ -103,7 +162,7 @@ export const OtpCodeInput = forwardRef<OtpCodeInputHandle, OtpCodeInputProps>(
             aria-label="Code à six chiffres"
           />
         </div>
-      </div>
+      </motion.div>
     );
   },
 );

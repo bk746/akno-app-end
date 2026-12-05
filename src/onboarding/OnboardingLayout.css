@@ -62,16 +62,22 @@
   position: relative;
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
   overflow: hidden;
   padding: 0 16px;
+  isolation: isolate;
 }
 
 .onboarding__content {
-  flex: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
+  padding: 0;
+  background: #000;
   min-height: 0;
 }
 
@@ -276,43 +282,79 @@
 
 .onboarding__otp-wrap {
   width: 100%;
+  margin-top: 4px;
 }
 
 .onboarding__otp-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
   position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
 }
 
 .onboarding__otp-cell {
-  flex: 1;
-  max-width: 48px;
-  height: 52px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 48px;
+  height: 56px;
   border-radius: 12px;
-  border: none;
-  background: rgba(118, 118, 128, 0.24);
+  border: 1px solid transparent;
+  box-sizing: border-box;
+  background: #2c2c2e;
   color: #fff;
-  font-size: 22px;
-  font-weight: 600;
-  text-align: center;
   font-family: inherit;
   outline: none;
 }
 
+.onboarding__otp-cell--active {
+  border-color: #fff;
+}
+
+.onboarding__otp-digit {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.onboarding__otp-cursor {
+  display: block;
+  width: 2px;
+  height: 28px;
+  border-radius: 1px;
+  background: #fff;
+  animation: onboarding-otp-caret 1s step-end infinite;
+}
+
+@keyframes onboarding-otp-caret {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
 .onboarding__otp-hidden {
   position: absolute;
-  inset: 0;
+  left: 0;
+  top: 0;
   width: 100%;
   height: 100%;
   margin: 0;
   padding: 0;
   border: none;
   opacity: 0;
-  color: #fff;
-  caret-color: #fff;
-  font-size: 17px;
+  color: transparent;
+  caret-color: transparent;
+  font-size: 16px;
   background: transparent;
+  pointer-events: auto;
 }
 
 .onboarding__otp-hidden:-webkit-autofill,

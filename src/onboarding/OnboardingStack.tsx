@@ -1,9 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
 
-const DURATION = 0.25;
-const EASE_OUT = [0, 0, 0.2, 1] as const;
-const SHIFT = 20;
+const SPRING = { type: "spring" as const, stiffness: 380, damping: 38, mass: 1 };
 
 export type OnboardingContentTransitionProps = {
   screenKey: string;
@@ -19,29 +17,37 @@ export function OnboardingContentTransition({
   const reduceMotion = useReducedMotion() ?? false;
 
   return (
-    <AnimatePresence mode="wait" custom={direction} initial={false}>
+    <AnimatePresence initial={false} custom={direction} mode="popLayout">
       <motion.div
         key={screenKey}
         className="onboarding__content"
         custom={direction}
-        variants={{
-          enter: (d: number) => ({
-            opacity: 0,
-            y: reduceMotion ? 0 : d >= 0 ? SHIFT : -SHIFT,
-          }),
-          center: { opacity: 1, y: 0 },
-          exit: (d: number) => ({
-            opacity: 0,
-            y: reduceMotion ? 0 : d >= 0 ? -SHIFT : SHIFT,
-          }),
-        }}
+        variants={
+          reduceMotion
+            ? {
+                enter: { opacity: 0 },
+                center: { opacity: 1 },
+                exit: { opacity: 0 },
+              }
+            : {
+                enter: (d: number) => ({
+                  x: d >= 0 ? "100%" : "-30%",
+                  filter: "brightness(1)",
+                }),
+                center: { x: "0%", filter: "brightness(1)" },
+                exit: (d: number) => ({
+                  x: d >= 0 ? "-30%" : "100%",
+                  filter: d >= 0 ? "brightness(0.72)" : "brightness(1)",
+                }),
+              }
+        }
         initial="enter"
         animate="center"
         exit="exit"
-        transition={{
-          duration: reduceMotion ? 0.15 : DURATION,
-          ease: EASE_OUT,
-        }}
+        transition={
+          reduceMotion ? { duration: 0.15, ease: "easeOut" } : SPRING
+        }
+        style={reduceMotion ? undefined : { willChange: "transform, filter" }}
       >
         {children}
       </motion.div>

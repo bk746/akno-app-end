@@ -68,6 +68,7 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
   const [otpSending, setOtpSending] = useState(false);
   const [session, setSession] = useState<AuthSession | null>(null);
   const [resendIn, setResendIn] = useState(0);
+  const [otpInvalidSignal, setOtpInvalidSignal] = useState(0);
   const verifyingOtpRef = useRef(false);
   const otpSendKeyRef = useRef<string | null>(null);
   const otpSendingRef = useRef(false);
@@ -211,6 +212,7 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
         focusInput(passwordRef.current);
       } catch (err) {
         setError(mapAuthError(err, "otp"));
+        setOtpInvalidSignal((n) => n + 1);
         setOtp("");
         otpRef.current?.focus();
       } finally {
@@ -400,14 +402,13 @@ export function OnboardingApp({ onExit, onLoginSuccess }: OnboardingAppProps) {
         return (
           <div className="onboarding__form">
             <h1 className="onboarding__title">Code reçu par e-mail</h1>
-            <div className="onboarding__card">
-              <OtpCodeInput
-                ref={otpRef}
-                value={otp}
-                onChange={setOtp}
-                disabled={busy}
-              />
-            </div>
+            <OtpCodeInput
+              ref={otpRef}
+              value={otp}
+              onChange={setOtp}
+              disabled={busy}
+              invalidSignal={otpInvalidSignal}
+            />
             <button
               type="button"
               className="onboarding__paste"
