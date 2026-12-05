@@ -247,7 +247,6 @@ export function OnboardingApp({
   const [entrepriseDraft, setEntrepriseDraft] =
     useState<EntrepriseSubmitPayload | null>(null);
   const [phase, setPhase] = useState<"flow" | "welcome">("flow");
-  const [overlayOut, setOverlayOut] = useState(false);
   const reduceMotion = useReducedMotion() ?? false;
   const completingRef = useRef(false);
   const pendingFinishRef = useRef<{
@@ -446,7 +445,6 @@ export function OnboardingApp({
     otpSendingRef.current = false;
     setScreen("signup-email");
     setPhase("flow");
-    setOverlayOut(false);
     setDirection(1);
     setEntrepriseDraft(null);
     setEmail("");
@@ -527,7 +525,6 @@ export function OnboardingApp({
     try {
       const userId = await getUserId();
       if (!userId) throw new Error("Session expirée.");
-      onRevealAppUnderlay?.();
       await updateOnboardingStep("bienvenue");
       await completeOnboarding({
         userId,
@@ -543,7 +540,7 @@ export function OnboardingApp({
     } finally {
       setBusy(false);
     }
-  }, [getUserId, onRevealAppUnderlay]);
+  }, [getUserId]);
 
   const goBack = useCallback(() => {
     if (screen === "forfaits") {
@@ -624,13 +621,11 @@ export function OnboardingApp({
       );
       return;
     }
-    void (async () => {
-      otpSendKeyRef.current = null;
-      await sendOtpForCurrentEmail();
-      if (otpSendKeyRef.current !== email) return;
-      go("signup-otp", 1);
-      otpRef.current?.focus();
-    })();
+    otpSendKeyRef.current = null;
+    setError(null);
+    go("signup-otp", 1);
+    otpRef.current?.focus();
+    void sendOtpForCurrentEmail();
   };
 
   const verifyOtp = useCallback(
@@ -1296,15 +1291,7 @@ export function OnboardingApp({
               opacity: 0,
               transition: { duration: 0.25, ease: "easeOut" },
             }
-          : overlayOut
-            ? reduceMotion
-              ? { opacity: 0, transition: { duration: 0.15, ease: "easeOut" } }
-              : {
-                  opacity: 0,
-                  scale: 1.06,
-                  transition: { duration: 0.45, ease: "easeOut" },
-                }
-            : { opacity: 1, scale: 1 }
+          : { opacity: 1, scale: 1 }
       }
     >
       <OnboardingFrame
@@ -1324,7 +1311,6 @@ export function OnboardingApp({
         {phase === "welcome" ? (
           <OnboardingWelcomeExit
             prenom={welcomePrenom}
-            onBeginOverlayOut={() => setOverlayOut(true)}
             onExitComplete={handleWelcomeExitComplete}
           />
         ) : (

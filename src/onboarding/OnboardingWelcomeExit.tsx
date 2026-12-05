@@ -5,35 +5,47 @@ import { OB_REDUCED_FADE, OB_SPRING_ENTER } from "./onboardingMotion";
 
 type OnboardingWelcomeExitProps = {
   prenom: string;
-  onBeginOverlayOut: () => void;
   onExitComplete: () => void;
 };
 
+const WELCOME_HOLD_MS = 1200;
+const WELCOME_FADE_MS = 300;
+
 export function OnboardingWelcomeExit({
   prenom,
-  onBeginOverlayOut,
   onExitComplete,
 }: OnboardingWelcomeExitProps) {
   const reduceMotion = useReducedMotion() ?? false;
-  const [phase, setPhase] = useState<"welcome" | "overlay-out">("welcome");
+  const [fadeOut, setFadeOut] = useState(false);
 
   useEffect(() => {
-    const t1 = window.setTimeout(() => {
-      setPhase("overlay-out");
-      onBeginOverlayOut();
-    }, 1200);
-    return () => window.clearTimeout(t1);
-  }, [onBeginOverlayOut]);
+    const hold = window.setTimeout(() => {
+      if (reduceMotion) {
+        onExitComplete();
+        return;
+      }
+      setFadeOut(true);
+    }, WELCOME_HOLD_MS);
+    return () => window.clearTimeout(hold);
+  }, [onExitComplete, reduceMotion]);
 
   useEffect(() => {
-    if (phase !== "overlay-out") return;
-    const delay = reduceMotion ? 150 : 450;
-    const t = window.setTimeout(() => onExitComplete(), delay);
-    return () => window.clearTimeout(t);
-  }, [phase, onExitComplete, reduceMotion]);
+    if (!fadeOut) return;
+    const end = window.setTimeout(() => onExitComplete(), WELCOME_FADE_MS);
+    return () => window.clearTimeout(end);
+  }, [fadeOut, onExitComplete]);
 
   return (
-    <div className="ob-welcome-shell">
+    <motion.div
+      className="ob-welcome-shell"
+      initial={false}
+      animate={{ opacity: fadeOut ? 0 : 1 }}
+      transition={
+        reduceMotion
+          ? { duration: 0 }
+          : { duration: WELCOME_FADE_MS / 1000, ease: "easeOut" }
+      }
+    >
       <div className="ob-welcome">
         <motion.div
           className="ob-welcome__bot-wrap"
@@ -89,6 +101,6 @@ export function OnboardingWelcomeExit({
           Votre espace Akno est prêt.
         </motion.p>
       </div>
-    </div>
+    </motion.div>
   );
 }

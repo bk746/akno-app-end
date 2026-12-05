@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   type ClipboardEvent,
@@ -76,6 +77,19 @@ export const OtpCodeInput = forwardRef<OtpCodeInputHandle, OtpCodeInputProps>(
         }
       },
     }));
+
+    useLayoutEffect(() => {
+      const el = hiddenRef.current;
+      if (!el) return;
+      const frame = requestAnimationFrame(() => {
+        try {
+          el.focus({ preventScroll: true });
+        } catch {
+          el.focus();
+        }
+      });
+      return () => cancelAnimationFrame(frame);
+    }, []);
 
     useEffect(() => {
       if (invalidSignal <= 0) return;
