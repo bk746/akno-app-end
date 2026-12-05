@@ -61,6 +61,10 @@
   visibility: hidden;
 }
 
+.ob-chrome__progress {
+  margin: 0 24px 0;
+}
+
 .ob-bot {
   display: flex;
   justify-content: center;

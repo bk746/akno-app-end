@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { motion, useReducedMotion } from "motion/react";
 import AppleMap, {
   APPLE_MAP_PRELOAD_INITIAL,
   setAppleMapPreloadMount,
@@ -25,6 +26,7 @@ import { supabase } from "./lib/supabase";
 import { OnboardingApp } from "./onboarding/OnboardingApp";
 import { isOnboardingPending } from "./onboarding/onboardingPending";
 import { Welcome } from "./onboarding/Welcome";
+import "./onboarding/OnboardingLayout.css";
 
 export function App() {
   const topBarRef = useRef<HTMLDivElement>(null);
@@ -36,6 +38,8 @@ export function App() {
   const [tab, setTab] = useState<TabId>("reception");
   const appleMapPreloadRef = useRef<HTMLDivElement>(null);
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [onboardingOverlay, setOnboardingOverlay] = useState(false);
+  const reduceMotion = useReducedMotion() ?? false;
 
   useEffect(() => {
     void supabase.auth.getSession().then(({ data: { session: s } }) => setSession(s));
@@ -62,18 +66,43 @@ export function App() {
     return <Welcome />;
   }
 
-  if (isOnboardingPending(session.user.user_metadata)) {
+  const pending = isOnboardingPending(session.user.user_metadata);
+  const showOnboardingLayer = pending || onboardingOverlay;
+
+  if (showOnboardingLayer) {
     return (
-      <OnboardingApp
-        initialScreen="signup-password"
-        resumePending
-        onSignupComplete={() => {
-          void supabase.auth.refreshSession().then(({ data: { session: s } }) => {
-            setSession(s);
+      <div className="root app-onboarding-exit">
+        {onboardingOverlay && !pending && (
+          <motion.div
+            className="app-onboarding-exit__underlay"
+            initial={reduceMotion ? false : { scale: 0.96, opacity: 1 }}
+            animate={
+              reduceMotion
+                ? { opacity: 1 }
+                : { scale: 1, opacity: 1, transition: { duration: 0.45, ease: "easeOut" } }
+            }
+          >
+            <TopBar ref={topBarRef} />
+            <Reception headerRef={topBarRef} />
+            <TabBar active="reception" onChange={setTab} />
+          </motion.div>
+        )}
+        <OnboardingApp
+          initialScreen="signup-password"
+          resumePending={pending}
+          onRevealAppUnderlay={() => {
+            setOnboardingOverlay(true);
             setTab("reception");
-          });
-        }}
-      />
+          }}
+          onSignupComplete={() => {
+            setOnboardingOverlay(false);
+            void supabase.auth.refreshSession().then(({ data: { session: s } }) => {
+              setSession(s);
+              setTab("reception");
+            });
+          }}
+        />
+      </div>
     );
   }
 

@@ -1,5 +1,7 @@
 import { useRef, type FormEvent, type PointerEvent } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import { OnboardingScreen } from "./OnboardingScreen";
+import { lightHaptic, obItemVariants } from "./onboardingMotion";
 import "./Questionnaire.css";
 
 export const METIER_OPTIONS = [
@@ -52,6 +54,7 @@ type QuestionnaireProps = {
   values: QuestionnaireState;
   error: string | null;
   busy: boolean;
+  direction: number;
   onChange: (patch: Partial<QuestionnaireState>) => void;
   onStep1Submit: (e: FormEvent) => void;
   onStep4Submit: (e: FormEvent) => void;
@@ -63,29 +66,53 @@ type QuestionnaireProps = {
   prenomRef: React.RefObject<HTMLInputElement | null>;
 };
 
-function lightHaptic() {
-  try {
-    navigator.vibrate?.(8);
-  } catch {
-    /* ignore */
-  }
-}
+function OptionButton({
+  label,
+  index,
+  direction,
+  disabled,
+  onClick,
+  onPointerDown,
+  checked,
+}: {
+  label: string;
+  index: number;
+  direction: number;
+  disabled?: boolean;
+  onClick: () => void;
+  onPointerDown?: (e: PointerEvent) => void;
+  checked?: boolean;
+}) {
+  const reduceMotion = useReducedMotion() ?? false;
+  const d = direction >= 0 ? 1 : -1;
+  const staggerIndex = 1 + index;
 
-function ProgressBar({ step }: { step: number }) {
-  const progress = ((step + 1) / 5) * 100;
   return (
-    <div
-      className="questionnaire__progress"
-      role="progressbar"
-      aria-valuemin={1}
-      aria-valuemax={5}
-      aria-valuenow={step + 1}
+    <motion.li
+      variants={obItemVariants(staggerIndex, d, reduceMotion)}
+      initial="hidden"
+      animate="show"
     >
-      <span
-        className="questionnaire__progress-fill"
-        style={{ width: `${progress}%` }}
-      />
-    </div>
+      <button
+        type="button"
+        className="questionnaire__option"
+        disabled={disabled}
+        onPointerDown={onPointerDown}
+        onClick={onClick}
+      >
+        <span className="questionnaire__option-label">{label}</span>
+        {checked !== undefined ? (
+          <span
+            className={
+              checked
+                ? "questionnaire__check questionnaire__check--on"
+                : "questionnaire__check"
+            }
+            aria-hidden
+          />
+        ) : null}
+      </button>
+    </motion.li>
   );
 }
 
@@ -94,6 +121,7 @@ export function Questionnaire({
   values,
   error,
   busy,
+  direction,
   onStep1Submit,
   onStep4Submit,
   onPickMetier,
@@ -109,6 +137,7 @@ export function Questionnaire({
   if (step === 0) {
     return (
       <OnboardingScreen
+        direction={direction}
         as="form"
         onSubmit={onStep1Submit}
         title="Comment vous appelez-vous ?"
@@ -128,7 +157,6 @@ export function Questionnaire({
           </button>
         }
       >
-        <ProgressBar step={step} />
         <div className="questionnaire__name-card onboarding__card">
           <input
             ref={prenomRef}
@@ -156,23 +184,25 @@ export function Questionnaire({
 
   if (step === 1) {
     return (
-      <OnboardingScreen title="Quel est votre métier ?" error={error}>
-        <ProgressBar step={step} />
+      <OnboardingScreen
+        direction={direction}
+        bodyStagger={false}
+        title="Quel est votre métier ?"
+        error={error}
+      >
         <ul className="questionnaire__options">
-          {METIER_OPTIONS.map((opt) => (
-            <li key={opt}>
-              <button
-                type="button"
-                className="questionnaire__option"
-                disabled={busy}
-                onClick={() => {
-                  lightHaptic();
-                  onPickMetier(opt);
-                }}
-              >
-                <span className="questionnaire__option-label">{opt}</span>
-              </button>
-            </li>
+          {METIER_OPTIONS.map((opt, i) => (
+            <OptionButton
+              key={opt}
+              label={opt}
+              index={i}
+              direction={direction}
+              disabled={busy}
+              onClick={() => {
+                lightHaptic();
+                onPickMetier(opt);
+              }}
+            />
           ))}
         </ul>
       </OnboardingScreen>
@@ -182,25 +212,24 @@ export function Questionnaire({
   if (step === 2) {
     return (
       <OnboardingScreen
+        direction={direction}
+        bodyStagger={false}
         title="Vous êtes combien dans l'entreprise ?"
         error={error}
       >
-        <ProgressBar step={step} />
         <ul className="questionnaire__options">
-          {TEAM_SIZE_OPTIONS.map((opt) => (
-            <li key={opt}>
-              <button
-                type="button"
-                className="questionnaire__option"
-                disabled={busy}
-                onClick={() => {
-                  lightHaptic();
-                  onPickTeamSize(opt);
-                }}
-              >
-                <span className="questionnaire__option-label">{opt}</span>
-              </button>
-            </li>
+          {TEAM_SIZE_OPTIONS.map((opt, i) => (
+            <OptionButton
+              key={opt}
+              label={opt}
+              index={i}
+              direction={direction}
+              disabled={busy}
+              onClick={() => {
+                lightHaptic();
+                onPickTeamSize(opt);
+              }}
+            />
           ))}
         </ul>
       </OnboardingScreen>
@@ -210,6 +239,8 @@ export function Questionnaire({
   if (step === 3) {
     return (
       <OnboardingScreen
+        direction={direction}
+        bodyStagger={false}
         as="form"
         onSubmit={onStep4Submit}
         title="Qu'est-ce qui vous fait perdre le plus de temps ?"
@@ -229,30 +260,20 @@ export function Questionnaire({
           </button>
         }
       >
-        <ProgressBar step={step} />
         <ul className="questionnaire__options">
-          {TIME_LOSS_OPTIONS.map((opt) => {
+          {TIME_LOSS_OPTIONS.map((opt, i) => {
             const on = values.timeLosses.includes(opt);
             return (
-              <li key={opt}>
-                <button
-                  type="button"
-                  className="questionnaire__option"
-                  disabled={busy}
-                  onPointerDown={preventBlur}
-                  onClick={() => onToggleTimeLoss(opt)}
-                >
-                  <span className="questionnaire__option-label">{opt}</span>
-                  <span
-                    className={
-                      on
-                        ? "questionnaire__check questionnaire__check--on"
-                        : "questionnaire__check"
-                    }
-                    aria-hidden
-                  />
-                </button>
-              </li>
+              <OptionButton
+                key={opt}
+                label={opt}
+                index={i}
+                direction={direction}
+                disabled={busy}
+                checked={on}
+                onPointerDown={preventBlur}
+                onClick={() => onToggleTimeLoss(opt)}
+              />
             );
           })}
         </ul>
@@ -261,23 +282,25 @@ export function Questionnaire({
   }
 
   return (
-    <OnboardingScreen title="Comment avez-vous connu Akno ?" error={error}>
-      <ProgressBar step={step} />
+    <OnboardingScreen
+      direction={direction}
+      bodyStagger={false}
+      title="Comment avez-vous connu Akno ?"
+      error={error}
+    >
       <ul className="questionnaire__options">
-        {SOURCE_OPTIONS.map((opt) => (
-          <li key={opt}>
-            <button
-              type="button"
-              className="questionnaire__option"
-              disabled={busy}
-              onClick={() => {
-                lightHaptic();
-                onPickSource(opt);
-              }}
-            >
-              <span className="questionnaire__option-label">{opt}</span>
-            </button>
-          </li>
+        {SOURCE_OPTIONS.map((opt, i) => (
+          <OptionButton
+            key={opt}
+            label={opt}
+            index={i}
+            direction={direction}
+            disabled={busy}
+            onClick={() => {
+              lightHaptic();
+              onPickSource(opt);
+            }}
+          />
         ))}
       </ul>
     </OnboardingScreen>

@@ -7,12 +7,19 @@ import {
   type FormEvent,
   type PointerEvent,
 } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import { supabase } from "../lib/supabase";
 import { setTopColor } from "../lib/statusBarColor";
 import { mapAuthError } from "./authErrors";
 import { dismissKeyboardAndWait } from "./keyboardDismiss";
 import { ONBOARDING_PHONE_STORAGE_KEY } from "./onboardingPending";
+import { OnboardingWelcomeExit } from "./OnboardingWelcomeExit";
 import { OnboardingFrame, OnboardingScreen } from "./OnboardingScreen";
+import {
+  PasswordSignupFields,
+  passwordSignupCanContinue,
+} from "./PasswordSignupFields";
+import { lightHaptic } from "./onboardingMotion";
 import { OtpCodeInput, type OtpCodeInputHandle } from "./OtpCodeInput";
 import {
   formatFrenchPhoneDisplay,
@@ -60,6 +67,8 @@ export type OnboardingAppProps = {
   resumePending?: boolean;
   onExit?: () => void;
   onLoginSuccess?: () => void;
+  /** Monte l’app (Réception) sous la couche d’onboarding pendant la sortie finale. */
+  onRevealAppUnderlay?: () => void;
   onSignupComplete?: () => void;
 };
 
@@ -81,11 +90,15 @@ export function OnboardingApp({
   resumePending = false,
   onExit,
   onLoginSuccess,
+  onRevealAppUnderlay,
   onSignupComplete,
 }: OnboardingAppProps) {
   const [screen, setScreen] = useState<ScreenId>(initialScreen);
-  const [fadeOut, setFadeOut] = useState(false);
+  const [phase, setPhase] = useState<"flow" | "welcome">("flow");
+  const [overlayOut, setOverlayOut] = useState(false);
+  const reduceMotion = useReducedMotion() ?? false;
   const completingRef = useRef(false);
+  const [botBounceKey, setBotBounceKey] = useState(0);
   const [direction, setDirection] = useState(1);
   const [email, setEmail] = useState("");
   const [phoneDigits, setPhoneDigits] = useState("");
@@ -332,19 +345,10 @@ export function OnboardingApp({
     [email, go, phoneDigits],
   );
 
-  const finishSignup = useCallback(async () => {
-    if (completingRef.current) return;
-    completingRef.current = true;
-    sessionStorage.removeItem(ONBOARDING_PHONE_STORAGE_KEY);
-    if (onSignupComplete) {
-      await dismissKeyboardAndWait();
-      setFadeOut(true);
-      await new Promise((r) => window.setTimeout(r, 300));
-      onSignupComplete();
-      return;
-    }
-    completingRef.current = false;
-  }, [onSignupComplete]);
+  const bumpBot = useCallback(() => {
+    setBotBounceKey((k) => k + 1);
+    lightHaptic();
+  }, []);
 
   useEffect(() => {
     if (screen === "signup-otp" && otp.length === 6) {
@@ -441,6 +445,7 @@ export function OnboardingApp({
       await updateArtisanIdentity(userId, prenom, nom);
       await updateOnboardingStep("q2");
       goQuestionnaireStep(1, 1);
+      bumpBot();
     } catch (err) {
       setError(mapAuthError(err));
     } finally {
@@ -459,6 +464,7 @@ export function OnboardingApp({
       setQValues((v) => ({ ...v, metier }));
       await updateOnboardingStep("q3");
       goQuestionnaireStep(2, 1);
+      bumpBot();
     } catch (err) {
       setError(mapAuthError(err));
     } finally {
@@ -475,6 +481,7 @@ export function OnboardingApp({
       await saveQuestionnaireMetadata({ taille_entreprise: teamSize });
       await updateOnboardingStep("q4");
       goQuestionnaireStep(3, 1);
+      bumpBot();
     } catch (err) {
       setError(mapAuthError(err));
     } finally {
@@ -506,6 +513,7 @@ export function OnboardingApp({
       await saveQuestionnaireMetadata({ pertes_temps: qValues.timeLosses });
       await updateOnboardingStep("q5");
       goQuestionnaireStep(4, 1);
+      bumpBot();
     } catch (err) {
       setError(mapAuthError(err));
     } finally {
@@ -521,13 +529,17 @@ export function OnboardingApp({
       const userId = await getUserId();
       if (!userId) throw new Error("Session expirée.");
       setQValues((v) => ({ ...v, source }));
+      onRevealAppUnderlay?.();
       await completeOnboarding({
         userId,
         taille_entreprise: qValues.teamSize,
         pertes_temps: qValues.timeLosses,
         source_acquisition: source,
       });
-      await finishSignup();
+      bumpBot();
+      sessionStorage.removeItem(ONBOARDING_PHONE_STORAGE_KEY);
+      await dismissKeyboardAndWait();
+      setPhase("welcome");
     } catch (err) {
       setError(mapAuthError(err));
     } finally {
@@ -550,6 +562,7 @@ export function OnboardingApp({
       case "signup-email":
         return (
           <OnboardingScreen
+            direction={direction}
             as="form"
             onSubmit={onSubmitEmail}
             title="Votre e-mail"
@@ -596,6 +609,7 @@ export function OnboardingApp({
       case "signup-phone":
         return (
           <OnboardingScreen
+            direction={direction}
             as="form"
             onSubmit={onSubmitPhone}
             title="Votre numéro"
@@ -643,6 +657,7 @@ export function OnboardingApp({
       case "signup-otp":
         return (
           <OnboardingScreen
+            direction={direction}
             title="Code reçu par e-mail"
             error={error}
             help={
@@ -690,16 +705,19 @@ export function OnboardingApp({
       case "signup-password":
         return (
           <OnboardingScreen
+            direction={direction}
             as="form"
             onSubmit={(ev) => void onSubmitPassword(ev)}
             title="Créez un mot de passe"
-            subtitle="8 caractères minimum."
             error={error}
             footer={
               <button
                 className={`ob-primary${busy ? " ob-primary--busy" : ""}`}
                 type="submit"
-                disabled={busy}
+                disabled={
+                  busy ||
+                  !passwordSignupCanContinue(password, passwordConfirm)
+                }
                 {...primaryButtonProps}
               >
                 {busy ? (
@@ -711,23 +729,12 @@ export function OnboardingApp({
             }
           >
             <div className="onboarding__card">
-              <input
-                ref={passwordRef}
-                className="onboarding__field"
-                type="password"
-                autoComplete="new-password"
-                placeholder="Mot de passe"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-              <div className="onboarding__sep" />
-              <input
-                className="onboarding__field"
-                type="password"
-                autoComplete="new-password"
-                placeholder="Confirmer le mot de passe"
-                value={passwordConfirm}
-                onChange={(e) => setPasswordConfirm(e.target.value)}
+              <PasswordSignupFields
+                password={password}
+                passwordConfirm={passwordConfirm}
+                onPasswordChange={setPassword}
+                onConfirmChange={setPasswordConfirm}
+                passwordRef={passwordRef}
               />
             </div>
           </OnboardingScreen>
@@ -736,6 +743,7 @@ export function OnboardingApp({
       case "login":
         return (
           <OnboardingScreen
+            direction={direction}
             as="form"
             onSubmit={(ev) => void onSubmitLogin(ev)}
             title="Connexion"
@@ -783,6 +791,7 @@ export function OnboardingApp({
         return (
           <Questionnaire
             step={qStep}
+            direction={direction}
             values={qValues}
             error={error}
             busy={busy}
@@ -803,20 +812,61 @@ export function OnboardingApp({
     }
   };
 
-  const shellClass = fadeOut
-    ? "email-auth-shell email-auth-shell--out"
-    : "email-auth-shell";
+  const progressStep =
+    screen === "questionnaire" && phase === "flow" ? qStep : null;
+
+  const shellClass =
+    phase === "welcome"
+      ? "email-auth-shell email-auth-shell--welcome"
+      : onRevealAppUnderlay
+        ? "email-auth-shell"
+        : "onboarding__host";
+
+  const handleWelcomeExitComplete = useCallback(() => {
+    completingRef.current = true;
+    onSignupComplete?.();
+    onExit?.();
+  }, [onExit, onSignupComplete]);
+
+  const welcomePrenom = qValues.prenom.trim() || "vous";
 
   return (
-    <div className={onSignupComplete ? shellClass : "onboarding__host"}>
+    <motion.div
+      className={shellClass}
+      style={{ transformOrigin: "center center" }}
+      initial={false}
+      animate={
+        overlayOut
+          ? reduceMotion
+            ? { opacity: 0, transition: { duration: 0.15, ease: "easeOut" } }
+            : {
+                opacity: 0,
+                scale: 1.06,
+                transition: { duration: 0.45, ease: "easeOut" },
+              }
+          : { opacity: 1, scale: 1 }
+      }
+    >
       <OnboardingFrame
-        showBack={showBack}
+        showBack={showBack && phase === "flow"}
         onBack={goBack}
         transitionKey={transitionKey}
         direction={direction}
+        progressStep={progressStep}
+        botBounceKey={botBounceKey}
+        welcomeMode={phase === "welcome"}
+        chromeHidden={phase === "welcome"}
       >
-        {renderScreen()}
+        {phase === "welcome" ? (
+          <OnboardingWelcomeExit
+            prenom={welcomePrenom}
+            onBeginOverlayOut={() => setOverlayOut(true)}
+            onExitComplete={handleWelcomeExitComplete}
+          />
+        ) : (
+          renderScreen()
+        )}
       </OnboardingFrame>
-    </div>
+    </motion.div>
   );
 }

@@ -1,7 +1,11 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
-
-const SPRING = { type: "spring" as const, stiffness: 400, damping: 40, mass: 1 };
+import {
+  OB_REDUCED_FADE,
+  OB_SPRING_ENTER,
+  obPanelExit,
+  obPanelInitial,
+} from "./onboardingMotion";
 
 export type OnboardingContentTransitionProps = {
   screenKey: string;
@@ -15,39 +19,21 @@ export function OnboardingContentTransition({
   children,
 }: OnboardingContentTransitionProps) {
   const reduceMotion = useReducedMotion() ?? false;
+  const d = direction >= 0 ? 1 : -1;
 
   return (
-    <AnimatePresence initial={false} custom={direction} mode="popLayout">
+    <AnimatePresence initial={false} custom={d} mode="wait">
       <motion.div
         key={screenKey}
         className="onboarding__content ob-anim-panel"
-        custom={direction}
-        variants={
+        custom={d}
+        initial={obPanelInitial(d, reduceMotion)}
+        animate={
           reduceMotion
-            ? {
-                enter: { opacity: 0 },
-                center: { opacity: 1 },
-                exit: { opacity: 0 },
-              }
-            : {
-                enter: (d: number) => ({
-                  x: d >= 0 ? "100%" : "-30%",
-                  opacity: 1,
-                }),
-                center: { x: "0%", opacity: 1 },
-                exit: (d: number) => ({
-                  x: d >= 0 ? "-30%" : "100%",
-                  opacity: d >= 0 ? 0.5 : 1,
-                }),
-              }
+            ? { opacity: 1, transition: OB_REDUCED_FADE }
+            : { opacity: 1, y: 0, scale: 1, transition: OB_SPRING_ENTER }
         }
-        initial="enter"
-        animate="center"
-        exit="exit"
-        transition={
-          reduceMotion ? { duration: 0.15, ease: "easeOut" } : SPRING
-        }
-        style={{ willChange: reduceMotion ? undefined : "transform, opacity" }}
+        exit={obPanelExit(d, reduceMotion)}
       >
         {children}
       </motion.div>
