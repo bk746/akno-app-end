@@ -71,6 +71,27 @@ export async function updateUserPassword(password: string): Promise<void> {
   if (refreshError) throw refreshError;
 }
 
+export async function updateArtisanEntreprise(
+  userId: string,
+  payload: {
+    entreprise_siret: string;
+    entreprise_nom: string;
+    entreprise_adresse: string;
+    entreprise_cp_ville: string;
+    entreprise_forme: string;
+    entreprise_ape: string;
+  },
+): Promise<void> {
+  const { data, error } = await supabase
+    .from("artisans")
+    .update(payload)
+    .eq("id", userId)
+    .select("id");
+
+  if (error) throw error;
+  if (!data?.length) throw new Error("ARTISAN_ROW_MISSING");
+}
+
 export async function updateOnboardingStep(step: QuestionnaireStepId): Promise<void> {
   const { error } = await supabase.auth.updateUser({
     data: { onboarding_step: step },

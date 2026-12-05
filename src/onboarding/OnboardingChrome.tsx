@@ -1,13 +1,18 @@
 import { memo } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
+import { ONBOARDING_PROGRESS_TOTAL } from "./questionnaireSteps";
 import { OB_REDUCED_FADE, OB_SPRING_ENTER } from "./onboardingMotion";
 
 type OnboardingChromeProps = {
   showBack: boolean;
   onBack: () => void;
   progressStep: number | null;
+  progressTotal?: number;
   botBounceKey: number;
+  skipLabel?: string | null;
+  onSkip?: (() => void) | null;
+  skipDisabled?: boolean;
 };
 
 const OnboardingBot = memo(function OnboardingBot({
@@ -33,15 +38,21 @@ const OnboardingBot = memo(function OnboardingBot({
   );
 });
 
-function QuestionnaireProgress({ step }: { step: number }) {
+function QuestionnaireProgress({
+  step,
+  total,
+}: {
+  step: number;
+  total: number;
+}) {
   const reduceMotion = useReducedMotion() ?? false;
-  const scaleX = (step + 1) / 5;
+  const scaleX = (step + 1) / total;
   return (
     <div
       className="questionnaire__progress ob-chrome__progress"
       role="progressbar"
       aria-valuemin={1}
-      aria-valuemax={5}
+      aria-valuemax={total}
       aria-valuenow={step + 1}
     >
       <motion.span
@@ -59,11 +70,20 @@ export const OnboardingChrome = memo(function OnboardingChrome({
   showBack,
   onBack,
   progressStep,
+  progressTotal = ONBOARDING_PROGRESS_TOTAL,
   botBounceKey,
+  skipLabel,
+  onSkip,
+  skipDisabled = false,
 }: OnboardingChromeProps) {
+  const navBetween = Boolean(onSkip && skipLabel);
+
   return (
     <header className="ob-chrome">
-      <nav className="ob-nav" aria-label="Navigation">
+      <nav
+        className={navBetween ? "ob-nav ob-nav--between" : "ob-nav"}
+        aria-label="Navigation"
+      >
         {showBack ? (
           <button
             type="button"
@@ -81,9 +101,19 @@ export const OnboardingChrome = memo(function OnboardingChrome({
         ) : (
           <span className="ob-nav__spacer" aria-hidden />
         )}
+        {navBetween ? (
+          <button
+            type="button"
+            className="ob-nav__skip"
+            disabled={skipDisabled}
+            onClick={() => onSkip?.()}
+          >
+            {skipLabel}
+          </button>
+        ) : null}
       </nav>
       {progressStep !== null ? (
-        <QuestionnaireProgress step={progressStep} />
+        <QuestionnaireProgress step={progressStep} total={progressTotal} />
       ) : null}
       <div className="ob-bot" aria-hidden>
         <OnboardingBot bounceKey={botBounceKey} />

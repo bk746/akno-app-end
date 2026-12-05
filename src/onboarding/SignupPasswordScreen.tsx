@@ -7,7 +7,6 @@ import {
   type RefObject,
 } from "react";
 import { motion, useReducedMotion } from "motion/react";
-// motion uniquement sur la barre (scaleX)
 import { OnboardingScreen } from "./OnboardingScreen";
 import { OB_SPRING_ENTER, OB_REDUCED_FADE } from "./onboardingMotion";
 import {

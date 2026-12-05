@@ -38,9 +38,13 @@ export type OnboardingFrameProps = {
   direction: number;
   children: ReactNode;
   progressStep?: number | null;
+  progressTotal?: number;
   botBounceKey?: number;
   welcomeMode?: boolean;
   chromeHidden?: boolean;
+  skipLabel?: string | null;
+  onSkip?: (() => void) | null;
+  skipDisabled?: boolean;
 };
 
 export const OnboardingFrame = memo(function OnboardingFrame({
@@ -50,9 +54,13 @@ export const OnboardingFrame = memo(function OnboardingFrame({
   direction,
   children,
   progressStep = null,
+  progressTotal,
   botBounceKey = 0,
   welcomeMode = false,
   chromeHidden = false,
+  skipLabel = null,
+  onSkip = null,
+  skipDisabled = false,
 }: OnboardingFrameProps) {
   return (
     <div className="ob-root">
@@ -61,7 +69,11 @@ export const OnboardingFrame = memo(function OnboardingFrame({
           showBack={showBack}
           onBack={onBack}
           progressStep={progressStep ?? null}
+          progressTotal={progressTotal}
           botBounceKey={botBounceKey}
+          skipLabel={skipLabel}
+          onSkip={onSkip}
+          skipDisabled={skipDisabled}
         />
       ) : null}
       <div className="onboarding__stage ob-stage">
