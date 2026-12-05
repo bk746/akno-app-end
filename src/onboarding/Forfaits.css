@@ -19,23 +19,60 @@
   height: 100%;
 }
 
+.forfaits-screen .ob-screen__column,
+.forfaits-screen .ob-screen__form--scroll {
+  flex: 1;
+  min-height: 0;
+}
+
 .forfaits-screen .forfaits__scroll {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
   padding-top: 20px;
-  padding-bottom: 20px;
+  padding-bottom: 0;
+}
+
+.forfaits-screen .forfaits__list {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding-bottom: 12px;
   mask-image: linear-gradient(
     to bottom,
     transparent 0,
-    #000 20px,
-    #000 calc(100% - 20px),
+    #000 16px,
+    #000 calc(100% - 16px),
     transparent 100%
   );
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0,
-    #000 20px,
-    #000 calc(100% - 20px),
+    #000 16px,
+    #000 calc(100% - 16px),
     transparent 100%
   );
+}
+
+.forfaits-screen .forfaits__legal--scroll {
+  flex: none;
+  padding-bottom: 4px;
+}
+
+.forfaits-screen .forfaits__scroll > .ob-use-another-email--in-scroll {
+  flex: none;
+  margin-bottom: 8px;
+}
+
+.forfaits-screen .ob-screen__footer-dock {
+  flex: none;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
 }
 
 .forfaits__bot {
