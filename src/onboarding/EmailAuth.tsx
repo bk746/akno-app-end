@@ -6,13 +6,16 @@ import "./EmailAuth.css";
 
 type EmailAuthProps = {
   onDone: () => void;
+  onRevealWelcome?: () => void | Promise<void>;
 };
 
 /** Parcours inscription e-mail (4 écrans) + connexion comptes existants. */
-export function EmailAuth({ onDone }: EmailAuthProps) {
+export function EmailAuth({ onDone, onRevealWelcome }: EmailAuthProps) {
   const [fadeOut, setFadeOut] = useState(false);
+  const [welcomePanelExit, setWelcomePanelExit] = useState(false);
   const leavingRef = useRef(false);
   const shellRef = useRef<HTMLDivElement>(null);
+  const exitResolveRef = useRef<(() => void) | null>(null);
 
   const clearEmailField = useCallback(() => {
     const input = shellRef.current?.querySelector(
@@ -47,16 +50,32 @@ export function EmailAuth({ onDone }: EmailAuthProps) {
     const sheet = shellRef.current?.closest(
       ".welcome-push__sheet",
     ) as HTMLElement | null;
+
+    const waitPanelExit = new Promise<void>((resolve) => {
+      exitResolveRef.current = resolve;
+    });
+
     if (sheet?.classList.contains("welcome-push__sheet--open")) {
-      sheet.classList.remove("welcome-push__sheet--open");
-      await new Promise((r) => window.setTimeout(r, 500));
+      sheet.classList.add("welcome-push__sheet--welcome-back");
+      await onRevealWelcome?.();
+      setWelcomePanelExit(true);
+      await waitPanelExit;
+      sheet.classList.remove(
+        "welcome-push__sheet--open",
+        "welcome-push__sheet--welcome-back",
+      );
     } else {
       setFadeOut(true);
       await new Promise((r) => window.setTimeout(r, 300));
     }
 
     onDone();
-  }, [clearEmailField, onDone]);
+  }, [clearEmailField, onDone, onRevealWelcome]);
+
+  const onWelcomePanelExitComplete = useCallback(() => {
+    exitResolveRef.current?.();
+    exitResolveRef.current = null;
+  }, []);
 
   return (
     <div
@@ -68,7 +87,9 @@ export function EmailAuth({ onDone }: EmailAuthProps) {
       <OnboardingApp
         onExit={() => void leaveToApp()}
         onLoginSuccess={onLoginSuccessFromOtp}
-        onWelcomeBack={() => void leaveToWelcome()}
+        onWelcomeBack={() => leaveToWelcome()}
+        welcomePanelExit={welcomePanelExit}
+        onWelcomePanelExitComplete={onWelcomePanelExitComplete}
       />
     </div>
   );

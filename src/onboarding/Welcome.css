@@ -239,6 +239,23 @@
   transform: translate3d(0, 0, 0);
 }
 
+.welcome-push__sheet--welcome-back {
+  background: transparent;
+  pointer-events: none;
+}
+
+.welcome-push__sheet--welcome-back .email-auth-shell {
+  pointer-events: auto;
+}
+
+.welcome-back-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 24999;
+  background: #000;
+  pointer-events: none;
+}
+
 .welcome-push__back {
   position: absolute;
   top: calc(env(safe-area-inset-top, 0px) + 6px);

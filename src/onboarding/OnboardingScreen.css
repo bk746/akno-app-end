@@ -155,6 +155,10 @@
 .ob-bot {
   display: flex;
   justify-content: center;
+  align-items: center;
+  flex: none;
+  box-sizing: border-box;
+  min-height: 96px;
   margin-top: 24px;
 }
 

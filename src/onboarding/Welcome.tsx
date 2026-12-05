@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from "react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import { supabase } from "../lib/supabase";
 import { OnboardingEmailPush } from "./OnboardingEmailPush";
@@ -12,7 +12,10 @@ import {
   loadOAuthProviderSettings,
 } from "./authProviderSettings";
 import { EmailAuth } from "./EmailAuth";
+import { OB_IOS_NAV_SPRING, OB_REDUCED_NAV_FADE } from "./onboardingMotion";
 import "./Welcome.css";
+
+const WELCOME_ENTERED_KEY = "akno-welcome-entered";
 
 const STAGGER_S = 0.08;
 const OAUTH_SOON_TITLE = "Bientôt disponible";
@@ -104,9 +107,20 @@ function IOSAlert({
 }
 
 export function Welcome() {
-  const { reduceMotion } = useMotionPrefs();
+  const { reduceMotion: reduceMotionPref } = useMotionPrefs();
+  const reduceMotionFramer = useReducedMotion() ?? false;
+  const reduceMotion = reduceMotionPref || reduceMotionFramer;
   const transition = motionTransitionStandard(reduceMotion);
   const [emailOpen, setEmailOpen] = useState(false);
+  const [playEntryAnim] = useState(() => {
+    try {
+      return !sessionStorage.getItem(WELCOME_ENTERED_KEY);
+    } catch {
+      return true;
+    }
+  });
+  const [welcomeVeilOpacity, setWelcomeVeilOpacity] = useState(0);
+  const [welcomeLayerX, setWelcomeLayerX] = useState<string | number>(0);
   const [oauthAlert, setOauthAlert] = useState(false);
   const [oauthAlertMessage, setOauthAlertMessage] = useState(OAUTH_SOON_FALLBACK);
   const [busy, setBusy] = useState<"apple" | "google" | null>(null);
@@ -115,8 +129,27 @@ export function Welcome() {
     void loadOAuthProviderSettings();
   }, []);
 
+  useEffect(() => {
+    if (!playEntryAnim) return;
+    try {
+      sessionStorage.setItem(WELCOME_ENTERED_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+  }, [playEntryAnim]);
+
+  const onRevealWelcome = useCallback(async () => {
+    setWelcomeVeilOpacity(0.4);
+    setWelcomeLayerX("-30%");
+    await new Promise((r) =>
+      requestAnimationFrame(() => requestAnimationFrame(r)),
+    );
+    setWelcomeLayerX(0);
+    setWelcomeVeilOpacity(0);
+  }, []);
+
   const appear = (delaySteps: number) =>
-    reduceMotion
+    !playEntryAnim || reduceMotion
       ? { initial: false as const, animate: { opacity: 1, y: 0 }, transition }
       : {
           initial: { opacity: 0, y: 12 },
@@ -157,9 +190,25 @@ export function Welcome() {
     [showOAuthSoon],
   );
 
+  const welcomeNavTransition = reduceMotion
+    ? OB_REDUCED_NAV_FADE
+    : OB_IOS_NAV_SPRING;
+
   return (
     <>
-      <div className="welcome">
+      <motion.div
+        className="welcome-back-veil"
+        aria-hidden
+        initial={false}
+        animate={{ opacity: welcomeVeilOpacity }}
+        transition={{ duration: 0.15, ease: "easeOut" }}
+      />
+      <motion.div
+        className="welcome"
+        initial={false}
+        animate={{ x: welcomeLayerX }}
+        transition={welcomeNavTransition}
+      >
         <div className="welcome__inner">
           <header className="welcome__hero">
             <motion.div className="welcome__bot" {...appear(0)}>
@@ -220,13 +269,20 @@ export function Welcome() {
             </p>
           </motion.footer>
         </div>
-      </div>
+      </motion.div>
 
       <OnboardingEmailPush
         open={emailOpen}
         onClose={() => setEmailOpen(false)}
       >
-        <EmailAuth onDone={() => setEmailOpen(false)} />
+        <EmailAuth
+          onDone={() => {
+            setEmailOpen(false);
+            setWelcomeLayerX(0);
+            setWelcomeVeilOpacity(0);
+          }}
+          onRevealWelcome={() => onRevealWelcome()}
+        />
       </OnboardingEmailPush>
 
       {oauthAlert ? (

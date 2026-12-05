@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useEffect, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import { ONBOARDING_PROGRESS_TOTAL } from "./questionnaireSteps";
@@ -24,17 +24,22 @@ const OnboardingBot = memo(function OnboardingBot({
   bounceKey: number;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
+  const [pulse, setPulse] = useState(0);
+
+  useEffect(() => {
+    if (bounceKey > 0) setPulse(bounceKey);
+  }, [bounceKey]);
+
   return (
     <motion.div
-      key={bounceKey}
       initial={false}
       animate={
-        bounceKey > 0 && !reduceMotion ? { scale: [1, 1.08, 1] } : { scale: 1 }
+        pulse > 0 && !reduceMotion ? { scale: [1, 1.08, 1] } : { scale: 1 }
       }
       transition={
         reduceMotion ? OB_REDUCED_FADE : { duration: 0.3, ease: "easeOut" }
       }
-      style={{ willChange: bounceKey > 0 ? "transform, opacity" : undefined }}
+      style={{ willChange: pulse > 0 ? "transform" : undefined }}
     >
       <ReceptionBot size={72} />
     </motion.div>

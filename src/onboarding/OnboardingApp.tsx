@@ -22,7 +22,7 @@ import { OnboardingWelcomeExit } from "./OnboardingWelcomeExit";
 import { OnboardingFrame, OnboardingScreen } from "./OnboardingScreen";
 import { ObPanelSnapshotsContext } from "./OnboardingStack";
 import { SignupPasswordScreen } from "./SignupPasswordScreen";
-import { lightHaptic } from "./onboardingMotion";
+import { lightHaptic, OB_IOS_NAV_SPRING, OB_REDUCED_NAV_FADE } from "./onboardingMotion";
 import { OtpCodeInput, type OtpCodeInputHandle } from "./OtpCodeInput";
 import {
   formatFrenchPhoneDisplay,
@@ -84,13 +84,7 @@ type ScreenId =
   | "verif"
   | "forfaits";
 
-const USE_ANOTHER_EMAIL_SCREENS: ScreenId[] = [
-  "signup-password",
-  "questionnaire",
-  "entreprise",
-  "verif",
-  "forfaits",
-];
+const USE_ANOTHER_EMAIL_SCREENS: ScreenId[] = ["signup-password"];
 
 const BACKGROUND_RETRY_MS = [0, 900, 2200];
 
@@ -120,7 +114,9 @@ export type OnboardingAppProps = {
   bootOnboardingStep?: unknown;
   onExit?: () => void;
   /** Retour depuis l’écran e-mail vers l’accueil (feuille welcome). */
-  onWelcomeBack?: () => void;
+  onWelcomeBack?: () => void | Promise<void>;
+  welcomePanelExit?: boolean;
+  onWelcomePanelExitComplete?: () => void;
   onLoginSuccess?: () => void;
   /** Monte l’app (Réception) sous la couche d’onboarding pendant la sortie finale. */
   onRevealAppUnderlay?: () => void;
@@ -250,6 +246,8 @@ export function OnboardingApp({
   bootOnboardingStep,
   onExit,
   onWelcomeBack,
+  welcomePanelExit = false,
+  onWelcomePanelExitComplete,
   onLoginSuccess,
   onRevealAppUnderlay,
   onSignupComplete,
@@ -608,10 +606,12 @@ export function OnboardingApp({
       setDirection(-1);
       void (async () => {
         emailRef.current?.blur();
-        await dismissKeyboardAndWait();
         if (onWelcomeBack) {
-          onWelcomeBack();
-        } else if (onExit) {
+          await onWelcomeBack();
+          return;
+        }
+        await dismissKeyboardAndWait();
+        if (onExit) {
           onExit();
         } else {
           await supabase.auth.signOut();
@@ -1464,14 +1464,22 @@ export function OnboardingApp({
       style={{ transformOrigin: "center center" }}
       initial={false}
       animate={
-        exitToWelcomeFade
+        welcomePanelExit
           ? {
-              opacity: 0,
-              scale: 0.98,
-              transition: { duration: 0.25, ease: "easeOut" },
+              x: "100%",
+              transition: reduceMotion ? OB_REDUCED_NAV_FADE : OB_IOS_NAV_SPRING,
             }
-          : { opacity: 1, scale: 1 }
+          : exitToWelcomeFade
+            ? {
+                opacity: 0,
+                scale: 0.98,
+                transition: { duration: 0.25, ease: "easeOut" },
+              }
+            : { opacity: 1, scale: 1, x: 0 }
       }
+      onAnimationComplete={() => {
+        if (welcomePanelExit) onWelcomePanelExitComplete?.();
+      }}
     >
       <ObPanelSnapshotsContext.Provider value={panelSnapshotsRef}>
         <OnboardingFrame
@@ -1503,7 +1511,7 @@ export function OnboardingApp({
         </OnboardingFrame>
       </ObPanelSnapshotsContext.Provider>
       <AnotherEmailScrollPortal
-        active={showUseAnotherEmail && screen !== "forfaits"}
+        active={showUseAnotherEmail}
         transitionKey={transitionKey}
         busy={busy}
         onClick={() => void onUseAnotherEmail()}
