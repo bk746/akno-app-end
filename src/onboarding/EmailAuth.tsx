@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { OnboardingApp } from "./OnboardingApp";
 import { dismissKeyboardAndWait } from "./keyboardDismiss";
+import { installIosDocumentScrollLock } from "./iosDocumentScrollLock";
 import "./OnboardingLayout.css";
 import "./EmailAuth.css";
 
@@ -16,6 +17,8 @@ export function EmailAuth({ onDone, onRevealWelcome }: EmailAuthProps) {
   const leavingRef = useRef(false);
   const shellRef = useRef<HTMLDivElement>(null);
   const exitResolveRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => installIosDocumentScrollLock(), []);
 
   const clearEmailField = useCallback(() => {
     const input = shellRef.current?.querySelector(

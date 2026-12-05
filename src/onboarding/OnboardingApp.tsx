@@ -129,7 +129,7 @@ function focusInput(el: HTMLInputElement | null | undefined) {
   try {
     el.focus({ preventScroll: true });
   } catch {
-    el.focus();
+    el.focus({ preventScroll: true });
   }
 }
 

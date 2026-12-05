@@ -1,7 +1,12 @@
+let lockInstallCount = 0;
+let removeListeners: (() => void) | null = null;
+
 function resetDocumentScroll(): void {
   if (window.scrollY !== 0) {
     window.scrollTo(0, 0);
   }
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
   const vv = window.visualViewport;
   if (vv && vv.offsetTop !== 0) {
     window.scrollTo(0, 0);
@@ -23,27 +28,44 @@ function isFormField(target: EventTarget | null): boolean {
 
 /** Annule le scroll document iOS (clavier) pendant l’onboarding. */
 export function installIosDocumentScrollLock(): () => void {
-  const onFocusIn = (event: FocusEvent) => {
-    if (!isFormField(event.target)) return;
+  lockInstallCount += 1;
+  if (lockInstallCount === 1) {
+    const onFocusIn = (event: FocusEvent) => {
+      if (!isFormField(event.target)) return;
+      resetDocumentScrollRaf();
+    };
+
+    const onVisualViewportChange = () => {
+      resetDocumentScrollRaf();
+    };
+
+    const onWindowScroll = () => {
+      resetDocumentScrollRaf();
+    };
+
+    document.addEventListener("focusin", onFocusIn, true);
+    window.addEventListener("scroll", onWindowScroll, { passive: true });
+    window.visualViewport?.addEventListener("scroll", onVisualViewportChange);
+    window.visualViewport?.addEventListener("resize", onVisualViewportChange);
+
     resetDocumentScrollRaf();
-  };
 
-  const onVisualViewportChange = () => {
-    resetDocumentScrollRaf();
-  };
-
-  document.addEventListener("focusin", onFocusIn, true);
-  window.visualViewport?.addEventListener("scroll", onVisualViewportChange);
-  window.visualViewport?.addEventListener("resize", onVisualViewportChange);
-
-  resetDocumentScrollRaf();
+    removeListeners = () => {
+      document.removeEventListener("focusin", onFocusIn, true);
+      window.removeEventListener("scroll", onWindowScroll);
+      window.visualViewport?.removeEventListener("scroll", onVisualViewportChange);
+      window.visualViewport?.removeEventListener(
+        "resize",
+        onVisualViewportChange,
+      );
+      removeListeners = null;
+    };
+  }
 
   return () => {
-    document.removeEventListener("focusin", onFocusIn, true);
-    window.visualViewport?.removeEventListener("scroll", onVisualViewportChange);
-    window.visualViewport?.removeEventListener(
-      "resize",
-      onVisualViewportChange,
-    );
+    lockInstallCount = Math.max(0, lockInstallCount - 1);
+    if (lockInstallCount === 0) {
+      removeListeners?.();
+    }
   };
 }

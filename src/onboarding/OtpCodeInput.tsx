@@ -65,7 +65,7 @@ export const OtpCodeInput = forwardRef<OtpCodeInputHandle, OtpCodeInputProps>(
         try {
           el.focus({ preventScroll: true });
         } catch {
-          el.focus();
+          el.focus({ preventScroll: true });
         }
       },
       setDigitsFromClipboard: async () => {
@@ -88,7 +88,7 @@ export const OtpCodeInput = forwardRef<OtpCodeInputHandle, OtpCodeInputProps>(
         try {
           el.focus({ preventScroll: true });
         } catch {
-          el.focus();
+          el.focus({ preventScroll: true });
         }
       });
       return () => cancelAnimationFrame(frame);

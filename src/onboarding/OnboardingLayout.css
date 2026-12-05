@@ -292,6 +292,8 @@
   flex-direction: column;
   height: 100lvh;
   max-height: 100lvh;
+  overflow: hidden;
+  overscroll-behavior: none;
   opacity: 1;
 }
 
