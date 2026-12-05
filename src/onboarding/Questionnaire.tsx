@@ -1,4 +1,5 @@
 import { useRef, type FormEvent, type PointerEvent } from "react";
+import { OnboardingScreen } from "./OnboardingScreen";
 import "./Questionnaire.css";
 
 export const METIER_OPTIONS = [
@@ -70,6 +71,24 @@ function lightHaptic() {
   }
 }
 
+function ProgressBar({ step }: { step: number }) {
+  const progress = ((step + 1) / 5) * 100;
+  return (
+    <div
+      className="questionnaire__progress"
+      role="progressbar"
+      aria-valuemin={1}
+      aria-valuemax={5}
+      aria-valuenow={step + 1}
+    >
+      <span
+        className="questionnaire__progress-fill"
+        style={{ width: `${progress}%` }}
+      />
+    </div>
+  );
+}
+
 export function Questionnaire({
   step,
   values,
@@ -86,187 +105,181 @@ export function Questionnaire({
   onChange,
 }: QuestionnaireProps) {
   const nomRef = useRef<HTMLInputElement>(null);
-  const progress = ((step + 1) / 5) * 100;
+
+  if (step === 0) {
+    return (
+      <OnboardingScreen
+        as="form"
+        onSubmit={onStep1Submit}
+        title="Comment vous appelez-vous ?"
+        error={error}
+        footer={
+          <button
+            className={`ob-primary${busy ? " ob-primary--busy" : ""}`}
+            type="submit"
+            disabled={busy}
+            onPointerDown={preventBlur}
+          >
+            {busy ? (
+              <span className="onboarding__spinner" aria-label="Enregistrement" />
+            ) : (
+              "Continuer"
+            )}
+          </button>
+        }
+      >
+        <ProgressBar step={step} />
+        <div className="questionnaire__name-card onboarding__card">
+          <input
+            ref={prenomRef}
+            className="onboarding__field"
+            type="text"
+            autoComplete="given-name"
+            placeholder="Prénom"
+            value={values.prenom}
+            onChange={(e) => onChange({ prenom: e.target.value })}
+          />
+          <div className="onboarding__sep" />
+          <input
+            ref={nomRef}
+            className="onboarding__field"
+            type="text"
+            autoComplete="family-name"
+            placeholder="Nom"
+            value={values.nom}
+            onChange={(e) => onChange({ nom: e.target.value })}
+          />
+        </div>
+      </OnboardingScreen>
+    );
+  }
+
+  if (step === 1) {
+    return (
+      <OnboardingScreen title="Quel est votre métier ?" error={error}>
+        <ProgressBar step={step} />
+        <ul className="questionnaire__options">
+          {METIER_OPTIONS.map((opt) => (
+            <li key={opt}>
+              <button
+                type="button"
+                className="questionnaire__option"
+                disabled={busy}
+                onClick={() => {
+                  lightHaptic();
+                  onPickMetier(opt);
+                }}
+              >
+                <span className="questionnaire__option-label">{opt}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </OnboardingScreen>
+    );
+  }
+
+  if (step === 2) {
+    return (
+      <OnboardingScreen
+        title="Vous êtes combien dans l'entreprise ?"
+        error={error}
+      >
+        <ProgressBar step={step} />
+        <ul className="questionnaire__options">
+          {TEAM_SIZE_OPTIONS.map((opt) => (
+            <li key={opt}>
+              <button
+                type="button"
+                className="questionnaire__option"
+                disabled={busy}
+                onClick={() => {
+                  lightHaptic();
+                  onPickTeamSize(opt);
+                }}
+              >
+                <span className="questionnaire__option-label">{opt}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </OnboardingScreen>
+    );
+  }
+
+  if (step === 3) {
+    return (
+      <OnboardingScreen
+        as="form"
+        onSubmit={onStep4Submit}
+        title="Qu'est-ce qui vous fait perdre le plus de temps ?"
+        error={error}
+        footer={
+          <button
+            className={`ob-primary${busy ? " ob-primary--busy" : ""}`}
+            type="submit"
+            disabled={busy || values.timeLosses.length === 0}
+            onPointerDown={preventBlur}
+          >
+            {busy ? (
+              <span className="onboarding__spinner" aria-label="Enregistrement" />
+            ) : (
+              "Continuer"
+            )}
+          </button>
+        }
+      >
+        <ProgressBar step={step} />
+        <ul className="questionnaire__options">
+          {TIME_LOSS_OPTIONS.map((opt) => {
+            const on = values.timeLosses.includes(opt);
+            return (
+              <li key={opt}>
+                <button
+                  type="button"
+                  className="questionnaire__option"
+                  disabled={busy}
+                  onPointerDown={preventBlur}
+                  onClick={() => onToggleTimeLoss(opt)}
+                >
+                  <span className="questionnaire__option-label">{opt}</span>
+                  <span
+                    className={
+                      on
+                        ? "questionnaire__check questionnaire__check--on"
+                        : "questionnaire__check"
+                    }
+                    aria-hidden
+                  />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </OnboardingScreen>
+    );
+  }
 
   return (
-    <div className="onboarding__form">
-      <div
-        className="questionnaire__progress"
-        role="progressbar"
-        aria-valuemin={1}
-        aria-valuemax={5}
-        aria-valuenow={step + 1}
-      >
-        <span
-          className="questionnaire__progress-fill"
-          style={{ width: `${progress}%` }}
-        />
-      </div>
-
-      {step === 0 ? (
-        <form className="onboarding__form" onSubmit={onStep1Submit}>
-          <h1 className="onboarding__title">Comment vous appelez-vous ?</h1>
-          <div className="questionnaire__name-card">
-            <input
-              ref={prenomRef}
-              className="onboarding__field"
-              type="text"
-              autoComplete="given-name"
-              placeholder="Prénom"
-              value={values.prenom}
-              onChange={(e) => onChange({ prenom: e.target.value })}
-            />
-            <div className="onboarding__sep" />
-            <input
-              ref={nomRef}
-              className="onboarding__field"
-              type="text"
-              autoComplete="family-name"
-              placeholder="Nom"
-              value={values.nom}
-              onChange={(e) => onChange({ nom: e.target.value })}
-            />
-          </div>
-          {error ? <p className="onboarding__error">{error}</p> : null}
-          <div className="onboarding__actions">
+    <OnboardingScreen title="Comment avez-vous connu Akno ?" error={error}>
+      <ProgressBar step={step} />
+      <ul className="questionnaire__options">
+        {SOURCE_OPTIONS.map((opt) => (
+          <li key={opt}>
             <button
-              className="onboarding__primary"
-              type="submit"
+              type="button"
+              className="questionnaire__option"
               disabled={busy}
-              onPointerDown={preventBlur}
+              onClick={() => {
+                lightHaptic();
+                onPickSource(opt);
+              }}
             >
-              {busy ? (
-                <span className="onboarding__spinner" aria-label="Enregistrement" />
-              ) : (
-                "Continuer"
-              )}
+              <span className="questionnaire__option-label">{opt}</span>
             </button>
-          </div>
-        </form>
-      ) : null}
-
-      {step === 1 ? (
-        <div>
-          <h1 className="onboarding__title">Quel est votre métier ?</h1>
-          <ul className="questionnaire__options">
-            {METIER_OPTIONS.map((opt) => (
-              <li key={opt}>
-                <button
-                  type="button"
-                  className="questionnaire__option"
-                  disabled={busy}
-                  onClick={() => {
-                    lightHaptic();
-                    onPickMetier(opt);
-                  }}
-                >
-                  <span className="questionnaire__option-label">{opt}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {error ? <p className="onboarding__error">{error}</p> : null}
-        </div>
-      ) : null}
-
-      {step === 2 ? (
-        <div>
-          <h1 className="onboarding__title">
-            Vous êtes combien dans l&apos;entreprise ?
-          </h1>
-          <ul className="questionnaire__options">
-            {TEAM_SIZE_OPTIONS.map((opt) => (
-              <li key={opt}>
-                <button
-                  type="button"
-                  className="questionnaire__option"
-                  disabled={busy}
-                  onClick={() => {
-                    lightHaptic();
-                    onPickTeamSize(opt);
-                  }}
-                >
-                  <span className="questionnaire__option-label">{opt}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {error ? <p className="onboarding__error">{error}</p> : null}
-        </div>
-      ) : null}
-
-      {step === 3 ? (
-        <form className="onboarding__form" onSubmit={onStep4Submit}>
-          <h1 className="onboarding__title">
-            Qu&apos;est-ce qui vous fait perdre le plus de temps ?
-          </h1>
-          <ul className="questionnaire__options">
-            {TIME_LOSS_OPTIONS.map((opt) => {
-              const on = values.timeLosses.includes(opt);
-              return (
-                <li key={opt}>
-                  <button
-                    type="button"
-                    className="questionnaire__option"
-                    disabled={busy}
-                    onPointerDown={preventBlur}
-                    onClick={() => onToggleTimeLoss(opt)}
-                  >
-                    <span className="questionnaire__option-label">{opt}</span>
-                    <span
-                      className={
-                        on
-                          ? "questionnaire__check questionnaire__check--on"
-                          : "questionnaire__check"
-                      }
-                      aria-hidden
-                    />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          {error ? <p className="onboarding__error">{error}</p> : null}
-          <div className="onboarding__actions">
-            <button
-              className="onboarding__primary"
-              type="submit"
-              disabled={busy || values.timeLosses.length === 0}
-              onPointerDown={preventBlur}
-            >
-              {busy ? (
-                <span className="onboarding__spinner" aria-label="Enregistrement" />
-              ) : (
-                "Continuer"
-              )}
-            </button>
-          </div>
-        </form>
-      ) : null}
-
-      {step === 4 ? (
-        <div>
-          <h1 className="onboarding__title">Comment avez-vous connu Akno ?</h1>
-          <ul className="questionnaire__options">
-            {SOURCE_OPTIONS.map((opt) => (
-              <li key={opt}>
-                <button
-                  type="button"
-                  className="questionnaire__option"
-                  disabled={busy}
-                  onClick={() => {
-                    lightHaptic();
-                    onPickSource(opt);
-                  }}
-                >
-                  <span className="questionnaire__option-label">{opt}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {error ? <p className="onboarding__error">{error}</p> : null}
-        </div>
-      ) : null}
-    </div>
+          </li>
+        ))}
+      </ul>
+    </OnboardingScreen>
   );
 }

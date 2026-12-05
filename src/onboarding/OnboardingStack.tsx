@@ -1,7 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
 
-const SPRING = { type: "spring" as const, stiffness: 380, damping: 38, mass: 1 };
+const SPRING = { type: "spring" as const, stiffness: 400, damping: 40, mass: 1 };
 
 export type OnboardingContentTransitionProps = {
   screenKey: string;
@@ -20,7 +20,7 @@ export function OnboardingContentTransition({
     <AnimatePresence initial={false} custom={direction} mode="popLayout">
       <motion.div
         key={screenKey}
-        className="onboarding__content"
+        className="ob-anim-panel"
         custom={direction}
         variants={
           reduceMotion
@@ -32,12 +32,12 @@ export function OnboardingContentTransition({
             : {
                 enter: (d: number) => ({
                   x: d >= 0 ? "100%" : "-30%",
-                  filter: "brightness(1)",
+                  opacity: 1,
                 }),
-                center: { x: "0%", filter: "brightness(1)" },
+                center: { x: "0%", opacity: 1 },
                 exit: (d: number) => ({
                   x: d >= 0 ? "-30%" : "100%",
-                  filter: d >= 0 ? "brightness(0.72)" : "brightness(1)",
+                  opacity: d >= 0 ? 0.5 : 1,
                 }),
               }
         }
@@ -47,7 +47,7 @@ export function OnboardingContentTransition({
         transition={
           reduceMotion ? { duration: 0.15, ease: "easeOut" } : SPRING
         }
-        style={reduceMotion ? undefined : { willChange: "transform, filter" }}
+        style={{ willChange: reduceMotion ? undefined : "transform, opacity" }}
       >
         {children}
       </motion.div>

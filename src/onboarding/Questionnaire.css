@@ -1,7 +1,7 @@
 .questionnaire__progress {
   flex: none;
   height: 2px;
-  margin: 0 0 20px;
+  margin: 0 0 16px;
   border-radius: 1px;
   background: rgba(120, 120, 128, 0.36);
   overflow: hidden;
