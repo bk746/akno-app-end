@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabase";
+import type { QuestionnaireStepId } from "./questionnaireSteps";
 
 export type AuthSession = {
   access_token: string;
@@ -63,11 +64,47 @@ export async function signInWithPassword(
 export async function updateUserPassword(password: string): Promise<void> {
   const { error } = await supabase.auth.updateUser({
     password,
-    data: { onboarding_pending: false },
+    data: { onboarding_step: "q1" as QuestionnaireStepId },
   });
   if (error) throw error;
   const { error: refreshError } = await supabase.auth.refreshSession();
   if (refreshError) throw refreshError;
+}
+
+export async function updateOnboardingStep(step: QuestionnaireStepId): Promise<void> {
+  const { error } = await supabase.auth.updateUser({
+    data: { onboarding_step: step },
+  });
+  if (error) throw error;
+}
+
+export async function updateArtisanIdentity(
+  userId: string,
+  prenom: string,
+  nom: string,
+): Promise<void> {
+  const { data, error } = await supabase
+    .from("artisans")
+    .update({ prenom, nom_entreprise: nom })
+    .eq("id", userId)
+    .select("id");
+
+  if (error) throw error;
+  if (!data?.length) throw new Error("ARTISAN_ROW_MISSING");
+}
+
+export async function updateArtisanMetier(
+  userId: string,
+  entreprise_metier: string,
+): Promise<void> {
+  const { data, error } = await supabase
+    .from("artisans")
+    .update({ entreprise_metier })
+    .eq("id", userId)
+    .select("id");
+
+  if (error) throw error;
+  if (!data?.length) throw new Error("ARTISAN_ROW_MISSING");
 }
 
 /** Colonne confirmée sur `public.artisans` : `telephone` (text). */
@@ -85,4 +122,56 @@ export async function updateArtisanTelephone(
   if (!data?.length) {
     throw new Error("ARTISAN_ROW_MISSING");
   }
+}
+
+export async function saveQuestionnaireMetadata(
+  data: Record<string, unknown>,
+): Promise<void> {
+  const { error } = await supabase.auth.updateUser({ data });
+  if (error) throw error;
+}
+
+export async function completeOnboarding(payload: {
+  taille_entreprise: string;
+  pertes_temps: string[];
+  source_acquisition: string;
+  userId: string;
+}): Promise<void> {
+  const { error: metaError } = await supabase.auth.updateUser({
+    data: {
+      taille_entreprise: payload.taille_entreprise,
+      pertes_temps: payload.pertes_temps,
+      source_acquisition: payload.source_acquisition,
+      onboarding_pending: false,
+      onboarding_step: null,
+    },
+  });
+  if (metaError) throw metaError;
+
+  const { data, error: artisanError } = await supabase
+    .from("artisans")
+    .update({ onboarding_done: true })
+    .eq("id", payload.userId)
+    .select("id");
+
+  if (artisanError) throw artisanError;
+  if (!data?.length) throw new Error("ARTISAN_ROW_MISSING");
+
+  const { error: refreshError } = await supabase.auth.refreshSession();
+  if (refreshError) throw refreshError;
+}
+
+export async function fetchArtisanOnboardingProfile(userId: string): Promise<{
+  prenom: string | null;
+  nom_entreprise: string | null;
+  entreprise_metier: string | null;
+} | null> {
+  const { data, error } = await supabase
+    .from("artisans")
+    .select("prenom, nom_entreprise, entreprise_metier")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (error) throw error;
+  return data;
 }

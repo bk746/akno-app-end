@@ -24,13 +24,28 @@ import {
 } from "./phoneUtils";
 import type { AuthSession } from "./supabaseClient";
 import {
+  Questionnaire,
+  type QuestionnaireState,
+} from "./Questionnaire";
+import {
+  resolveQuestionnaireResumeStep,
+  resolveResumeScreen,
+} from "./questionnaireSteps";
+import {
+  completeOnboarding,
+  fetchArtisanOnboardingProfile,
+  saveQuestionnaireMetadata,
   signInWithOtpEmail,
   signInWithPassword,
+  updateArtisanIdentity,
+  updateArtisanMetier,
   updateArtisanTelephone,
+  updateOnboardingStep,
   updateUserPassword,
   verifyEmailOtp,
 } from "./supabaseClient";
 import "./OnboardingLayout.css";
+import "./Questionnaire.css";
 
 type ScreenId =
   | "signup-email"
@@ -92,14 +107,27 @@ export function OnboardingApp({
   const otpRef = useRef<OtpCodeInputHandle>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const loginEmailRef = useRef<HTMLInputElement>(null);
+  const qPrenomRef = useRef<HTMLInputElement>(null);
+  const [qStep, setQStep] = useState(0);
+  const [qValues, setQValues] = useState<QuestionnaireState>({
+    prenom: "",
+    nom: "",
+    metier: "",
+    teamSize: "",
+    timeLosses: [],
+    source: "",
+  });
 
-  const focusForScreen = useCallback((id: ScreenId) => {
+  const focusForScreen = useCallback((id: ScreenId, qIndex: number) => {
     const map: Partial<Record<ScreenId, () => void>> = {
       "signup-email": () => focusInput(emailRef.current),
       "signup-phone": () => focusInput(phoneRef.current),
       "signup-otp": () => otpRef.current?.focus(),
       "signup-password": () => focusInput(passwordRef.current),
       login: () => focusInput(loginEmailRef.current),
+      questionnaire: () => {
+        if (qIndex === 0) focusInput(qPrenomRef.current);
+      },
     };
     map[id]?.();
   }, []);
@@ -110,18 +138,46 @@ export function OnboardingApp({
 
   useEffect(() => {
     if (!resumePending) return;
-    void supabase.auth.getSession().then(({ data: { session: s } }) => {
-      if (s?.user.email) setEmail(s.user.email);
-      if (s) {
-        setSession({
-          access_token: s.access_token,
-          refresh_token: s.refresh_token,
-          user: { id: s.user.id, email: s.user.email },
-        });
-      }
+    void (async () => {
+      const { data: { session: s } } = await supabase.auth.getSession();
+      if (!s?.user) return;
+      if (s.user.email) setEmail(s.user.email);
+      setSession({
+        access_token: s.access_token,
+        refresh_token: s.refresh_token,
+        user: { id: s.user.id, email: s.user.email },
+      });
       const storedPhone = sessionStorage.getItem(ONBOARDING_PHONE_STORAGE_KEY);
       if (storedPhone) setPhoneDigits(storedPhone);
-    });
+
+      const meta = s.user.user_metadata ?? {};
+      const resumeScreen = resolveResumeScreen(meta.onboarding_step);
+      const artisan = await fetchArtisanOnboardingProfile(s.user.id);
+      setQValues({
+        prenom: artisan?.prenom ?? "",
+        nom: artisan?.nom_entreprise ?? "",
+        metier: artisan?.entreprise_metier ?? "",
+        teamSize:
+          typeof meta.taille_entreprise === "string"
+            ? meta.taille_entreprise
+            : "",
+        timeLosses: Array.isArray(meta.pertes_temps)
+          ? (meta.pertes_temps as string[])
+          : [],
+        source:
+          typeof meta.source_acquisition === "string"
+            ? meta.source_acquisition
+            : "",
+      });
+
+      if (resumeScreen === "questionnaire") {
+        const idx = resolveQuestionnaireResumeStep(meta.onboarding_step);
+        setQStep(idx);
+        setScreen("questionnaire");
+      } else {
+        setScreen("signup-password");
+      }
+    })();
   }, [resumePending]);
 
   useEffect(() => {
@@ -162,12 +218,31 @@ export function OnboardingApp({
 
   useLayoutEffect(() => {
     const id = requestAnimationFrame(() => {
-      focusForScreen(screen);
+      focusForScreen(screen, qStep);
     });
     return () => cancelAnimationFrame(id);
-  }, [screen, focusForScreen]);
+  }, [screen, qStep, focusForScreen]);
+
+  const goQuestionnaireStep = useCallback((next: number, dir: number) => {
+    setDirection(dir);
+    setError(null);
+    setQStep(next);
+    if (screen !== "questionnaire") {
+      setScreen("questionnaire");
+    }
+  }, [screen]);
 
   const goBack = useCallback(() => {
+    if (screen === "questionnaire") {
+      if (qStep > 0) {
+        goQuestionnaireStep(qStep - 1, -1);
+        return;
+      }
+      if (!resumePending) {
+        go("signup-password", -1);
+      }
+      return;
+    }
     const back: Partial<Record<ScreenId, ScreenId>> = {
       "signup-phone": "signup-email",
       "signup-otp": "signup-phone",
@@ -176,7 +251,12 @@ export function OnboardingApp({
     };
     const target = back[screen];
     if (target) go(target, -1);
-  }, [go, screen]);
+  }, [go, goQuestionnaireStep, qStep, resumePending, screen]);
+
+  const getUserId = useCallback(async () => {
+    const { data: { session: live } } = await supabase.auth.getSession();
+    return session?.user.id ?? live?.user.id ?? null;
+  }, [session]);
 
   const startResendCooldown = () => setResendIn(60);
 
@@ -310,10 +390,7 @@ export function OnboardingApp({
       await updateUserPassword(password);
       const e164 = toE164French(phoneDigits);
       await updateArtisanTelephone(userId, e164);
-      if (onSignupComplete) {
-        await finishSignup();
-        return;
-      }
+      setQStep(0);
       go("questionnaire", 1);
     } catch (err) {
       if (err instanceof Error && err.message === "ARTISAN_ROW_MISSING") {
@@ -350,15 +427,129 @@ export function OnboardingApp({
     }
   };
 
+  const onQuestionnaireStep1 = async (e: FormEvent) => {
+    e.preventDefault();
+    const prenom = qValues.prenom.trim();
+    const nom = qValues.nom.trim();
+    if (!prenom || !nom) {
+      setError("Renseignez votre prénom et votre nom.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const userId = await getUserId();
+      if (!userId) throw new Error("Session expirée.");
+      await updateArtisanIdentity(userId, prenom, nom);
+      await updateOnboardingStep("q2");
+      goQuestionnaireStep(1, 1);
+    } catch (err) {
+      setError(mapAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onPickMetier = async (metier: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const userId = await getUserId();
+      if (!userId) throw new Error("Session expirée.");
+      await updateArtisanMetier(userId, metier);
+      setQValues((v) => ({ ...v, metier }));
+      await updateOnboardingStep("q3");
+      goQuestionnaireStep(2, 1);
+    } catch (err) {
+      setError(mapAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onPickTeamSize = async (teamSize: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setQValues((v) => ({ ...v, teamSize }));
+      await saveQuestionnaireMetadata({ taille_entreprise: teamSize });
+      await updateOnboardingStep("q4");
+      goQuestionnaireStep(3, 1);
+    } catch (err) {
+      setError(mapAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onToggleTimeLoss = (value: string) => {
+    setQValues((v) => {
+      const has = v.timeLosses.includes(value);
+      return {
+        ...v,
+        timeLosses: has
+          ? v.timeLosses.filter((x) => x !== value)
+          : [...v.timeLosses, value],
+      };
+    });
+  };
+
+  const onQuestionnaireStep4 = async (e: FormEvent) => {
+    e.preventDefault();
+    if (qValues.timeLosses.length === 0) {
+      setError("Sélectionnez au moins une réponse.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await saveQuestionnaireMetadata({ pertes_temps: qValues.timeLosses });
+      await updateOnboardingStep("q5");
+      goQuestionnaireStep(4, 1);
+    } catch (err) {
+      setError(mapAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onPickSource = async (source: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const userId = await getUserId();
+      if (!userId) throw new Error("Session expirée.");
+      setQValues((v) => ({ ...v, source }));
+      await completeOnboarding({
+        userId,
+        taille_entreprise: qValues.teamSize,
+        pertes_temps: qValues.timeLosses,
+        source_acquisition: source,
+      });
+      await finishSignup();
+    } catch (err) {
+      setError(mapAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const showBack =
     screen === "signup-phone" ||
     screen === "signup-otp" ||
     (screen === "signup-password" && !resumePending) ||
-    screen === "login";
+    screen === "login" ||
+    screen === "questionnaire";
 
   const primaryButtonProps = {
     onPointerDown: preventSubmitBlur,
   };
+
+  const transitionKey =
+    screen === "questionnaire" ? `questionnaire-${qStep}` : screen;
 
   const renderScreen = () => {
     switch (screen) {
@@ -577,9 +768,21 @@ export function OnboardingApp({
 
       case "questionnaire":
         return (
-          <div className="onboarding__form">
-            <h1 className="onboarding__title">Questionnaire</h1>
-          </div>
+          <Questionnaire
+            step={qStep}
+            values={qValues}
+            error={error}
+            busy={busy}
+            onChange={(patch) => setQValues((v) => ({ ...v, ...patch }))}
+            onStep1Submit={(ev) => void onQuestionnaireStep1(ev)}
+            onStep4Submit={(ev) => void onQuestionnaireStep4(ev)}
+            onPickMetier={(v) => void onPickMetier(v)}
+            onPickTeamSize={(v) => void onPickTeamSize(v)}
+            onPickSource={(v) => void onPickSource(v)}
+            onToggleTimeLoss={onToggleTimeLoss}
+            preventBlur={preventSubmitBlur}
+            prenomRef={qPrenomRef}
+          />
         );
 
       default:
@@ -615,7 +818,7 @@ export function OnboardingApp({
         </div>
       </header>
       <div className="onboarding__stage">
-        <OnboardingContentTransition screenKey={screen} direction={direction}>
+        <OnboardingContentTransition screenKey={transitionKey} direction={direction}>
           {renderScreen()}
         </OnboardingContentTransition>
       </div>
