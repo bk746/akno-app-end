@@ -303,6 +303,14 @@
   overflow: hidden;
 }
 
+.ob-otp-verifying .onboarding__otp-digit {
+  opacity: 0.5;
+}
+
+.ob-otp-verifying .onboarding__otp-cursor {
+  opacity: 0.5;
+}
+
 .ob-keyboard-ghost,
 .ob-sr-only {
   position: absolute;

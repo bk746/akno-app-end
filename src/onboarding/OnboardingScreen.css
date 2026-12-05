@@ -20,6 +20,21 @@
   touch-action: manipulation;
 }
 
+.ob-root .onboarding__stage,
+.ob-root .onboarding__content,
+.ob-root .ob-panel__body,
+.ob-root .ob-screen,
+.ob-root .ob-screen__form,
+.ob-root .ob-screen__column {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.onboarding__field,
+.onboarding__otp-hidden {
+  scroll-margin: 0;
+}
+
 .ob-chrome {
   position: relative;
   z-index: 3;
@@ -252,7 +267,8 @@
   color: #0a84ff;
 }
 
-.ob-link:disabled {
+.ob-link:disabled,
+.ob-link[aria-disabled="true"] {
   cursor: default;
 }
 

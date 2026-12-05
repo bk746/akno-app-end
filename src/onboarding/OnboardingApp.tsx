@@ -14,7 +14,10 @@ import { supabase } from "../lib/supabase";
 import { setTopColor } from "../lib/statusBarColor";
 import { mapAuthError } from "./authErrors";
 import { dismissKeyboardAndWait } from "./keyboardDismiss";
-import { ONBOARDING_PHONE_STORAGE_KEY } from "./onboardingPending";
+import {
+  ONBOARDING_PHONE_STORAGE_KEY,
+  isOnboardingPending,
+} from "./onboardingPending";
 import { OnboardingWelcomeExit } from "./OnboardingWelcomeExit";
 import { OnboardingFrame, OnboardingScreen } from "./OnboardingScreen";
 import { ObPanelSnapshotsContext } from "./OnboardingStack";
@@ -699,40 +702,155 @@ export function OnboardingApp({
     void sendOtpForCurrentEmail();
   };
 
+  const hydrateProgressFromUser = useCallback(
+    async (userId: string, meta: Record<string, unknown>) => {
+      const artisan = await fetchArtisanOnboardingProfile(userId);
+      const entrepriseRow = await fetchArtisanEntrepriseFields(userId);
+      setQValues({
+        prenom: artisan?.prenom ?? "",
+        nom: artisan?.nom_entreprise ?? "",
+        metier: artisan?.entreprise_metier ?? "",
+        teamSize:
+          typeof meta.taille_entreprise === "string"
+            ? meta.taille_entreprise
+            : "",
+        timeLosses: Array.isArray(meta.pertes_temps)
+          ? (meta.pertes_temps as string[])
+          : [],
+        source:
+          typeof meta.source_acquisition === "string"
+            ? meta.source_acquisition
+            : "",
+      });
+      pendingFinishRef.current = {
+        taille_entreprise:
+          typeof meta.taille_entreprise === "string"
+            ? meta.taille_entreprise
+            : "",
+        pertes_temps: Array.isArray(meta.pertes_temps)
+          ? (meta.pertes_temps as string[])
+          : [],
+        source_acquisition:
+          typeof meta.source_acquisition === "string"
+            ? meta.source_acquisition
+            : "",
+      };
+      if (isPastPasswordStep(meta.onboarding_step)) {
+        passwordDoneRef.current = true;
+      }
+      if (entrepriseRow) {
+        const draft: EntrepriseSubmitPayload = {
+          siret: entrepriseRow.entreprise_siret ?? "",
+          nom: entrepriseRow.entreprise_nom ?? "",
+          adresse: entrepriseRow.entreprise_adresse ?? "",
+          cpVille: entrepriseRow.entreprise_cp_ville ?? "",
+          forme: entrepriseRow.entreprise_forme ?? "",
+          ape: entrepriseRow.entreprise_ape ?? "",
+        };
+        if (
+          draft.siret ||
+          draft.nom ||
+          meta.onboarding_step === "verif" ||
+          meta.onboarding_step === "entreprise" ||
+          meta.onboarding_step === "forfait"
+        ) {
+          setEntrepriseDraft(draft);
+        }
+      }
+    },
+    [],
+  );
+
+  const exitOnboardingToApp = useCallback(async () => {
+    await dismissKeyboardAndWait();
+    setExitToWelcomeFade(true);
+    await new Promise((r) => window.setTimeout(r, 250));
+    onLoginSuccess?.();
+    onRevealAppUnderlay?.();
+  }, [onLoginSuccess, onRevealAppUnderlay]);
+
   const verifyOtp = useCallback(
     async (code: string) => {
       if (code.length !== 6 || verifyingOtpRef.current) return;
       verifyingOtpRef.current = true;
       setOtpVerifying(true);
       setError(null);
-      focusInput(passwordRef.current);
-      skipAutoFocusRef.current = true;
-      flushSync(() => {
-        go("signup-password", 1);
-      });
-      focusInput(passwordRef.current);
+      otpRef.current?.focus();
       try {
         const nextSession = await verifyEmailOtp(email, code);
         sessionStorage.setItem(ONBOARDING_PHONE_STORAGE_KEY, phoneDigits);
         setSession(nextSession);
-        runBackgroundSync(async () => {
-          await updateOnboardingStep("password");
+        const { data: { user } } = await supabase.auth.getUser();
+        const meta = (user?.user_metadata ?? {}) as Record<string, unknown>;
+        const userId = user?.id ?? nextSession.user.id;
+
+        if (!isOnboardingPending(meta)) {
+          setOtpVerifying(false);
+          verifyingOtpRef.current = false;
+          await exitOnboardingToApp();
+          return;
+        }
+
+        await hydrateProgressFromUser(userId, meta);
+
+        if (meta.onboarding_step === "forfait") {
+          skipAutoFocusRef.current = true;
+          flushSync(() => setScreen("forfaits"));
+          return;
+        }
+
+        const resumeScreen = resolveResumeScreen(meta.onboarding_step);
+        let flowScreen = resumeScreenToFlowScreen(resumeScreen);
+        if (
+          flowScreen === "signup-password" &&
+          isPastPasswordStep(meta.onboarding_step)
+        ) {
+          flowScreen = "questionnaire";
+        }
+
+        const resumeQStep = resolveQuestionnaireResumeStep(meta.onboarding_step);
+        const isNewSignup = !isPastPasswordStep(meta.onboarding_step);
+
+        if (isNewSignup && flowScreen === "signup-password") {
+          skipAutoFocusRef.current = true;
+          flushSync(() => go("signup-password", 1));
+          focusInput(passwordRef.current);
+          runBackgroundSync(async () => {
+            await updateOnboardingStep("password");
+          });
+          return;
+        }
+
+        skipAutoFocusRef.current = true;
+        flushSync(() => {
+          if (resumeScreen === "questionnaire") {
+            setQStep(resumeQStep);
+          }
+          go(flowScreen, 1);
         });
+        if (flowScreen === "questionnaire" && resumeQStep === 0) {
+          focusInput(qPrenomRef.current);
+        } else if (flowScreen === "signup-password") {
+          focusInput(passwordRef.current);
+        }
       } catch (err) {
         setError(mapAuthError(err, "otp"));
         setOtpInvalidSignal((n) => n + 1);
         setOtp("");
-        skipAutoFocusRef.current = true;
-        flushSync(() => {
-          go("signup-otp", -1);
-        });
         otpRef.current?.focus();
       } finally {
         setOtpVerifying(false);
         verifyingOtpRef.current = false;
       }
     },
-    [email, go, phoneDigits, runBackgroundSync],
+    [
+      email,
+      exitOnboardingToApp,
+      go,
+      hydrateProgressFromUser,
+      phoneDigits,
+      runBackgroundSync,
+    ],
   );
 
   const bumpBot = useCallback(() => {
@@ -1157,9 +1275,13 @@ export function OnboardingApp({
                     ? "ob-link ob-link--muted"
                     : "ob-link ob-link--active"
                 }
-                disabled={resendIn > 0 || otpVerifying || otpSending}
+                disabled={resendIn > 0 || otpSending}
+                aria-disabled={otpVerifying}
                 onPointerDown={preventSubmitBlur}
-                onClick={() => void onResendCode()}
+                onClick={() => {
+                  if (otpVerifying) return;
+                  void onResendCode();
+                }}
               >
                 {resendIn > 0
                   ? `Renvoyer le code (${resendIn} s)`
@@ -1167,22 +1289,15 @@ export function OnboardingApp({
               </button>
             }
           >
-            <div className="ob-keyboard-ghost" aria-hidden>
-              <input
-                ref={passwordRef}
-                type="password"
-                name="new-password"
-                autoComplete="new-password"
-                tabIndex={-1}
+            <div className={otpVerifying ? "ob-otp-verifying" : undefined}>
+              <OtpCodeInput
+                ref={otpRef}
+                value={otp}
+                onChange={setOtp}
+                inputLocked={otpVerifying}
+                invalidSignal={otpInvalidSignal}
               />
             </div>
-            <OtpCodeInput
-              ref={otpRef}
-              value={otp}
-              onChange={setOtp}
-              inputLocked={otpVerifying}
-              invalidSignal={otpInvalidSignal}
-            />
           </OnboardingScreen>
         );
 
@@ -1355,6 +1470,7 @@ export function OnboardingApp({
         exitToWelcomeFade
           ? {
               opacity: 0,
+              scale: 0.98,
               transition: { duration: 0.25, ease: "easeOut" },
             }
           : { opacity: 1, scale: 1 }
