@@ -103,88 +103,6 @@ export const PLANS: PlanDefinition[] = [
 
 export const DEFAULT_PLAN_ID: PlanId = "standard";
 
-/** Ligne du picker forfaits (style feuille d'abonnement). */
-export type ForfaitRowId =
-  | "lite"
-  | "standard_mensuel"
-  | "standard_annuel"
-  | "pro_mensuel"
-  | "pro_annuel";
-
-export type ForfaitRow = {
-  id: ForfaitRowId;
-  planId: PlanId;
-  periode: PlanPeriode;
-  name: string;
-  priceLine: string;
-  /** Badge texte à droite du nom (sans fond). */
-  badge?: string;
-  /** Affiche « −20 % » après le prix. */
-  annualDiscount?: boolean;
-};
-
-export const FORFAIT_ROWS: ForfaitRow[] = [
-  {
-    id: "lite",
-    planId: "lite",
-    periode: "mensuel",
-    name: "Lite",
-    priceLine: "Gratuit",
-  },
-  {
-    id: "standard_mensuel",
-    planId: "standard",
-    periode: "mensuel",
-    name: "Standard",
-    priceLine: "89 € HT par mois",
-    badge: "Le plus choisi",
-  },
-  {
-    id: "standard_annuel",
-    planId: "standard",
-    periode: "annuel",
-    name: "Standard annuel",
-    priceLine: "854,40 € HT par an",
-    annualDiscount: true,
-  },
-  {
-    id: "pro_mensuel",
-    planId: "pro",
-    periode: "mensuel",
-    name: "Pro",
-    priceLine: "149 € HT par mois",
-  },
-  {
-    id: "pro_annuel",
-    planId: "pro",
-    periode: "annuel",
-    name: "Pro annuel",
-    priceLine: "1 430,40 € HT par an",
-    annualDiscount: true,
-  },
-];
-
-export const DEFAULT_FORFAIT_ROW_ID: ForfaitRowId = "standard_mensuel";
-
-export function forfaitRowById(id: ForfaitRowId): ForfaitRow {
-  const row = FORFAIT_ROWS.find((r) => r.id === id);
-  if (!row) {
-    return FORFAIT_ROWS.find((r) => r.id === DEFAULT_FORFAIT_ROW_ID)!;
-  }
-  return row;
-}
-
-export function featuresForForfaitRow(id: ForfaitRowId): PlanFeature[] {
-  const { planId } = forfaitRowById(id);
-  return PLANS.find((p) => p.id === planId)?.features ?? [];
-}
-
-export function includedTitleForForfaitRow(id: ForfaitRowId): string {
-  const { planId } = forfaitRowById(id);
-  const name = PLANS.find((p) => p.id === planId)?.name ?? "ce forfait";
-  return `Inclus dans ${name}`;
-}
-
 export const PLAN_ANNUAL_PRICING: Partial<Record<PlanId, PlanAnnualPricing>> = {
   standard: { yearlyTotalHt: 854.4, monthlyEquivalentHt: 71.2 },
   pro: { yearlyTotalHt: 1430.4, monthlyEquivalentHt: 119.2 },
@@ -222,7 +140,7 @@ export function planPriceDisplay(
   return {
     price: formatEuroAmount(annual.monthlyEquivalentHt),
     priceSuffix: "HT / mois",
-    billedAnnual: `Facturé ${formatEuroAmount(annual.yearlyTotalHt)} HT par an`,
+    billedAnnual: `${formatEuroAmount(annual.yearlyTotalHt)} facturés par an`,
   };
 }
 

@@ -1,22 +1,28 @@
 import {
   memo,
+  useCallback,
+  useLayoutEffect,
+  useRef,
   useState,
   type FormEvent,
   type PointerEvent,
 } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import {
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+  useSpring,
+} from "motion/react";
 import { supabase } from "../lib/supabase";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import {
-  DEFAULT_FORFAIT_ROW_ID,
-  FORFAIT_ROWS,
+  DEFAULT_PLAN_ID,
+  PLANS,
   ctaLabelForPlan,
-  featuresForForfaitRow,
-  forfaitRowById,
-  includedTitleForForfaitRow,
   planPeriodeForSelection,
-  type ForfaitRowId,
+  planPriceDisplay,
   type PlanId,
+  type PlanPeriode,
 } from "./plans";
 import {
   OB_REDUCED_FADE,
@@ -26,8 +32,10 @@ import {
 import "./Forfaits.css";
 
 const FORFAITS_STAGGER_S = 0.04;
-const CONTENT_FADE_EXIT = { duration: 0.07, ease: "easeOut" as const };
-const CONTENT_FADE_ENTER = { duration: 0.12, ease: "easeOut" as const };
+const PRICE_EXIT = { duration: 0.08, ease: "easeOut" as const };
+const PRICE_ENTER = { duration: 0.14, ease: "easeOut" as const };
+/** Identique à `FacturationSegmented` (SEG_SPRING). */
+const BILLING_SEG_SPRING = { stiffness: 400, damping: 32 };
 
 type ForfaitsScreenProps = {
   direction: number;
@@ -57,39 +65,128 @@ function blockVariants(index: number, d: number, reduceMotion: boolean) {
   };
 }
 
-function IncludedFeatures({
-  rowId,
+function BillingSegmented({
+  billing,
+  onBillingChange,
+  reduceMotion,
 }: {
-  rowId: ForfaitRowId;
+  billing: PlanPeriode;
+  onBillingChange: (next: PlanPeriode) => void;
+  reduceMotion: boolean;
 }) {
-  const features = featuresForForfaitRow(rowId);
-  const title = includedTitleForForfaitRow(rowId);
+  const active = billing === "annuel" ? 1 : 0;
+  const trackRef = useRef<HTMLDivElement>(null);
+  const segmentRef = useRef(0);
+  const x = useSpring(0, reduceMotion ? { stiffness: 400, damping: 32 } : BILLING_SEG_SPRING);
+
+  const measure = useCallback(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    segmentRef.current = track.clientWidth / 2;
+    x.set(active * segmentRef.current);
+  }, [active, x]);
+
+  useLayoutEffect(() => {
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measure]);
+
+  useLayoutEffect(() => {
+    x.set(active * segmentRef.current);
+  }, [active, x]);
+
+  const seg = segmentRef.current;
+
+  const pick = (index: number) => {
+    const next: PlanPeriode = index === 1 ? "annuel" : "mensuel";
+    if (next === billing) return;
+    lightHaptic();
+    onBillingChange(next);
+  };
 
   return (
-    <div className="forfaits__included">
-      <p className="forfaits__included-heading">{title}</p>
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.ul
-          key={rowId}
-          className="forfaits__features"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1, transition: CONTENT_FADE_ENTER }}
-          exit={{ opacity: 0, transition: CONTENT_FADE_EXIT }}
+    <div className="forfaits__seg" role="tablist" aria-label="Facturation">
+      <div ref={trackRef} className="forfaits__seg-track">
+        <motion.div
+          className="forfaits__seg-capsule"
+          style={{
+            width: seg || "50%",
+            x,
+          }}
+        />
+        <button
+          type="button"
+          role="tab"
+          aria-selected={active === 0}
+          className={`forfaits__seg-btn${active === 0 ? " forfaits__seg-btn--active" : ""}`}
+          onClick={() => pick(0)}
         >
-          {features.map((feature) => (
-            <li
-              key={feature.text}
-              className={`forfaits__feature${feature.muted ? " forfaits__feature--muted" : ""}`}
-            >
-              {!feature.muted ? (
-                <span className="forfaits__feature-icon" aria-hidden />
-              ) : (
-                <span className="forfaits__feature-spacer" aria-hidden />
-              )}
-              <span>{feature.text}</span>
-            </li>
-          ))}
-        </motion.ul>
+          Mensuel
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={active === 1}
+          className={`forfaits__seg-btn${active === 1 ? " forfaits__seg-btn--active" : ""}`}
+          onClick={() => pick(1)}
+        >
+          Annuel
+          <span className="forfaits__seg-discount">−20 %</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PlanCardPrice({
+  planId,
+  billing,
+  reduceMotion,
+}: {
+  planId: PlanId;
+  billing: PlanPeriode;
+  reduceMotion: boolean;
+}) {
+  if (planId === "lite") {
+    return <p className="forfaits__price-lite">Gratuit</p>;
+  }
+
+  const view = planPriceDisplay(planId, billing);
+  const priceMotion = reduceMotion
+    ? {
+        initial: { opacity: 0 },
+        animate: { opacity: 1, transition: PRICE_ENTER },
+        exit: { opacity: 0, transition: PRICE_EXIT },
+      }
+  : {
+        initial: { opacity: 0, y: 6 },
+        animate: { opacity: 1, y: 0, transition: PRICE_ENTER },
+        exit: { opacity: 0, y: -6, transition: PRICE_EXIT },
+      };
+
+  return (
+    <div className="forfaits__price-stack">
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={billing}
+          className="forfaits__price-animated"
+          {...priceMotion}
+        >
+          <div className="forfaits__price-row">
+            <span className="forfaits__price-main">{view.price}</span>
+            {view.priceSuffix ? (
+              <span className="forfaits__price-suffix">{view.priceSuffix}</span>
+            ) : null}
+          </div>
+          {view.billedAnnual ? (
+            <p className="forfaits__price-billed">{view.billedAnnual}</p>
+          ) : (
+            <p className="forfaits__price-billed forfaits__price-billed--spacer" aria-hidden>
+              {"\u00a0"}
+            </p>
+          )}
+        </motion.div>
       </AnimatePresence>
     </div>
   );
@@ -105,34 +202,30 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
   onConfirm,
 }: ForfaitsScreenProps) {
   const reduceMotion = useReducedMotion() ?? false;
-  const [selectedRowId, setSelectedRowId] =
-    useState<ForfaitRowId>(DEFAULT_FORFAIT_ROW_ID);
+  const [selected, setSelected] = useState<PlanId>(DEFAULT_PLAN_ID);
+  const [billing, setBilling] = useState<PlanPeriode>("mensuel");
   const d = direction >= 0 ? 1 : -1;
-  const selectedRow = forfaitRowById(selectedRowId);
 
-  const pickRow = (id: ForfaitRowId) => {
-    if (id === selectedRowId) return;
+  const pickPlan = (planId: PlanId) => {
+    if (planId === selected) return;
     lightHaptic();
-    setSelectedRowId(id);
+    setSelected(planId);
   };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
     void (async () => {
-      const planPeriode = planPeriodeForSelection(
-        selectedRow.planId,
-        selectedRow.periode,
-      );
+      const planPeriode = planPeriodeForSelection(selected, billing);
       const { error: periodeErr } = await supabase.auth.updateUser({
         data: { plan_periode: planPeriode },
       });
       if (periodeErr) return;
-      onConfirm(selectedRow.planId);
+      onConfirm(selected);
     })();
   };
 
-  const footerIndex = 3 + FORFAIT_ROWS.length;
+  const footerIndex = 3 + PLANS.length;
 
   return (
     <div className="ob-screen ob-screen--scroll forfaits-screen">
@@ -158,59 +251,85 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
             >
               Choisissez votre forfait
             </motion.h1>
-            <motion.ul
-              className="forfaits__list"
-              role="radiogroup"
-              aria-label="Forfaits"
+            <motion.div
               variants={blockVariants(2, d, reduceMotion)}
               initial="hidden"
               animate="show"
             >
-              {FORFAIT_ROWS.map((row) => {
-                const isSelected = selectedRowId === row.id;
+              <BillingSegmented
+                billing={billing}
+                onBillingChange={setBilling}
+                reduceMotion={reduceMotion}
+              />
+            </motion.div>
+            <ul
+              className="forfaits__list"
+              role="radiogroup"
+              aria-label="Forfaits"
+            >
+              {PLANS.map((plan, index) => {
+                const isSelected = selected === plan.id;
+                const cardIndex = 3 + index;
                 return (
-                  <li key={row.id}>
+                  <motion.li
+                    key={plan.id}
+                    variants={blockVariants(cardIndex, d, reduceMotion)}
+                    initial="hidden"
+                    animate="show"
+                  >
                     <button
                       type="button"
-                      className={`forfaits__row${isSelected ? " forfaits__row--selected" : ""}`}
+                      className={`forfaits__card${isSelected ? " forfaits__card--selected" : ""}`}
                       role="radio"
                       aria-checked={isSelected}
-                      onClick={() => pickRow(row.id)}
+                      onClick={() => pickPlan(plan.id)}
                     >
-                      <span className="forfaits__row-copy">
-                        <span className="forfaits__row-name-line">
-                          <span className="forfaits__row-name">{row.name}</span>
-                          {row.badge ? (
-                            <span className="forfaits__row-badge">
-                              {row.badge}
+                      <motion.div className="forfaits__card-head">
+                        <div className="forfaits__card-title-wrap">
+                          <p className="forfaits__card-name">{plan.name}</p>
+                          {plan.badge ? (
+                            <span className="forfaits__card-badge">
+                              {plan.badge}
                             </span>
                           ) : null}
-                        </span>
-                        <span className="forfaits__row-price">
-                          {row.priceLine}
-                          {row.annualDiscount ? (
-                            <span className="forfaits__row-discount">
-                              −20 %
-                            </span>
-                          ) : null}
-                        </span>
-                      </span>
-                      <span
-                        className={`forfaits__radio${isSelected ? " forfaits__radio--on" : ""}`}
-                        aria-hidden
+                        </div>
+                        <span
+                          className={`forfaits__radio${isSelected ? " forfaits__radio--on" : ""}`}
+                          aria-hidden
+                        />
+                      </motion.div>
+                      <PlanCardPrice
+                        planId={plan.id}
+                        billing={billing}
+                        reduceMotion={reduceMotion}
                       />
+                      <div className="forfaits__card-divider" aria-hidden />
+                      <ul className="forfaits__features">
+                        {plan.features.map((feature) => (
+                          <li
+                            key={feature.text}
+                            className={`forfaits__feature${feature.muted ? " forfaits__feature--muted" : ""}`}
+                          >
+                            {!feature.muted ? (
+                              <span
+                                className="forfaits__feature-icon"
+                                aria-hidden
+                              />
+                            ) : (
+                              <span
+                                className="forfaits__feature-spacer"
+                                aria-hidden
+                              />
+                            )}
+                            <span>{feature.text}</span>
+                          </li>
+                        ))}
+                      </ul>
                     </button>
-                  </li>
+                  </motion.li>
                 );
               })}
-            </motion.ul>
-            <motion.div
-              variants={blockVariants(3, d, reduceMotion)}
-              initial="hidden"
-              animate="show"
-            >
-              <IncludedFeatures rowId={selectedRowId} />
-            </motion.div>
+            </ul>
             <p className="forfaits__legal forfaits__legal--scroll">
               Prix hors taxes. Sans engagement.
             </p>
@@ -243,7 +362,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
               disabled={busy}
               onPointerDown={preventSubmitBlur}
             >
-              {ctaLabelForPlan(selectedRow.planId)}
+              {ctaLabelForPlan(selected)}
             </button>
           </motion.div>
         </form>
