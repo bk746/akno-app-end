@@ -14,8 +14,10 @@ import {
   DEFAULT_PLAN_ID,
   PLANS,
   ctaLabelForPlan,
+  FORFAITS_LEGAL_NOTICE,
   planPeriodeForSelection,
   planPriceDisplay,
+  planStatutFor,
   type PlanId,
   type PlanPeriode,
 } from "./plans";
@@ -213,7 +215,10 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
   const [selected, setSelected] = useState<PlanId>(DEFAULT_PLAN_ID);
   const [billing, setBilling] = useState<PlanPeriode>("mensuel");
   const [billingChangeCount, setBillingChangeCount] = useState(0);
+  const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const d = direction >= 0 ? 1 : -1;
+  const submitBusy = busy || checkoutLoading;
 
   const onBillingChange = useCallback((next: PlanPeriode) => {
     setBillingChangeCount((n) => n + 1);
@@ -228,14 +233,73 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (submitBusy) return;
     void (async () => {
+      setCheckoutError(null);
       const planPeriode = planPeriodeForSelection(selected, billing);
-      const { error: periodeErr } = await supabase.auth.updateUser({
-        data: { plan_periode: planPeriode },
-      });
-      if (periodeErr) return;
-      onConfirm(selected);
+      const planMeta = {
+        plan: selected,
+        plan_periode: planPeriode,
+        plan_statut: planStatutFor(selected),
+      };
+
+      if (selected === "lite") {
+        const { error: periodeErr } = await supabase.auth.updateUser({
+          data: { plan_periode: planPeriode },
+        });
+        if (periodeErr) {
+          setCheckoutError("Enregistrement impossible. Réessayez.");
+          return;
+        }
+        onConfirm(selected);
+        return;
+      }
+
+      setCheckoutLoading(true);
+      try {
+        const { error: metaErr } = await supabase.auth.updateUser({
+          data: planMeta,
+        });
+        if (metaErr) {
+          setCheckoutError("Enregistrement impossible. Réessayez.");
+          return;
+        }
+
+        const {
+          data: { session: liveSession },
+        } = await supabase.auth.getSession();
+        const accessToken = liveSession?.access_token;
+        if (!accessToken) {
+          setCheckoutError("Session expirée. Reconnectez-vous.");
+          return;
+        }
+
+        const res = await fetch("/api/stripe-checkout", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ plan: selected, periode: billing }),
+        });
+        const payload = (await res.json().catch(() => ({}))) as {
+          url?: string;
+          error?: string;
+        };
+        if (!res.ok || !payload.url) {
+          setCheckoutError(
+            typeof payload.error === "string" && payload.error
+              ? payload.error
+              : "Impossible d'ouvrir le paiement.",
+          );
+          return;
+        }
+        window.location.href = payload.url;
+      } catch {
+        setCheckoutError("Impossible d'ouvrir le paiement.");
+      } finally {
+        setCheckoutLoading(false);
+      }
     })();
   };
 
@@ -358,17 +422,28 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
             initial="hidden"
             animate="show"
           >
+            {checkoutError ? (
+              <p className="ob-screen__error" role="alert">
+                {checkoutError}
+              </p>
+            ) : null}
             <button
-              className={`ob-primary${busy ? " ob-primary--busy" : ""}`}
+              className={`ob-primary${submitBusy ? " ob-primary--busy" : ""}`}
               type="submit"
-              disabled={busy}
+              disabled={submitBusy}
               onPointerDown={preventSubmitBlur}
+              aria-busy={checkoutLoading || undefined}
             >
-              {ctaLabelForPlan(selected)}
+              {checkoutLoading ? (
+                <span
+                  className="onboarding__spinner"
+                  aria-label="Ouverture du paiement"
+                />
+              ) : (
+                ctaLabelForPlan(selected)
+              )}
             </button>
-            <p className="forfaits__legal">
-              Prix hors taxes. Sans engagement.
-            </p>
+            <p className="forfaits__legal">{FORFAITS_LEGAL_NOTICE}</p>
           </motion.div>
         </form>
       </div>
