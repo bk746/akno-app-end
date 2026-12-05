@@ -49,14 +49,14 @@ function QuestionnaireProgress({
   total: number;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
-  const scaleX = (step + 1) / total;
+  const scaleX = total > 0 ? step / total : 0;
   return (
     <div
       className="questionnaire__progress ob-chrome__progress"
       role="progressbar"
-      aria-valuemin={1}
+      aria-valuemin={0}
       aria-valuemax={total}
-      aria-valuenow={step + 1}
+      aria-valuenow={step}
     >
       <motion.span
         className="questionnaire__progress-fill"

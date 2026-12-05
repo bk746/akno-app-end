@@ -41,7 +41,8 @@
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  padding-bottom: 32px;
+  margin: 0;
+  padding: 0 0 32px;
 }
 
 .forfaits-screen .forfaits__scroll-error {

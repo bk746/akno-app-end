@@ -30,8 +30,9 @@ export const OB_REDUCED_NAV_FADE: Transition = {
 };
 
 export const OB_PROGRESS_TRANSITION: Transition = {
-  duration: 0.3,
-  ease: "easeInOut",
+  type: "spring",
+  visualDuration: 0.45,
+  bounce: 0,
 };
 
 export const OB_STAGGER_MS = 0;
