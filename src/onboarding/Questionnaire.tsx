@@ -186,6 +186,7 @@ export function Questionnaire({
     return (
       <OnboardingScreen
         direction={direction}
+        scrollBody
         bodyStagger={false}
         title="Quel est votre métier ?"
         error={error}
@@ -213,6 +214,7 @@ export function Questionnaire({
     return (
       <OnboardingScreen
         direction={direction}
+        scrollBody
         bodyStagger={false}
         title="Vous êtes combien dans l'entreprise ?"
         error={error}
@@ -240,6 +242,7 @@ export function Questionnaire({
     return (
       <OnboardingScreen
         direction={direction}
+        scrollBody
         bodyStagger={false}
         as="form"
         onSubmit={onStep4Submit}
@@ -284,6 +287,7 @@ export function Questionnaire({
   return (
     <OnboardingScreen
       direction={direction}
+      scrollBody
       bodyStagger={false}
       title="Comment avez-vous connu Akno ?"
       error={error}

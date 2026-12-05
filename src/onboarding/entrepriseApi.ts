@@ -1,3 +1,5 @@
+import { natureJuridiqueLabel } from "./natureJuridique";
+
 export type EntrepriseLookup = {
   nom: string;
   adresse: string;
@@ -18,17 +20,25 @@ type ApiResult = {
   };
 };
 
-const NATURE_LABELS: Record<string, string> = {
-  "1000": "Entrepreneur individuel",
-  "5499": "SAS, société par actions simplifiée",
-  "5710": "SASU",
-  "5720": "SARL",
-  "6540": "SCI",
-};
-
-function natureLabel(code: string | undefined): string {
-  if (!code) return "";
-  return NATURE_LABELS[code] ?? `Forme ${code}`;
+function streetFromSiege(siege: ApiResult["siege"]): string {
+  let raw = (siege?.adresse ?? "").trim();
+  if (!raw) return "";
+  const cp = siege?.code_postal?.trim() ?? "";
+  const ville = siege?.libelle_commune?.trim() ?? "";
+  if (cp && ville) {
+    const suffixes = [
+      `${cp} ${ville}`,
+      `${cp}${ville}`,
+      `${cp} ${ville.toUpperCase()}`,
+    ];
+    for (const suffix of suffixes) {
+      if (raw.endsWith(suffix)) {
+        raw = raw.slice(0, -suffix.length).trim();
+        break;
+      }
+    }
+  }
+  return raw;
 }
 
 function parseResult(row: ApiResult): EntrepriseLookup {
@@ -38,9 +48,9 @@ function parseResult(row: ApiResult): EntrepriseLookup {
   const cpVille = [cp, ville].filter(Boolean).join(" ");
   return {
     nom: (row.nom_complet ?? row.nom_raison_sociale ?? "").trim(),
-    adresse: (siege?.adresse ?? "").trim(),
+    adresse: streetFromSiege(siege),
     cpVille,
-    forme: natureLabel(row.nature_juridique),
+    forme: natureJuridiqueLabel(row.nature_juridique),
     ape: (row.activite_principale ?? "").trim(),
   };
 }

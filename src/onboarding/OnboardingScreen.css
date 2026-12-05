@@ -157,6 +157,43 @@
   gap: 16px;
 }
 
+.ob-screen--scroll .ob-screen__form--scroll {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.ob-screen--scroll .ob-screen__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding-bottom: 24px;
+}
+
+.ob-screen__footer-dock {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  margin-top: 0;
+  padding-top: 20px;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  background: #000;
+}
+
+.ob-screen__footer-dock::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -28px;
+  height: 28px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0), #000);
+  pointer-events: none;
+}
+
 .ob-primary {
   display: flex;
   align-items: center;

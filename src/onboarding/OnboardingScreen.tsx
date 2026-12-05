@@ -104,6 +104,8 @@ export type OnboardingScreenProps = {
   direction?: number;
   /** Si false, le corps n’est pas enveloppé dans un seul bloc (ex. liste décalée élément par élément). */
   bodyStagger?: boolean;
+  /** Zone principale défilable + pied fixe (vérif, choix multiples). */
+  scrollBody?: boolean;
 };
 
 export const OnboardingScreen = memo(function OnboardingScreen({
@@ -117,6 +119,7 @@ export const OnboardingScreen = memo(function OnboardingScreen({
   onSubmit,
   direction = 1,
   bodyStagger = true,
+  scrollBody = false,
 }: OnboardingScreenProps) {
   const bodyItems = Children.toArray(children);
   let next = 0;
@@ -128,7 +131,7 @@ export const OnboardingScreen = memo(function OnboardingScreen({
   const errorIdx = error ? next++ : -1;
   const footerIdx = footer ? next++ : -1;
 
-  const inner = (
+  const scrollMain = (
     <>
       <StaggerBlock index={titleIdx} direction={direction} className="ob-screen__title-wrap">
         <h1 className="ob-screen__title">{title}</h1>
@@ -159,6 +162,25 @@ export const OnboardingScreen = memo(function OnboardingScreen({
           </p>
         </StaggerBlock>
       ) : null}
+    </>
+  );
+
+  const inner = scrollBody ? (
+    <>
+      <div className="ob-screen__scroll">{scrollMain}</div>
+      {footer ? (
+        <StaggerBlock
+          index={footerIdx}
+          direction={direction}
+          className="ob-screen__footer-dock ob-screen__footer ob-screen__footer--stack"
+        >
+          {footer}
+        </StaggerBlock>
+      ) : null}
+    </>
+  ) : (
+    <>
+      {scrollMain}
       {footer ? (
         <StaggerBlock
           index={footerIdx}
@@ -171,11 +193,16 @@ export const OnboardingScreen = memo(function OnboardingScreen({
     </>
   );
 
+  const screenClass = scrollBody ? "ob-screen ob-screen--scroll" : "ob-screen";
+  const formClass = scrollBody
+    ? "ob-screen__form ob-screen__form--scroll"
+    : "ob-screen__form";
+
   return (
-    <div className="ob-screen">
+    <div className={screenClass}>
       <div className="ob-screen__column">
         {as === "form" ? (
-          <form className="ob-screen__form" onSubmit={onSubmit}>
+          <form className={formClass} onSubmit={onSubmit}>
             {inner}
           </form>
         ) : (

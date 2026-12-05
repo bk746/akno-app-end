@@ -44,6 +44,7 @@ export const VerifEntrepriseScreen = memo(function VerifEntrepriseScreen({
   return (
     <OnboardingScreen
       direction={direction}
+      scrollBody
       as="form"
       onSubmit={handleSubmit}
       title="Vérifiez vos informations"
@@ -77,15 +78,10 @@ export const VerifEntrepriseScreen = memo(function VerifEntrepriseScreen({
     >
       <div className="onboarding__card verif-ent__card">
         <InfoRow label="Nom de l'entreprise" value={dash(data.nom)} />
-        <div className="onboarding__sep" />
         <InfoRow label="SIRET" value={siretFormatted} />
-        <div className="onboarding__sep" />
         <InfoRow label="Adresse" value={dash(data.adresse)} />
-        <div className="onboarding__sep" />
         <InfoRow label="Code postal et ville" value={dash(data.cpVille)} />
-        <div className="onboarding__sep" />
         <InfoRow label="Forme juridique" value={dash(data.forme)} />
-        <div className="onboarding__sep" />
         <InfoRow label="Code APE" value={dash(data.ape)} />
       </div>
     </OnboardingScreen>

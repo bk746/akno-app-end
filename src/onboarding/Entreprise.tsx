@@ -17,6 +17,7 @@ import {
   isValidSiret,
   parseSiretInput,
 } from "./siretUtils";
+import { resolveFormeJuridique } from "./natureJuridique";
 import "./Entreprise.css";
 
 const EMPTY_LOOKUP: EntrepriseLookup = {
@@ -160,7 +161,7 @@ export const EntrepriseScreen = memo(function EntrepriseScreen({
       nom: lookup.nom.trim(),
       adresse: lookup.adresse.trim(),
       cpVille: lookup.cpVille.trim(),
-      forme: lookup.forme.trim(),
+      forme: resolveFormeJuridique(lookup.forme),
       ape: lookup.ape.trim(),
     });
   };

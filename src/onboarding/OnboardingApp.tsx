@@ -55,6 +55,7 @@ import {
   verifyEmailOtp,
 } from "./supabaseClient";
 import { EntrepriseScreen, type EntrepriseSubmitPayload } from "./Entreprise";
+import { resolveFormeJuridique } from "./natureJuridique";
 import { VerifEntrepriseScreen } from "./VerifEntreprise";
 import "./OnboardingLayout.css";
 import "./OnboardingScreen.css";
@@ -655,12 +656,17 @@ export function OnboardingApp({
     void finishToWelcome();
   }, [busy, finishToWelcome]);
 
+  const withFormeLabel = useCallback((payload: EntrepriseSubmitPayload) => ({
+    ...payload,
+    forme: resolveFormeJuridique(payload.forme),
+  }), []);
+
   const onSubmitEntreprise = useCallback(
     async (payload: EntrepriseSubmitPayload) => {
       setBusy(true);
       setError(null);
       try {
-        setEntrepriseDraft(payload);
+        setEntrepriseDraft(withFormeLabel(payload));
         await updateOnboardingStep("verif");
         go("verif", 1);
       } catch (err) {
@@ -669,24 +675,25 @@ export function OnboardingApp({
         setBusy(false);
       }
     },
-    [go],
+    [go, withFormeLabel],
   );
 
   const onConfirmVerif = useCallback(async () => {
     const payload = entrepriseDraft;
     if (!payload) return;
+    const row = withFormeLabel(payload);
     setBusy(true);
     setError(null);
     try {
       const userId = await getUserId();
       if (!userId) throw new Error("Session expirée.");
       await updateArtisanEntreprise(userId, {
-        entreprise_siret: payload.siret,
-        entreprise_nom: payload.nom,
-        entreprise_adresse: payload.adresse,
-        entreprise_cp_ville: payload.cpVille,
-        entreprise_forme: payload.forme,
-        entreprise_ape: payload.ape,
+        entreprise_siret: row.siret,
+        entreprise_nom: row.nom,
+        entreprise_adresse: row.adresse,
+        entreprise_cp_ville: row.cpVille,
+        entreprise_forme: row.forme,
+        entreprise_ape: row.ape,
       });
       await finishToWelcome();
     } catch (err) {
@@ -694,7 +701,7 @@ export function OnboardingApp({
     } finally {
       setBusy(false);
     }
-  }, [entrepriseDraft, finishToWelcome, getUserId]);
+  }, [entrepriseDraft, finishToWelcome, getUserId, withFormeLabel]);
 
   const onEditVerif = useCallback(() => {
     setError(null);
