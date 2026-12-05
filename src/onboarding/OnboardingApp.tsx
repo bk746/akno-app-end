@@ -442,7 +442,8 @@ export function OnboardingApp({
   }, [resendIn]);
 
   const go = useCallback((next: ScreenId, dir: number) => {
-    setDirection(dir);
+    const navDir = dir >= 0 ? 1 : -1;
+    setDirection(navDir);
     setError(null);
     setScreen(next);
   }, []);
@@ -531,7 +532,8 @@ export function OnboardingApp({
   }, []);
 
   const goQuestionnaireStep = useCallback((next: number, dir: number) => {
-    setDirection(dir);
+    const navDir = dir >= 0 ? 1 : -1;
+    setDirection(navDir);
     setError(null);
     setQStep(next);
     if (screen !== "questionnaire") {
@@ -572,6 +574,7 @@ export function OnboardingApp({
     }
     if (screen === "entreprise") {
       setError(null);
+      setDirection(-1);
       setQStep(4);
       go("questionnaire", -1);
       return;

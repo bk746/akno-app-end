@@ -25,35 +25,43 @@ export const OB_PROGRESS_TRANSITION: Transition = {
 
 export const OB_STAGGER_MS = 0;
 
-export function obPanelExit(d: number, reduceMotion: boolean) {
-  if (reduceMotion) {
-    return { opacity: 0, transition: OB_REDUCED_FADE };
-  }
+/** Variants panneau : `custom` = direction (1 avancer, −1 reculer), propagée par AnimatePresence à la sortie. */
+export function obPanelVariants(reduceMotion: boolean): Variants {
   return {
-    opacity: 0,
-    x: d >= 0 ? "-25%" : "100%",
-    transition: OB_NAV_SPRING,
-  };
-}
-
-export function obPanelInitial(d: number, reduceMotion: boolean) {
-  if (reduceMotion) {
-    return { opacity: 0 };
-  }
-  return {
-    opacity: d >= 0 ? 1 : 0.92,
-    x: d >= 0 ? "100%" : "-25%",
-  };
-}
-
-export function obPanelAnimate(reduceMotion: boolean) {
-  if (reduceMotion) {
-    return { opacity: 1, transition: OB_REDUCED_FADE };
-  }
-  return {
-    opacity: 1,
-    x: 0,
-    transition: OB_NAV_SPRING,
+    initial: (d: number) => {
+      if (reduceMotion) {
+        return { opacity: 0, zIndex: 0 };
+      }
+      if (d >= 0) {
+        return { opacity: 1, x: "100%", zIndex: 1 };
+      }
+      return { opacity: 0.6, x: "-25%", zIndex: 0 };
+    },
+    animate: {
+      opacity: 1,
+      x: 0,
+      zIndex: 1,
+      transition: reduceMotion ? OB_REDUCED_FADE : OB_NAV_SPRING,
+    },
+    exit: (d: number) => {
+      if (reduceMotion) {
+        return { opacity: 0, transition: OB_REDUCED_FADE };
+      }
+      if (d >= 0) {
+        return {
+          opacity: 0,
+          x: "-25%",
+          zIndex: 0,
+          transition: OB_NAV_SPRING,
+        };
+      }
+      return {
+        opacity: 1,
+        x: "100%",
+        zIndex: 2,
+        transition: OB_NAV_SPRING,
+      };
+    },
   };
 }
 

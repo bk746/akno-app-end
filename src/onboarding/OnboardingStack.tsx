@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import type { ReactNode } from "react";
-import { obPanelAnimate, obPanelExit, obPanelInitial } from "./onboardingMotion";
+import { useMemo, type ReactNode } from "react";
+import { obPanelVariants } from "./onboardingMotion";
 
 export type OnboardingContentTransitionProps = {
   screenKey: string;
@@ -15,15 +15,21 @@ export function OnboardingContentTransition({
 }: OnboardingContentTransitionProps) {
   const reduceMotion = useReducedMotion() ?? false;
   const d = direction >= 0 ? 1 : -1;
+  const variants = useMemo(
+    () => obPanelVariants(reduceMotion),
+    [reduceMotion],
+  );
 
   return (
     <AnimatePresence initial={false} custom={d}>
       <motion.div
         key={screenKey}
+        custom={d}
         className="onboarding__content ob-anim-panel"
-        initial={obPanelInitial(d, reduceMotion)}
-        animate={obPanelAnimate(reduceMotion)}
-        exit={obPanelExit(d, reduceMotion)}
+        variants={variants}
+        initial="initial"
+        animate="animate"
+        exit="exit"
         style={{ willChange: "transform, opacity" }}
       >
         {children}
