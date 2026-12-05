@@ -252,6 +252,9 @@ export function OnboardingApp({
   const passwordDoneRef = useRef(
     resumePending && isPastPasswordStep(bootOnboardingStep),
   );
+  const [passwordDone, setPasswordDone] = useState(
+    () => resumePending && isPastPasswordStep(bootOnboardingStep),
+  );
   const [screen, setScreen] = useState<ScreenId>(() =>
     bootInitialScreen(resumePending, initialScreen, bootOnboardingStep),
   );
@@ -382,6 +385,11 @@ export function OnboardingApp({
         setQStep(resolveQuestionnaireResumeStep(meta.onboarding_step));
       }
 
+      if (isPastPasswordStep(meta.onboarding_step)) {
+        passwordDoneRef.current = true;
+        setPasswordDone(true);
+      }
+
       if (entrepriseRow) {
         const draft: EntrepriseSubmitPayload = {
           siret: entrepriseRow.entreprise_siret ?? "",
@@ -459,6 +467,7 @@ export function OnboardingApp({
     setScreen("signup-email");
     setPhase("flow");
     setDirection(1);
+    setPasswordDone(false);
     setEntrepriseDraft(null);
     setEmail("");
     setPhoneDigits("");
@@ -715,6 +724,7 @@ export function OnboardingApp({
       }
       await updateUserPassword(password);
       passwordDoneRef.current = true;
+      setPasswordDone(true);
       const e164 = toE164French(phoneDigits);
       await updateArtisanTelephone(userId, e164);
       setQStep(0);
@@ -943,15 +953,35 @@ export function OnboardingApp({
     go("entreprise", -1);
   }, [go]);
 
+  const transitionKey =
+    screen === "questionnaire" ? `questionnaire-${qStep}` : screen;
+
   const isFirstScreen = screen === "signup-email";
   const showBack = !isFirstScreen;
+  const backInert =
+    phase === "flow" &&
+    screen === "questionnaire" &&
+    qStep === 0 &&
+    passwordDone;
+
+  useEffect(() => {
+    if (phase !== "flow") return;
+    const btn = document.querySelector<HTMLButtonElement>(
+      ".ob-root .ob-nav__back",
+    );
+    if (!btn) return;
+    if (backInert) {
+      btn.setAttribute("aria-hidden", "true");
+      btn.tabIndex = -1;
+    } else {
+      btn.removeAttribute("aria-hidden");
+      btn.tabIndex = 0;
+    }
+  }, [backInert, phase, screen, qStep, transitionKey]);
 
   const primaryButtonProps = {
     onPointerDown: preventSubmitBlur,
   };
-
-  const transitionKey =
-    screen === "questionnaire" ? `questionnaire-${qStep}` : screen;
 
   const renderScreen = () => {
     switch (screen) {
@@ -1241,6 +1271,7 @@ export function OnboardingApp({
         ? "email-auth-shell"
         : "onboarding__host",
     showUseAnotherEmail ? "onboarding__host--another-email" : "",
+    backInert ? "onboarding__host--back-inert" : "",
   ]
     .filter(Boolean)
     .join(" ");
