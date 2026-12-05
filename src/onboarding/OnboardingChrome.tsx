@@ -2,7 +2,10 @@ import { memo } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import { ONBOARDING_PROGRESS_TOTAL } from "./questionnaireSteps";
-import { OB_REDUCED_FADE, OB_SPRING_ENTER } from "./onboardingMotion";
+import {
+  OB_PROGRESS_TRANSITION,
+  OB_REDUCED_FADE,
+} from "./onboardingMotion";
 
 type OnboardingChromeProps = {
   showBack: boolean;
@@ -60,7 +63,7 @@ function QuestionnaireProgress({
         style={{ transformOrigin: "left center" }}
         initial={false}
         animate={{ scaleX }}
-        transition={reduceMotion ? OB_REDUCED_FADE : OB_SPRING_ENTER}
+        transition={reduceMotion ? OB_REDUCED_FADE : OB_PROGRESS_TRANSITION}
       />
     </div>
   );

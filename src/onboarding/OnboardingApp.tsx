@@ -89,6 +89,17 @@ const USE_ANOTHER_EMAIL_SCREENS: ScreenId[] = [
   "forfaits",
 ];
 
+const BACKGROUND_RETRY_MS = [0, 900, 2200];
+
+const EMPTY_ENTREPRISE_DRAFT: EntrepriseSubmitPayload = {
+  siret: "",
+  nom: "",
+  adresse: "",
+  cpVille: "",
+  forme: "",
+  ape: "",
+};
+
 function bootInitialScreen(
   resumePending: boolean,
   initialScreen: ScreenId,
@@ -497,11 +508,25 @@ export function OnboardingApp({
     return () => cancelAnimationFrame(id);
   }, [screen, qStep, focusForScreen]);
 
-  useEffect(() => {
-    if (screen === "verif" && !entrepriseDraft && phase === "flow") {
-      go("entreprise", -1);
-    }
-  }, [entrepriseDraft, go, phase, screen]);
+  const runBackgroundSync = useCallback((task: () => Promise<void>) => {
+    void (async () => {
+      for (let attempt = 0; attempt < BACKGROUND_RETRY_MS.length; attempt++) {
+        if (BACKGROUND_RETRY_MS[attempt] > 0) {
+          await new Promise((r) =>
+            window.setTimeout(r, BACKGROUND_RETRY_MS[attempt]),
+          );
+        }
+        try {
+          await task();
+          return;
+        } catch (err) {
+          if (attempt === BACKGROUND_RETRY_MS.length - 1) {
+            setError(mapAuthError(err));
+          }
+        }
+      }
+    })();
+  }, []);
 
   const goQuestionnaireStep = useCallback((next: number, dir: number) => {
     setDirection(dir);
@@ -517,29 +542,19 @@ export function OnboardingApp({
     return session?.user.id ?? live?.user.id ?? null;
   }, [session]);
 
-  const finishToWelcome = useCallback(async () => {
+  const finishToWelcomeCore = useCallback(async () => {
     const pending = pendingFinishRef.current;
     if (!pending || completingRef.current) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const userId = await getUserId();
-      if (!userId) throw new Error("Session expirée.");
-      await updateOnboardingStep("bienvenue");
-      await completeOnboarding({
-        userId,
-        taille_entreprise: pending.taille_entreprise,
-        pertes_temps: pending.pertes_temps,
-        source_acquisition: pending.source_acquisition,
-      });
-      sessionStorage.removeItem(ONBOARDING_PHONE_STORAGE_KEY);
-      await dismissKeyboardAndWait();
-      setPhase("welcome");
-    } catch (err) {
-      setError(mapAuthError(err));
-    } finally {
-      setBusy(false);
-    }
+    const userId = await getUserId();
+    if (!userId) throw new Error("Session expirée.");
+    await updateOnboardingStep("bienvenue");
+    await completeOnboarding({
+      userId,
+      taille_entreprise: pending.taille_entreprise,
+      pertes_temps: pending.pertes_temps,
+      source_acquisition: pending.source_acquisition,
+    });
+    sessionStorage.removeItem(ONBOARDING_PHONE_STORAGE_KEY);
   }, [getUserId]);
 
   const goBack = useCallback(() => {
@@ -695,6 +710,7 @@ export function OnboardingApp({
       await updateArtisanTelephone(userId, e164);
       setQStep(0);
       go("questionnaire", 1);
+      focusInput(qPrenomRef.current);
     } catch (err) {
       if (err instanceof Error && err.message === "ARTISAN_ROW_MISSING") {
         setError(mapAuthError("ARTISAN_ROW_MISSING"));
@@ -730,7 +746,7 @@ export function OnboardingApp({
     }
   };
 
-  const onQuestionnaireStep1 = async (e: FormEvent) => {
+  const onQuestionnaireStep1 = (e: FormEvent) => {
     e.preventDefault();
     const prenom = qValues.prenom.trim();
     const nom = qValues.nom.trim();
@@ -738,56 +754,39 @@ export function OnboardingApp({
       setError("Renseignez votre prénom et votre nom.");
       return;
     }
-    setBusy(true);
     setError(null);
-    try {
+    goQuestionnaireStep(1, 1);
+    bumpBot();
+    runBackgroundSync(async () => {
       const userId = await getUserId();
       if (!userId) throw new Error("Session expirée.");
       await updateArtisanIdentity(userId, prenom, nom);
       await updateOnboardingStep("q2");
-      goQuestionnaireStep(1, 1);
-      bumpBot();
-    } catch (err) {
-      setError(mapAuthError(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
-  const onPickMetier = async (metier: string) => {
-    if (busy) return;
-    setBusy(true);
+  const onPickMetier = (metier: string) => {
     setError(null);
-    try {
+    setQValues((v) => ({ ...v, metier }));
+    goQuestionnaireStep(2, 1);
+    bumpBot();
+    runBackgroundSync(async () => {
       const userId = await getUserId();
       if (!userId) throw new Error("Session expirée.");
       await updateArtisanMetier(userId, metier);
-      setQValues((v) => ({ ...v, metier }));
       await updateOnboardingStep("q3");
-      goQuestionnaireStep(2, 1);
-      bumpBot();
-    } catch (err) {
-      setError(mapAuthError(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
-  const onPickTeamSize = async (teamSize: string) => {
-    if (busy) return;
-    setBusy(true);
+  const onPickTeamSize = (teamSize: string) => {
     setError(null);
-    try {
-      setQValues((v) => ({ ...v, teamSize }));
+    setQValues((v) => ({ ...v, teamSize }));
+    goQuestionnaireStep(3, 1);
+    bumpBot();
+    runBackgroundSync(async () => {
       await saveQuestionnaireMetadata({ taille_entreprise: teamSize });
       await updateOnboardingStep("q4");
-      goQuestionnaireStep(3, 1);
-      bumpBot();
-    } catch (err) {
-      setError(mapAuthError(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const onToggleTimeLoss = (value: string) => {
@@ -802,75 +801,52 @@ export function OnboardingApp({
     });
   };
 
-  const onQuestionnaireStep4 = async (e: FormEvent) => {
+  const onQuestionnaireStep4 = (e: FormEvent) => {
     e.preventDefault();
     if (qValues.timeLosses.length === 0) {
       setError("Sélectionnez au moins une réponse.");
       return;
     }
-    setBusy(true);
     setError(null);
-    try {
+    goQuestionnaireStep(4, 1);
+    bumpBot();
+    runBackgroundSync(async () => {
       await saveQuestionnaireMetadata({ pertes_temps: qValues.timeLosses });
       await updateOnboardingStep("q5");
-      goQuestionnaireStep(4, 1);
-      bumpBot();
-    } catch (err) {
-      setError(mapAuthError(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
-  const onPickSource = async (source: string) => {
-    if (busy) return;
-    setBusy(true);
+  const onPickSource = (source: string) => {
     setError(null);
-    try {
-      const userId = await getUserId();
-      if (!userId) throw new Error("Session expirée.");
-      setQValues((v) => ({ ...v, source }));
+    setQValues((v) => ({ ...v, source }));
+    pendingFinishRef.current = {
+      taille_entreprise: qValues.teamSize,
+      pertes_temps: qValues.timeLosses,
+      source_acquisition: source,
+    };
+    go("entreprise", 1);
+    bumpBot();
+    runBackgroundSync(async () => {
       await saveQuestionnaireMetadata({ source_acquisition: source });
       await updateOnboardingStep("entreprise");
-      pendingFinishRef.current = {
-        taille_entreprise: qValues.teamSize,
-        pertes_temps: qValues.timeLosses,
-        source_acquisition: source,
-      };
-      go("entreprise", 1);
-      bumpBot();
-    } catch (err) {
-      setError(mapAuthError(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
-  const enterForfaitsStep = useCallback(async () => {
-    const { error: stepErr } = await supabase.auth.updateUser({
-      data: { onboarding_step: "forfait" },
-    });
-    if (stepErr) throw stepErr;
+  const goToForfaits = useCallback(() => {
+    setError(null);
     go("forfaits", 1);
     bumpBot();
-  }, [go, bumpBot]);
-
-  const goToForfaits = useCallback(async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await enterForfaitsStep();
-    } catch (err) {
-      setError(mapAuthError(err));
-    } finally {
-      setBusy(false);
-    }
-  }, [enterForfaitsStep]);
+    runBackgroundSync(async () => {
+      const { error: stepErr } = await supabase.auth.updateUser({
+        data: { onboarding_step: "forfait" },
+      });
+      if (stepErr) throw stepErr;
+    });
+  }, [go, bumpBot, runBackgroundSync]);
 
   const onSkipEntreprise = useCallback(() => {
-    if (busy) return;
-    void goToForfaits();
-  }, [busy, goToForfaits]);
+    goToForfaits();
+  }, [goToForfaits]);
 
   const withFormeLabel = useCallback((payload: EntrepriseSubmitPayload) => ({
     ...payload,
@@ -878,29 +854,25 @@ export function OnboardingApp({
   }), []);
 
   const onSubmitEntreprise = useCallback(
-    async (payload: EntrepriseSubmitPayload) => {
-      setBusy(true);
+    (payload: EntrepriseSubmitPayload) => {
       setError(null);
-      try {
-        setEntrepriseDraft(withFormeLabel(payload));
+      const row = withFormeLabel(payload);
+      setEntrepriseDraft(row);
+      go("verif", 1);
+      runBackgroundSync(async () => {
         await updateOnboardingStep("verif");
-        go("verif", 1);
-      } catch (err) {
-        setError(mapAuthError(err));
-      } finally {
-        setBusy(false);
-      }
+      });
     },
-    [go, withFormeLabel],
+    [go, runBackgroundSync, withFormeLabel],
   );
 
-  const onConfirmVerif = useCallback(async () => {
-    const payload = entrepriseDraft;
-    if (!payload) return;
+  const onConfirmVerif = useCallback(() => {
+    const payload = entrepriseDraft ?? EMPTY_ENTREPRISE_DRAFT;
     const row = withFormeLabel(payload);
-    setBusy(true);
     setError(null);
-    try {
+    go("forfaits", 1);
+    bumpBot();
+    runBackgroundSync(async () => {
       const userId = await getUserId();
       if (!userId) throw new Error("Session expirée.");
       await updateArtisanEntreprise(userId, {
@@ -911,56 +883,51 @@ export function OnboardingApp({
         entreprise_forme: row.forme,
         entreprise_ape: row.ape,
       });
-      await enterForfaitsStep();
-    } catch (err) {
-      setError(mapAuthError(err));
-    } finally {
-      setBusy(false);
-    }
-  }, [entrepriseDraft, enterForfaitsStep, getUserId, withFormeLabel]);
+      const { error: stepErr } = await supabase.auth.updateUser({
+        data: { onboarding_step: "forfait" },
+      });
+      if (stepErr) throw stepErr;
+    });
+  }, [
+    bumpBot,
+    entrepriseDraft,
+    getUserId,
+    go,
+    runBackgroundSync,
+    withFormeLabel,
+  ]);
 
   const onConfirmForfaits = useCallback(
-    async (planId: PlanId) => {
-      setBusy(true);
+    (planId: PlanId) => {
       setError(null);
-      try {
-        const { error: metaErr } = await supabase.auth.updateUser({
-          data: {
-            plan: planId,
-            plan_statut: planStatutFor(planId),
-            onboarding_step: "bienvenue",
-          },
+      void (async () => {
+        await dismissKeyboardAndWait();
+        setPhase("welcome");
+        runBackgroundSync(async () => {
+          const { error: metaErr } = await supabase.auth.updateUser({
+            data: {
+              plan: planId,
+              plan_statut: planStatutFor(planId),
+              onboarding_step: "bienvenue",
+            },
+          });
+          if (metaErr) throw metaErr;
+          await finishToWelcomeCore();
         });
-        if (metaErr) throw metaErr;
-        await finishToWelcome();
-      } catch (err) {
-        setError(mapAuthError(err));
-      } finally {
-        setBusy(false);
-      }
+      })();
     },
-    [finishToWelcome],
+    [finishToWelcomeCore, runBackgroundSync],
   );
 
   useEffect(() => {
     if (screen !== "forfaits") return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const { error: stepErr } = await supabase.auth.updateUser({
-          data: { onboarding_step: "forfait" },
-        });
-        if (stepErr && !cancelled) {
-          setError(mapAuthError(stepErr));
-        }
-      } catch (err) {
-        if (!cancelled) setError(mapAuthError(err));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [screen]);
+    runBackgroundSync(async () => {
+      const { error: stepErr } = await supabase.auth.updateUser({
+        data: { onboarding_step: "forfait" },
+      });
+      if (stepErr) throw stepErr;
+    });
+  }, [runBackgroundSync, screen]);
 
   const onEditVerif = useCallback(() => {
     setError(null);
@@ -1185,7 +1152,7 @@ export function OnboardingApp({
         return (
           <EntrepriseScreen
             direction={direction}
-            busy={busy}
+            busy={false}
             error={error}
             initialDraft={entrepriseDraft}
             preventSubmitBlur={preventSubmitBlur}
@@ -1194,15 +1161,12 @@ export function OnboardingApp({
         );
 
       case "verif":
-        if (!entrepriseDraft) {
-          return null;
-        }
         return (
           <VerifEntrepriseScreen
             direction={direction}
-            busy={busy}
+            busy={false}
             error={error}
-            data={entrepriseDraft}
+            data={entrepriseDraft ?? EMPTY_ENTREPRISE_DRAFT}
             preventSubmitBlur={preventSubmitBlur}
             onConfirm={() => void onConfirmVerif()}
             onEdit={onEditVerif}
@@ -1213,7 +1177,7 @@ export function OnboardingApp({
         return (
           <ForfaitsScreen
             direction={direction}
-            busy={busy}
+            busy={false}
             error={error}
             preventSubmitBlur={preventSubmitBlur}
             showAnotherEmail={showUseAnotherEmail}
@@ -1229,7 +1193,7 @@ export function OnboardingApp({
             direction={direction}
             values={qValues}
             error={error}
-            busy={busy}
+            busy={false}
             onChange={(patch) => setQValues((v) => ({ ...v, ...patch }))}
             onStep1Submit={(ev) => void onQuestionnaireStep1(ev)}
             onStep4Submit={(ev) => void onQuestionnaireStep4(ev)}
