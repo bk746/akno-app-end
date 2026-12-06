@@ -49,8 +49,8 @@ import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
 import { SuccessHud } from "../SuccessHud";
 import { ApercuDoc, type ApercuPaymentForm, type DocPhoto } from "./ApercuDoc";
 import {
-  addDevisDraft,
-  ensureDevisPersisted,
+  addDevisDraftPersisted,
+  updateDevisDraftPersisted,
   AUTO_LIQUIDATION_LEGAL_MENTION,
   clampRetenueRatePercent,
   clientSnapshotForName,
@@ -62,7 +62,6 @@ import {
   readMentionsDefaults,
   registerUserClientProfile,
   resolveContactIdByName,
-  updateDevisFromDraft,
   type DevisClientSnapshot,
   type DocumentBillingOptions,
   type DevisDraftLineInput,
@@ -855,6 +854,28 @@ const STYLES = `
 .nouveau-doc__nav-btn--create:not(:disabled) {
   font-weight: 700;
   color: #007aff;
+}
+
+.nouveau-doc__nav-btn--create--busy {
+  opacity: 0.45;
+}
+
+.nouveau-doc__create-banner {
+  margin: 0 16px 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 59, 48, 0.12);
+  color: #d70015;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.nouveau-doc__card--invalid {
+  box-shadow: 0 0 0 2px rgba(255, 59, 48, 0.55);
+}
+
+.nouveau-doc__section-label--invalid {
+  color: #d70015;
 }
 
 .nouveau-doc__scroll {
@@ -4406,6 +4427,12 @@ export function NouveauDoc({
     id: string;
     subtitle: string;
   } | null>(null);
+  const [createBusy, setCreateBusy] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [createValidation, setCreateValidation] = useState<{
+    client?: boolean;
+    lines?: boolean;
+  }>({});
 
   const handleDevisCreateHudDismissed = useCallback(() => {
     if (!devisCreateHud) return;
@@ -4975,12 +5002,30 @@ export function NouveauDoc({
   });
 
   const handleCreate = async () => {
-    if (!canCreate || !clientName) return;
+    if (createBusy) return;
+    setCreateError(null);
+    const missing: { client?: boolean; lines?: boolean } = {};
+    if (!clientName?.trim()) missing.client = true;
+    if (lines.length === 0) missing.lines = true;
+    if (missing.client || missing.lines) {
+      setCreateValidation(missing);
+      const parts: string[] = [];
+      if (missing.client) parts.push("choisissez un client");
+      if (missing.lines) parts.push("ajoutez au moins une ligne");
+      setCreateError(
+        `Pour créer le document, ${parts.join(" et ")}.`,
+      );
+      return;
+    }
+    setCreateValidation({});
+    const name = clientName!.trim();
+    setCreateBusy(true);
+    try {
     const draftLines = toDraftLines();
     const storeSections = toStoreSections();
     if (type === "devis") {
       const base = {
-        clientName,
+        clientName: name,
         client: clientSnapshot ?? undefined,
         chantierName,
         subject,
@@ -5000,16 +5045,21 @@ export function NouveauDoc({
         billingOptions,
       };
       if (mode === "edit" && sourceId) {
-        if (!updateDevisFromDraft(sourceId, base)) return;
-        const persisted = await ensureDevisPersisted(sourceId);
-        if (!persisted) return;
+        const persisted = await updateDevisDraftPersisted(sourceId, base);
+        if (!persisted.ok) {
+          setCreateError(persisted.error);
+          return;
+        }
         onSaved?.(sourceId);
         requestClose();
         return;
       }
-      const id = addDevisDraft(base);
-      const persisted = await ensureDevisPersisted(id);
-      if (!persisted) return;
+      const persisted = await addDevisDraftPersisted(base);
+      if (!persisted.ok) {
+        setCreateError(persisted.error);
+        return;
+      }
+      const id = persisted.id;
       if (mode !== "edit" && onDevisCreateWillClose) {
         const number = getDevisDetail(id)?.number ?? "";
         setDevisCreateHud({ id, subtitle: number });
@@ -5020,7 +5070,7 @@ export function NouveauDoc({
       return;
     } else {
       const base = {
-        clientName,
+        clientName: name,
         client: clientSnapshot ?? undefined,
         chantierName,
         subject,
@@ -5044,6 +5094,9 @@ export function NouveauDoc({
       if (onCreated) onCreated(id);
       else requestClose();
       return;
+    }
+    } finally {
+      setCreateBusy(false);
     }
   };
 
@@ -5159,9 +5212,9 @@ export function NouveauDoc({
               <h1 className="nouveau-doc__nav-title">{title}</h1>
               <button
                 type="button"
-                className="nouveau-doc__nav-btn nouveau-doc__nav-btn--create"
-                disabled={!canCreate}
-                onClick={handleCreate}
+                className={`nouveau-doc__nav-btn nouveau-doc__nav-btn--create${createBusy ? " nouveau-doc__nav-btn--create--busy" : ""}`}
+                aria-busy={createBusy}
+                onClick={() => void handleCreate()}
               >
                 {submitLabel}
               </button>
@@ -5178,13 +5231,25 @@ export function NouveauDoc({
               willChange: pushScreen ? "transform, opacity" : undefined,
             }}
           >
+            {createError && !pushScreen ? (
+              <div
+                className="nouveau-doc__create-banner"
+                role="alert"
+              >
+                {createError}
+              </div>
+            ) : null}
             <div
               className={`nouveau-doc__scroll ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
               style={mainScrollPad}
               onFocusCapture={onNouveauDocFieldFocusCapture}
               onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
             >
-          <p className="nouveau-doc__section-label">Client</p>
+          <p
+            className={`nouveau-doc__section-label${createValidation.client ? " nouveau-doc__section-label--invalid" : ""}`}
+          >
+            Client
+          </p>
           {selectedClientDisplay ? (
             <motion.div
               key={clientSnapshot?.contactId ?? selectedClientDisplay.name}
@@ -5246,7 +5311,9 @@ export function NouveauDoc({
               </div>
             </motion.div>
           ) : (
-            <div className="nouveau-doc__card">
+            <div
+              className={`nouveau-doc__card${createValidation.client ? " nouveau-doc__card--invalid" : ""}`}
+            >
               <button
                 type="button"
                 className="nouveau-doc__row"
@@ -5346,7 +5413,11 @@ export function NouveauDoc({
             </button>
           </div>
 
-          <p className="nouveau-doc__section-label">Lignes</p>
+          <p
+            className={`nouveau-doc__section-label${createValidation.lines ? " nouveau-doc__section-label--invalid" : ""}`}
+          >
+            Lignes
+          </p>
           <div className="nouveau-doc__card">
             {(() => {
               let needSep = false;

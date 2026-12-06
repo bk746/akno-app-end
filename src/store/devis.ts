@@ -1044,6 +1044,39 @@ type DevisDbRow = {
 const devisStoreListeners = new Set<() => void>();
 const persistPromises = new Map<string, Promise<boolean>>();
 let devisRemoteLoaded = false;
+let lastDevisPersistError =
+  "Impossible d'enregistrer le devis. Vérifiez votre connexion et réessayez.";
+
+export type DevisPersistResult =
+  | { ok: true }
+  | { ok: false; error: string };
+
+function humanizeDevisPersistError(error: {
+  message?: string;
+  code?: string;
+}): string {
+  const code = error.code ?? "";
+  if (code === "42501") {
+    return "Vous n'avez pas la permission d'enregistrer ce devis. Reconnectez-vous.";
+  }
+  if (code === "23505") {
+    return "Ce numéro de devis existe déjà. Fermez la feuille et réessayez.";
+  }
+  if (code === "23514") {
+    return "Le devis n'a pas pu être enregistré (données refusées par la base).";
+  }
+  const msg = error.message?.trim();
+  if (msg) return msg;
+  return lastDevisPersistError;
+}
+
+function removeLocalDevis(id: string): void {
+  const idx = USER_DEVIS.findIndex((d) => d.id === id);
+  if (idx >= 0) USER_DEVIS.splice(idx, 1);
+  delete USER_DEVIS_EXTRA[id];
+  delete DEVIS_RUNTIME[id];
+  notifyDevisStoreListeners();
+}
 
 function notifyDevisStoreListeners(): void {
   devisStoreListeners.forEach((fn) => fn());
@@ -1282,7 +1315,11 @@ async function upsertDevisRow(
   extra?: { history?: readonly DevisHistoryEntry[]; number?: string },
 ): Promise<boolean> {
   const artisanId = await resolveArtisanId();
-  if (!artisanId) return false;
+  if (!artisanId) {
+    lastDevisPersistError =
+      "Connectez-vous pour enregistrer le devis dans votre compte.";
+    return false;
+  }
 
   const client = input.client ?? clientSnapshotForName(input.clientName);
   const lignes = buildLignesJsonb(input, merged, extra);
@@ -1304,15 +1341,30 @@ async function upsertDevisRow(
   };
 
   if (mode === "insert") {
-    const { error } = await supabase.from("devis").insert({ id, ...row });
-    return !error;
+    let { error } = await supabase.from("devis").insert({ id, ...row });
+    if (error?.code === "23514" && row.statut !== "brouillon") {
+      ({ error } = await supabase
+        .from("devis")
+        .insert({ id, ...row, statut: "brouillon" }));
+    }
+    if (error) {
+      lastDevisPersistError = humanizeDevisPersistError(error);
+      return false;
+    }
+    lastDevisPersistError = "";
+    return true;
   }
   const { error } = await supabase
     .from("devis")
     .update(row)
     .eq("id", id)
     .eq("artisan_id", artisanId);
-  return !error;
+  if (error) {
+    lastDevisPersistError = humanizeDevisPersistError(error);
+    return false;
+  }
+  lastDevisPersistError = "";
+  return true;
 }
 
 function findDevisNumberById(id: string): string | undefined {
@@ -1336,10 +1388,47 @@ function scheduleDevisPersist(
   return p;
 }
 
-export async function ensureDevisPersisted(id: string): Promise<boolean> {
+export async function ensureDevisPersisted(id: string): Promise<DevisPersistResult> {
   const pending = persistPromises.get(id);
-  if (pending) return pending;
-  return true;
+  if (pending) {
+    const ok = await pending;
+    return ok
+      ? { ok: true }
+      : { ok: false, error: lastDevisPersistError };
+  }
+  return { ok: true };
+}
+
+export async function addDevisDraftPersisted(
+  input: AddDevisDraftInput,
+): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  const id = addDevisDraft(input);
+  const ok = await scheduleDevisPersist(
+    id,
+    input,
+    mergeDevisDraftInput(id, input),
+    "insert",
+    "brouillon",
+    { number: findDevisNumberById(id) },
+  );
+  if (!ok) {
+    removeLocalDevis(id);
+    return { ok: false, error: lastDevisPersistError };
+  }
+  return { ok: true, id };
+}
+
+export async function updateDevisDraftPersisted(
+  id: string,
+  input: AddDevisDraftInput,
+): Promise<DevisPersistResult> {
+  if (!updateDevisFromDraft(id, input)) {
+    return {
+      ok: false,
+      error: "Ce devis ne peut plus être modifié.",
+    };
+  }
+  return ensureDevisPersisted(id);
 }
 
 export async function loadDevisFromSupabase(force = false): Promise<void> {
