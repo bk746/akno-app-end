@@ -1,3 +1,121 @@
+/* Overlay dans la fiche — ne scale pas `.root` (contrairement à ModalSheet). */
+.fiche-envoi-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  pointer-events: none;
+}
+
+.fiche-envoi-sheet--stacked {
+  z-index: 5100;
+}
+
+.fiche-envoi-sheet__backdrop {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: rgba(0, 0, 0, 0.4);
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.fiche-envoi-sheet__panel {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 38px 38px 0 0;
+  background: #fff;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.fiche-envoi-sheet__grabber {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+}
+
+.fiche-envoi-sheet__handle {
+  flex: none;
+  width: 36px;
+  height: 5px;
+  margin-top: 8px;
+  border-radius: 3px;
+  background: #d1d1d6;
+  pointer-events: none;
+}
+
+.fiche-envoi-sheet__header {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 0 56px;
+}
+
+.fiche-envoi-sheet__title {
+  margin: 0;
+  color: #000;
+  font-size: 17px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.fiche-envoi-sheet__close {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #3c3c43;
+  transform: translateY(-50%);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.fiche-envoi-sheet__close::before {
+  content: "";
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #e5e5ea;
+  z-index: -1;
+}
+
+.fiche-envoi-sheet__close svg {
+  position: relative;
+  width: 14px;
+  height: 14px;
+}
+
+.fiche-envoi-sheet__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .envoi-sheet {
   padding: 4px 20px calc(env(safe-area-inset-bottom, 0px) + 12px);
 }
