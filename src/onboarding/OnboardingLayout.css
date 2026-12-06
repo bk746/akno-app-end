@@ -319,8 +319,6 @@
 .onboarding__host {
   position: fixed;
   inset: 0;
-  height: 100lvh;
-  max-height: 100lvh;
   overflow: hidden;
 }
 
@@ -330,8 +328,6 @@
   z-index: 30000;
   display: flex;
   flex-direction: column;
-  height: 100lvh;
-  max-height: 100lvh;
   overflow: hidden;
   overscroll-behavior: none;
   opacity: 1;
@@ -358,9 +354,7 @@
 .app-onboarding-exit {
   position: relative;
   width: 100%;
-  min-height: 100lvh;
-  height: 100lvh;
-  max-height: 100lvh;
+  height: 100%;
   overflow: hidden;
 }
 
