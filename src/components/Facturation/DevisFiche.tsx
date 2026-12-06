@@ -45,8 +45,13 @@ import {
   resolveDocumentClientContactId,
   signDevisOnSite,
   type DevisDetail,
+  type DevisHistoryEntry,
   type DevisLine,
+  type DevisStatus,
 } from "../../store/devis";
+import { devisDetailToDDoc } from "../../lib/devisDoc";
+import { makePdf } from "../../lib/devisPdf";
+import { EnvoiSheet } from "../EnvoiSheet";
 import {
   MOTION_SPRING_STANDARD,
   motionPushPanelPhase,
@@ -156,8 +161,17 @@ const GLASS_MORE_BTN: CSSProperties = {
   WebkitTapHighlightColor: "transparent",
 };
 
-function logAction(action: string, devis: DevisDetail) {
-  console.log(`[DevisFiche] ${action}`, devis.number);
+function formatEnvoiHistoryStamp(d = new Date()): string {
+  const date = d.toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const time = d.toLocaleTimeString("fr-FR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `${date} · ${time}`;
 }
 
 const GLASS_MORE_ICON: CSSProperties = {
@@ -1211,12 +1225,29 @@ export function DevisFiche({
     title: string;
     subtitle?: string;
   } | null>(null);
+  const [envoiOpen, setEnvoiOpen] = useState(false);
+  const [sendPatch, setSendPatch] = useState<{
+    statusLabel: string;
+    status: DevisStatus;
+    history: readonly DevisHistoryEntry[];
+    client: DevisDetail["client"];
+  } | null>(null);
   const [detailTick, setDetailTick] = useState(0);
 
-  const devis = useMemo(
-    () => getDevisDetail(devisId),
-    [devisId, detailTick, detailRevision],
-  );
+  useEffect(() => {
+    setSendPatch(null);
+  }, [devisId]);
+
+  const devis = useMemo(() => {
+    const base = getDevisDetail(devisId);
+    if (!base || !sendPatch) return base;
+    return {
+      ...base,
+      status: sendPatch.status,
+      history: sendPatch.history,
+      client: sendPatch.client ?? base.client,
+    };
+  }, [devisId, detailTick, detailRevision, sendPatch]);
 
   const getMenuAnchor = useCallback(
     () => menuBtnRef.current,
@@ -1258,7 +1289,7 @@ export function DevisFiche({
   }
 
   const statusColor = DEVIS_STATUS_COLOR[devis.status];
-  const statusLabel = DEVIS_STATUS_LABEL[devis.status];
+  const statusLabel = sendPatch?.statusLabel ?? DEVIS_STATUS_LABEL[devis.status];
   const totalsBreakdown = documentTotalsBreakdown({
     totalHt: devis.totalHt,
     tva: devis.tva,
@@ -1455,6 +1486,7 @@ export function DevisFiche({
         <DevisQuickActions
           devis={devis}
           signed={devis.status === "signe" || devis.status === "facture"}
+          onEnvoi={() => setEnvoiOpen(true)}
           onPdf={() => setApercuOpen(true)}
           onEdit={() => onEditDevis()}
           onEditBlocked={() => {
@@ -1719,6 +1751,60 @@ export function DevisFiche({
         onClose={() => setApercuOpen(false)}
       />
 
+      <EnvoiSheet
+        open={envoiOpen}
+        onClose={() => setEnvoiOpen(false)}
+        title={`Envoyer le devis ${devis.number}`}
+        kind="devis"
+        documentId={devisId}
+        defaultEmail={devis.client?.email ?? ""}
+        defaultPhone={devis.client?.phone ?? ""}
+        buildPdfPayload={async () => {
+          const detail = getDevisDetail(devisId);
+          if (!detail) return null;
+          const doc = devisDetailToDDoc(detail);
+          const pdf = makePdf(doc);
+          const dataUri = pdf.output("datauristring");
+          const pdfBase64 = dataUri.replace(
+            /^data:application\/pdf;base64,/i,
+            "",
+          );
+          const filename =
+            `Devis-${detail.number.replace(/\s+/g, "")}.pdf`.replace(
+              /[^\w.\-À-ÿ ]+/g,
+              "",
+            ) || "Devis.pdf";
+          return { pdfBase64, filename };
+        }}
+        onSendSuccess={(channel, destination) => {
+          const detail = getDevisDetail(devisId);
+          if (!detail) return;
+          const entry: DevisHistoryEntry = {
+            kind: "envoye",
+            label: "Envoyé",
+            date: formatEnvoiHistoryStamp(),
+          };
+          const nextStatus: DevisStatus =
+            detail.status === "brouillon" ? "en_attente" : detail.status;
+          const client = detail.client
+            ? {
+                ...detail.client,
+                ...(channel === "email"
+                  ? { email: destination }
+                  : { phone: destination }),
+              }
+            : detail.client;
+          setSendPatch({
+            statusLabel: "Envoyé",
+            status: nextStatus,
+            history: [entry, ...detail.history],
+            client,
+          });
+          setDetailTick((t) => t + 1);
+          onDocumentsChanged?.();
+        }}
+      />
+
       <AcomptePercentAlert
         open={acompteAlertOpen}
         value={acomptePercent}
@@ -1797,14 +1883,16 @@ export function DevisFiche({
 }
 
 function DevisQuickActions({
-  devis,
+  devis: _devis,
   signed,
+  onEnvoi,
   onPdf,
   onEdit,
   onEditBlocked,
 }: {
   devis: DevisDetail;
   signed: boolean;
+  onEnvoi: () => void;
   onPdf: () => void;
   onEdit: () => void;
   onEditBlocked: () => void;
@@ -1821,7 +1909,10 @@ function DevisQuickActions({
       <ActionChip
         icon={Send}
         label="Envoyer"
-        onPress={() => logAction("Envoyer", devis)}
+        disabled={signed}
+        onPress={() => {
+          if (!signed) onEnvoi();
+        }}
       />
       <ActionChip
         icon={Pencil}

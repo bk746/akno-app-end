@@ -32,6 +32,9 @@ import { resolveFactureClientContactId } from "../../store/factures";
 import { FactureApercuFromDetail } from "./ApercuDoc";
 import { ClientFicheScreen } from "./ClientFiche";
 import { PushPage } from "../PushPage/PushPage";
+import { factureDetailToDDoc } from "../../lib/devisDoc";
+import { makePdf } from "../../lib/devisPdf";
+import { EnvoiSheet } from "../EnvoiSheet";
 import {
   FACTURE_AVOIR_STATUS_COLOR,
   FACTURE_AVOIR_STATUS_LABEL,
@@ -49,6 +52,7 @@ import {
   markFactureSeen,
   previewPartialAvoir,
   type FactureDetail,
+  type FactureHistoryEntry,
   type FactureLine,
   type PartialAvoirLineSelection,
 } from "../../store/factures";
@@ -163,6 +167,19 @@ const GLASS_MORE_ICON: CSSProperties = {
 
 function logAction(action: string, facture: FactureDetail) {
   console.log(`[FactureFiche] ${action}`, facture.number);
+}
+
+function formatEnvoiHistoryStamp(d = new Date()): string {
+  const date = d.toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const time = d.toLocaleTimeString("fr-FR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `${date} · ${time}`;
 }
 
 function IosAlert({
@@ -1113,6 +1130,12 @@ export function FactureFiche({
     title: string;
     subtitle?: string;
   } | null>(null);
+  const [envoiOpen, setEnvoiOpen] = useState(false);
+  const [sendPatch, setSendPatch] = useState<{
+    statusHeader: string;
+    history: readonly FactureHistoryEntry[];
+    client: FactureDetail["client"];
+  } | null>(null);
   const [detailTick, setDetailTick] = useState(0);
   const deferredDocTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
@@ -1145,6 +1168,7 @@ export function FactureFiche({
     setDisplayFactureId(factureId);
     setPartialAvoirOpen(false);
     setAvoirChoiceOpen(false);
+    setSendPatch(null);
   }, [factureId]);
 
   useEffect(() => {
@@ -1153,10 +1177,16 @@ export function FactureFiche({
     }
   }, [factureId, onDocumentsChanged]);
 
-  const facture = useMemo(
-    () => getFactureDetail(displayFactureId),
-    [detailTick, displayFactureId],
-  );
+  const facture = useMemo(() => {
+    const base = getFactureDetail(displayFactureId);
+    if (!base || !sendPatch) return base;
+    return {
+      ...base,
+      statusHeader: sendPatch.statusHeader,
+      history: sendPatch.history,
+      client: sendPatch.client ?? base.client,
+    };
+  }, [detailTick, displayFactureId, sendPatch]);
 
   const linkedAvoir = useMemo(() => {
     if (!facture?.linkedAvoirId) return undefined;
@@ -1464,7 +1494,7 @@ export function FactureFiche({
               <ActionChip
                 icon={Send}
                 label="Envoyer"
-                onPress={() => logAction("Envoyer", facture)}
+                onPress={() => setEnvoiOpen(true)}
               />
               <ActionChip
                 icon={FileText}
@@ -1870,6 +1900,61 @@ export function FactureFiche({
         open={apercuOpen}
         onClose={() => setApercuOpen(false)}
       />
+
+      {facture ? (
+        <EnvoiSheet
+          open={envoiOpen}
+          onClose={() => setEnvoiOpen(false)}
+          title={`Envoyer la facture ${facture.number}`}
+          kind="facture"
+          documentId={displayFactureId}
+          defaultEmail={facture.client?.email ?? ""}
+          defaultPhone={facture.client?.phone ?? ""}
+          buildPdfPayload={async () => {
+            const detail = getFactureDetail(displayFactureId);
+            if (!detail) return null;
+            const doc = factureDetailToDDoc(detail);
+            const pdf = makePdf(doc);
+            const dataUri = pdf.output("datauristring");
+            const pdfBase64 = dataUri.replace(
+              /^data:application\/pdf;base64,/i,
+              "",
+            );
+            const prefix =
+              detail.factureType === "avoir" ? "Avoir" : "Facture";
+            const filename =
+              `${prefix}-${detail.number.replace(/\s+/g, "")}.pdf`.replace(
+                /[^\w.\-À-ÿ ]+/g,
+                "",
+              ) || `${prefix}.pdf`;
+            return { pdfBase64, filename };
+          }}
+          onSendSuccess={(channel, destination) => {
+            const detail = getFactureDetail(displayFactureId);
+            if (!detail) return;
+            const entry: FactureHistoryEntry = {
+              kind: "envoyee",
+              label: "Envoyée",
+              date: formatEnvoiHistoryStamp(),
+            };
+            const client = detail.client
+              ? {
+                  ...detail.client,
+                  ...(channel === "email"
+                    ? { email: destination }
+                    : { phone: destination }),
+                }
+              : detail.client;
+            setSendPatch({
+              statusHeader: "Envoyée",
+              history: [entry, ...detail.history],
+              client,
+            });
+            setDetailTick((t) => t + 1);
+            onDocumentsChanged?.();
+          }}
+        />
+      ) : null}
 
       <SuccessHud
         open={successHud != null}
