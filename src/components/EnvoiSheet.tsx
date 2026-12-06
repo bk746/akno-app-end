@@ -32,40 +32,18 @@ export type EnvoiSheetProps = {
   onSendSuccess: (channel: SendChannel, destination: string) => void;
 };
 
-/** ModalSheet scale `.root` ; la fiche vit dans le portail Facturation — on y reporte le recess. */
-function useFacturationEnvoiRecess(active: boolean) {
+/** Évite que ModalSheet laisse `.root` / html en état « recess » (fond noir sur Réception). */
+function useClearRootAfterModalSheet(active: boolean) {
   useEffect(() => {
     if (!active) return;
-    const appRoot = document.querySelector<HTMLElement>(".root");
-    const navPortal = document.querySelector<HTMLElement>(
-      ".facturation-nav-portal.facturation-nav-portal--active",
-    );
-    if (!appRoot || !navPortal) return;
-
-    let raf = 0;
-    const mirror = () => {
-      if (document.documentElement.classList.contains("modal-sheet-open")) {
-        const transform = appRoot.style.transform;
-        if (transform && transform !== "scale(1)" && transform !== "") {
-          navPortal.style.transform = transform;
-          navPortal.style.borderRadius = appRoot.style.borderRadius;
-          navPortal.style.transformOrigin =
-            appRoot.style.transformOrigin || "center center";
-          navPortal.style.overflow = "hidden";
-          appRoot.style.transform = "scale(1)";
-          appRoot.style.borderRadius = "0px";
-        }
-      }
-      raf = requestAnimationFrame(mirror);
-    };
-    raf = requestAnimationFrame(mirror);
-
     return () => {
-      cancelAnimationFrame(raf);
-      navPortal.style.transform = "";
-      navPortal.style.borderRadius = "";
-      navPortal.style.transformOrigin = "";
-      navPortal.style.overflow = "";
+      const appRoot = document.querySelector<HTMLElement>(".root");
+      appRoot?.style.removeProperty("transform");
+      appRoot?.style.removeProperty("border-radius");
+      appRoot?.style.removeProperty("transform-origin");
+      appRoot?.style.removeProperty("overflow");
+      appRoot?.style.removeProperty("transition");
+      document.documentElement.classList.remove("modal-sheet-open");
     };
   }, [active]);
 }
@@ -383,7 +361,7 @@ export function EnvoiSheet({
   const [limitForSheet, setLimitForSheet] = useState<number | null>(null);
 
   const sheetRaised = open || limitSheetOpen;
-  useFacturationEnvoiRecess(sheetRaised);
+  useClearRootAfterModalSheet(sheetRaised);
   useEnvoiSheetBodyFlag(sheetRaised);
 
   const refreshQuota = useCallback(async () => {
