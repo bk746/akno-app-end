@@ -50,6 +50,7 @@ import { SuccessHud } from "../SuccessHud";
 import { ApercuDoc, type ApercuPaymentForm, type DocPhoto } from "./ApercuDoc";
 import {
   addDevisDraft,
+  ensureDevisPersisted,
   AUTO_LIQUIDATION_LEGAL_MENTION,
   clampRetenueRatePercent,
   clientSnapshotForName,
@@ -4973,7 +4974,7 @@ export function NouveauDoc({
     clientNote,
   });
 
-  const handleCreate = () => {
+  const handleCreate = async () => {
     if (!canCreate || !clientName) return;
     const draftLines = toDraftLines();
     const storeSections = toStoreSections();
@@ -4999,13 +5000,16 @@ export function NouveauDoc({
         billingOptions,
       };
       if (mode === "edit" && sourceId) {
-        if (updateDevisFromDraft(sourceId, base)) {
-          onSaved?.(sourceId);
-          requestClose();
-        }
+        if (!updateDevisFromDraft(sourceId, base)) return;
+        const persisted = await ensureDevisPersisted(sourceId);
+        if (!persisted) return;
+        onSaved?.(sourceId);
+        requestClose();
         return;
       }
       const id = addDevisDraft(base);
+      const persisted = await ensureDevisPersisted(id);
+      if (!persisted) return;
       if (mode !== "edit" && onDevisCreateWillClose) {
         const number = getDevisDetail(id)?.number ?? "";
         setDevisCreateHud({ id, subtitle: number });

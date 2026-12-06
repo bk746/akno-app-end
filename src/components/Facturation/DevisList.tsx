@@ -1,9 +1,11 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  DEMO_DEVIS,
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
   formatDevisAmountTtc,
+  getAllDevis,
+  loadDevisFromSupabase,
+  subscribeDevisStore,
   type Devis,
 } from "../../store/devis";
 import { DocList, type DocListItem, type DocListSection } from "./DocList";
@@ -40,12 +42,23 @@ export type DevisListProps = {
 };
 
 export function DevisList({ onOpenDevis }: DevisListProps) {
+  const [storeTick, setStoreTick] = useState(0);
+
+  useEffect(() => {
+    void loadDevisFromSupabase().then(() => setStoreTick((t) => t + 1));
+    return subscribeDevisStore(() => setStoreTick((t) => t + 1));
+  }, []);
+
   const sections = useMemo((): DocListSection[] => {
+    void storeTick;
+    const all = getAllDevis();
     const aValider = sortNewestFirst(
-      DEMO_DEVIS.filter((d) => d.status === "en_attente"),
+      all.filter((d) => d.status === "en_attente" || d.status === "brouillon"),
     );
     const autres = sortNewestFirst(
-      DEMO_DEVIS.filter((d) => d.status !== "en_attente"),
+      all.filter(
+        (d) => d.status !== "en_attente" && d.status !== "brouillon",
+      ),
     );
     const out: DocListSection[] = [];
     if (aValider.length > 0) {
@@ -61,7 +74,7 @@ export function DevisList({ onOpenDevis }: DevisListProps) {
       });
     }
     return out;
-  }, []);
+  }, [storeTick]);
 
   return <DocList sections={sections} onOpenItem={onOpenDevis} />;
 }

@@ -3,6 +3,7 @@ import {
   seedNumerotationFromExisting,
 } from "../lib/numerotation";
 import { clientFromRow } from "../components/ClientFiche/demo";
+import { getAuthUser, supabase } from "../lib/supabase";
 
 const AKNO_USER_CONTACTS_KEY = "akno-user-contacts";
 const AKNO_CLIENT_PROFILES_KEY = "akno.client.profiles.v1";
@@ -879,9 +880,8 @@ const DEVIS_DELETED = new Set<string>();
 
 export function getDevisDetail(id: string): DevisDetail | undefined {
   if (DEVIS_DELETED.has(id)) return undefined;
-  const base =
-    DEMO_DEVIS.find((d) => d.id === id) ?? USER_DEVIS.find((d) => d.id === id);
-  const extra = DEVIS_EXTRA[id] ?? USER_DEVIS_EXTRA[id];
+  const base = USER_DEVIS.find((d) => d.id === id);
+  const extra = USER_DEVIS_EXTRA[id];
   if (!base || !extra) return undefined;
   const patch = DEVIS_RUNTIME[id];
   const totalHt = sumLinesHt(extra.lines);
@@ -949,9 +949,8 @@ export function signDevisOnSite(
   id: string,
   input: { nom: string; pngDataUrl: string },
 ): boolean {
-  const base =
-    DEMO_DEVIS.find((d) => d.id === id) ?? USER_DEVIS.find((d) => d.id === id);
-  const extra = DEVIS_EXTRA[id] ?? USER_DEVIS_EXTRA[id];
+  const base = USER_DEVIS.find((d) => d.id === id);
+  const extra = USER_DEVIS_EXTRA[id];
   if (!base || !extra) return false;
 
   const signedAt = new Date().toISOString();
@@ -977,15 +976,14 @@ export function signDevisOnSite(
         history: [...prev.history, entry],
       };
     }
+    void supabase
+      .from("devis")
+      .update({ statut: mapAppStatutToDb("signe") })
+      .eq("id", id);
+    notifyDevisStoreListeners();
     return true;
   }
-
-  DEVIS_RUNTIME[id] = {
-    status: "signe",
-    onSiteSignature,
-    history: [...extra.history, entry],
-  };
-  return true;
+  return false;
 }
 
 /** Résout la signature sur place pour l’aperçu / PDF à partir d’un DDoc. */
@@ -994,7 +992,7 @@ export function resolveOnSiteSignForDDoc(d: {
   client: { name: string };
 }): { nom: string; at: string; png: string } | null {
   const numStr = String(d.num);
-  const candidates = [...USER_DEVIS, ...DEMO_DEVIS].filter(
+  const candidates = USER_DEVIS.filter(
     (dev) =>
       dev.clientName === d.client.name &&
       (dev.number === numStr ||
@@ -1020,11 +1018,363 @@ export function formatDevisAmountTtc(amount: number): string {
 }
 
 export function devisBySection(section: DevisSection): Devis[] {
-  return DEMO_DEVIS.filter((d) => d.section === section);
+  return getAllDevis().filter((d) => d.section === section);
 }
 
 export function countDevisEnAttente(): number {
-  return DEMO_DEVIS.filter((d) => d.status === "en_attente").length;
+  return getAllDevis().filter((d) => d.status === "en_attente").length;
+}
+
+type DevisDbRow = {
+  id: string;
+  numero: string;
+  client_nom: string;
+  client_email: string | null;
+  client_telephone: string | null;
+  client_adresse: string | null;
+  objet: string;
+  lignes: unknown;
+  total_ht: number | string | null;
+  tva_taux: number | string | null;
+  total_ttc: number | string | null;
+  statut: string | null;
+  created_at?: string | null;
+};
+
+const devisStoreListeners = new Set<() => void>();
+const persistPromises = new Map<string, Promise<boolean>>();
+let devisRemoteLoaded = false;
+
+function notifyDevisStoreListeners(): void {
+  devisStoreListeners.forEach((fn) => fn());
+}
+
+export function subscribeDevisStore(listener: () => void): () => void {
+  devisStoreListeners.add(listener);
+  return () => {
+    devisStoreListeners.delete(listener);
+  };
+}
+
+export function isDevisRemoteLoaded(): boolean {
+  return devisRemoteLoaded;
+}
+
+function mapDbStatutToApp(raw: string | null | undefined): DevisStatus {
+  const s = String(raw || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "");
+  if (s === "env" || s === "envoye" || s === "sans_reponse") return "en_attente";
+  if (s === "val" || s === "accepte") return "signe";
+  if (s === "ref" || s === "refuse") return "refuse";
+  if (s === "perdu") return "expire";
+  if (s === "att") return "en_attente";
+  return "brouillon";
+}
+
+function mapAppStatutToDb(status: DevisStatus): string {
+  switch (status) {
+    case "en_attente":
+      return "att";
+    case "signe":
+      return "val";
+    case "facture":
+      return "val";
+    case "refuse":
+      return "ref";
+    case "expire":
+      return "perdu";
+    default:
+      return "brouillon";
+  }
+}
+
+async function resolveArtisanId(): Promise<string | null> {
+  const user = await getAuthUser();
+  return user?.id ?? null;
+}
+
+function num(v: unknown): number {
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function primaryTvaRate(input: AddDevisDraftInput): number {
+  const rates = input.totals?.tvaByRate;
+  if (rates) {
+    const keys = Object.keys(rates).filter(
+      (k) => num(rates[k as keyof typeof rates]) > 0,
+    );
+    if (keys.length === 1) return Number(keys[0]);
+  }
+  const first = input.lines[0];
+  return first && Number.isFinite(first.tvaRate) ? first.tvaRate : 20;
+}
+
+function editorLinesFromInput(input: AddDevisDraftInput): DevisEditorLineStored[] {
+  const fromSnap = input.editorSnapshot?.editorLines;
+  if (fromSnap?.length) return fromSnap;
+  const sectionId = input.sections?.[0]?.id ?? "sec-default";
+  return input.lines.map((l, index) => ({
+    id: `line-draft-${index}`,
+    sectionId,
+    articleId: null,
+    designation: l.designation,
+    quantity: l.quantity,
+    unitPriceHt: l.unitPriceHt,
+    tvaRate: l.tvaRate,
+    unite: "u",
+  }));
+}
+
+function buildLignesJsonb(
+  input: AddDevisDraftInput,
+  merged: ReturnType<typeof mergeDevisDraftInput>,
+  extra?: { history?: readonly DevisHistoryEntry[] },
+): unknown[] {
+  const out: unknown[] = [];
+  const editorLines = editorLinesFromInput(input);
+  const sectionTitles = new Map(
+    (input.sections ?? []).map((s) => [s.id, s.title.trim()]),
+  );
+  let lastSectionId: string | null = null;
+  for (const line of editorLines) {
+    if (line.sectionId !== lastSectionId) {
+      const title = sectionTitles.get(line.sectionId);
+      if (title) out.push({ k: "sec", l: title });
+      lastSectionId = line.sectionId;
+    }
+    const designation = line.designation.trim();
+    if (!designation) continue;
+    out.push({
+      l: designation.slice(0, 1200),
+      q: line.quantity,
+      u: (line.unite || "u").slice(0, 12),
+      pu: line.unitPriceHt,
+      tv: line.tvaRate,
+    });
+  }
+  const draftForm = merged.draftForm;
+  const history = extra?.history ?? [];
+  out.push({
+    k: "meta",
+    m: {
+      site: input.chantierName ?? undefined,
+      validite: input.validityDays ?? 30,
+      acompte: input.acomptePercent ?? 0,
+      conditions: input.mentions?.paymentConditions,
+      notes: input.mentions?.clientNote,
+      akno: {
+        draftForm,
+        history,
+        chantierName: input.chantierName ?? null,
+        onSiteSignature: undefined,
+      },
+    },
+  });
+  return out;
+}
+
+function linesFromLignesJson(raw: unknown): DevisLine[] {
+  if (!Array.isArray(raw)) return [];
+  const out: DevisLine[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    if (o.k === "sec" || o.k === "meta") continue;
+    const designation = String(o.l ?? o.designation ?? "").trim();
+    const quantity = num(o.q ?? o.quantite);
+    const unitPriceHt = num(o.pu ?? o.prix_ht);
+    if (!designation || quantity <= 0) continue;
+    out.push({ designation, quantity, unitPriceHt });
+  }
+  return out;
+}
+
+function metaFromLignes(raw: unknown): Record<string, unknown> {
+  if (!Array.isArray(raw)) return {};
+  const meta = raw.find(
+    (x) => x && typeof x === "object" && (x as { k?: string }).k === "meta",
+  ) as { m?: Record<string, unknown> } | undefined;
+  return meta?.m && typeof meta.m === "object" ? meta.m : {};
+}
+
+function hydrateDevisFromRow(row: DevisDbRow): void {
+  const meta = metaFromLignes(row.lignes);
+  const akno =
+    meta.akno && typeof meta.akno === "object"
+      ? (meta.akno as Record<string, unknown>)
+      : {};
+  const draftForm = akno.draftForm as DevisDraftFormData | undefined;
+  const history = Array.isArray(akno.history)
+    ? (akno.history as DevisHistoryEntry[])
+    : [];
+  const onSiteSignature = akno.onSiteSignature as
+    | DevisOnSiteSignature
+    | undefined;
+  const chantierName =
+    (typeof akno.chantierName === "string" ? akno.chantierName : null) ??
+    (typeof meta.site === "string" ? meta.site : null);
+  const lines = linesFromLignesJson(row.lignes);
+  const amountTtc = num(row.total_ttc);
+  const created = row.created_at ? new Date(row.created_at) : new Date();
+  const status = mapDbStatutToApp(row.statut);
+  const patch = DEVIS_RUNTIME[row.id];
+  const clientName = row.client_nom?.trim() || "Client";
+  const parsedAddr = parseFrenchAddress(row.client_adresse ?? "");
+  const client: DevisClientSnapshot = {
+    contactId: resolveContactIdByName(clientName) ?? "",
+    name: clientName,
+    email: row.client_email?.trim() || undefined,
+    phone: row.client_telephone?.trim() || undefined,
+    address: parsedAddr.address,
+    postalCode: parsedAddr.postalCode,
+    city: parsedAddr.city,
+  };
+  if (client.contactId && client.email) registerUserClientProfile(client);
+
+  const subject = row.objet?.trim() || "Devis";
+  const validUntil = (() => {
+    const days = Number(meta.validite) > 0 ? Number(meta.validite) : 30;
+    const d = new Date(created);
+    d.setDate(d.getDate() + days);
+    return formatDocDateLong(d);
+  })();
+
+  const base: Devis = {
+    id: row.id,
+    number: row.numero,
+    clientName,
+    initials: initialsFromName(clientName),
+    subject,
+    amountTtc,
+    status: patch?.status ?? status,
+    dateShort: formatDocDateShort(created),
+    section:
+      Date.now() - created.getTime() < 30 * 86_400_000 ? "recent" : "older",
+  };
+
+  const idx = USER_DEVIS.findIndex((d) => d.id === row.id);
+  if (idx >= 0) USER_DEVIS[idx] = { ...USER_DEVIS[idx]!, ...base };
+  else USER_DEVIS.push(base);
+
+  USER_DEVIS_EXTRA[row.id] = {
+    issuedAt: formatDocDateLong(created),
+    validUntil,
+    chantierName,
+    lines: patch?.lines ?? lines,
+    history: patch?.history ?? history,
+    client: patch?.client ?? client,
+    draftForm,
+    onSiteSignature: patch?.onSiteSignature ?? onSiteSignature,
+    createdAt: row.created_at ?? created.toISOString(),
+    seenAt: patch?.seenAt,
+  };
+}
+
+async function upsertDevisRow(
+  id: string,
+  input: AddDevisDraftInput,
+  merged: ReturnType<typeof mergeDevisDraftInput>,
+  mode: "insert" | "update",
+  status: DevisStatus,
+  extra?: { history?: readonly DevisHistoryEntry[]; number?: string },
+): Promise<boolean> {
+  const artisanId = await resolveArtisanId();
+  if (!artisanId) return false;
+
+  const client = input.client ?? clientSnapshotForName(input.clientName);
+  const lignes = buildLignesJsonb(input, merged, extra);
+  const totalHt = num(input.totals?.totalHtNet ?? sumLinesHt(merged.storeLines));
+  const totalTtc = num(merged.amountTtc);
+  const row = {
+    artisan_id: artisanId,
+    numero: extra?.number ?? findDevisNumberById(id) ?? allocateNextDocumentNumber("devis", new Date().getFullYear()),
+    client_nom: input.clientName.trim() || "Client",
+    client_email: client?.email?.trim() || null,
+    client_telephone: client?.phone?.trim() || null,
+    client_adresse: formatClientSnapshotAddress(client) || null,
+    objet: merged.subject,
+    lignes,
+    total_ht: totalHt,
+    tva_taux: primaryTvaRate(input),
+    total_ttc: totalTtc,
+    statut: mapAppStatutToDb(status),
+  };
+
+  if (mode === "insert") {
+    const { error } = await supabase.from("devis").insert({ id, ...row });
+    return !error;
+  }
+  const { error } = await supabase
+    .from("devis")
+    .update(row)
+    .eq("id", id)
+    .eq("artisan_id", artisanId);
+  return !error;
+}
+
+function findDevisNumberById(id: string): string | undefined {
+  return USER_DEVIS.find((d) => d.id === id)?.number;
+}
+
+function scheduleDevisPersist(
+  id: string,
+  input: AddDevisDraftInput,
+  merged: ReturnType<typeof mergeDevisDraftInput>,
+  mode: "insert" | "update",
+  status: DevisStatus,
+  extra?: { history?: readonly DevisHistoryEntry[]; number?: string },
+): Promise<boolean> {
+  const existing = persistPromises.get(id);
+  if (existing) return existing;
+  const p = upsertDevisRow(id, input, merged, mode, status, extra).finally(() => {
+    if (persistPromises.get(id) === p) persistPromises.delete(id);
+  });
+  persistPromises.set(id, p);
+  return p;
+}
+
+export async function ensureDevisPersisted(id: string): Promise<boolean> {
+  const pending = persistPromises.get(id);
+  if (pending) return pending;
+  return true;
+}
+
+export async function loadDevisFromSupabase(force = false): Promise<void> {
+  if (devisRemoteLoaded && !force) return;
+  const artisanId = await resolveArtisanId();
+  if (!artisanId) {
+    USER_DEVIS.length = 0;
+    for (const k of Object.keys(USER_DEVIS_EXTRA)) delete USER_DEVIS_EXTRA[k];
+    devisRemoteLoaded = true;
+    notifyDevisStoreListeners();
+    return;
+  }
+  const { data, error } = await supabase
+    .from("devis")
+    .select(
+      "id, numero, client_nom, client_email, client_telephone, client_adresse, objet, lignes, total_ht, tva_taux, total_ttc, statut, created_at",
+    )
+    .eq("artisan_id", artisanId)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    devisRemoteLoaded = true;
+    notifyDevisStoreListeners();
+    return;
+  }
+
+  const rows = (data ?? []) as DevisDbRow[];
+  USER_DEVIS.length = 0;
+  for (const k of Object.keys(USER_DEVIS_EXTRA)) {
+    if (!DEVIS_RUNTIME[k]) delete USER_DEVIS_EXTRA[k];
+  }
+  for (const row of rows) hydrateDevisFromRow(row);
+  seedNumerotationFromExisting(rows.map((r) => r.numero));
+  devisRemoteLoaded = true;
+  notifyDevisStoreListeners();
 }
 
 const USER_DEVIS: Devis[] = [];
@@ -1039,8 +1389,6 @@ const USER_DEVIS_EXTRA: Record<
     onSiteSignature?: DevisOnSiteSignature;
   }
 > = {};
-
-let userDevisSeq = 100;
 
 function initialsFromName(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -1327,30 +1675,25 @@ export function updateDevisFromDraft(
       client: input.client ?? clientSnapshotForName(input.clientName),
       onSiteSignature: undefined,
     };
+    void scheduleDevisPersist(
+      id,
+      input,
+      merged,
+      "update",
+      detail.status,
+      { history: prev.history, number: USER_DEVIS[userIdx]!.number },
+    ).then((ok) => {
+      if (ok) notifyDevisStoreListeners();
+    });
     return true;
   }
 
-  const extra = DEVIS_EXTRA[id] ?? USER_DEVIS_EXTRA[id];
-  if (!extra) return false;
-  DEVIS_RUNTIME[id] = {
-    ...(DEVIS_RUNTIME[id] ?? {}),
-    clientName: input.clientName,
-    client: input.client ?? clientSnapshotForName(input.clientName),
-    subject: merged.subject,
-    amountTtc: merged.amountTtc,
-    lines: merged.storeLines,
-    chantierName: input.chantierName ?? null,
-    validUntil: merged.validUntil,
-    draftForm: merged.draftForm,
-    onSiteSignature: undefined,
-  };
-  return true;
+  return false;
 }
 
 export function addDevisDraft(input: AddDevisDraftInput): string {
   const now = new Date();
-  userDevisSeq += 1;
-  const id = `d-user-${userDevisSeq}`;
+  const id = crypto.randomUUID();
   const number = allocateNextDocumentNumber("devis", now.getFullYear());
   const merged = mergeDevisDraftInput(id, input);
 
@@ -1376,6 +1719,12 @@ export function addDevisDraft(input: AddDevisDraftInput): string {
     createdAt: now.toISOString(),
     ...(merged.draftForm ? { draftForm: merged.draftForm } : {}),
   };
+
+  void scheduleDevisPersist(id, input, merged, "insert", "brouillon", {
+    number,
+  }).then((ok) => {
+    if (ok) notifyDevisStoreListeners();
+  });
 
   return id;
 }
@@ -1458,7 +1807,7 @@ export function getUserDevis(): readonly Devis[] {
 }
 
 export function getAllDevis(): Devis[] {
-  const demo = DEMO_DEVIS.filter((d) => !DEVIS_DELETED.has(d.id)).map((d) => {
+  return USER_DEVIS.map((d) => {
     const patch = DEVIS_RUNTIME[d.id];
     if (!patch) return d;
     return {
@@ -1469,7 +1818,6 @@ export function getAllDevis(): Devis[] {
       amountTtc: patch.amountTtc ?? d.amountTtc,
     };
   });
-  return [...demo, ...USER_DEVIS];
 }
 
 export function deleteDevis(id: string): boolean {
@@ -1478,23 +1826,55 @@ export function deleteDevis(id: string): boolean {
     USER_DEVIS.splice(userIdx, 1);
     delete USER_DEVIS_EXTRA[id];
     delete DEVIS_RUNTIME[id];
-    return true;
-  }
-  if (DEMO_DEVIS.some((d) => d.id === id)) {
-    DEVIS_DELETED.add(id);
+    void resolveArtisanId().then((artisanId) => {
+      if (!artisanId) return;
+      void supabase
+        .from("devis")
+        .delete()
+        .eq("id", id)
+        .eq("artisan_id", artisanId);
+    });
+    notifyDevisStoreListeners();
     return true;
   }
   return false;
+}
+
+export function applyDevisEnvoiLocal(
+  id: string,
+  patch: {
+    status: DevisStatus;
+    history: readonly DevisHistoryEntry[];
+    client?: DevisClientSnapshot;
+  },
+): void {
+  const idx = USER_DEVIS.findIndex((d) => d.id === id);
+  if (idx >= 0) {
+    USER_DEVIS[idx] = { ...USER_DEVIS[idx]!, status: patch.status };
+  }
+  const prev = USER_DEVIS_EXTRA[id];
+  if (prev) {
+    USER_DEVIS_EXTRA[id] = {
+      ...prev,
+      history: [...patch.history],
+      client: patch.client ?? prev.client,
+    };
+  }
+  DEVIS_RUNTIME[id] = {
+    ...(DEVIS_RUNTIME[id] ?? {}),
+    status: patch.status,
+    history: patch.history,
+    client: patch.client,
+  };
+  notifyDevisStoreListeners();
 }
 
 export function recordDevisFactureCreated(
   devisId: string,
   factureNumber: string,
 ): boolean {
-  const base =
-    DEMO_DEVIS.find((d) => d.id === devisId) ??
-    USER_DEVIS.find((d) => d.id === devisId);
-  const extra = DEVIS_EXTRA[devisId] ?? USER_DEVIS_EXTRA[devisId];
+  const base = USER_DEVIS.find((d) => d.id === devisId);
+  const extra = USER_DEVIS_EXTRA[devisId];
   if (!base || !extra) return false;
 
   const entry: DevisHistoryEntry = {
@@ -1514,17 +1894,17 @@ export function recordDevisFactureCreated(
     }
     return true;
   }
-
-  const prevHistory = DEVIS_RUNTIME[devisId]?.history ?? extra.history;
-  DEVIS_RUNTIME[devisId] = {
-    ...(DEVIS_RUNTIME[devisId] ?? {}),
-    history: [...prevHistory, entry],
-  };
-  return true;
+  return false;
 }
 
 export function listDevisNumbers(): string[] {
   return getAllDevis().map((d) => d.number);
 }
 
-seedNumerotationFromExisting([...DEMO_DEVIS].map((d) => d.number));
+if (typeof window !== "undefined") {
+  void loadDevisFromSupabase();
+  supabase.auth.onAuthStateChange(() => {
+    devisRemoteLoaded = false;
+    void loadDevisFromSupabase(true);
+  });
+}

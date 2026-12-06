@@ -39,8 +39,10 @@ import {
   DEVIS_STATUS_LABEL,
   documentTotalsBreakdown,
   formatClientSnapshotAddress,
+  applyDevisEnvoiLocal,
   formatDevisAmountTtc,
   getDevisDetail,
+  loadDevisFromSupabase,
   markDevisSeen,
   resolveDocumentClientContactId,
   signDevisOnSite,
@@ -1268,6 +1270,10 @@ export function DevisFiche({
   }, [devisId]);
 
   useEffect(() => {
+    void loadDevisFromSupabase(true).then(() => setDetailTick((t) => t + 1));
+  }, [devisId]);
+
+  useEffect(() => {
     if (markDevisSeen(devisId)) {
       onDocumentsChanged?.();
     }
@@ -1795,10 +1801,16 @@ export function DevisFiche({
                   : { phone: destination }),
               }
             : detail.client;
+          const history = [entry, ...detail.history];
+          applyDevisEnvoiLocal(devisId, {
+            status: nextStatus,
+            history,
+            client,
+          });
           setSendPatch({
             statusLabel: "Envoyé",
             status: nextStatus,
-            history: [entry, ...detail.history],
+            history,
             client,
           });
           setDetailTick((t) => t + 1);
