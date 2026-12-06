@@ -67,6 +67,35 @@ function resetWindowScrollTop() {
   }
 }
 
+const MIN_PDF_BYTES = 1024;
+
+/** Même binaire que DevisApercu (output blob / partage). */
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function buildDevisPdfForEmail(detail: DevisDetail): {
+  pdfBase64: string;
+  filename: string;
+} | null {
+  const doc = devisDetailToDDoc(detail);
+  const pdf = makePdf(doc);
+  const buffer = pdf.output("arraybuffer") as ArrayBuffer;
+  if (buffer.byteLength < MIN_PDF_BYTES) return null;
+  const head = new Uint8Array(buffer, 0, 5);
+  if (String.fromCharCode(...head) !== "%PDF-") return null;
+  const num = detail.number.replace(/\s+/g, "");
+  const filename =
+    `Devis-${num}.pdf`.replace(/[^\w.\-À-ÿ ]+/g, "") || "Devis.pdf";
+  return { pdfBase64: arrayBufferToBase64(buffer), filename };
+}
+
 const BG = "#f2f2f7";
 const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
 const NAV_H = 44;
@@ -1769,19 +1798,7 @@ export function DevisFiche({
         buildPdfPayload={async () => {
           const detail = getDevisDetail(devisId);
           if (!detail) return null;
-          const doc = devisDetailToDDoc(detail);
-          const pdf = makePdf(doc);
-          const dataUri = pdf.output("datauristring");
-          const pdfBase64 = dataUri.replace(
-            /^data:application\/pdf;base64,/i,
-            "",
-          );
-          const filename =
-            `Devis-${detail.number.replace(/\s+/g, "")}.pdf`.replace(
-              /[^\w.\-À-ÿ ]+/g,
-              "",
-            ) || "Devis.pdf";
-          return { pdfBase64, filename };
+          return buildDevisPdfForEmail(detail);
         }}
         onSendSuccess={(channel, destination) => {
           const detail = getDevisDetail(devisId);

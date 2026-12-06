@@ -134,6 +134,38 @@ type ApiSendResult = {
   limit?: number | null;
 };
 
+const MIN_PDF_BYTES = 1024;
+
+function stripPdfBase64Client(raw: string): string {
+  let s = raw.trim();
+  const m = /^data:application\/pdf(?:;[^,]*)?;base64,/i.exec(s);
+  if (m) s = s.slice(m[0].length);
+  else if (/^data:/i.test(s) && s.includes("base64,")) {
+    s = s.slice(s.indexOf("base64,") + 7);
+  }
+  return s.replace(/\s+/g, "");
+}
+
+function validatePdfBase64BeforeSend(b64: string): string | null {
+  const clean = stripPdfBase64Client(b64);
+  if (!clean) {
+    return "Impossible de préparer le PDF. Ouvrez la fiche et vérifiez le bouton PDF.";
+  }
+  try {
+    const head = atob(clean.slice(0, 12));
+    if (!head.startsWith("%PDF-")) {
+      return "Le PDF généré est invalide. Réessayez après avoir ouvert l'aperçu PDF.";
+    }
+  } catch {
+    return "Le PDF généré est invalide. Réessayez après avoir ouvert l'aperçu PDF.";
+  }
+  const approxBytes = Math.floor((clean.length * 3) / 4);
+  if (approxBytes < MIN_PDF_BYTES) {
+    return "Le PDF est vide ou trop petit pour être envoyé. Complétez le devis puis réessayez.";
+  }
+  return null;
+}
+
 async function postDevisApi(
   body: Record<string, unknown>,
 ): Promise<ApiSendResult> {
@@ -412,9 +444,15 @@ export function EnvoiSheet({
         setSendPhase("idle");
         return;
       }
+      const pdfCheck = validatePdfBase64BeforeSend(pdfPayload.pdfBase64);
+      if (pdfCheck) {
+        setError(pdfCheck);
+        setSendPhase("idle");
+        return;
+      }
 
       const body: Record<string, unknown> = {
-        pdf_base64: pdfPayload.pdfBase64,
+        pdf_base64: stripPdfBase64Client(pdfPayload.pdfBase64),
         filename: pdfPayload.filename,
       };
 

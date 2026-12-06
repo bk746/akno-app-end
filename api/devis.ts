@@ -18,6 +18,52 @@ type ApiResult = { status: number; body: Json }
 
 const CHAT_MODEL = () => env("XAI_CHAT_MODEL") || "grok-4-latest"
 const ENVOIS_METRIC = "envois"
+const MIN_PDF_BYTES = 1024
+
+/** Retire le préfixe data-URI et tout espace (Gmail / Resend exigent du base64 pur). */
+function stripPdfBase64(raw: unknown): string {
+  let s = String(raw ?? "").trim()
+  if (!s) return ""
+  const m = /^data:application\/pdf(?:;[^,]*)?;base64,/i.exec(s)
+  if (m) s = s.slice(m[0].length)
+  else if (/^data:/i.test(s) && s.includes("base64,")) {
+    s = s.slice(s.indexOf("base64,") + 7)
+  }
+  return s.replace(/\s+/g, "")
+}
+
+function assertEmailPdfAttachment(
+  raw: unknown,
+  filenameRaw: unknown,
+  fallbackFilename: string,
+): { attachment: { filename: string; content: string; content_type: string } } | { error: string } {
+  const content = stripPdfBase64(raw)
+  if (!content) return { error: "PDF manquant." }
+  if (!/^[A-Za-z0-9+/]+=*$/.test(content)) {
+    return { error: "Le PDF joint est invalide (encodage base64)." }
+  }
+  let bytes: Buffer
+  try {
+    bytes = Buffer.from(content, "base64")
+  } catch {
+    return { error: "Le PDF joint est invalide." }
+  }
+  if (bytes.length < MIN_PDF_BYTES) {
+    return {
+      error:
+        "Le PDF est vide ou illisible. Ouvrez la fiche, vérifiez le bouton PDF, puis réessayez l'envoi.",
+    }
+  }
+  if (bytes.subarray(0, 5).toString("ascii") !== "%PDF-") {
+    return { error: "Le fichier joint n'est pas un PDF valide." }
+  }
+  const filename =
+    String(filenameRaw || fallbackFilename).replace(/[^\w.\-À-ÿ ]+/g, "") ||
+    fallbackFilename
+  return {
+    attachment: { filename, content, content_type: "application/pdf" },
+  }
+}
 
 async function aknoPlanFromSession(supabase: SupabaseClient): Promise<AknoPlanId | null> {
   const { data: { user } } = await supabase.auth.getUser()
@@ -303,21 +349,31 @@ async function handleSend(supabase: SupabaseClient, userId: string, body: Json):
     }
   }
 
-  const pdf = String(body.pdf_base64 || "").replace(/^data:application\/pdf;base64,/i, "").trim()
-  if (!pdf || pdf.length < 80) return { status: 400, body: { error: "PDF manquant." } }
-  const filename = String(body.filename || `Devis-${devis.numero}.pdf`).replace(/[^\w.\-À-ÿ ]+/g, "") || `Devis-${devis.numero}.pdf`
+  const pdfParsed = assertEmailPdfAttachment(
+    body.pdf_base64,
+    body.filename,
+    `Devis-${devis.numero}.pdf`,
+  )
+  if ("error" in pdfParsed) return { status: 400, body: { error: pdfParsed.error } }
 
   const { data: artisan } = await supabase.from("artisans").select("entreprise_nom, nom_entreprise, prenom, entreprise_email, email, relance_delais").eq("id", userId).maybeSingle()
   const company = artisan?.entreprise_nom || artisan?.nom_entreprise || "votre artisan"
   const token = String(devis.token || "")
   const acceptUrl = token ? devisAcceptUrl(token) : ""
+  const { attachment } = pdfParsed
   const mailed = await sendResend({
     to: email,
     subject: `Devis n° ${devis.numero} — ${company}`,
     html: devisEmailHtml({ client: devis.client_nom, numero: String(devis.numero), objet: devis.objet || undefined, company, acceptUrl }),
     replyTo: replyToFor(token, artisan?.entreprise_email || artisan?.email || undefined),
     company,
-    attachments: [{ filename, content: pdf }],
+    attachments: [
+      {
+        filename: attachment.filename,
+        content: attachment.content,
+        content_type: attachment.content_type,
+      },
+    ] as unknown as { filename: string; content: string }[],
   })
   if (!mailed.ok) {
     return { status: mailed.missingKey ? 503 : 502, body: { error: mailed.missingKey ? "L'envoi d'e-mail n'est pas configuré (RESEND_API_KEY manquante). Téléchargez le PDF et envoyez-le vous-même." : "L'e-mail n'a pas pu être envoyé. Téléchargez le PDF et envoyez-le vous-même.", download: true } }
@@ -471,7 +527,7 @@ async function factureEmit(supabase: SupabaseClient, body: Json): Promise<ApiRes
 }
 
 function cleanPdf(raw: unknown) {
-  return String(raw || "").replace(/^data:application\/pdf;base64,/i, "").trim()
+  return stripPdfBase64(raw)
 }
 
 async function factureSend(supabase: SupabaseClient, userId: string, body: Json): Promise<ApiResult> {
