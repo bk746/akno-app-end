@@ -145,7 +145,7 @@ function CheckoutActivatingPanel({
 }) {
   return (
     <motion.div
-      className="ob-screen ob-checkout-wait"
+      className="ob-checkout-wait"
       role="status"
       aria-live="polite"
       initial={reduceMotion ? false : { opacity: 0 }}
@@ -1648,7 +1648,7 @@ export function OnboardingApp({
           )
         : renderScreen()
       : null;
-  if (flowPanelContent !== null) {
+  if (flowPanelContent !== null && checkoutWait === null) {
     panelSnapshotsRef.current.set(transitionKey, flowPanelContent);
   }
 
