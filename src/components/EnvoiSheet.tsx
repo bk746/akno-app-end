@@ -1,18 +1,8 @@
-import {
-  useCallback,
-  useEffect,
-  useState,
-  type ReactNode,
-} from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useState } from "react";
+import { ModalSheet } from "./ModalSheet/ModalSheet";
 import { hapticTap } from "./ClientFiche/haptics";
 import { supabase } from "../lib/supabase";
 import { PLAN_LIMITS, type PlanId } from "../onboarding/plans";
-import {
-  MOTION_APPEAR_OFFSET_Y,
-  MOTION_FADE,
-  MOTION_SPRING_SOFT,
-} from "../lib/motion";
 import "./EnvoiSheet.css";
 
 export type EnvoisQuota = {
@@ -22,11 +12,15 @@ export type EnvoisQuota = {
 };
 
 type SendChannel = "email" | "sms";
+type SendPhase = "idle" | "sending" | "success";
 
 export type EnvoiSheetProps = {
   open: boolean;
   onClose: () => void;
+  /** Ex. « Envoyer le devis » */
   title: string;
+  /** Ex. numéro D-… / F-… */
+  subtitle?: string;
   kind: "devis" | "facture";
   documentId: string;
   defaultEmail?: string;
@@ -38,87 +32,55 @@ export type EnvoiSheetProps = {
   onSendSuccess: (channel: SendChannel, destination: string) => void;
 };
 
-/** Feuille type ModalSheet mais rendue dans la fiche (pas de portal / scale sur `.root`). */
-function FicheOverlaySheet({
-  open,
-  onClose,
-  title,
-  headerBackground = "#F2F2F7",
-  stackingOrder = 0,
-  children,
-}: {
-  open: boolean;
-  onClose: () => void;
-  title: string;
-  headerBackground?: string;
-  /** 0 = feuille principale, 1 = feuille limite lite au-dessus */
-  stackingOrder?: number;
-  children?: ReactNode;
-}) {
-  const reduceMotion = useReducedMotion() ?? false;
-  const headerStyle = { background: headerBackground };
-
+/** ModalSheet scale `.root` ; la fiche vit dans le portail Facturation — on y reporte le recess. */
+function useFacturationEnvoiRecess(active: boolean) {
   useEffect(() => {
-    if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [open]);
+    if (!active) return;
+    const appRoot = document.querySelector<HTMLElement>(".root");
+    const navPortal = document.querySelector<HTMLElement>(
+      ".facturation-nav-portal.facturation-nav-portal--active",
+    );
+    if (!appRoot || !navPortal) return;
 
-  if (!open) return null;
-
-  return (
-    <div
-      className={`fiche-envoi-sheet${stackingOrder > 0 ? " fiche-envoi-sheet--stacked" : ""}`}
-      role="dialog"
-      aria-modal
-      aria-labelledby="fiche-envoi-sheet-title"
-    >
-      <button
-        type="button"
-        className="fiche-envoi-sheet__backdrop"
-        aria-label="Fermer"
-        onClick={onClose}
-      />
-      <motion.div
-        className="fiche-envoi-sheet__panel"
-        initial={
-          reduceMotion
-            ? { opacity: 0 }
-            : { opacity: 0, y: MOTION_APPEAR_OFFSET_Y }
+    let raf = 0;
+    const mirror = () => {
+      if (document.documentElement.classList.contains("modal-sheet-open")) {
+        const transform = appRoot.style.transform;
+        if (transform && transform !== "scale(1)" && transform !== "") {
+          navPortal.style.transform = transform;
+          navPortal.style.borderRadius = appRoot.style.borderRadius;
+          navPortal.style.transformOrigin =
+            appRoot.style.transformOrigin || "center center";
+          navPortal.style.overflow = "hidden";
+          appRoot.style.transform = "scale(1)";
+          appRoot.style.borderRadius = "0px";
         }
-        animate={{ opacity: 1, y: 0 }}
-        transition={reduceMotion ? MOTION_FADE : MOTION_SPRING_SOFT}
-      >
-        <div className="fiche-envoi-sheet__grabber" style={headerStyle}>
-          <div className="fiche-envoi-sheet__handle" aria-hidden />
-        </div>
-        <header className="fiche-envoi-sheet__header" style={headerStyle}>
-          <h2 id="fiche-envoi-sheet-title" className="fiche-envoi-sheet__title">
-            {title}
-          </h2>
-          <button
-            type="button"
-            className="fiche-envoi-sheet__close"
-            aria-label="Fermer"
-            onClick={onClose}
-          >
-            <svg viewBox="0 0 16 16" fill="none" aria-hidden>
-              <path
-                d="M4 4L12 12M12 4L4 12"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-        </header>
-        <div className="fiche-envoi-sheet__body">{children}</div>
-      </motion.div>
-    </div>
-  );
+      }
+      raf = requestAnimationFrame(mirror);
+    };
+    raf = requestAnimationFrame(mirror);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      navPortal.style.transform = "";
+      navPortal.style.borderRadius = "";
+      navPortal.style.transformOrigin = "";
+      navPortal.style.overflow = "";
+    };
+  }, [active]);
+}
+
+function useEnvoiSheetBodyFlag(active: boolean) {
+  useEffect(() => {
+    if (active) {
+      document.body.dataset.aknoFacturationEnvoiSheet = "1";
+    } else {
+      delete document.body.dataset.aknoFacturationEnvoiSheet;
+    }
+    return () => {
+      delete document.body.dataset.aknoFacturationEnvoiSheet;
+    };
+  }, [active]);
 }
 
 async function openAknoForfaits() {
@@ -246,6 +208,119 @@ async function postDevisApi(
   }
 }
 
+function EnvoiPrimaryButton({
+  phase,
+  disabled,
+  onClick,
+}: {
+  phase: SendPhase;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="envoi-sheet__primary"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {phase === "sending" ? (
+        <span
+          className="envoi-sheet__spinner"
+          aria-label="Envoi en cours"
+        />
+      ) : phase === "success" ? (
+        <svg
+          className="envoi-sheet__check"
+          viewBox="0 0 24 24"
+          fill="none"
+          aria-hidden
+        >
+          <path
+            d="M6 12.5l4 4 8-9"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : (
+        "Envoyer"
+      )}
+    </button>
+  );
+}
+
+function DestinationField({
+  channel,
+  email,
+  phone,
+  error,
+  onEmailChange,
+  onPhoneChange,
+  onClear,
+}: {
+  channel: SendChannel;
+  email: string;
+  phone: string;
+  error: string | null;
+  onEmailChange: (v: string) => void;
+  onPhoneChange: (v: string) => void;
+  onClear: () => void;
+}) {
+  const value = channel === "email" ? email : phone;
+  const showClear = value.trim().length > 0;
+
+  return (
+    <div className="envoi-sheet__field-block">
+      <div className="envoi-sheet__field-wrap">
+        {channel === "email" ? (
+          <input
+            className="envoi-sheet__field"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            placeholder="E-mail du client"
+            value={email}
+            onChange={(e) => onEmailChange(e.target.value)}
+          />
+        ) : (
+          <input
+            className="envoi-sheet__field"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            placeholder="Téléphone du client"
+            value={phone}
+            onChange={(e) => onPhoneChange(e.target.value)}
+          />
+        )}
+        {showClear ? (
+          <button
+            type="button"
+            className="envoi-sheet__clear"
+            aria-label="Effacer"
+            onClick={onClear}
+          >
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden>
+              <circle cx="8" cy="8" r="7" fill="#c7c7cc" />
+              <path
+                d="M5.5 5.5l5 5M10.5 5.5l-5 5"
+                stroke="#fff"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+        ) : null}
+      </div>
+      <p className="envoi-sheet__error" role="alert">
+        {error ?? ""}
+      </p>
+    </div>
+  );
+}
+
 function LiteEnvoisLimitSheet({
   open,
   onClose,
@@ -258,14 +333,8 @@ function LiteEnvoisLimitSheet({
   const resolvedLimit = limit ?? PLAN_LIMITS.lite.envoisParMois ?? null;
 
   return (
-    <FicheOverlaySheet
-      open={open}
-      onClose={onClose}
-      title={envoisLimitTitle(resolvedLimit)}
-      headerBackground="#F2F2F7"
-      stackingOrder={1}
-    >
-      <div className="akno-lite-envois-limit">
+    <ModalSheet open={open} onClose={onClose} title={envoisLimitTitle(resolvedLimit)}>
+      <div className="envoi-sheet envoi-sheet--lite-limit akno-lite-envois-limit">
         <p className="akno-lite-envois-limit__message">
           Passe en Standard pour continuer à envoyer tes devis et factures par
           e-mail ou SMS.
@@ -288,7 +357,7 @@ function LiteEnvoisLimitSheet({
           Plus tard
         </button>
       </div>
-    </FicheOverlaySheet>
+    </ModalSheet>
   );
 }
 
@@ -296,6 +365,7 @@ export function EnvoiSheet({
   open,
   onClose,
   title,
+  subtitle,
   kind,
   documentId,
   defaultEmail = "",
@@ -306,11 +376,15 @@ export function EnvoiSheet({
   const [channel, setChannel] = useState<SendChannel>("email");
   const [email, setEmail] = useState(defaultEmail);
   const [phone, setPhone] = useState(defaultPhone);
-  const [sending, setSending] = useState(false);
+  const [sendPhase, setSendPhase] = useState<SendPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [quota, setQuota] = useState<EnvoisQuota | null>(null);
   const [limitSheetOpen, setLimitSheetOpen] = useState(false);
   const [limitForSheet, setLimitForSheet] = useState<number | null>(null);
+
+  const sheetRaised = open || limitSheetOpen;
+  useFacturationEnvoiRecess(sheetRaised);
+  useEnvoiSheetBodyFlag(sheetRaised);
 
   const refreshQuota = useCallback(async () => {
     const q = await fetchEnvoisQuota();
@@ -324,7 +398,7 @@ export function EnvoiSheet({
     setEmail(defaultEmail);
     setPhone(defaultPhone);
     setError(null);
-    setSending(false);
+    setSendPhase("idle");
     setLimitSheetOpen(false);
     void refreshQuota();
   }, [open, defaultEmail, defaultPhone, refreshQuota]);
@@ -352,11 +426,12 @@ export function EnvoiSheet({
       return;
     }
 
-    setSending(true);
+    setSendPhase("sending");
     try {
       const pdfPayload = await buildPdfPayload();
       if (!pdfPayload) {
         setError("Impossible de préparer le PDF.");
+        setSendPhase("idle");
         return;
       }
 
@@ -392,21 +467,39 @@ export function EnvoiSheet({
         if (typeof result.used === "number" && q) {
           setQuota({ ...q, used: result.used, limit: lim });
         }
+        setSendPhase("idle");
         showLimitSheet(lim);
         return;
       }
       if (!result.ok) {
         setError(sendErrorMessage(kind, result.status, result.error));
+        setSendPhase("idle");
         return;
       }
 
-      void hapticTap("light");
       onSendSuccess(channel, channel === "email" ? email.trim() : phone.trim());
-      onClose();
-    } finally {
-      setSending(false);
+      setSendPhase("success");
+      void hapticTap("light");
+      window.setTimeout(() => {
+        onClose();
+        setSendPhase("idle");
+      }, 480);
+    } catch {
+      setError("Connexion impossible.");
+      setSendPhase("idle");
     }
   };
+
+  const destinationValue = channel === "email" ? email : phone;
+  const destinationInvalid =
+    channel === "email"
+      ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+      : phone.replace(/\D/g, "").length < 9;
+
+  const sendDisabled =
+    sendPhase !== "idle" ||
+    destinationInvalid ||
+    !destinationValue.trim();
 
   const quotaLine =
     quota?.plan === "lite" && quota.limit != null ? (
@@ -415,22 +508,13 @@ export function EnvoiSheet({
       </p>
     ) : null;
 
-  const destinationValue = channel === "email" ? email : phone;
-  const destinationInvalid =
-    channel === "email"
-      ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
-      : phone.replace(/\D/g, "").length < 9;
-
   return (
     <>
-      <FicheOverlaySheet
-        open={open}
-        onClose={onClose}
-        title={title}
-        headerBackground="#F2F2F7"
-      >
+      <ModalSheet open={open} onClose={onClose} title={title}>
         <div className="envoi-sheet">
-          {quotaLine}
+          {subtitle ? (
+            <p className="envoi-sheet__doc-subtitle">{subtitle}</p>
+          ) : null}
           <div className="envoi-sheet__segmented" role="tablist">
             <button
               type="button"
@@ -457,46 +541,33 @@ export function EnvoiSheet({
               SMS
             </button>
           </div>
-          {channel === "email" ? (
-            <input
-              className="envoi-sheet__field"
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              placeholder="E-mail du client"
-              value={email}
-              onChange={(e) => {
-                setEmail(e.target.value);
-                setError(null);
-              }}
-            />
-          ) : (
-            <input
-              className="envoi-sheet__field"
-              type="tel"
-              inputMode="tel"
-              autoComplete="tel"
-              placeholder="Téléphone du client"
-              value={phone}
-              onChange={(e) => {
-                setPhone(e.target.value);
-                setError(null);
-              }}
-            />
-          )}
-          <button
-            type="button"
-            className="envoi-sheet__primary"
-            disabled={sending || destinationInvalid || !destinationValue.trim()}
+          <DestinationField
+            channel={channel}
+            email={email}
+            phone={phone}
+            error={error}
+            onEmailChange={(v) => {
+              setEmail(v);
+              setError(null);
+            }}
+            onPhoneChange={(v) => {
+              setPhone(v);
+              setError(null);
+            }}
+            onClear={() => {
+              if (channel === "email") setEmail("");
+              else setPhone("");
+              setError(null);
+            }}
+          />
+          <EnvoiPrimaryButton
+            phase={sendPhase}
+            disabled={sendDisabled}
             onClick={() => void handleSend()}
-          >
-            {sending ? "Envoi…" : "Envoyer"}
-          </button>
-          <p className="envoi-sheet__error" role="alert">
-            {error ?? ""}
-          </p>
+          />
+          {quotaLine}
         </div>
-      </FicheOverlaySheet>
+      </ModalSheet>
       <LiteEnvoisLimitSheet
         open={limitSheetOpen}
         onClose={() => setLimitSheetOpen(false)}

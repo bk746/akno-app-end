@@ -1905,7 +1905,8 @@ export function FactureFiche({
         <EnvoiSheet
           open={envoiOpen}
           onClose={() => setEnvoiOpen(false)}
-          title={`Envoyer la facture ${facture.number}`}
+          title="Envoyer la facture"
+          subtitle={facture.number}
           kind="facture"
           documentId={displayFactureId}
           defaultEmail={facture.client?.email ?? ""}

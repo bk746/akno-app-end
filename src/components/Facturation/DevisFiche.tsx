@@ -1754,7 +1754,8 @@ export function DevisFiche({
       <EnvoiSheet
         open={envoiOpen}
         onClose={() => setEnvoiOpen(false)}
-        title={`Envoyer le devis ${devis.number}`}
+        title="Envoyer le devis"
+        subtitle={devis.number}
         kind="devis"
         documentId={devisId}
         defaultEmail={devis.client?.email ?? ""}
