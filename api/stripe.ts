@@ -1,9 +1,15 @@
 import Stripe from "stripe"
 import { markPaidFromStripe } from "./_lib/chain.js"
-import { adminClient, env } from "./_lib/mail.js"
+import { adminClient, appUrl, env } from "./_lib/mail.js"
 import {
+  authed,
+  bearer,
   header,
+  headersOf,
+  isResult,
   jsonResponse,
+  nativeCors,
+  parseBody,
   readRawNode,
   type ApiResult,
   type Headers,
@@ -15,6 +21,112 @@ import { notifyArtisan } from "./_lib/push.js"
 import { reportError } from "./_lib/monitoring.js"
 
 export const config = { api: { bodyParser: false } }
+
+/* ─── Checkout (onboarding forfaits) ─── */
+
+const CHECKOUT_PRICES = {
+  standard: {
+    mensuel: "price_1UjSN1HQlWBpKYwuArhBTgu5",
+    annuel: "price_1UjSOVHQlWBpKYwuEPoWhF8L",
+  },
+  pro: {
+    mensuel: "price_1UjSQrHQlWBpKYwuyGXW57Q7",
+    annuel: "price_1UjSRFHQlWBpKYwuOVbntcmF",
+  },
+} as const
+
+type CheckoutPlan = keyof typeof CHECKOUT_PRICES
+type CheckoutPeriode = keyof (typeof CHECKOUT_PRICES)["standard"]
+
+function stripeEnv(name: string) {
+  return (
+    globalThis as { process?: { env?: Record<string, string | undefined> } }
+  ).process?.env?.[name]
+}
+
+function requestOrigin(headers?: Headers): string {
+  const fromAppUrl = appUrl().replace(/\/$/, "")
+  if (fromAppUrl) return fromAppUrl
+  const origin = header(headers, "origin")
+  if (/^https?:\/\/[^/]+$/.test(origin)) return origin.replace(/\/$/, "")
+  const host = header(headers, "host")
+  if (host) return `https://${host}`.replace(/\/$/, "")
+  return ""
+}
+
+function isCheckoutPlan(v: unknown): v is CheckoutPlan {
+  return v === "standard" || v === "pro"
+}
+
+function isCheckoutPeriode(v: unknown): v is CheckoutPeriode {
+  return v === "mensuel" || v === "annuel"
+}
+
+export async function handleStripeCheckout(
+  authorization: string | undefined,
+  body: unknown,
+  headers?: Headers,
+): Promise<ApiResult> {
+  const session = await authed(authorization)
+  if (isResult(session)) return session
+
+  const input = parseBody(body)
+  const plan = input.plan
+  const periode = input.periode
+  if (!isCheckoutPlan(plan) || !isCheckoutPeriode(periode)) {
+    return { status: 400, body: { error: "Forfait ou période invalide." } }
+  }
+
+  const priceId = CHECKOUT_PRICES[plan][periode]
+  const stripeKey = (stripeEnv("STRIPE_SECRET_KEY") || "").trim()
+  if (!stripeKey) {
+    return { status: 503, body: { error: "Paiement indisponible pour le moment." } }
+  }
+
+  const origin = requestOrigin(headers)
+  if (!origin) {
+    return { status: 503, body: { error: "URL de retour manquante." } }
+  }
+
+  const email = session.email
+  if (!email) {
+    return { status: 400, body: { error: "E-mail utilisateur manquant." } }
+  }
+
+  const stripe = new Stripe(stripeKey)
+  const userId = session.userId
+  const meta = {
+    user_id: userId,
+    plan,
+    periode,
+  }
+
+  try {
+    const checkoutSession = await stripe.checkout.sessions.create({
+      mode: "subscription",
+      customer_email: email,
+      client_reference_id: userId,
+      line_items: [{ price: priceId, quantity: 1 }],
+      metadata: meta,
+      subscription_data: { metadata: meta },
+      locale: "fr",
+      success_url: `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/?checkout=cancel`,
+    })
+    const url = checkoutSession.url
+    if (!url) {
+      return {
+        status: 502,
+        body: { error: "Impossible d'ouvrir le paiement." },
+      }
+    }
+    return { status: 200, body: { url } }
+  } catch {
+    return { status: 502, body: { error: "Impossible d'ouvrir le paiement." } }
+  }
+}
+
+/* ─── Webhook ─── */
 
 type UserMetadata = Record<string, unknown>
 
@@ -279,7 +391,10 @@ export async function handleStripeWebhook(
       case "customer.subscription.trial_will_end":
         return {
           status: 200,
-          body: { ok: true, ...(await syncSubscription(String((obj as Stripe.Subscription).id))) },
+          body: {
+            ok: true,
+            ...(await syncSubscription(String((obj as Stripe.Subscription).id))),
+          },
         }
       case "customer.subscription.deleted": {
         const sub = obj as Stripe.Subscription
@@ -332,28 +447,67 @@ export async function handleStripeWebhook(
   }
 }
 
+/* ─── Handler unique ─── */
+
+function actionOf(req: {
+  query?: Record<string, string | string[] | undefined>
+  url?: string
+}): string {
+  const q = req.query?.action
+  if (q !== undefined) {
+    return Array.isArray(q) ? q[0] || "" : q
+  }
+  if (req.url) {
+    try {
+      return new URL(req.url, "http://localhost").searchParams.get("action") || ""
+    } catch {
+      return ""
+    }
+  }
+  return ""
+}
+
 function signatureFromHeaders(headers: Headers) {
   return header(headers, "stripe-signature")
 }
 
-async function readWebhookRaw(req: Req): Promise<string> {
+async function readRawBody(req: Req): Promise<string> {
   const body = req.body
   if (typeof body === "string") return body
   if (body instanceof Uint8Array) {
     return new TextDecoder().decode(body)
   }
-  return readRawNode(
-    req as Parameters<typeof readRawNode>[0],
-  )
+  return readRawNode(req as Parameters<typeof readRawNode>[0])
 }
 
-export default async function handler(req: Req, res: Res) {
-  res.setHeader("Cache-Control", "no-store")
+async function routeCheckout(
+  raw: string,
+  req: Req,
+  res: Res,
+): Promise<void> {
+  nativeCors(req.headers, res)
+  if (req.method === "OPTIONS") {
+    res.status(204).end()
+    return
+  }
   if (req.method !== "POST") {
     res.status(405).json({ error: "Méthode non autorisée." })
     return
   }
-  const raw = await readWebhookRaw(req)
+  const parsed = raw.trim() ? parseBody(raw) : {}
+  const { status, body } = await handleStripeCheckout(
+    bearer(req.headers),
+    parsed,
+    req.headers,
+  )
+  res.status(status).json(body)
+}
+
+async function routeWebhook(raw: string, req: Req, res: Res): Promise<void> {
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "Méthode non autorisée." })
+    return
+  }
   const { status, body } = await handleStripeWebhook(
     raw,
     signatureFromHeaders(req.headers),
@@ -361,17 +515,45 @@ export default async function handler(req: Req, res: Res) {
   res.status(status).json(body)
 }
 
+export default async function handler(req: Req, res: Res) {
+  res.setHeader("Cache-Control", "no-store")
+  const action = actionOf(req)
+  const raw = await readRawBody(req)
+
+  if (action === "checkout") {
+    await routeCheckout(raw, req, res)
+    return
+  }
+  if (action === "webhook") {
+    await routeWebhook(raw, req, res)
+    return
+  }
+  res.status(404).json({ error: "Action inconnue." })
+}
+
 export async function POST(request: Request) {
+  const url = new URL(request.url)
+  const action = url.searchParams.get("action") || ""
   const raw = await request.text()
-  const headers: Headers = {}
-  request.headers.forEach((v, k) => {
-    headers[k] = v
-  })
-  const { status, body } = await handleStripeWebhook(
-    raw,
-    signatureFromHeaders(headers),
-  )
-  return jsonResponse(status, body)
+  const headers = headersOf(request)
+
+  if (action === "webhook") {
+    const { status, body } = await handleStripeWebhook(
+      raw,
+      signatureFromHeaders(headers),
+    )
+    return jsonResponse(status, body)
+  }
+  if (action === "checkout") {
+    const parsed = raw.trim() ? parseBody(raw) : {}
+    const { status, body } = await handleStripeCheckout(
+      header(headers, "authorization") || undefined,
+      parsed,
+      headers,
+    )
+    return jsonResponse(status, body)
+  }
+  return jsonResponse(404, { error: "Action inconnue." })
 }
 
 export function GET() {

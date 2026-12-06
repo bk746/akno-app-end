@@ -5,6 +5,14 @@
       "destination": "/api/voice-token?action=mapkit"
     },
     {
+      "source": "/api/stripe-checkout",
+      "destination": "/api/stripe?action=checkout"
+    },
+    {
+      "source": "/api/stripe-webhook",
+      "destination": "/api/stripe?action=webhook"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
