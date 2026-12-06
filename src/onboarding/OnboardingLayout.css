@@ -322,8 +322,22 @@
 
 .onboarding__host {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: auto;
+  width: 100%;
+  height: var(--app-h, 100lvh);
   overflow: hidden;
+}
+
+/* PWA iOS : hauteur physique (screen.height), pas innerHeight / inset:0 seul. */
+.ob-root {
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: auto !important;
+  height: var(--app-h, 100lvh) !important;
 }
 
 /* Retour : pas de fondu décalé titre / corps — tout visible dès la 1re image. */
