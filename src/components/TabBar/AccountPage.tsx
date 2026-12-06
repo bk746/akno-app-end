@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, type RefObject } from "react";
+import { forwardRef, useCallback, useEffect, useState, type RefObject } from "react";
 import { ChevronRight } from "lucide-react";
 import pkg from "../../../package.json";
 import { supabase } from "../../lib/supabase";
@@ -28,6 +28,25 @@ const LEGAL_ROWS = [
 export type AccountPageProps = {
   headerRef?: RefObject<HTMLElement | null>;
 };
+
+function subscriptionDetail(
+  meta: Record<string, unknown> | undefined,
+): string {
+  const plan = meta?.plan;
+  const statut = meta?.plan_statut;
+  const name =
+    plan === "lite"
+      ? "Lite"
+      : plan === "standard"
+        ? "Standard"
+        : plan === "pro"
+          ? "Pro"
+          : null;
+  if (!name) return "";
+  if (plan === "lite") return "Lite · Gratuit";
+  if (statut === "actif") return name;
+  return `${name} · inactif`;
+}
 
 function SettingsRow({ label }: { label: string }) {
   return (
@@ -90,6 +109,23 @@ export const AccountTopBar = forwardRef<HTMLDivElement>(
 );
 
 export function AccountPage(_props: AccountPageProps) {
+  const [subscription, setSubscription] = useState("");
+
+  useEffect(() => {
+    const apply = (meta: Record<string, unknown> | undefined) => {
+      setSubscription(subscriptionDetail(meta));
+    };
+    void supabase.auth.getUser().then(({ data: { user } }) => {
+      apply(user?.user_metadata);
+    });
+    const {
+      data: { subscription: authSub },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      apply(session?.user.user_metadata);
+    });
+    return () => authSub.unsubscribe();
+  }, []);
+
   const signOut = useCallback(() => {
     void supabase.auth.signOut();
   }, []);
@@ -127,7 +163,7 @@ export function AccountPage(_props: AccountPageProps) {
               <section className="account-page__card" aria-label="Abonnement">
                 <SettingsRowWithDetail
                   label="Abonnement"
-                  detail="Standard · essai 12 j"
+                  detail={subscription}
                 />
               </section>
               <p className="account-page__footnote">
