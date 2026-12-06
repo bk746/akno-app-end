@@ -16,12 +16,6 @@ html {
   background: #000;
 }
 
-html.vv-fix body {
-  height: var(--app-h) !important;
-  bottom: auto !important;
-  transform: translateZ(0);
-}
-
 body {
   position: fixed;
   inset: 0;
