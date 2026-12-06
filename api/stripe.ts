@@ -199,13 +199,24 @@ function constructStripeEvent(
   throw last instanceof Error ? last : new Error("Signature invalide.")
 }
 
-async function onOnboardingCheckoutCompleted(
-  session: Stripe.Checkout.Session,
-): Promise<void> {
-  const userId = String(session.client_reference_id || "").trim()
-  const meta = (session.metadata || {}) as Record<string, string>
-  if (!userId || !isOnboardingMeta(meta)) return
+function safeStripeError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : "erreur"
+  return raw
+    .replace(/sk_(?:live|test)_[A-Za-z0-9]+/g, "[secret]")
+    .replace(/whsec_[A-Za-z0-9]+/g, "[secret]")
+}
 
+function resolveOnboardingUserId(session: Stripe.Checkout.Session): string {
+  const fromRef = String(session.client_reference_id || "").trim()
+  if (fromRef) return fromRef
+  const meta = (session.metadata || {}) as Record<string, string>
+  return String(meta.user_id || "").trim()
+}
+
+function onboardingPatchFromCheckoutSession(
+  session: Stripe.Checkout.Session,
+): UserMetadata {
+  const meta = (session.metadata || {}) as Record<string, string>
   const periode = meta.periode === "annuel" ? "annuel" : "mensuel"
   const customerId =
     typeof session.customer === "string"
@@ -215,14 +226,52 @@ async function onOnboardingCheckoutCompleted(
     typeof session.subscription === "string"
       ? session.subscription
       : session.subscription?.id
-
-  await mergeUserMetadata(userId, {
+  return {
     plan: meta.plan,
     plan_periode: periode,
     plan_statut: "actif",
+    onboarding_pending: false,
+    onboarding_step: null,
     ...(customerId ? { stripe_customer_id: customerId } : {}),
     ...(subscriptionId ? { stripe_subscription_id: subscriptionId } : {}),
-  })
+  }
+}
+
+async function activateOnboardingFromCheckoutSession(
+  userId: string,
+  session: Stripe.Checkout.Session,
+): Promise<void> {
+  const meta = (session.metadata || {}) as Record<string, string>
+  if (!isOnboardingPlan(meta.plan)) {
+    throw new Error("Metadata forfait onboarding invalide.")
+  }
+  await mergeUserMetadata(userId, onboardingPatchFromCheckoutSession(session))
+}
+
+async function onOnboardingCheckoutCompleted(
+  session: Stripe.Checkout.Session,
+  eventId: string,
+): Promise<boolean> {
+  const meta = (session.metadata || {}) as Record<string, string>
+  if (!isOnboardingPlan(meta.plan)) return false
+
+  const userId = resolveOnboardingUserId(session)
+  if (!userId) {
+    console.error(
+      `stripe webhook checkout.session.completed: utilisateur introuvable (event ${eventId})`,
+    )
+    return false
+  }
+
+  try {
+    await activateOnboardingFromCheckoutSession(userId, session)
+    return true
+  } catch (e) {
+    console.error(
+      `stripe webhook checkout.session.completed: activation impossible (event ${eventId}): ${safeStripeError(e)}`,
+    )
+    throw e
+  }
 }
 
 async function onOnboardingSubscriptionUpdated(
@@ -280,7 +329,43 @@ async function onOnboardingInvoicePaymentFailed(
 
 function isOnboardingCheckoutSession(session: Stripe.Checkout.Session) {
   const meta = (session.metadata || {}) as Record<string, string>
-  return !!session.client_reference_id && isOnboardingMeta(meta)
+  return !!resolveOnboardingUserId(session) && isOnboardingPlan(meta.plan)
+}
+
+export async function handleStripeConfirm(
+  authorization: string | undefined,
+  body: unknown,
+): Promise<ApiResult> {
+  const session = await authed(authorization)
+  if (isResult(session)) return session
+
+  const input = parseBody(body)
+  const sessionId =
+    typeof input.session_id === "string" ? input.session_id.trim() : ""
+  if (!sessionId) {
+    return { status: 400, body: { error: "session_id requis." } }
+  }
+
+  const stripeKey = (stripeEnv("STRIPE_SECRET_KEY") || "").trim()
+  if (!stripeKey) {
+    return { status: 503, body: { error: "Paiement indisponible pour le moment." } }
+  }
+
+  const stripe = new Stripe(stripeKey)
+  try {
+    const checkoutSession = await stripe.checkout.sessions.retrieve(sessionId)
+    if (checkoutSession.status !== "complete") {
+      return { status: 400, body: { error: "Paiement non finalisé." } }
+    }
+    const refId = String(checkoutSession.client_reference_id || "").trim()
+    if (refId !== session.userId) {
+      return { status: 403, body: { error: "Session non autorisée." } }
+    }
+    await activateOnboardingFromCheckoutSession(session.userId, checkoutSession)
+    return { status: 200, body: { plan_statut: "actif" } }
+  } catch {
+    return { status: 502, body: { error: "Activation impossible." } }
+  }
 }
 
 export async function handleStripeWebhook(
@@ -298,7 +383,10 @@ export async function handleStripeWebhook(
   let event: Stripe.Event
   try {
     event = constructStripeEvent(stripe, raw, signature)
-  } catch {
+  } catch (e) {
+    console.error(
+      `stripe webhook: signature invalide: ${safeStripeError(e)}`,
+    )
     return { status: 400, body: { error: "Signature invalide." } }
   }
 
@@ -343,7 +431,7 @@ export async function handleStripeWebhook(
       case "checkout.session.completed": {
         const session = obj as Stripe.Checkout.Session
         if (isOnboardingCheckoutSession(session)) {
-          await onOnboardingCheckoutCompleted(session)
+          await onOnboardingCheckoutCompleted(session, event.id)
           return { status: 200, body: { ok: true, onboarding: true } }
         }
         const artisan = String(
@@ -439,6 +527,9 @@ export async function handleStripeWebhook(
         return { status: 200, body: { ok: true, ignored: event.type } }
     }
   } catch (e) {
+    console.error(
+      `stripe webhook error (event ${event.id}, ${event.type}): ${safeStripeError(e)}`,
+    )
     await reportError(e, {
       route: "stripe-webhook",
       type: event.type,
@@ -504,6 +595,24 @@ async function routeCheckout(
   res.status(status).json(body)
 }
 
+async function routeConfirm(raw: string, req: Req, res: Res): Promise<void> {
+  nativeCors(req.headers, res)
+  if (req.method === "OPTIONS") {
+    res.status(204).end()
+    return
+  }
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "Méthode non autorisée." })
+    return
+  }
+  const parsed = raw.trim() ? parseBody(raw) : {}
+  const { status, body } = await handleStripeConfirm(
+    bearer(req.headers),
+    parsed,
+  )
+  res.status(status).json(body)
+}
+
 async function routeWebhook(raw: string, req: Req, res: Res): Promise<void> {
   if (req.method !== "POST") {
     res.status(405).json({ error: "Méthode non autorisée." })
@@ -529,6 +638,10 @@ export default async function handler(req: Req, res: Res) {
     await routeWebhook(raw, req, res)
     return
   }
+  if (action === "confirm") {
+    await routeConfirm(raw, req, res)
+    return
+  }
   res.status(404).json({ error: "Action inconnue." })
 }
 
@@ -551,6 +664,14 @@ export async function POST(request: Request) {
       header(headers, "authorization") || undefined,
       parsed,
       headers,
+    )
+    return jsonResponse(status, body)
+  }
+  if (action === "confirm") {
+    const parsed = raw.trim() ? parseBody(raw) : {}
+    const { status, body } = await handleStripeConfirm(
+      header(headers, "authorization") || undefined,
+      parsed,
     )
     return jsonResponse(status, body)
   }

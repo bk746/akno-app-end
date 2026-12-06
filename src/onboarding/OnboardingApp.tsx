@@ -101,16 +101,46 @@ const EMPTY_ENTREPRISE_DRAFT: EntrepriseSubmitPayload = {
 
 const CHECKOUT_POLL_MS = 2000;
 const CHECKOUT_POLL_MAX_MS = 30000;
+const CHECKOUT_SESSION_STORAGE_KEY = "akno_onboarding_checkout_session_id";
 
 type CheckoutUrlState = {
   checkout?: "success" | "cancel";
+  sessionId?: string;
 };
+
+function persistCheckoutSessionId(sessionId: string) {
+  try {
+    localStorage.setItem(CHECKOUT_SESSION_STORAGE_KEY, sessionId);
+  } catch {
+    /* quota / private mode */
+  }
+}
+
+function readStoredCheckoutSessionId(): string | null {
+  try {
+    return localStorage.getItem(CHECKOUT_SESSION_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function clearStoredCheckoutSessionId() {
+  try {
+    localStorage.removeItem(CHECKOUT_SESSION_STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
 
 function consumeCheckoutQuery(): CheckoutUrlState {
   if (typeof window === "undefined") return {};
   const params = new URLSearchParams(window.location.search);
   const checkout = params.get("checkout");
   if (checkout !== "success" && checkout !== "cancel") return {};
+  const sessionId = params.get("session_id");
+  if (checkout === "success" && sessionId) {
+    persistCheckoutSessionId(sessionId);
+  }
   const url = new URL(window.location.href);
   url.searchParams.delete("checkout");
   url.searchParams.delete("session_id");
@@ -119,7 +149,44 @@ function consumeCheckoutQuery(): CheckoutUrlState {
     (url.searchParams.toString() ? `?${url.searchParams}` : "") +
     url.hash;
   window.history.replaceState(window.history.state, "", next);
-  return { checkout };
+  return {
+    checkout,
+    sessionId: sessionId || undefined,
+  };
+}
+
+async function fetchPlanStatutAfterRefresh(): Promise<string | undefined> {
+  await supabase.auth.refreshSession();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const statut = user?.user_metadata?.plan_statut;
+  return typeof statut === "string" ? statut : undefined;
+}
+
+async function postStripeCheckoutConfirm(sessionId: string): Promise<boolean> {
+  const {
+    data: { session: liveSession },
+  } = await supabase.auth.getSession();
+  const accessToken = liveSession?.access_token;
+  if (!accessToken) return false;
+  try {
+    const res = await fetch("/api/stripe-confirm", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ session_id: sessionId }),
+    });
+    if (!res.ok) return false;
+    const body = (await res.json().catch(() => null)) as {
+      plan_statut?: unknown;
+    } | null;
+    return body?.plan_statut === "actif";
+  } catch {
+    return false;
+  }
 }
 
 function forfaitsPrefsFromMeta(
@@ -148,9 +215,9 @@ function CheckoutActivatingPanel({
       className="ob-checkout-wait"
       role="status"
       aria-live="polite"
-      initial={reduceMotion ? false : { opacity: 0 }}
+      initial={false}
       animate={{ opacity: 1 }}
-      transition={reduceMotion ? OB_REDUCED_NAV_FADE : OB_IOS_NAV_SPRING}
+      transition={reduceMotion ? OB_REDUCED_NAV_FADE : { duration: 0 }}
     >
       <div className="ob-checkout-wait__inner">
         <div className="ob-checkout-wait__bot">
@@ -342,6 +409,22 @@ export function OnboardingApp({
     checkoutUrlRef.current = consumeCheckoutQuery();
   }
   const checkoutFromUrl = checkoutUrlRef.current.checkout;
+  const checkoutSessionIdRef = useRef<string | null>(
+    checkoutUrlRef.current.sessionId ?? readStoredCheckoutSessionId(),
+  );
+  const [forfaitsGate, setForfaitsGate] = useState<
+    "hold" | "open" | "finish" | "confirm"
+  >(
+    () =>
+      resumePending &&
+      bootOnboardingStep === "forfait" &&
+      checkoutFromUrl !== "success"
+        ? "hold"
+        : "open",
+  );
+  const welcomeStartedRef = useRef(false);
+  const revealAppUnderlayRef = useRef(onRevealAppUnderlay);
+  revealAppUnderlayRef.current = onRevealAppUnderlay;
 
   const resumeHydratedRef = useRef(false);
   const passwordDoneRef = useRef(
@@ -515,15 +598,34 @@ export function OnboardingApp({
       }
 
       if (checkoutFromUrl === "success") {
+        setForfaitsGate("open");
+        return;
+      }
+
+      if (
+        meta.plan_statut === "actif" &&
+        isOnboardingPending(meta as Record<string, unknown>)
+      ) {
+        setForfaitsGate("finish");
         return;
       }
 
       if (meta.plan_statut === "paiement_en_attente") {
         const prefs = forfaitsPrefsFromMeta(meta);
         if (prefs) setForfaitsPrefs(prefs);
+        const stored =
+          checkoutSessionIdRef.current ?? readStoredCheckoutSessionId();
+        if (stored) {
+          checkoutSessionIdRef.current = stored;
+          setForfaitsGate("confirm");
+          return;
+        }
+        setForfaitsGate("open");
         setScreen("forfaits");
         return;
       }
+
+      setForfaitsGate("open");
 
       if (meta.onboarding_step === "forfait") {
         setScreen("forfaits");
@@ -544,6 +646,17 @@ export function OnboardingApp({
       if (!s?.user) return;
       const meta = (s.user.user_metadata ?? {}) as Record<string, unknown>;
       if (meta.plan_statut !== "paiement_en_attente") return;
+      const storedSession =
+        checkoutSessionIdRef.current ?? readStoredCheckoutSessionId();
+      if (storedSession) {
+        checkoutSessionIdRef.current = storedSession;
+        revealAppUnderlayRef.current?.();
+        const activated = await postStripeCheckoutConfirm(storedSession);
+        if (activated) {
+          enterWelcomeAfterPayment();
+          return;
+        }
+      }
       const prefs = forfaitsPrefsFromMeta(meta);
       if (prefs) setForfaitsPrefs(prefs);
       setScreen("forfaits");
@@ -553,6 +666,7 @@ export function OnboardingApp({
   useEffect(() => {
     if (checkoutFromUrl !== "cancel") return;
     void (async () => {
+      clearStoredCheckoutSessionId();
       const {
         data: { session: s },
       } = await supabase.auth.getSession();
@@ -727,9 +841,39 @@ export function OnboardingApp({
     sessionStorage.removeItem(ONBOARDING_PHONE_STORAGE_KEY);
   }, [getUserId]);
 
+  const ensurePendingFinish = useCallback(async () => {
+    if (pendingFinishRef.current) return;
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    const meta = (user?.user_metadata ?? {}) as Record<string, unknown>;
+    pendingFinishRef.current = {
+      taille_entreprise:
+        typeof meta.taille_entreprise === "string" ? meta.taille_entreprise : "",
+      pertes_temps: Array.isArray(meta.pertes_temps)
+        ? (meta.pertes_temps as string[])
+        : [],
+      source_acquisition:
+        typeof meta.source_acquisition === "string"
+          ? meta.source_acquisition
+          : "",
+    };
+  }, []);
+
   const enterWelcomeAfterPayment = useCallback(() => {
+    if (welcomeStartedRef.current) return;
+    welcomeStartedRef.current = true;
     setError(null);
+    revealAppUnderlayRef.current?.();
     void (async () => {
+      const statut = await fetchPlanStatutAfterRefresh();
+      if (statut !== "actif") {
+        welcomeStartedRef.current = false;
+        setCheckoutWait("polling");
+        return;
+      }
+      clearStoredCheckoutSessionId();
+      await ensurePendingFinish();
       await dismissKeyboardAndWait();
       setCheckoutWait(null);
       setPhase("welcome");
@@ -741,7 +885,35 @@ export function OnboardingApp({
         await finishToWelcomeCore();
       });
     })();
-  }, [finishToWelcomeCore, runBackgroundSync]);
+  }, [ensurePendingFinish, finishToWelcomeCore, runBackgroundSync]);
+
+  useEffect(() => {
+    if (forfaitsGate !== "finish" && forfaitsGate !== "confirm") return;
+    let cancelled = false;
+    void (async () => {
+      if (forfaitsGate === "confirm") {
+        revealAppUnderlayRef.current?.();
+        const stored =
+          checkoutSessionIdRef.current ?? readStoredCheckoutSessionId();
+        if (stored) {
+          const activated = await postStripeCheckoutConfirm(stored);
+          if (cancelled) return;
+          if (activated) {
+            enterWelcomeAfterPayment();
+            return;
+          }
+        }
+        if (cancelled) return;
+        setForfaitsGate("open");
+        setScreen("forfaits");
+        return;
+      }
+      enterWelcomeAfterPayment();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [enterWelcomeAfterPayment, forfaitsGate]);
 
   const retryCheckoutActivation = useCallback(() => {
     setCheckoutWait("polling");
@@ -752,14 +924,21 @@ export function OnboardingApp({
     if (checkoutWait !== "polling") return;
     let cancelled = false;
 
+    revealAppUnderlayRef.current?.();
     void (async () => {
+      const sessionId =
+        checkoutSessionIdRef.current ?? readStoredCheckoutSessionId();
+      if (sessionId) {
+        const activated = await postStripeCheckoutConfirm(sessionId);
+        if (!cancelled && activated) {
+          enterWelcomeAfterPayment();
+          return;
+        }
+      }
+
       const started = Date.now();
       while (!cancelled && Date.now() - started < CHECKOUT_POLL_MAX_MS) {
-        await supabase.auth.refreshSession();
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-        const statut = user?.user_metadata?.plan_statut;
+        const statut = await fetchPlanStatutAfterRefresh();
         if (statut === "actif") {
           enterWelcomeAfterPayment();
           return;
@@ -778,7 +957,7 @@ export function OnboardingApp({
   useEffect(() => {
     const map = panelSnapshotsRef.current;
     for (const key of [...map.keys()]) {
-      if (key.startsWith("checkout-")) map.delete(key);
+      if (key === "checkout" || key.startsWith("checkout-")) map.delete(key);
     }
   }, [checkoutWait]);
 
@@ -1325,7 +1504,7 @@ export function OnboardingApp({
 
   const transitionKey =
     checkoutWait !== null
-      ? `checkout-${checkoutWait}`
+      ? "checkout"
       : screen === "questionnaire"
         ? `questionnaire-${qStep}`
         : screen;
@@ -1582,6 +1761,9 @@ export function OnboardingApp({
         );
 
       case "forfaits":
+        if (forfaitsGate !== "open") {
+          return <div className="ob-checkout-wait" aria-busy="true" />;
+        }
         return (
           <ForfaitsScreen
             direction={direction}

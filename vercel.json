@@ -13,6 +13,10 @@
       "destination": "/api/stripe?action=webhook"
     },
     {
+      "source": "/api/stripe-confirm",
+      "destination": "/api/stripe?action=confirm"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
