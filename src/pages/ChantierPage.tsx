@@ -43,8 +43,75 @@ import {
 } from "./ChantierMapMarkers";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
+import { PLAN_LIMITS, type PlanId } from "../onboarding/plans";
+import { supabase } from "../lib/supabase";
 import "../components/ChantierMap/ChantierMap.css";
 import "./ChantierPage.css";
+
+type LiteUpgradeSheetKind = "chantier_actif";
+
+function isChantierActif(c: Chantier): boolean {
+  return c.status !== "Terminé";
+}
+
+function planFromUserMetadata(
+  meta: Record<string, unknown> | undefined,
+): PlanId | null {
+  const plan = meta?.plan;
+  if (plan === "lite" || plan === "standard" || plan === "pro") return plan;
+  return null;
+}
+
+async function openAknoForfaits() {
+  const { error } = await supabase.auth.updateUser({
+    data: { onboarding_pending: true, onboarding_step: "forfait" },
+  });
+  if (error) return;
+  await supabase.auth.refreshSession();
+}
+
+function liteChantierLimitTitle(): string {
+  const n = PLAN_LIMITS.lite.chantiersActifs;
+  if (n == null) return "Limite du forfait Lite";
+  const suffix = n === 1 ? "chantier actif" : "chantiers actifs";
+  return `Le forfait Lite inclut ${n} ${suffix}`;
+}
+
+function LiteUpgradeSheetBody({
+  kind,
+  onClose,
+}: {
+  kind: LiteUpgradeSheetKind;
+  onClose: () => void;
+}) {
+  const message =
+    kind === "chantier_actif"
+      ? "Passe en Standard pour suivre tous tes chantiers en même temps."
+      : "";
+
+  return (
+    <div className="chantier-lite-limit-sheet">
+      <p className="chantier-lite-limit-sheet__message">{message}</p>
+      <button
+        type="button"
+        className="chantier-lite-limit-sheet__primary"
+        onClick={() => {
+          void openAknoForfaits();
+          onClose();
+        }}
+      >
+        Passer en Standard
+      </button>
+      <button
+        type="button"
+        className="chantier-lite-limit-sheet__secondary"
+        onClick={onClose}
+      >
+        Plus tard
+      </button>
+    </div>
+  );
+}
 
 bootstrapMapkitEarly();
 
@@ -341,6 +408,9 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const listSheetRestYRef = useRef(0);
 
   const [newOpen, setNewOpen] = useState(false);
+  const [liteUpgradeSheet, setLiteUpgradeSheet] =
+    useState<LiteUpgradeSheetKind | null>(null);
+  const [plan, setPlan] = useState<PlanId | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [reglagesOpen, setReglagesOpen] = useState(false);
   const [topBarPill, setTopBarPill] = useState<HTMLElement | null>(null);
@@ -430,8 +500,37 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     }
   }, [restoreListSheetPosition, selectedChantierId]);
 
+  const tryOpenNewChantier = useCallback(() => {
+    if (plan === "lite") {
+      const limit = PLAN_LIMITS.lite.chantiersActifs;
+      if (limit != null) {
+        const activeCount = chantiers.filter(isChantierActif).length;
+        if (activeCount >= limit) {
+          setLiteUpgradeSheet("chantier_actif");
+          return;
+        }
+      }
+    }
+    setNewOpen(true);
+  }, [chantiers, plan]);
+
+  const tryOpenNewChantierRef = useRef(tryOpenNewChantier);
+  tryOpenNewChantierRef.current = tryOpenNewChantier;
+
   useEffect(() => {
-    openNewChantierHandler = () => setNewOpen(true);
+    void supabase.auth.getUser().then(({ data: { user } }) => {
+      setPlan(planFromUserMetadata(user?.user_metadata));
+    });
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setPlan(planFromUserMetadata(session?.user.user_metadata));
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    openNewChantierHandler = () => tryOpenNewChantierRef.current();
     openHistoryHandler = () => setHistoryOpen(true);
     return () => {
       openNewChantierHandler = null;
@@ -593,6 +692,21 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       >
         {reglagesOpen ? <ReglagesChantier /> : null}
       </PushPage>
+      <ModalSheet
+        open={liteUpgradeSheet != null}
+        onClose={() => setLiteUpgradeSheet(null)}
+        title={
+          liteUpgradeSheet === "chantier_actif" ? liteChantierLimitTitle() : ""
+        }
+        headerBackground="#F2F2F7"
+      >
+        {liteUpgradeSheet ? (
+          <LiteUpgradeSheetBody
+            kind={liteUpgradeSheet}
+            onClose={() => setLiteUpgradeSheet(null)}
+          />
+        ) : null}
+      </ModalSheet>
     </>
   );
 }
