@@ -13,12 +13,10 @@ function isIosPwa(): boolean {
 const setH = () => {
   const pwa = isIosPwa();
   document.documentElement.classList.toggle("ios-pwa", pwa);
-  if (pwa) {
-    document.documentElement.style.setProperty(
-      "--app-h",
-      `${window.screen.height}px`,
-    );
-  }
+  document.documentElement.style.setProperty(
+    "--app-h",
+    `${window.innerHeight}px`,
+  );
 };
 setH();
 window.addEventListener("resize", setH);

@@ -324,10 +324,10 @@ select {
   min-height: 100%;
 }
 
-html,
-body,
-#root,
-.root {
+html:not(.ios-pwa),
+html:not(.ios-pwa) body,
+html:not(.ios-pwa) #root,
+html:not(.ios-pwa) .root {
   height: 100%;
   height: 100dvh;
 }
@@ -343,7 +343,19 @@ body,
 }
 
 html.ios-pwa,
-html.ios-pwa body,
+html.ios-pwa body {
+  position: static !important;
+  inset: auto !important;
+  top: auto !important;
+  right: auto !important;
+  bottom: auto !important;
+  left: auto !important;
+  height: 100vh !important;
+  min-height: 0 !important;
+  margin: 0;
+  overflow: hidden;
+}
+
 html.ios-pwa #root,
 html.ios-pwa .root {
   height: 100vh !important;
