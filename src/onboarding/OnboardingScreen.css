@@ -566,6 +566,25 @@
   margin-top: 24px;
 }
 
+/* Forfaits : annule le padding bas global du dock (max(safe-area, 16px)). */
+.ob-root:has(.forfaits-screen--flush)
+  .forfaits-screen--flush
+  .forfaits__footer.ob-screen__footer-dock {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+}
+
+.ob-root:has(.forfaits-screen--flush) .onboarding__stage {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+  margin-bottom: 0;
+}
+
+.ob-root:has(.forfaits-screen--flush) .forfaits-screen--flush.ob-screen--scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .forfaits-screen .forfaits__cancel-hint {
   margin: 6px 0 0;
   font-size: 14px;

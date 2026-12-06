@@ -160,17 +160,52 @@
   box-sizing: border-box;
 }
 
-.ob-panel__body > .ob-screen.forfaits-screen,
-.onboarding__content > .ob-screen.forfaits-screen {
+.ob-panel__body > .ob-screen.forfaits-screen--flush,
+.onboarding__content > .ob-screen.forfaits-screen--flush {
   padding-bottom: 0;
   margin-bottom: 0;
 }
 
-.ob-panel__body > .ob-screen.forfaits-screen .ob-screen__column,
-.ob-panel__body > .ob-screen.forfaits-screen .ob-screen__form--scroll,
-.onboarding__content > .ob-screen.forfaits-screen .ob-screen__column,
-.onboarding__content > .ob-screen.forfaits-screen .ob-screen__form--scroll,
-.forfaits-screen .forfaits__scroll {
+.ob-panel__body > .ob-screen.forfaits-screen--flush .ob-screen__column,
+.ob-panel__body > .ob-screen.forfaits-screen--flush .ob-screen__form--scroll,
+.onboarding__content > .ob-screen.forfaits-screen--flush .ob-screen__column,
+.onboarding__content > .ob-screen.forfaits-screen--flush .ob-screen__form--scroll,
+.forfaits-screen--flush .forfaits__scroll {
+  padding-bottom: 0;
+  margin-bottom: 0;
+}
+
+/* Forfaits PWA : shell pleine hauteur, pas de marge/padding bas sur les ancêtres du dock. */
+.onboarding__host:has(.forfaits-screen--flush),
+.email-auth-shell:has(.forfaits-screen--flush),
+.app-onboarding-exit:has(.forfaits-screen--flush) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding-bottom: 0;
+  margin-bottom: 0;
+}
+
+.onboarding__host:has(.forfaits-screen--flush) > *,
+.email-auth-shell:has(.forfaits-screen--flush) > * {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  padding-bottom: 0;
+  margin-bottom: 0;
+}
+
+.ob-root:has(.forfaits-screen--flush) {
+  padding-bottom: 0;
+  margin-bottom: 0;
+}
+
+.ob-root:has(.forfaits-screen--flush) .onboarding__stage,
+.ob-root:has(.forfaits-screen--flush) .onboarding__content,
+.ob-root:has(.forfaits-screen--flush) .ob-panel__body,
+.ob-root:has(.forfaits-screen--flush) .forfaits-screen--flush,
+.ob-root:has(.forfaits-screen--flush) .forfaits-screen--flush .ob-screen__column,
+.ob-root:has(.forfaits-screen--flush) .forfaits-screen--flush .ob-screen__form--scroll {
   padding-bottom: 0;
   margin-bottom: 0;
 }

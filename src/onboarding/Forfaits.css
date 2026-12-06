@@ -45,7 +45,7 @@
   margin-top: 8px;
 }
 
-.forfaits-screen .forfaits__footer.ob-screen__footer-dock {
+.forfaits-screen--flush .forfaits__footer.ob-screen__footer-dock {
   flex: none;
   display: flex;
   flex-direction: column;
@@ -53,10 +53,11 @@
   margin-top: auto;
   min-height: 0;
   padding-top: 12px;
+  /* Seul endroit où la safe area bas compte (8 px au-dessus de l’inset). */
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
 }
 
-.forfaits-screen .ob-screen__form--scroll > .forfaits__footer ~ * {
+.forfaits-screen--flush .ob-screen__form--scroll > .forfaits__footer ~ * {
   display: none;
   height: 0;
   min-height: 0;
@@ -75,12 +76,12 @@
   pointer-events: none;
 }
 
-.forfaits-screen .forfaits__footer.ob-screen__footer-dock::before {
+.forfaits-screen--flush .forfaits__footer.ob-screen__footer-dock::before {
   top: -20px;
   height: 20px;
 }
 
-.forfaits-screen .forfaits__footer .forfaits__legal {
+.forfaits-screen--flush .forfaits__footer .forfaits__legal {
   margin: 8px 0 0;
   padding: 0;
   font-size: 12px;

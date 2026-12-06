@@ -326,7 +326,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
   const footerIndex = 3 + PLANS.length;
 
   return (
-    <div className="ob-screen ob-screen--scroll forfaits-screen">
+    <div className="ob-screen ob-screen--scroll forfaits-screen forfaits-screen--flush">
       <div className="ob-screen__column">
         <form
           className="ob-screen__form ob-screen__form--scroll"
