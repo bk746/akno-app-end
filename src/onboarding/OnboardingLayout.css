@@ -150,60 +150,14 @@
   box-shadow: -10px 0 28px rgba(0, 0, 0, 0.55);
 }
 
-.ob-root .onboarding__stage {
-  display: flex;
-  flex-direction: column;
-}
-
 .ob-panel__body > .ob-screen,
 .onboarding__content > .ob-screen {
   position: absolute;
   inset: 0;
   width: 100%;
   max-width: 100%;
-  height: 100%;
   margin-inline: 0;
   box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.ob-panel__body > .ob-screen:not(.ob-screen--scroll) .ob-screen__column,
-.onboarding__content > .ob-screen:not(.ob-screen--scroll) .ob-screen__column {
-  flex: 1;
-  min-height: 0;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-.ob-panel__body > .ob-screen:not(.ob-screen--scroll) .ob-screen__form,
-.onboarding__content > .ob-screen:not(.ob-screen--scroll) .ob-screen__form {
-  flex: 1;
-  min-height: 0;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.ob-panel__body > .ob-screen:not(.ob-screen--scroll) .ob-screen__main,
-.onboarding__content > .ob-screen:not(.ob-screen--scroll) .ob-screen__main {
-  flex: 1;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-}
-
-.ob-panel__body > .ob-screen .ob-screen__footer,
-.ob-panel__body > .ob-screen .ob-screen__footer-dock,
-.onboarding__content > .ob-screen .ob-screen__footer,
-.onboarding__content > .ob-screen .ob-screen__footer-dock {
-  flex: none;
-  flex-shrink: 0;
-  padding-bottom: max(env(safe-area-inset-bottom, 0px), 16px);
 }
 
 .ob-panel__body {

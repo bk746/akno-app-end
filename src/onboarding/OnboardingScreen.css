@@ -514,18 +514,16 @@
   touch-action: manipulation;
 }
 
-.ob-panel__body > .ob-checkout-wait {
-  position: absolute;
-  inset: 0;
+.ob-checkout-wait {
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
   min-height: 0;
-  overflow: hidden;
+  width: 100%;
   box-sizing: border-box;
-  padding: 24px 28px max(env(safe-area-inset-bottom, 0px), 24px);
-  background: #000;
+  padding: 24px 0 max(env(safe-area-inset-bottom, 0px), 24px);
 }
 
 .ob-checkout-wait__inner {

@@ -775,6 +775,13 @@ export function OnboardingApp({
     };
   }, [checkoutWait, checkoutPollEpoch, enterWelcomeAfterPayment]);
 
+  useEffect(() => {
+    const map = panelSnapshotsRef.current;
+    for (const key of [...map.keys()]) {
+      if (key.startsWith("checkout-")) map.delete(key);
+    }
+  }, [checkoutWait]);
+
   const goBack = useCallback(() => {
     if (screen === "signup-email") {
       setError(null);
