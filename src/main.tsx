@@ -3,15 +3,22 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./index.css";
 
-const standalone =
-  window.matchMedia("(display-mode: standalone)").matches ||
-  (navigator as any).standalone;
+function isIosPwa(): boolean {
+  return (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    (navigator as { standalone?: boolean }).standalone === true
+  );
+}
+
 const setH = () => {
-  if (standalone)
+  const pwa = isIosPwa();
+  document.documentElement.classList.toggle("ios-pwa", pwa);
+  if (pwa) {
     document.documentElement.style.setProperty(
       "--app-h",
       `${window.screen.height}px`,
     );
+  }
 };
 setH();
 window.addEventListener("resize", setH);

@@ -342,6 +342,14 @@ body,
   }
 }
 
+html.ios-pwa,
+html.ios-pwa body,
+html.ios-pwa #root,
+html.ios-pwa .root {
+  height: 100vh !important;
+  min-height: 0 !important;
+}
+
 .root {
   top: 0;
   bottom: auto !important;
