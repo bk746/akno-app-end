@@ -44,6 +44,7 @@ export const VerifEntrepriseScreen = memo(function VerifEntrepriseScreen({
   return (
     <OnboardingScreen
       direction={direction}
+      bodyStagger={false}
       scrollBody
       as="form"
       onSubmit={handleSubmit}

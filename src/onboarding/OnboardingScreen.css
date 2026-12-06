@@ -159,6 +159,14 @@
   margin-top: 24px;
 }
 
+/* Forfaits : garder la hauteur du bot chrome (évite le saut au retour). */
+.ob-root:has(.forfaits-screen) .ob-bot {
+  display: flex;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .ob-screen {
   position: absolute;
   inset: 0;

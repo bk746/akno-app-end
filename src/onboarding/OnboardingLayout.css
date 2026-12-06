@@ -326,6 +326,16 @@
   overflow: hidden;
 }
 
+/* Retour : pas de fondu décalé titre / corps — tout visible dès la 1re image. */
+.ob-nav-back .ob-screen__title-wrap,
+.ob-nav-back .ob-screen__main > div,
+.ob-nav-back .ob-scroll-region > div,
+.ob-nav-back .ob-screen__footer,
+.ob-nav-back .ob-screen__footer-dock,
+.ob-nav-back .ob-screen__footer--stack {
+  opacity: 1 !important;
+}
+
 .email-auth-shell {
   position: fixed;
   inset: 0;

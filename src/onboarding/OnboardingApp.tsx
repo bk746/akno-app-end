@@ -63,6 +63,7 @@ import {
 } from "./supabaseClient";
 import { EntrepriseScreen, type EntrepriseSubmitPayload } from "./Entreprise";
 import { resolveFormeJuridique } from "./natureJuridique";
+import { isValidSiret } from "./siretUtils";
 import { VerifEntrepriseScreen } from "./VerifEntreprise";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import { ForfaitsScreen } from "./Forfaits";
@@ -89,6 +90,17 @@ type ScreenId =
 const USE_ANOTHER_EMAIL_SCREENS: ScreenId[] = ["signup-password"];
 
 const BACKGROUND_RETRY_MS = [0, 900, 2200];
+
+function shouldShowVerifEntreprise(payload: EntrepriseSubmitPayload): boolean {
+  if (!isValidSiret(payload.siret)) return false;
+  return Boolean(
+    payload.nom.trim() ||
+      payload.adresse.trim() ||
+      payload.cpVille.trim() ||
+      payload.forme.trim() ||
+      payload.ape.trim(),
+  );
+}
 
 const EMPTY_ENTREPRISE_DRAFT: EntrepriseSubmitPayload = {
   siret: "",
@@ -462,6 +474,7 @@ export function OnboardingApp({
   const switchingEmailRef = useRef(false);
   const skipAutoFocusRef = useRef(false);
   const panelSnapshotsRef = useRef<Map<string, ReactNode>>(new Map());
+  const flowHistoryRef = useRef<ScreenId[]>([]);
   const [exitToWelcomeFade, setExitToWelcomeFade] = useState(false);
   const [checkoutWait, setCheckoutWait] = useState<"polling" | "timeout" | null>(
     () => (checkoutFromUrl === "success" ? "polling" : null),
@@ -696,8 +709,37 @@ export function OnboardingApp({
     const navDir = dir >= 0 ? 1 : -1;
     setDirection(navDir);
     setError(null);
+    if (navDir > 0) {
+      flowHistoryRef.current.push(screen);
+    }
     setScreen(next);
+  }, [screen]);
+
+  const popFlowBackTarget = useCallback((): ScreenId | null => {
+    const draft = entrepriseDraft;
+    let prev = flowHistoryRef.current.pop();
+    while (prev === "verif" && (!draft || !shouldShowVerifEntreprise(draft))) {
+      prev = flowHistoryRef.current.pop();
+    }
+    return prev ?? null;
+  }, [entrepriseDraft]);
+
+  const navigateBackTo = useCallback((prev: ScreenId) => {
+    setDirection(-1);
+    setError(null);
+    if (prev === "questionnaire") {
+      setQStep(4);
+    }
+    setScreen(prev);
   }, []);
+
+  useLayoutEffect(() => {
+    if (screen !== "verif") return;
+    const data = entrepriseDraft ?? EMPTY_ENTREPRISE_DRAFT;
+    if (shouldShowVerifEntreprise(data)) return;
+    const prev = popFlowBackTarget() ?? "entreprise";
+    navigateBackTo(prev);
+  }, [entrepriseDraft, navigateBackTo, popFlowBackTarget, screen]);
 
   const resetLocalOnboardingState = useCallback(() => {
     resumeHydratedRef.current = false;
@@ -707,6 +749,7 @@ export function OnboardingApp({
     verifyingOtpRef.current = false;
     otpSendKeyRef.current = null;
     otpSendingRef.current = false;
+    flowHistoryRef.current = [];
     setScreen("signup-email");
     setPhase("flow");
     setDirection(1);
@@ -981,20 +1024,18 @@ export function OnboardingApp({
       return;
     }
     if (screen === "forfaits") {
-      setError(null);
-      go("verif", -1);
+      const prev = popFlowBackTarget() ?? "entreprise";
+      navigateBackTo(prev);
       return;
     }
     if (screen === "verif") {
-      setError(null);
-      go("entreprise", -1);
+      const prev = popFlowBackTarget() ?? "entreprise";
+      navigateBackTo(prev);
       return;
     }
     if (screen === "entreprise") {
-      setError(null);
-      setDirection(-1);
-      setQStep(4);
-      go("questionnaire", -1);
+      const prev = popFlowBackTarget() ?? "questionnaire";
+      navigateBackTo(prev);
       return;
     }
     if (screen === "questionnaire") {
@@ -1013,7 +1054,16 @@ export function OnboardingApp({
     };
     const target = back[screen];
     if (target) go(target, -1);
-  }, [go, goQuestionnaireStep, onExit, onWelcomeBack, qStep, screen]);
+  }, [
+    go,
+    goQuestionnaireStep,
+    navigateBackTo,
+    onExit,
+    onWelcomeBack,
+    popFlowBackTarget,
+    qStep,
+    screen,
+  ]);
 
   const startResendCooldown = () => setResendIn(60);
 
@@ -1426,12 +1476,23 @@ export function OnboardingApp({
       setError(null);
       const row = withFormeLabel(payload);
       setEntrepriseDraft(row);
-      go("verif", 1);
+      if (shouldShowVerifEntreprise(row)) {
+        go("verif", 1);
+        runBackgroundSync(async () => {
+          await updateOnboardingStep("verif");
+        });
+        return;
+      }
+      go("forfaits", 1);
+      bumpBot();
       runBackgroundSync(async () => {
-        await updateOnboardingStep("verif");
+        const { error: stepErr } = await supabase.auth.updateUser({
+          data: { onboarding_step: "forfait" },
+        });
+        if (stepErr) throw stepErr;
       });
     },
-    [go, runBackgroundSync, withFormeLabel],
+    [bumpBot, go, runBackgroundSync, withFormeLabel],
   );
 
   const onConfirmVerif = useCallback(() => {
@@ -1747,18 +1808,23 @@ export function OnboardingApp({
           />
         );
 
-      case "verif":
+      case "verif": {
+        const verifData = entrepriseDraft ?? EMPTY_ENTREPRISE_DRAFT;
+        if (!shouldShowVerifEntreprise(verifData)) {
+          return null;
+        }
         return (
           <VerifEntrepriseScreen
             direction={direction}
             busy={false}
             error={error}
-            data={entrepriseDraft ?? EMPTY_ENTREPRISE_DRAFT}
+            data={verifData}
             preventSubmitBlur={preventSubmitBlur}
             onConfirm={() => void onConfirmVerif()}
             onEdit={onEditVerif}
           />
         );
+      }
 
       case "forfaits":
         if (forfaitsGate !== "open") {
@@ -1819,6 +1885,7 @@ export function OnboardingApp({
         ? "email-auth-shell"
         : "onboarding__host",
     showUseAnotherEmail ? "onboarding__host--another-email" : "",
+    direction < 0 ? "ob-nav-back" : "",
   ]
     .filter(Boolean)
     .join(" ");
