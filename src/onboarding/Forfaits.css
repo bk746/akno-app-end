@@ -3,10 +3,6 @@
   display: none;
 }
 
-.forfaits-screen {
-  height: 100%;
-}
-
 .forfaits-screen .ob-screen__column,
 .forfaits-screen .ob-screen__form--scroll {
   flex: 1;
@@ -49,15 +45,24 @@
   margin-top: 8px;
 }
 
-.forfaits-screen .forfaits__footer.ob-screen__footer-dock,
-.forfaits-screen .forfaits__footer.ob-screen__footer {
+.forfaits-screen .forfaits__footer.ob-screen__footer-dock {
   flex: none;
   display: flex;
   flex-direction: column;
   margin: 0;
+  margin-top: auto;
   min-height: 0;
   padding-top: 12px;
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 8px);
+}
+
+.forfaits-screen .ob-another-email-mount {
+  display: none;
+  height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .forfaits-screen .forfaits__footer.ob-screen__footer-dock::before {

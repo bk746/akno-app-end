@@ -448,7 +448,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
             ) : null}
           </div>
           <motion.div
-            className="ob-screen__footer-dock ob-screen__footer forfaits__footer"
+            className="ob-screen__footer-dock forfaits__footer"
             variants={blockVariants(footerIndex, d, reduceMotion)}
             initial="hidden"
             animate="show"

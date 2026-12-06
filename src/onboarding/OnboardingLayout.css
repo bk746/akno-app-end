@@ -160,6 +160,21 @@
   box-sizing: border-box;
 }
 
+.ob-panel__body > .ob-screen.forfaits-screen,
+.onboarding__content > .ob-screen.forfaits-screen {
+  padding-bottom: 0;
+  margin-bottom: 0;
+}
+
+.ob-panel__body > .ob-screen.forfaits-screen .ob-screen__column,
+.ob-panel__body > .ob-screen.forfaits-screen .ob-screen__form--scroll,
+.onboarding__content > .ob-screen.forfaits-screen .ob-screen__column,
+.onboarding__content > .ob-screen.forfaits-screen .ob-screen__form--scroll,
+.forfaits-screen .forfaits__scroll {
+  padding-bottom: 0;
+  margin-bottom: 0;
+}
+
 .ob-panel__body {
   flex: 1;
   min-height: 0;

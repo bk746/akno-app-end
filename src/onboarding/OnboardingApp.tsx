@@ -1330,6 +1330,13 @@ export function OnboardingApp({
         ? `questionnaire-${qStep}`
         : screen;
 
+  useLayoutEffect(() => {
+    if (screen !== "forfaits") return;
+    document
+      .querySelectorAll(".forfaits-screen .ob-another-email-mount")
+      .forEach((node) => node.remove());
+  }, [screen, transitionKey]);
+
   const showBack = phase === "flow" && checkoutWait === null;
 
   const primaryButtonProps = {
