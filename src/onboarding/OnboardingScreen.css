@@ -6,9 +6,6 @@
   flex-direction: column;
   box-sizing: border-box;
   width: 100%;
-  height: 100lvh;
-  max-height: 100lvh;
-  min-height: 100lvh;
   background: #000;
   color: #fff;
   font-family:
@@ -174,6 +171,14 @@
   box-sizing: border-box;
   min-height: 96px;
   margin-top: 24px;
+}
+
+/* Forfaits : garder la hauteur du bot chrome (évite le saut au retour). */
+.ob-root:has(.forfaits-screen) .ob-bot {
+  display: flex;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .ob-screen {
@@ -529,4 +534,89 @@
   text-align: center;
   cursor: pointer;
   touch-action: manipulation;
+}
+
+.ob-checkout-wait {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 24px 0 max(env(safe-area-inset-bottom, 0px), 24px);
+}
+
+.ob-checkout-wait__inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 360px;
+  margin-top: 12vh;
+  text-align: center;
+}
+
+.ob-checkout-wait__bot {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+
+.ob-checkout-wait__title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.ob-checkout-wait__subtitle {
+  margin: 10px 0 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: #8e8e93;
+}
+
+.ob-checkout-wait__spinner {
+  margin-top: 28px;
+}
+
+.ob-checkout-wait__retry {
+  width: 100%;
+  margin-top: 24px;
+}
+
+/* Forfaits : annule le padding bas global du dock (max(safe-area, 16px)). */
+.ob-root:has(.forfaits-screen--flush)
+  .forfaits-screen--flush
+  .forfaits__footer.ob-screen__footer-dock {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+}
+
+.ob-root:has(.forfaits-screen--flush) .onboarding__stage {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+  margin-bottom: 0;
+}
+
+.ob-root:has(.forfaits-screen--flush) .forfaits-screen--flush.ob-screen--scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.forfaits-screen .forfaits__cancel-hint {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.35;
+  color: #8e8e93;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-checkout-wait__spinner {
+    animation-duration: 1.4s;
+  }
 }

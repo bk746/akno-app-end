@@ -19,6 +19,7 @@
     "motion": "^14.14.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
+    "stripe": "^17.7.0",
     "web-push": "^4.0.0"
   },
   "devDependencies": {

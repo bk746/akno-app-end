@@ -1,3 +1,6 @@
+export const FORFAITS_LEGAL_NOTICE =
+  "TVA non applicable, art. 293 B du CGI. Sans engagement.";
+
 export type PlanId = "lite" | "standard" | "pro";
 
 export type PlanPeriode = "mensuel" | "annuel";
@@ -78,7 +81,7 @@ export const PLANS: PlanDefinition[] = [
     id: "standard",
     name: "Standard",
     price: "89 €",
-    priceSuffix: "HT / mois",
+    priceSuffix: "/ mois",
     badge: "Le plus choisi",
     features: [
       { text: "Réceptionniste IA (300 min/mois)" },
@@ -91,7 +94,7 @@ export const PLANS: PlanDefinition[] = [
     id: "pro",
     name: "Pro",
     price: "149 €",
-    priceSuffix: "HT / mois",
+    priceSuffix: "/ mois",
     features: [
       { text: "Tout Standard" },
       { text: "Réceptionniste IA (1 000 min/mois)" },
@@ -139,8 +142,8 @@ export function planPriceDisplay(
   }
   return {
     price: formatEuroAmount(annual.monthlyEquivalentHt),
-    priceSuffix: "HT / mois",
-    billedAnnual: `${formatEuroAmount(annual.yearlyTotalHt)} facturés par an`,
+    priceSuffix: "/ mois",
+    billedAnnual: `Facturé ${formatEuroAmount(annual.yearlyTotalHt)} par an`,
   };
 }
 
