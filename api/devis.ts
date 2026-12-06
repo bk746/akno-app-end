@@ -5,7 +5,8 @@ import { adminClient, devisAcceptUrl, devisEmailHtml, env, factureEmailHtml, loo
 import { notifyArtisan } from "./_lib/push.js"
 import { authed as authSession, isResult, nativeCors } from "./_lib/http.js"
 import { can, loadEntitlements, upgradeError, type Entitlements } from "./_lib/plans.js"
-import { consume, monthKey, rateLimit } from "./_lib/limits.js"
+import { consume, monthKey, rateLimit, usage } from "./_lib/limits.js"
+import { PLAN_LIMITS, type PlanId as AknoPlanId } from "../src/onboarding/plans.js"
 import { reportError } from "./_lib/monitoring.js"
 import { normStatut, withStatut } from "./_lib/devisStatut.js"
 import { devisHash, logEvent } from "./_lib/signature.js"
@@ -16,6 +17,51 @@ type Line = { l: string; q: number; u: string; pu: number; tv: number }
 type ApiResult = { status: number; body: Json }
 
 const CHAT_MODEL = () => env("XAI_CHAT_MODEL") || "grok-4-latest"
+const ENVOIS_METRIC = "envois"
+
+async function aknoPlanFromSession(supabase: SupabaseClient): Promise<AknoPlanId | null> {
+  const { data: { user } } = await supabase.auth.getUser()
+  const plan = user?.user_metadata?.plan
+  if (plan === "lite" || plan === "standard" || plan === "pro") return plan
+  return null
+}
+
+async function envoisQuotaBody(
+  artisanId: string,
+  plan: AknoPlanId | null,
+): Promise<{ used: number; limit: number | null; plan: AknoPlanId | null }> {
+  const period = monthKey()
+  const used = await usage(artisanId, ENVOIS_METRIC, period)
+  const limit =
+    plan === "lite" ? PLAN_LIMITS.lite.envoisParMois : null
+  return { used, limit, plan }
+}
+
+async function assertLiteEnvoisAllowed(
+  artisanId: string,
+  plan: AknoPlanId | null,
+): Promise<ApiResult | null> {
+  if (plan !== "lite") return null
+  const { used, limit } = await envoisQuotaBody(artisanId, plan)
+  if (limit !== null && used >= limit) {
+    return { status: 403, body: { error: "limite_envois", used, limit } }
+  }
+  return null
+}
+
+async function recordEnvoisSuccess(artisanId: string): Promise<void> {
+  await consume(artisanId, ENVOIS_METRIC, monthKey(), 0, 1)
+}
+
+async function handleEnvoisUsage(
+  authorization?: string,
+): Promise<ApiResult> {
+  const session = await authSession(authorization)
+  if (isResult(session)) return session
+  const { supabase, userId } = session
+  const plan = await aknoPlanFromSession(supabase)
+  return { status: 200, body: await envoisQuotaBody(userId, plan) }
+}
 
 function round2(n: number) {
   return Math.round(n * 100) / 100
@@ -229,6 +275,9 @@ async function handleDraft(supabase: SupabaseClient, userId: string, body: Json,
 }
 
 async function handleSend(supabase: SupabaseClient, userId: string, body: Json): Promise<ApiResult> {
+  const plan = await aknoPlanFromSession(supabase)
+  const blocked = await assertLiteEnvoisAllowed(userId, plan)
+  if (blocked) return blocked
   const devisId = String(body.devis_id || "").trim()
   if (!devisId) return { status: 400, body: { error: "devis_id manquant." } }
   const { data: devis, error } = await supabase.from("devis").select("id, numero, client_nom, client_email, objet, statut, token").eq("id", devisId).maybeSingle()
@@ -284,6 +333,7 @@ async function handleSend(supabase: SupabaseClient, userId: string, body: Json):
   try { await scheduleDevisReminders(supabase, { artisanId: userId, devisId, client: devis.client_nom, envoyeLe: sentAt, delays: reminderDelays(artisan?.relance_delais) }) } catch { /* le devis est déjà parti */ }
   // update61 : journal de preuve de la signature électronique (envoi du devis)
   try { const { data: full } = await supabase.from("devis").select("*").eq("id", devisId).maybeSingle(); if (full) await logEvent(adminClient(), { artisan_id: userId, devis_id: devisId, event: "envoi", signataire: email, document_hash: await devisHash(full), at: sentAt }) } catch { /* journal facultatif */ }
+  await recordEnvoisSuccess(userId)
   return { status: 200, body: { ok: true, sent_at: sentAt, email } }
 }
 
@@ -292,6 +342,8 @@ export async function handleDevis(authorization?: string, body?: unknown): Promi
   if (isResult(session)) return session
   const input = (body && typeof body === "object" ? body : {}) as Json
   const { supabase, userId } = session
+  const actionEarly = String(input.action || "")
+  if (actionEarly === "envois_usage") return await handleEnvoisUsage(authorization)
   try {
     const ent = await loadEntitlements(supabase, userId)
     const action = String(input.action || "")
@@ -423,6 +475,9 @@ function cleanPdf(raw: unknown) {
 }
 
 async function factureSend(supabase: SupabaseClient, userId: string, body: Json): Promise<ApiResult> {
+  const plan = await aknoPlanFromSession(supabase)
+  const blocked = await assertLiteEnvoisAllowed(userId, plan)
+  if (blocked) return blocked
   const id = String(body.facture_id || "").trim()
   const { data: f } = await supabase.from("factures").select("*").eq("id", id).maybeSingle()
   if (!f) return { status: 404, body: { error: "Facture introuvable." } }
@@ -448,11 +503,15 @@ async function factureSend(supabase: SupabaseClient, userId: string, body: Json)
   if (!mailed.ok) return { status: mailed.missingKey ? 503 : 502, body: { error: "L'e-mail n'a pas pu être envoyé. Téléchargez le PDF et envoyez-le vous-même.", download: true } }
   const now = new Date().toISOString()
   await supabase.from("factures").update({ envoyee_le: now, client_email: email, ...(f.statut === "emise" ? { statut: "envoyee" } : {}) }).eq("id", id)
+  await recordEnvoisSuccess(userId)
   return { status: 200, body: { ok: true, sent_at: now, email } }
 }
 
 /** update71 · Envoi du lien de signature par SMS (en plus ou à la place de l'e-mail). Un brouillon passe « Envoyé » et les relances J+3/J+7 sont programmées. */
 async function handleSendSms(supabase: SupabaseClient, userId: string, body: Json, ent: Entitlements): Promise<ApiResult> {
+  const plan = await aknoPlanFromSession(supabase)
+  const blocked = await assertLiteEnvoisAllowed(userId, plan)
+  if (blocked) return blocked
   const devisId = String(body.devis_id || "").trim()
   const { data: devis } = await supabase.from("devis").select("id, numero, client_nom, client_telephone, statut, token").eq("id", devisId).maybeSingle()
   if (!devis) return { status: 404, body: { error: "Devis introuvable." } }
@@ -474,11 +533,15 @@ async function handleSendSms(supabase: SupabaseClient, userId: string, body: Jso
     try { await scheduleDevisReminders(supabase, { artisanId: userId, devisId, client: devis.client_nom, envoyeLe: sentAt, delays: reminderDelays(artisan?.relance_delais) }) } catch { /* facultatif */ }
     try { const { data: full } = await supabase.from("devis").select("*").eq("id", devisId).maybeSingle(); if (full) await logEvent(adminClient(), { artisan_id: userId, devis_id: devisId, event: "envoi", document_hash: await devisHash(full), at: sentAt, data: { canal: "sms" } }) } catch { /* journal facultatif */ }
   }
+  await recordEnvoisSuccess(userId)
   return { status: 200, body: { ok: true, sent_at: sentAt, phone } }
 }
 
 /** update71 · Facture émise envoyée par SMS : lien vers la page de paiement (virement, et CB/SEPA si activé). */
 async function factureSendSms(supabase: SupabaseClient, userId: string, body: Json, ent: Entitlements): Promise<ApiResult> {
+  const plan = await aknoPlanFromSession(supabase)
+  const blocked = await assertLiteEnvoisAllowed(userId, plan)
+  if (blocked) return blocked
   const id = String(body.facture_id || "").trim()
   const { data: f } = await supabase.from("factures").select("*").eq("id", id).maybeSingle()
   if (!f) return { status: 404, body: { error: "Facture introuvable." } }
@@ -495,6 +558,7 @@ async function factureSendSms(supabase: SupabaseClient, userId: string, body: Js
   if (!sms.ok) return { status: 502, body: { error: sms.error || "Le SMS n'a pas pu partir." } }
   const now = new Date().toISOString()
   await supabase.from("factures").update({ envoyee_le: now, ...(f.statut === "emise" ? { statut: "envoyee" } : {}) }).eq("id", id)
+  await recordEnvoisSuccess(userId)
   return { status: 200, body: { ok: true, sent_at: now, phone } }
 }
 
@@ -579,9 +643,14 @@ export default async function handler(req: { method?: string; headers: Record<st
   res.setHeader("Cache-Control", "no-store")
   nativeCors(req.headers, res) // update70 · app native (Capacitor)
   if (req.method === "OPTIONS") { res.status(204).end(); return }
-  if (req.method !== "POST") { res.status(405).json({ error: "Méthode non autorisée." }); return }
   const raw = req.headers.authorization ?? req.headers.Authorization
   const auth = Array.isArray(raw) ? raw[0] : raw
+  if (req.method === "GET") {
+    const { status, body: payload } = await handleEnvoisUsage(auth)
+    res.status(status).json(payload)
+    return
+  }
+  if (req.method !== "POST") { res.status(405).json({ error: "Méthode non autorisée." }); return }
   let body = req.body
   if (typeof body === "string") { try { body = JSON.parse(body) } catch { body = {} } }
   const { status, body: payload } = await handleDevis(auth, body)
