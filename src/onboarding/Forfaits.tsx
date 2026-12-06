@@ -35,6 +35,19 @@ const PRICE_ENTER = { duration: 0.14, ease: "easeOut" as const };
 /** Identique à `FacturationSegmented` (SEG_SPRING). */
 const BILLING_SEG_SPRING = { stiffness: 400, damping: 32 };
 
+function readForfaitsDebug(probe: HTMLElement | null): string {
+  const n = (v: number) => Math.round(v);
+  const sab = probe
+    ? n(parseFloat(getComputedStyle(probe).paddingBottom) || 0)
+    : 0;
+  const vv = window.visualViewport?.height ?? 0;
+  const root = document.querySelector(".ob-root")?.getBoundingClientRect().bottom ?? 0;
+  const foot =
+    document.querySelector(".forfaits__footer")?.getBoundingClientRect().bottom ?? 0;
+  const sa = window.matchMedia("(display-mode: standalone)").matches ? 1 : 0;
+  return `ih ${n(window.innerHeight)} · sh ${n(window.screen.height)} · vv ${n(vv)} · ch ${n(document.documentElement.clientHeight)} · sab ${sab} · root ${n(root)} · foot ${n(foot)} · sa ${sa}`;
+}
+
 function resolveInitialPlan(plan?: PlanId): PlanId {
   if (plan === "lite" || plan === "standard" || plan === "pro") return plan;
   return DEFAULT_PLAN_ID;
@@ -223,6 +236,18 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
   void _showAnotherEmail;
   void _onUseAnotherEmail;
   const reduceMotion = useReducedMotion() ?? false;
+  const safeProbeRef = useRef<HTMLDivElement>(null);
+  const [debugLine, setDebugLine] = useState("");
+  useLayoutEffect(() => {
+    const measure = () => setDebugLine(readForfaitsDebug(safeProbeRef.current));
+    measure();
+    window.addEventListener("resize", measure);
+    window.visualViewport?.addEventListener("resize", measure);
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.visualViewport?.removeEventListener("resize", measure);
+    };
+  }, []);
   const [selected, setSelected] = useState<PlanId>(() =>
     resolveInitialPlan(initialPlanId),
   );
@@ -475,6 +500,30 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
               )}
             </button>
             <p className="forfaits__legal">{FORFAITS_LEGAL_NOTICE}</p>
+            <div
+              ref={safeProbeRef}
+              aria-hidden
+              style={{
+                position: "absolute",
+                visibility: "hidden",
+                pointerEvents: "none",
+                height: 0,
+                overflow: "hidden",
+                paddingBottom: "env(safe-area-inset-bottom, 0px)",
+              }}
+            />
+            <p
+              style={{
+                margin: "4px 0 0",
+                padding: 0,
+                fontSize: 10,
+                lineHeight: "12px",
+                color: "#8e8e93",
+                textAlign: "center",
+              }}
+            >
+              {debugLine}
+            </p>
           </motion.div>
         </form>
       </div>
