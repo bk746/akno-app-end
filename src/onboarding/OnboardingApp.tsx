@@ -124,13 +124,72 @@ export type OnboardingAppProps = {
   onSignupComplete?: () => void;
 };
 
+const PUSH_CONTENT_SETTLE_MS = 480;
+
+function stabilizeDocumentScroll(): void {
+  if (window.scrollY !== 0) {
+    window.scrollTo(0, 0);
+  }
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+}
+
 function focusInput(el: HTMLInputElement | null | undefined) {
   if (!el) return;
   try {
     el.focus({ preventScroll: true });
   } catch {
-    el.focus({ preventScroll: true });
+    el.focus();
   }
+  stabilizeDocumentScroll();
+  requestAnimationFrame(stabilizeDocumentScroll);
+}
+
+function focusOtpInput(otp: OtpCodeInputHandle | null) {
+  if (!otp) return;
+  otp.focus();
+  stabilizeDocumentScroll();
+  requestAnimationFrame(stabilizeDocumentScroll);
+}
+
+function focusEntrepriseSiret() {
+  const tryFocus = () => {
+    const el = document.querySelector<HTMLInputElement>(
+      ".onboarding__content .entreprise__siret-input",
+    );
+    if (!el) return false;
+    focusInput(el);
+    return true;
+  };
+  if (!tryFocus()) {
+    requestAnimationFrame(() => {
+      tryFocus();
+    });
+  }
+}
+
+function blurActiveField() {
+  const ae = document.activeElement;
+  if (
+    ae instanceof HTMLInputElement ||
+    ae instanceof HTMLTextAreaElement ||
+    ae instanceof HTMLSelectElement
+  ) {
+    ae.blur();
+  }
+}
+
+function screenHasTextField(id: ScreenId, qIndex: number): boolean {
+  if (id === "questionnaire") return qIndex === 0;
+  if (id === "verif" || id === "forfaits") return false;
+  return (
+    id === "signup-email" ||
+    id === "signup-phone" ||
+    id === "signup-otp" ||
+    id === "signup-password" ||
+    id === "login" ||
+    id === "entreprise"
+  );
 }
 
 function preventSubmitBlur(e: PointerEvent) {
@@ -289,6 +348,9 @@ export function OnboardingApp({
   const switchingEmailRef = useRef(false);
   const skipAutoFocusRef = useRef(false);
   const panelSnapshotsRef = useRef<Map<string, ReactNode>>(new Map());
+  const keyboardBridgeRef = useRef<HTMLInputElement>(null);
+  const pushSettleTimerRef = useRef<number | null>(null);
+  const [pushContentSettle, setPushContentSettle] = useState(false);
   const [exitToWelcomeFade, setExitToWelcomeFade] = useState(false);
 
   const emailRef = useRef<HTMLInputElement>(null);
@@ -309,19 +371,70 @@ export function OnboardingApp({
     source: "",
   });
 
-  const focusForScreen = useCallback((id: ScreenId, qIndex: number) => {
+  const focusFieldForScreen = useCallback((id: ScreenId, qIndex: number) => {
+    if (!screenHasTextField(id, qIndex)) return;
     const map: Partial<Record<ScreenId, () => void>> = {
       "signup-email": () => focusInput(emailRef.current),
       "signup-phone": () => focusInput(phoneRef.current),
-      "signup-otp": () => otpRef.current?.focus(),
+      "signup-otp": () => focusOtpInput(otpRef.current),
       "signup-password": () => focusInput(passwordRef.current),
       login: () => focusInput(loginEmailRef.current),
+      entreprise: () => focusEntrepriseSiret(),
       questionnaire: () => {
         if (qIndex === 0) focusInput(qPrenomRef.current);
       },
     };
     map[id]?.();
   }, []);
+
+  const beginPushContentSettle = useCallback(() => {
+    setPushContentSettle(true);
+    if (pushSettleTimerRef.current !== null) {
+      window.clearTimeout(pushSettleTimerRef.current);
+    }
+    pushSettleTimerRef.current = window.setTimeout(() => {
+      setPushContentSettle(false);
+      pushSettleTimerRef.current = null;
+    }, PUSH_CONTENT_SETTLE_MS);
+  }, []);
+
+  const retainKeyboardBridge = useCallback(() => {
+    const bridge = keyboardBridgeRef.current;
+    if (!bridge) return;
+    const ae = document.activeElement;
+    if (
+      ae instanceof HTMLInputElement ||
+      ae instanceof HTMLTextAreaElement
+    ) {
+      try {
+        bridge.focus({ preventScroll: true });
+      } catch {
+        bridge.focus();
+      }
+    }
+  }, []);
+
+  const navigateFlow = useCallback(
+    (flush: () => void, focusAfter?: () => void) => {
+      skipAutoFocusRef.current = true;
+      beginPushContentSettle();
+      retainKeyboardBridge();
+      flushSync(flush);
+      focusAfter?.();
+      stabilizeDocumentScroll();
+    },
+    [beginPushContentSettle, retainKeyboardBridge],
+  );
+
+  const navigateFlowNoField = useCallback(
+    (flush: () => void) => {
+      skipAutoFocusRef.current = true;
+      beginPushContentSettle();
+      flushSync(flush);
+      blurActiveField();
+    },
+    [beginPushContentSettle],
+  );
 
   useEffect(() => {
     setTopColor("#000");
@@ -498,11 +611,33 @@ export function OnboardingApp({
       skipAutoFocusRef.current = false;
       return;
     }
-    const id = requestAnimationFrame(() => {
-      focusForScreen(screen, qStep);
-    });
-    return () => cancelAnimationFrame(id);
-  }, [screen, qStep, focusForScreen]);
+    focusFieldForScreen(screen, qStep);
+  }, [screen, qStep, focusFieldForScreen]);
+
+  useEffect(() => {
+    if (phase !== "flow") return;
+    const host = document.querySelector<HTMLElement>(
+      ".onboarding__host, .email-auth-shell:not(.email-auth-shell--welcome)",
+    );
+    if (!host) return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    const syncKeyboardInset = () => {
+      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      host.style.setProperty("--ob-keyboard-inset", `${inset}px`);
+      stabilizeDocumentScroll();
+    };
+
+    syncKeyboardInset();
+    vv.addEventListener("resize", syncKeyboardInset);
+    vv.addEventListener("scroll", syncKeyboardInset);
+    return () => {
+      vv.removeEventListener("resize", syncKeyboardInset);
+      vv.removeEventListener("scroll", syncKeyboardInset);
+      host.style.removeProperty("--ob-keyboard-inset");
+    };
+  }, [phase, screen, qStep]);
 
   useEffect(() => {
     if (screen !== "signup-password" || !email.trim()) return;
@@ -600,27 +735,43 @@ export function OnboardingApp({
     }
     if (screen === "forfaits") {
       setError(null);
-      go("verif", -1);
+      navigateFlowNoField(() => go("verif", -1));
       return;
     }
     if (screen === "verif") {
       setError(null);
-      go("entreprise", -1);
+      navigateFlow(
+        () => go("entreprise", -1),
+        () => focusEntrepriseSiret(),
+      );
       return;
     }
     if (screen === "entreprise") {
       setError(null);
-      setDirection(-1);
-      setQStep(4);
-      go("questionnaire", -1);
+      navigateFlowNoField(() => {
+        setDirection(-1);
+        setQStep(4);
+        go("questionnaire", -1);
+      });
       return;
     }
     if (screen === "questionnaire") {
       if (qStep > 0) {
-        goQuestionnaireStep(qStep - 1, -1);
+        const nextQ = qStep - 1;
+        if (nextQ === 0) {
+          navigateFlow(
+            () => goQuestionnaireStep(0, -1),
+            () => focusInput(qPrenomRef.current),
+          );
+        } else {
+          navigateFlowNoField(() => goQuestionnaireStep(nextQ, -1));
+        }
         return;
       }
-      go("signup-password", -1);
+      navigateFlow(
+        () => go("signup-password", -1),
+        () => focusInput(passwordRef.current),
+      );
       return;
     }
     const back: Partial<Record<ScreenId, ScreenId>> = {
@@ -630,8 +781,23 @@ export function OnboardingApp({
       login: "signup-email",
     };
     const target = back[screen];
-    if (target) go(target, -1);
-  }, [go, goQuestionnaireStep, onExit, onWelcomeBack, qStep, screen]);
+    if (target) {
+      navigateFlow(
+        () => go(target, -1),
+        () => focusFieldForScreen(target, qStep),
+      );
+    }
+  }, [
+    focusFieldForScreen,
+    go,
+    goQuestionnaireStep,
+    navigateFlow,
+    navigateFlowNoField,
+    onExit,
+    onWelcomeBack,
+    qStep,
+    screen,
+  ]);
 
   const startResendCooldown = () => setResendIn(60);
 
@@ -661,10 +827,13 @@ export function OnboardingApp({
       setError("Adresse e-mail invalide.");
       return;
     }
-    setEmail(trimmed);
-    skipAutoFocusRef.current = true;
-    flushSync(() => go("signup-phone", 1));
-    focusInput(phoneRef.current);
+    navigateFlow(
+      () => {
+        setEmail(trimmed);
+        go("signup-phone", 1);
+      },
+      () => focusInput(phoneRef.current),
+    );
   };
 
   const onSubmitPhone = (e: FormEvent) => {
@@ -678,9 +847,10 @@ export function OnboardingApp({
     }
     otpSendKeyRef.current = null;
     setError(null);
-    skipAutoFocusRef.current = true;
-    flushSync(() => go("signup-otp", 1));
-    otpRef.current?.focus();
+    navigateFlow(
+      () => go("signup-otp", 1),
+      () => focusOtpInput(otpRef.current),
+    );
     void sendOtpForCurrentEmail();
   };
 
@@ -794,27 +964,30 @@ export function OnboardingApp({
         const isNewSignup = !isPastPasswordStep(meta.onboarding_step);
 
         if (isNewSignup && flowScreen === "signup-password") {
-          skipAutoFocusRef.current = true;
-          flushSync(() => go("signup-password", 1));
-          focusInput(passwordRef.current);
+          navigateFlow(
+            () => go("signup-password", 1),
+            () => focusInput(passwordRef.current),
+          );
           runBackgroundSync(async () => {
             await updateOnboardingStep("password");
           });
           return;
         }
 
-        skipAutoFocusRef.current = true;
-        flushSync(() => {
-          if (resumeScreen === "questionnaire") {
-            setQStep(resumeQStep);
-          }
-          go(flowScreen, 1);
-        });
-        if (flowScreen === "questionnaire" && resumeQStep === 0) {
-          focusInput(qPrenomRef.current);
-        } else if (flowScreen === "signup-password") {
-          focusInput(passwordRef.current);
-        }
+        const resumeQ = resumeScreen === "questionnaire" ? resumeQStep : qStep;
+        navigateFlow(
+          () => {
+            if (resumeScreen === "questionnaire") {
+              setQStep(resumeQStep);
+            }
+            go(flowScreen, 1);
+          },
+          () => {
+            if (screenHasTextField(flowScreen, resumeQ)) {
+              focusFieldForScreen(flowScreen, resumeQ);
+            }
+          },
+        );
       } catch (err) {
         setError(mapAuthError(err, "otp"));
         setOtpInvalidSignal((n) => n + 1);
@@ -828,9 +1001,12 @@ export function OnboardingApp({
     [
       email,
       exitOnboardingToApp,
+      focusFieldForScreen,
       go,
       hydrateProgressFromUser,
+      navigateFlow,
       phoneDigits,
+      qStep,
       runBackgroundSync,
     ],
   );
@@ -863,12 +1039,13 @@ export function OnboardingApp({
   const onSubmitPassword = (password: string) => {
     setError(null);
     const alreadyPastPassword = passwordDoneRef.current;
-    skipAutoFocusRef.current = true;
-    flushSync(() => {
-      setQStep(0);
-      go("questionnaire", 1);
-    });
-    focusInput(qPrenomRef.current);
+    navigateFlow(
+      () => {
+        setQStep(0);
+        go("questionnaire", 1);
+      },
+      () => focusInput(qPrenomRef.current),
+    );
 
     void (async () => {
       for (let attempt = 0; attempt < BACKGROUND_RETRY_MS.length; attempt++) {
@@ -896,11 +1073,10 @@ export function OnboardingApp({
                 ? mapAuthError("ARTISAN_ROW_MISSING")
                 : mapAuthError(err),
             );
-            skipAutoFocusRef.current = true;
-            flushSync(() => {
-              go("signup-password", -1);
-            });
-            focusInput(passwordRef.current);
+            navigateFlow(
+              () => go("signup-password", -1),
+              () => focusInput(passwordRef.current),
+            );
           }
         }
       }
@@ -940,8 +1116,7 @@ export function OnboardingApp({
       return;
     }
     setError(null);
-    skipAutoFocusRef.current = true;
-    flushSync(() => goQuestionnaireStep(1, 1));
+    navigateFlowNoField(() => goQuestionnaireStep(1, 1));
     bumpBot();
     runBackgroundSync(async () => {
       const userId = await getUserId();
@@ -953,8 +1128,10 @@ export function OnboardingApp({
 
   const onPickMetier = (metier: string) => {
     setError(null);
-    setQValues((v) => ({ ...v, metier }));
-    goQuestionnaireStep(2, 1);
+    navigateFlowNoField(() => {
+      setQValues((v) => ({ ...v, metier }));
+      goQuestionnaireStep(2, 1);
+    });
     bumpBot();
     runBackgroundSync(async () => {
       const userId = await getUserId();
@@ -966,8 +1143,10 @@ export function OnboardingApp({
 
   const onPickTeamSize = (teamSize: string) => {
     setError(null);
-    setQValues((v) => ({ ...v, teamSize }));
-    goQuestionnaireStep(3, 1);
+    navigateFlowNoField(() => {
+      setQValues((v) => ({ ...v, teamSize }));
+      goQuestionnaireStep(3, 1);
+    });
     bumpBot();
     runBackgroundSync(async () => {
       await saveQuestionnaireMetadata({ taille_entreprise: teamSize });
@@ -994,7 +1173,7 @@ export function OnboardingApp({
       return;
     }
     setError(null);
-    goQuestionnaireStep(4, 1);
+    navigateFlowNoField(() => goQuestionnaireStep(4, 1));
     bumpBot();
     runBackgroundSync(async () => {
       await saveQuestionnaireMetadata({ pertes_temps: qValues.timeLosses });
@@ -1004,13 +1183,18 @@ export function OnboardingApp({
 
   const onPickSource = (source: string) => {
     setError(null);
-    setQValues((v) => ({ ...v, source }));
-    pendingFinishRef.current = {
-      taille_entreprise: qValues.teamSize,
-      pertes_temps: qValues.timeLosses,
-      source_acquisition: source,
-    };
-    go("entreprise", 1);
+    navigateFlow(
+      () => {
+        setQValues((v) => ({ ...v, source }));
+        pendingFinishRef.current = {
+          taille_entreprise: qValues.teamSize,
+          pertes_temps: qValues.timeLosses,
+          source_acquisition: source,
+        };
+        go("entreprise", 1);
+      },
+      () => focusEntrepriseSiret(),
+    );
     bumpBot();
     runBackgroundSync(async () => {
       await saveQuestionnaireMetadata({ source_acquisition: source });
@@ -1020,7 +1204,7 @@ export function OnboardingApp({
 
   const goToForfaits = useCallback(() => {
     setError(null);
-    go("forfaits", 1);
+    navigateFlowNoField(() => go("forfaits", 1));
     bumpBot();
     runBackgroundSync(async () => {
       const { error: stepErr } = await supabase.auth.updateUser({
@@ -1028,7 +1212,7 @@ export function OnboardingApp({
       });
       if (stepErr) throw stepErr;
     });
-  }, [go, bumpBot, runBackgroundSync]);
+  }, [go, bumpBot, navigateFlowNoField, runBackgroundSync]);
 
   const onSkipEntreprise = useCallback(() => {
     goToForfaits();
@@ -1043,20 +1227,22 @@ export function OnboardingApp({
     (payload: EntrepriseSubmitPayload) => {
       setError(null);
       const row = withFormeLabel(payload);
-      setEntrepriseDraft(row);
-      go("verif", 1);
+      navigateFlowNoField(() => {
+        setEntrepriseDraft(row);
+        go("verif", 1);
+      });
       runBackgroundSync(async () => {
         await updateOnboardingStep("verif");
       });
     },
-    [go, runBackgroundSync, withFormeLabel],
+    [go, navigateFlowNoField, runBackgroundSync, withFormeLabel],
   );
 
   const onConfirmVerif = useCallback(() => {
     const payload = entrepriseDraft ?? EMPTY_ENTREPRISE_DRAFT;
     const row = withFormeLabel(payload);
     setError(null);
-    go("forfaits", 1);
+    navigateFlowNoField(() => go("forfaits", 1));
     bumpBot();
     runBackgroundSync(async () => {
       const userId = await getUserId();
@@ -1079,6 +1265,7 @@ export function OnboardingApp({
     entrepriseDraft,
     getUserId,
     go,
+    navigateFlowNoField,
     runBackgroundSync,
     withFormeLabel,
   ]);
@@ -1117,8 +1304,11 @@ export function OnboardingApp({
 
   const onEditVerif = useCallback(() => {
     setError(null);
-    go("entreprise", -1);
-  }, [go]);
+    navigateFlow(
+      () => go("entreprise", -1),
+      () => focusEntrepriseSiret(),
+    );
+  }, [go, navigateFlow]);
 
   const transitionKey =
     screen === "questionnaire" ? `questionnaire-${qStep}` : screen;
@@ -1153,9 +1343,13 @@ export function OnboardingApp({
                   className="ob-link ob-link--active"
                   onPointerDown={preventSubmitBlur}
                   onClick={() => {
-                    setLoginPassword("");
-                    go("login", 1);
-                    focusInput(loginEmailRef.current);
+                    navigateFlow(
+                      () => {
+                        setLoginPassword("");
+                        go("login", 1);
+                      },
+                      () => focusInput(loginEmailRef.current),
+                    );
                   }}
                 >
                   J’ai déjà un compte
@@ -1420,6 +1614,7 @@ export function OnboardingApp({
         ? "email-auth-shell"
         : "onboarding__host",
     showUseAnotherEmail ? "onboarding__host--another-email" : "",
+    pushContentSettle ? "onboarding__host--push-content-settle" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -1460,6 +1655,15 @@ export function OnboardingApp({
         if (welcomePanelExit) onWelcomePanelExitComplete?.();
       }}
     >
+      <input
+        ref={keyboardBridgeRef}
+        className="ob-keyboard-ghost"
+        type="text"
+        inputMode="text"
+        tabIndex={-1}
+        aria-hidden
+        autoComplete="off"
+      />
       <ObPanelSnapshotsContext.Provider value={panelSnapshotsRef}>
         <OnboardingFrame
           showBack={showBack}

@@ -92,6 +92,32 @@
   align-items: stretch;
 }
 
+.onboarding__host,
+.email-auth-shell:not(.email-auth-shell--welcome) {
+  --ob-keyboard-inset: 0px;
+}
+
+.onboarding__content.ob-anim-panel {
+  min-height: 100%;
+  background: #000;
+}
+
+.onboarding__host--push-content-settle
+  .ob-panel__body
+  [style*="will-change: transform"] {
+  transform: none !important;
+  opacity: 1 !important;
+  transition: none !important;
+}
+
+.onboarding__host--push-content-settle
+  .ob-panel__body
+  [style*="will-change: transform, opacity"] {
+  transform: none !important;
+  opacity: 1 !important;
+  transition: none !important;
+}
+
 .onboarding__content {
   position: absolute;
   inset: 0;

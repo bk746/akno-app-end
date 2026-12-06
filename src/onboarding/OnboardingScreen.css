@@ -52,6 +52,20 @@
   scroll-margin: 0;
 }
 
+.onboarding__host .ob-screen__footer,
+.onboarding__host .ob-screen__footer-dock {
+  transform: translate3d(0, calc(-1 * var(--ob-keyboard-inset, 0px)), 0);
+  transition: transform 0.2s ease-out;
+  will-change: transform;
+}
+
+.email-auth-shell:not(.email-auth-shell--welcome) .ob-screen__footer,
+.email-auth-shell:not(.email-auth-shell--welcome) .ob-screen__footer-dock {
+  transform: translate3d(0, calc(-1 * var(--ob-keyboard-inset, 0px)), 0);
+  transition: transform 0.2s ease-out;
+  will-change: transform;
+}
+
 .ob-chrome {
   position: relative;
   z-index: 3;
