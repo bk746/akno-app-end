@@ -35,6 +35,11 @@ const PRICE_ENTER = { duration: 0.14, ease: "easeOut" as const };
 /** Identique à `FacturationSegmented` (SEG_SPRING). */
 const BILLING_SEG_SPRING = { stiffness: 400, damping: 32 };
 
+function resolveInitialPlan(plan?: PlanId): PlanId {
+  if (plan === "lite" || plan === "standard" || plan === "pro") return plan;
+  return DEFAULT_PLAN_ID;
+}
+
 type ForfaitsScreenProps = {
   direction: number;
   busy: boolean;
@@ -43,6 +48,9 @@ type ForfaitsScreenProps = {
   showAnotherEmail: boolean;
   onUseAnotherEmail: () => void;
   onConfirm: (planId: PlanId) => void;
+  initialPlanId?: PlanId;
+  initialBilling?: PlanPeriode;
+  cancelHint?: string | null;
 };
 
 function blockVariants(index: number, d: number, reduceMotion: boolean) {
@@ -208,17 +216,29 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
   showAnotherEmail: _showAnotherEmail,
   onUseAnotherEmail: _onUseAnotherEmail,
   onConfirm,
+  initialPlanId,
+  initialBilling,
+  cancelHint,
 }: ForfaitsScreenProps) {
   void _showAnotherEmail;
   void _onUseAnotherEmail;
   const reduceMotion = useReducedMotion() ?? false;
-  const [selected, setSelected] = useState<PlanId>(DEFAULT_PLAN_ID);
-  const [billing, setBilling] = useState<PlanPeriode>("mensuel");
+  const [selected, setSelected] = useState<PlanId>(() =>
+    resolveInitialPlan(initialPlanId),
+  );
+  const [billing, setBilling] = useState<PlanPeriode>(
+    () => initialBilling ?? "mensuel",
+  );
   const [billingChangeCount, setBillingChangeCount] = useState(0);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const d = direction >= 0 ? 1 : -1;
   const submitBusy = busy || checkoutLoading;
+
+  useLayoutEffect(() => {
+    if (initialPlanId) setSelected(resolveInitialPlan(initialPlanId));
+    if (initialBilling) setBilling(initialBilling);
+  }, [initialBilling, initialPlanId]);
 
   const onBillingChange = useCallback((next: PlanPeriode) => {
     setBillingChangeCount((n) => n + 1);
@@ -329,6 +349,17 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
             >
               Choisissez votre forfait
             </motion.h1>
+            {cancelHint ? (
+              <motion.p
+                className="forfaits__cancel-hint"
+                variants={blockVariants(1, d, reduceMotion)}
+                initial="hidden"
+                animate="show"
+                role="status"
+              >
+                {cancelHint}
+              </motion.p>
+            ) : null}
             <motion.div
               variants={blockVariants(2, d, reduceMotion)}
               initial="hidden"

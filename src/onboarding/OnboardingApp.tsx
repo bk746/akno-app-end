@@ -64,8 +64,9 @@ import {
 import { EntrepriseScreen, type EntrepriseSubmitPayload } from "./Entreprise";
 import { resolveFormeJuridique } from "./natureJuridique";
 import { VerifEntrepriseScreen } from "./VerifEntreprise";
+import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import { ForfaitsScreen } from "./Forfaits";
-import type { PlanId } from "./plans";
+import type { PlanId, PlanPeriode } from "./plans";
 import { planStatutFor } from "./plans";
 import "./OnboardingLayout.css";
 import "./OnboardingScreen.css";
@@ -97,6 +98,89 @@ const EMPTY_ENTREPRISE_DRAFT: EntrepriseSubmitPayload = {
   forme: "",
   ape: "",
 };
+
+const CHECKOUT_POLL_MS = 2000;
+const CHECKOUT_POLL_MAX_MS = 30000;
+
+type CheckoutUrlState = {
+  checkout?: "success" | "cancel";
+};
+
+function consumeCheckoutQuery(): CheckoutUrlState {
+  if (typeof window === "undefined") return {};
+  const params = new URLSearchParams(window.location.search);
+  const checkout = params.get("checkout");
+  if (checkout !== "success" && checkout !== "cancel") return {};
+  const url = new URL(window.location.href);
+  url.searchParams.delete("checkout");
+  url.searchParams.delete("session_id");
+  const next =
+    url.pathname +
+    (url.searchParams.toString() ? `?${url.searchParams}` : "") +
+    url.hash;
+  window.history.replaceState(window.history.state, "", next);
+  return { checkout };
+}
+
+function forfaitsPrefsFromMeta(
+  meta: Record<string, unknown>,
+): { plan: PlanId; billing: PlanPeriode } | null {
+  const plan = meta.plan;
+  if (plan !== "lite" && plan !== "standard" && plan !== "pro") return null;
+  const billing: PlanPeriode =
+    meta.plan_periode === "annuel" ? "annuel" : "mensuel";
+  return { plan, billing };
+}
+
+function CheckoutActivatingPanel({
+  mode,
+  onRetry,
+  reduceMotion,
+  preventSubmitBlur,
+}: {
+  mode: "polling" | "timeout";
+  onRetry: () => void;
+  reduceMotion: boolean;
+  preventSubmitBlur: (e: PointerEvent) => void;
+}) {
+  return (
+    <motion.div
+      className="ob-screen ob-checkout-wait"
+      role="status"
+      aria-live="polite"
+      initial={reduceMotion ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={reduceMotion ? OB_REDUCED_NAV_FADE : OB_IOS_NAV_SPRING}
+    >
+      <div className="ob-checkout-wait__inner">
+        <div className="ob-checkout-wait__bot">
+          <ReceptionBot size={72} />
+        </div>
+        <h1 className="ob-checkout-wait__title">Activation de votre forfait…</h1>
+        {mode === "timeout" ? (
+          <>
+            <p className="ob-checkout-wait__subtitle">
+              Paiement reçu, l&apos;activation prend un peu plus de temps
+            </p>
+            <button
+              type="button"
+              className="ob-primary ob-checkout-wait__retry"
+              onPointerDown={preventSubmitBlur}
+              onClick={onRetry}
+            >
+              Réessayer
+            </button>
+          </>
+        ) : (
+          <div
+            className="onboarding__spinner ob-checkout-wait__spinner"
+            aria-label="Activation en cours"
+          />
+        )}
+      </div>
+    </motion.div>
+  );
+}
 
 function bootInitialScreen(
   resumePending: boolean,
@@ -253,6 +337,12 @@ export function OnboardingApp({
   onRevealAppUnderlay,
   onSignupComplete,
 }: OnboardingAppProps) {
+  const checkoutUrlRef = useRef<CheckoutUrlState | null>(null);
+  if (checkoutUrlRef.current === null) {
+    checkoutUrlRef.current = consumeCheckoutQuery();
+  }
+  const checkoutFromUrl = checkoutUrlRef.current.checkout;
+
   const resumeHydratedRef = useRef(false);
   const passwordDoneRef = useRef(
     resumePending && isPastPasswordStep(bootOnboardingStep),
@@ -290,6 +380,17 @@ export function OnboardingApp({
   const skipAutoFocusRef = useRef(false);
   const panelSnapshotsRef = useRef<Map<string, ReactNode>>(new Map());
   const [exitToWelcomeFade, setExitToWelcomeFade] = useState(false);
+  const [checkoutWait, setCheckoutWait] = useState<"polling" | "timeout" | null>(
+    () => (checkoutFromUrl === "success" ? "polling" : null),
+  );
+  const [checkoutPollEpoch, setCheckoutPollEpoch] = useState(0);
+  const [forfaitsPrefs, setForfaitsPrefs] = useState<{
+    plan: PlanId;
+    billing: PlanPeriode;
+  } | null>(null);
+  const [forfaitsCancelHint, setForfaitsCancelHint] = useState<string | null>(
+    null,
+  );
 
   const emailRef = useRef<HTMLInputElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
@@ -413,6 +514,17 @@ export function OnboardingApp({
         }
       }
 
+      if (checkoutFromUrl === "success") {
+        return;
+      }
+
+      if (meta.plan_statut === "paiement_en_attente") {
+        const prefs = forfaitsPrefsFromMeta(meta);
+        if (prefs) setForfaitsPrefs(prefs);
+        setScreen("forfaits");
+        return;
+      }
+
       if (meta.onboarding_step === "forfait") {
         setScreen("forfaits");
         return;
@@ -420,7 +532,43 @@ export function OnboardingApp({
 
       setScreen(flowScreen);
     })();
-  }, [resumePending]);
+  }, [checkoutFromUrl, resumePending]);
+
+  useEffect(() => {
+    if (resumePending) return;
+    if (checkoutFromUrl === "success" || checkoutFromUrl === "cancel") return;
+    void (async () => {
+      const {
+        data: { session: s },
+      } = await supabase.auth.getSession();
+      if (!s?.user) return;
+      const meta = (s.user.user_metadata ?? {}) as Record<string, unknown>;
+      if (meta.plan_statut !== "paiement_en_attente") return;
+      const prefs = forfaitsPrefsFromMeta(meta);
+      if (prefs) setForfaitsPrefs(prefs);
+      setScreen("forfaits");
+    })();
+  }, [checkoutFromUrl, resumePending]);
+
+  useEffect(() => {
+    if (checkoutFromUrl !== "cancel") return;
+    void (async () => {
+      const {
+        data: { session: s },
+      } = await supabase.auth.getSession();
+      if (s?.user) {
+        const meta = (s.user.user_metadata ?? {}) as Record<string, unknown>;
+        const prefs = forfaitsPrefsFromMeta(meta);
+        if (prefs) setForfaitsPrefs(prefs);
+      }
+      await supabase.auth.updateUser({
+        data: { plan_statut: null },
+      });
+      setForfaitsCancelHint("Paiement annulé");
+      setScreen("forfaits");
+      setDirection(1);
+    })();
+  }, [checkoutFromUrl]);
 
   useEffect(() => installIosDocumentScrollLock(), []);
 
@@ -578,6 +726,54 @@ export function OnboardingApp({
     });
     sessionStorage.removeItem(ONBOARDING_PHONE_STORAGE_KEY);
   }, [getUserId]);
+
+  const enterWelcomeAfterPayment = useCallback(() => {
+    setError(null);
+    void (async () => {
+      await dismissKeyboardAndWait();
+      setCheckoutWait(null);
+      setPhase("welcome");
+      runBackgroundSync(async () => {
+        const { error: metaErr } = await supabase.auth.updateUser({
+          data: { onboarding_step: "bienvenue" },
+        });
+        if (metaErr) throw metaErr;
+        await finishToWelcomeCore();
+      });
+    })();
+  }, [finishToWelcomeCore, runBackgroundSync]);
+
+  const retryCheckoutActivation = useCallback(() => {
+    setCheckoutWait("polling");
+    setCheckoutPollEpoch((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (checkoutWait !== "polling") return;
+    let cancelled = false;
+
+    void (async () => {
+      const started = Date.now();
+      while (!cancelled && Date.now() - started < CHECKOUT_POLL_MAX_MS) {
+        await supabase.auth.refreshSession();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        const statut = user?.user_metadata?.plan_statut;
+        if (statut === "actif") {
+          enterWelcomeAfterPayment();
+          return;
+        }
+        if (Date.now() - started >= CHECKOUT_POLL_MAX_MS) break;
+        await new Promise((r) => window.setTimeout(r, CHECKOUT_POLL_MS));
+      }
+      if (!cancelled) setCheckoutWait("timeout");
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [checkoutWait, checkoutPollEpoch, enterWelcomeAfterPayment]);
 
   const goBack = useCallback(() => {
     if (screen === "signup-email") {
@@ -1121,9 +1317,13 @@ export function OnboardingApp({
   }, [go]);
 
   const transitionKey =
-    screen === "questionnaire" ? `questionnaire-${qStep}` : screen;
+    checkoutWait !== null
+      ? `checkout-${checkoutWait}`
+      : screen === "questionnaire"
+        ? `questionnaire-${qStep}`
+        : screen;
 
-  const showBack = phase === "flow";
+  const showBack = phase === "flow" && checkoutWait === null;
 
   const primaryButtonProps = {
     onPointerDown: preventSubmitBlur,
@@ -1377,6 +1577,9 @@ export function OnboardingApp({
             showAnotherEmail={showUseAnotherEmail}
             onUseAnotherEmail={() => void onUseAnotherEmail()}
             onConfirm={(id) => void onConfirmForfaits(id)}
+            initialPlanId={forfaitsPrefs?.plan}
+            initialBilling={forfaitsPrefs?.billing}
+            cancelHint={forfaitsCancelHint}
           />
         );
 
@@ -1432,7 +1635,19 @@ export function OnboardingApp({
 
   const welcomePrenom = qValues.prenom.trim() || "vous";
 
-  const flowPanelContent = phase === "flow" ? renderScreen() : null;
+  const flowPanelContent =
+    phase === "flow"
+      ? checkoutWait !== null
+        ? (
+            <CheckoutActivatingPanel
+              mode={checkoutWait}
+              onRetry={retryCheckoutActivation}
+              reduceMotion={reduceMotion}
+              preventSubmitBlur={preventSubmitBlur}
+            />
+          )
+        : renderScreen()
+      : null;
   if (flowPanelContent !== null) {
     panelSnapshotsRef.current.set(transitionKey, flowPanelContent);
   }
@@ -1470,7 +1685,7 @@ export function OnboardingApp({
           progressTotal={ONBOARDING_FLOW_SCREEN_TOTAL}
           botBounceKey={botBounceKey}
           welcomeMode={phase === "welcome"}
-          chromeHidden={phase === "welcome"}
+          chromeHidden={phase === "welcome" || checkoutWait !== null}
           skipLabel={
             screen === "entreprise" && phase === "flow" ? "Passer" : null
           }
