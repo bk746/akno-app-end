@@ -33,9 +33,10 @@ function env(name: string) {
   ).process?.env?.[name]
 }
 
+/** URLs de retour Checkout : APP_URL (via appUrl) en priorité. */
 function requestOrigin(headers?: Headers): string {
-  const base = appUrl().replace(/\/$/, "")
-  if (base) return base
+  const fromAppUrl = appUrl().replace(/\/$/, "")
+  if (fromAppUrl) return fromAppUrl
   const origin = header(headers, "origin")
   if (/^https?:\/\/[^/]+$/.test(origin)) return origin.replace(/\/$/, "")
   const host = header(headers, "host")
