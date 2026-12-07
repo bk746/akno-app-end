@@ -10,11 +10,23 @@ import "./AccountPage.css";
 
 const APP_VERSION = pkg.version;
 
-function profileInitials(prenom?: string | null, nom?: string | null): string {
+function artisanInitials(
+  prenom?: string | null,
+  entreprise?: string | null,
+): string {
   const a = (prenom ?? "").trim().charAt(0);
-  const b = (nom ?? "").trim().charAt(0);
-  const s = `${a}${b}`.toUpperCase();
-  return s || "?";
+  const b = (entreprise ?? "").trim().charAt(0);
+  if (a && b) return `${a}${b}`.toUpperCase();
+  if (a) return a.toUpperCase();
+  if (b) return b.toUpperCase();
+  return "?";
+}
+
+function artisanDisplayName(prenom: string, entreprise: string): string {
+  if (prenom && entreprise) return prenom;
+  if (prenom) return prenom;
+  if (entreprise) return entreprise;
+  return "Compte";
 }
 
 const ORGANISATION_ROWS = [
@@ -127,24 +139,21 @@ export function AccountPage(_props: AccountPageProps) {
     const loadArtisan = async (userId: string) => {
       const { data } = await supabase
         .from("artisans")
-        .select("prenom, nom, entreprise_nom, nom_entreprise")
+        .select("prenom, nom_entreprise, entreprise_nom")
         .eq("id", userId)
         .maybeSingle();
       setProfileReady(true);
       if (!data) return;
       const row = data as {
         prenom?: string;
-        nom?: string;
         entreprise_nom?: string;
         nom_entreprise?: string;
       };
       const prenom = (row.prenom ?? "").trim();
-      const nom = (row.nom ?? "").trim();
-      setProfileName([prenom, nom].filter(Boolean).join(" ") || "Compte");
-      setProfileCompany(
-        (row.entreprise_nom ?? row.nom_entreprise ?? "").trim() || "",
-      );
-      setProfileInitialsLabel(profileInitials(prenom, nom));
+      const entreprise = (row.nom_entreprise ?? row.entreprise_nom ?? "").trim();
+      setProfileName(artisanDisplayName(prenom, entreprise));
+      setProfileCompany(prenom && entreprise ? entreprise : prenom ? "" : "");
+      setProfileInitialsLabel(artisanInitials(prenom, entreprise));
     };
     void supabase.auth.getUser().then(({ data: { user } }) => {
       apply(user?.user_metadata);

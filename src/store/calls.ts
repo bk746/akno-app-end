@@ -1,3 +1,4 @@
+import { formatPhonePairs } from "../components/ClientFiche/phone";
 import { supabase } from "../lib/supabase";
 
 export type CallListRow = {
@@ -101,16 +102,40 @@ export async function resolveCallIdByListRow(
   return matchListRowId(rows, name, time, motif);
 }
 
-function displayName(nom: string | null | undefined, tel: string | null | undefined): string {
+function isPlaceholderClientName(nom: string): boolean {
+  if (!nom) return true;
+  return (
+    nom.localeCompare("Appel téléphonique", "fr", { sensitivity: "accent" }) ===
+    0
+  );
+}
+
+function callDisplayName(
+  nom: string | null | undefined,
+  tel: string | null | undefined,
+): { name: string; hasClientName: boolean } {
   const n = (nom ?? "").trim();
-  if (n) return n;
-  const t = (tel ?? "").trim();
-  return t || "Appel inconnu";
+  if (!isPlaceholderClientName(n)) {
+    return { name: n, hasClientName: true };
+  }
+  const formatted = formatPhonePairs(tel);
+  return {
+    name: formatted || "Numéro inconnu",
+    hasClientName: false,
+  };
+}
+
+function displayName(
+  nom: string | null | undefined,
+  tel: string | null | undefined,
+): string {
+  return callDisplayName(nom, tel).name;
 }
 
 function displayMotif(motif: string | null | undefined): string {
   const m = (motif ?? "").trim();
-  return m || "Appel";
+  if (!m || m.toLowerCase() === "autre") return "Sans objet";
+  return m;
 }
 
 function initialsFromLabel(label: string): string {
@@ -220,13 +245,16 @@ function isRecallRow(row: Pick<CallDbRow, "statut" | "rappel_souhaite">): boolea
 }
 
 export function mapCallRow(row: CallDbRow): CallListRow {
-  const name = displayName(row.nom_client, row.telephone_client);
+  const { name, hasClientName } = callDisplayName(
+    row.nom_client,
+    row.telephone_client,
+  );
   return {
     id: row.id,
     name,
     motif: displayMotif(row.motif),
     time: formatCallTime(row.created_at),
-    initials: initialsFromLabel(name),
+    initials: hasClientName ? initialsFromLabel(name) : "#",
     recall: isRecallRow(row),
   };
 }

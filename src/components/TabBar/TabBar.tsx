@@ -44,11 +44,16 @@ export type TabBarProps = {
 /** Identique à `FacturationSegmented` (SEG_SPRING). */
 const TAB_SPRING = { stiffness: 400, damping: 32 };
 const TAP_SLOP_PX = 8;
-function profileInitials(prenom?: string | null, nom?: string | null): string {
+function artisanInitials(
+  prenom?: string | null,
+  entreprise?: string | null,
+): string {
   const a = (prenom ?? "").trim().charAt(0);
-  const b = (nom ?? "").trim().charAt(0);
-  const s = `${a}${b}`.toUpperCase();
-  return s || "?";
+  const b = (entreprise ?? "").trim().charAt(0);
+  if (a && b) return `${a}${b}`.toUpperCase();
+  if (a) return a.toUpperCase();
+  if (b) return b.toUpperCase();
+  return "?";
 }
 
 function indexOfTab(id: TabId): number {
@@ -67,16 +72,17 @@ export function TabBar({ active, onChange }: TabBarProps) {
     if (!user) return;
     const { data } = await supabase
       .from("artisans")
-      .select("prenom, nom")
+      .select("prenom, nom_entreprise, entreprise_nom")
       .eq("id", user.id)
       .maybeSingle();
     if (data) {
-      setAvatarInitials(
-        profileInitials(
-          (data as { prenom?: string }).prenom,
-          (data as { nom?: string }).nom,
-        ),
-      );
+      const row = data as {
+        prenom?: string;
+        nom_entreprise?: string;
+        entreprise_nom?: string;
+      };
+      const entreprise = (row.nom_entreprise ?? row.entreprise_nom ?? "").trim();
+      setAvatarInitials(artisanInitials(row.prenom, entreprise));
     }
   };
     void load();
