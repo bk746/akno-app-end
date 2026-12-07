@@ -10,9 +10,14 @@ import { useReducedMotion } from "motion/react";
 import { hapticTap } from "../ClientFiche/haptics";
 import { isOnboardingPending } from "../../onboarding/onboardingPending";
 import { supabase } from "../../lib/supabase";
-import { GUIDED_TOUR_STEPS } from "./tourSteps";
 import {
-  clickTourTarget,
+  TOUR_PAGE_ORDER,
+  TOUR_STEPS_BY_PAGE,
+  type TourPageId,
+  type TourStepDef,
+} from "./tourSteps";
+import {
+  activePageId,
   leaveCompteTab,
   prepareTourStep,
   targetElement,
@@ -24,21 +29,37 @@ const PAD = 6;
 const GAP = 12;
 const SAFE = 12;
 
+export function tourPageDoneKey(page: TourPageId, userId: string) {
+  return `akno_tour_${page}_done_${userId}`;
+}
+
+/** Ancienne clé globale — effacée au « Revoir le tutoriel ». */
 export function tourDoneKey(userId: string) {
   return `akno_tour_done_${userId}`;
 }
 
-function isTourMarkedDone(userId: string) {
+function isPageTourDone(page: TourPageId, userId: string) {
   try {
-    return localStorage.getItem(tourDoneKey(userId)) === "1";
+    return localStorage.getItem(tourPageDoneKey(page, userId)) === "1";
   } catch {
     return false;
   }
 }
 
-function markTourDone(userId: string) {
+function markPageTourDone(page: TourPageId, userId: string) {
   try {
-    localStorage.setItem(tourDoneKey(userId), "1");
+    localStorage.setItem(tourPageDoneKey(page, userId), "1");
+  } catch {
+    /* quota */
+  }
+}
+
+export function clearAllPageTours(userId: string) {
+  try {
+    for (const page of TOUR_PAGE_ORDER) {
+      localStorage.removeItem(tourPageDoneKey(page, userId));
+    }
+    localStorage.removeItem(tourDoneKey(userId));
   } catch {
     /* quota */
   }
@@ -199,14 +220,25 @@ function bubblePosition(hole: HoleRect, bubbleW: number, bubbleH: number): Bubbl
   return { top, left, placement, arrowX };
 }
 
+type TourCloseReason = "complete" | "skip" | "abort";
+
 type GuidedTourProps = {
   open: boolean;
+  page: TourPageId;
+  steps: TourStepDef[];
   stepIndex: number;
   onStepIndex: (index: number) => void;
-  onClose: (completed: boolean) => void;
+  onClose: (reason: TourCloseReason) => void;
 };
 
-function GuidedTour({ open, stepIndex, onStepIndex, onClose }: GuidedTourProps) {
+function GuidedTour({
+  open,
+  page,
+  steps,
+  stepIndex,
+  onStepIndex,
+  onClose,
+}: GuidedTourProps) {
   const reduceMotion = useReducedMotion() ?? false;
   const bubbleRef = useRef<HTMLDivElement>(null);
   const [hole, setHole] = useState<HoleRect | null>(null);
@@ -220,13 +252,13 @@ function GuidedTour({ open, stepIndex, onStepIndex, onClose }: GuidedTourProps) 
   const [bubbleH, setBubbleH] = useState(160);
   const advancingRef = useRef(false);
 
-  const step = GUIDED_TOUR_STEPS[stepIndex];
-  const total = GUIDED_TOUR_STEPS.length;
+  const step = steps[stepIndex];
+  const total = steps.length;
   const isLast = stepIndex >= total - 1;
 
   const relayout = useCallback(() => {
     if (!open || !step) return;
-    const el = targetElement(step.target);
+    const el = targetElement(page, step.target);
     setTargetEl(el);
     if (!el) return;
     const h = holeFromElement(el);
@@ -235,17 +267,17 @@ function GuidedTour({ open, stepIndex, onStepIndex, onClose }: GuidedTourProps) 
     const bw = bubbleRef.current?.offsetWidth ?? Math.min(340, window.innerWidth - 24);
     setBubbleH(bh);
     setBubbleLayout(bubblePosition(h, bw, bh));
-  }, [open, step, bubbleH]);
+  }, [open, step, bubbleH, page]);
 
   useLayoutEffect(() => {
     if (!open || !step) return;
     let cancelled = false;
     void (async () => {
-      const el = await prepareTourStep(step);
+      const el = await prepareTourStep(page, step);
       if (cancelled) return;
       if (!el) {
         if (stepIndex < total - 1) onStepIndex(stepIndex + 1);
-        else onClose(true);
+        else onClose("complete");
         return;
       }
       setTargetEl(el);
@@ -259,7 +291,7 @@ function GuidedTour({ open, stepIndex, onStepIndex, onClose }: GuidedTourProps) 
     return () => {
       cancelled = true;
     };
-  }, [open, stepIndex, step, total, onStepIndex, onClose, bubbleH]);
+  }, [open, stepIndex, step, total, onStepIndex, onClose, bubbleH, page]);
 
   useEffect(() => {
     if (!open) return;
@@ -291,7 +323,7 @@ function GuidedTour({ open, stepIndex, onStepIndex, onClose }: GuidedTourProps) 
     window.setTimeout(() => {
       advancingRef.current = false;
     }, 280);
-    if (isLast) onClose(true);
+    if (isLast) onClose("complete");
     else onStepIndex(stepIndex + 1);
   }, [isLast, onClose, onStepIndex, stepIndex]);
 
@@ -377,8 +409,8 @@ function GuidedTour({ open, stepIndex, onStepIndex, onClose }: GuidedTourProps) 
         <button
           type="button"
           className="guided-tour__skip"
-          onClick={() => onClose(false)}
-          aria-label="Passer le tutoriel"
+          onClick={() => onClose("skip")}
+          aria-label="Passer le tutoriel de cette page"
         >
           Passer
         </button>
@@ -405,7 +437,11 @@ function GuidedTour({ open, stepIndex, onStepIndex, onClose }: GuidedTourProps) 
           type="button"
           className="guided-tour__next"
           onClick={goNext}
-          aria-label={isLast ? "Terminer le tutoriel, c'est parti" : "Étape suivante"}
+          aria-label={
+            isLast
+              ? "Terminer le tutoriel de cette page, c'est parti"
+              : "Étape suivante du tutoriel"
+          }
         >
           {isLast ? "C'est parti" : "Suivant"}
         </button>
@@ -417,80 +453,109 @@ function GuidedTour({ open, stepIndex, onStepIndex, onClose }: GuidedTourProps) 
 
 export function GuidedTourHost() {
   const [open, setOpen] = useState(false);
+  const [page, setPage] = useState<TourPageId>("reception");
   const [stepIndex, setStepIndex] = useState(0);
   const [userId, setUserId] = useState<string | null>(null);
-  const autoTriedRef = useRef(false);
+  const openRef = useRef(false);
 
-  const finish = useCallback(
-    (completed: boolean) => {
-      setOpen(false);
-      setStepIndex(0);
-      if (userId) markTourDone(userId);
-      if (completed) void hapticTap("select");
-    },
-    [userId],
-  );
+  openRef.current = open;
 
-  const tryStart = useCallback(
-    (force: boolean) => {
-      if (open) return;
+  const steps = TOUR_STEPS_BY_PAGE[page];
+  const tryStartPageRef = useRef<
+    (targetPage: TourPageId, force: boolean) => void
+  >(() => {});
+
+  const tryStartPage = useCallback(
+    (targetPage: TourPageId, force: boolean) => {
+      if (openRef.current) return;
       if (isBlockingOverlayOpen()) return;
       if (!mainAppVisible()) return;
+      if (activePageId() !== targetPage) return;
       void supabase.auth.getUser().then(({ data: { user } }) => {
         if (!user) return;
-        if (isOnboardingPending(user.user_metadata as Record<string, unknown>)) return;
-        if (!force && isTourMarkedDone(user.id)) return;
+        if (isOnboardingPending(user.user_metadata as Record<string, unknown>))
+          return;
+        if (!force && isPageTourDone(targetPage, user.id)) return;
         setUserId(user.id);
+        setPage(targetPage);
         setStepIndex(0);
         setOpen(true);
         void hapticTap("light");
       });
     },
-    [open],
+    [],
+  );
+
+  tryStartPageRef.current = tryStartPage;
+
+  const startActivePageTour = useCallback(() => {
+    const current = activePageId();
+    if (!current || openRef.current || isBlockingOverlayOpen()) return;
+    if (!mainAppVisible()) return;
+    window.setTimeout(() => tryStartPage(current, false), 360);
+  }, [tryStartPage]);
+
+  const finish = useCallback(
+    (reason: TourCloseReason) => {
+      setOpen(false);
+      setStepIndex(0);
+      if (userId && (reason === "complete" || reason === "skip")) {
+        markPageTourDone(page, userId);
+      }
+      if (reason === "complete") void hapticTap("select");
+      if (reason === "abort") {
+        const retry = () => {
+          if (isBlockingOverlayOpen()) {
+            window.setTimeout(retry, 320);
+            return;
+          }
+          const current = activePageId();
+          if (current && !openRef.current) {
+            tryStartPageRef.current(current, false);
+          }
+        };
+        window.setTimeout(retry, 320);
+      }
+    },
+    [page, userId],
   );
 
   useEffect(() => {
     const onStart = (e: Event) => {
-      const force = !!(e as CustomEvent<{ force?: boolean }>).detail?.force;
-      autoTriedRef.current = true;
-      tryStart(force);
+      const detail = (e as CustomEvent<{ force?: boolean; page?: TourPageId }>)
+        .detail;
+      const force = !!detail?.force;
+      void supabase.auth.getUser().then(({ data: { user } }) => {
+        if (user && force) clearAllPageTours(user.id);
+        const target =
+          detail?.page ?? activePageId() ?? ("reception" as TourPageId);
+        tryStartPage(target, force);
+      });
     };
     window.addEventListener(TOUR_START_EVENT, onStart);
     return () => window.removeEventListener(TOUR_START_EVENT, onStart);
-  }, [tryStart]);
+  }, [tryStartPage]);
 
   useEffect(() => {
-    if (autoTriedRef.current) return;
-    let cancelled = false;
-    const tick = () => {
-      if (cancelled || autoTriedRef.current) return;
-      if (isBlockingOverlayOpen() || !mainAppVisible()) return;
-      void supabase.auth.getUser().then(({ data: { user } }) => {
-        if (cancelled || !user) return;
-        if (isOnboardingPending(user.user_metadata as Record<string, unknown>))
-          return;
-        if (isTourMarkedDone(user.id)) {
-          autoTriedRef.current = true;
-          return;
-        }
-        autoTriedRef.current = true;
-        window.setTimeout(() => tryStart(false), 500);
-      });
+    startActivePageTour();
+    const onTabPress = (e: Event) => {
+      const btn = (e.target as HTMLElement | null)?.closest?.(
+        ".tab-bar__btn[data-tab-id]",
+      );
+      if (btn) startActivePageTour();
     };
-    tick();
-    const id = window.setInterval(tick, 1200);
-    const sub = supabase.auth.onAuthStateChange(() => tick());
+    document.addEventListener("click", onTabPress, true);
+    const sub = supabase.auth.onAuthStateChange(() => startActivePageTour());
     return () => {
-      cancelled = true;
-      clearInterval(id);
+      document.removeEventListener("click", onTabPress, true);
       sub.data.subscription.unsubscribe();
     };
-  }, [tryStart]);
+  }, [startActivePageTour]);
 
   useEffect(() => {
     if (!open) return;
     const id = window.setInterval(() => {
-      if (isBlockingOverlayOpen()) finish(false);
+      if (isBlockingOverlayOpen()) finish("abort");
     }, 400);
     return () => clearInterval(id);
   }, [open, finish]);
@@ -506,6 +571,8 @@ export function GuidedTourHost() {
   return (
     <GuidedTour
       open={open}
+      page={page}
+      steps={steps}
       stepIndex={stepIndex}
       onStepIndex={setStepIndex}
       onClose={finish}
@@ -520,11 +587,9 @@ export function isGuidedTourOpen(): boolean {
 export function requestGuidedTour(force = true) {
   leaveCompteTab();
   window.setTimeout(() => {
-    clickTourTarget("reception");
-    window.setTimeout(() => {
-      window.dispatchEvent(
-        new CustomEvent(TOUR_START_EVENT, { detail: { force } }),
-      );
-    }, 220);
-  }, 120);
+    const page = activePageId() ?? "reception";
+    window.dispatchEvent(
+      new CustomEvent(TOUR_START_EVENT, { detail: { force, page } }),
+    );
+  }, 160);
 }

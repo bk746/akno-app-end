@@ -1,13 +1,36 @@
-import type { TourStepDef } from "./tourSteps";
+import type { TourPageId, TourSelector, TourStepDef } from "./tourSteps";
 
 const WAIT_POLL_MS = 40;
 export const TARGET_WAIT_MS = 1500;
 
-export function activeTabTourId(): string | null {
+const PAGE_HEADER_TITLE: Record<TourPageId, string> = {
+  reception: "Réception",
+  agenda: "Agenda",
+  chantier: "Chantier",
+  devis: "Facturation",
+  compte: "Compte",
+};
+
+export function activePageId(): TourPageId | null {
   const btn = document.querySelector(
-    ".tab-bar__btn--active[data-tour]",
+    ".tab-bar__btn--active[data-tab-id]",
   ) as HTMLElement | null;
-  return btn?.getAttribute("data-tour") ?? null;
+  const id = btn?.getAttribute("data-tab-id");
+  if (
+    id === "reception" ||
+    id === "agenda" ||
+    id === "chantier" ||
+    id === "devis" ||
+    id === "compte"
+  ) {
+    return id;
+  }
+  return null;
+}
+
+/** @deprecated Utiliser activePageId — conservé pour les appels externes. */
+export function activeTabTourId(): string | null {
+  return activePageId();
 }
 
 export function clickTourTarget(key: string) {
@@ -17,48 +40,149 @@ export function clickTourTarget(key: string) {
   el?.click();
 }
 
-export function targetElement(key: string): HTMLElement | null {
-  const el = document.querySelector(`[data-tour="${key}"]`);
-  if (!(el instanceof HTMLElement)) return null;
+function pageHeader(): HTMLElement | null {
+  return document.querySelector(".app-pages > header.top-bar");
+}
+
+function headerMatchesPage(page: TourPageId): boolean {
+  const header = pageHeader();
+  if (!header) return false;
+  const title =
+    header.querySelector(".top-bar__title")?.textContent?.trim() ?? "";
+  return title === PAGE_HEADER_TITLE[page];
+}
+
+export function isPageVisible(page: TourPageId): boolean {
+  return activePageId() === page && headerMatchesPage(page);
+}
+
+function isVisible(el: HTMLElement): boolean {
   const rect = el.getBoundingClientRect();
-  if (rect.width < 1 || rect.height < 1) return null;
+  if (rect.width < 1 || rect.height < 1) return false;
   const style = getComputedStyle(el);
   if (
     style.display === "none" ||
     style.visibility === "hidden" ||
     Number(style.opacity) < 0.05
   ) {
-    return null;
+    return false;
   }
+  return true;
+}
+
+function findAccountRow(label: string): HTMLElement | null {
+  const root = document.querySelector(".account-page");
+  if (!root) return null;
+  for (const btn of root.querySelectorAll<HTMLElement>(".account-page__row")) {
+    const text =
+      btn.querySelector(".account-page__row-label")?.textContent?.trim() ?? "";
+    if (text === label) return btn;
+  }
+  return null;
+}
+
+function findTab(tablistAria: string, name: string): HTMLElement | null {
+  const list = document.querySelector(
+    `[role="tablist"][aria-label="${tablistAria}"]`,
+  );
+  if (!list) return null;
+  for (const tab of list.querySelectorAll<HTMLElement>('[role="tab"]')) {
+    if (tab.textContent?.trim() === name) return tab;
+  }
+  return null;
+}
+
+export function resolveTarget(
+  page: TourPageId,
+  selector: TourSelector,
+): HTMLElement | null {
+  if (!isPageVisible(page)) return null;
+
+  let el: HTMLElement | null = null;
+  const header = pageHeader();
+
+  switch (selector.type) {
+    case "data-tour":
+      el = document.querySelector(
+        `[data-tour="${selector.value}"]`,
+      ) as HTMLElement | null;
+      break;
+    case "aria":
+      if (selector.inHeader && header) {
+        for (const btn of header.querySelectorAll<HTMLElement>(
+          `button[aria-label="${selector.value}"]`,
+        )) {
+          if (isVisible(btn)) {
+            el = btn;
+            break;
+          }
+        }
+      } else {
+        el = document.querySelector(
+          `[aria-label="${selector.value}"]`,
+        ) as HTMLElement | null;
+      }
+      break;
+    case "css":
+      el = document.querySelector(selector.value) as HTMLElement | null;
+      break;
+    case "tab":
+      el = findTab(selector.tablistAria, selector.name);
+      break;
+    case "account-row":
+      el = findAccountRow(selector.label);
+      break;
+    default:
+      el = null;
+  }
+
+  if (!el || !isVisible(el)) return null;
   return el;
 }
 
+export function targetElement(
+  page: TourPageId,
+  selector: TourSelector,
+): HTMLElement | null {
+  return resolveTarget(page, selector);
+}
+
 export async function waitForTarget(
-  key: string,
+  page: TourPageId,
+  selector: TourSelector,
   maxMs = TARGET_WAIT_MS,
 ): Promise<HTMLElement | null> {
   const deadline = Date.now() + maxMs;
   while (Date.now() < deadline) {
-    const el = targetElement(key);
+    const el = resolveTarget(page, selector);
     if (el) return el;
     await new Promise((r) => window.setTimeout(r, WAIT_POLL_MS));
   }
-  return targetElement(key);
+  return resolveTarget(page, selector);
 }
 
-export async function prepareTourStep(step: TourStepDef): Promise<HTMLElement | null> {
-  if (step.tab && activeTabTourId() !== step.tab) {
-    clickTourTarget(step.tab);
+async function prepareFacturationRelances() {
+  const relancesBtn = document.querySelector(
+    '[data-tour="relances"]',
+  ) as HTMLButtonElement | null;
+  if (relancesBtn && !relancesBtn.getAttribute("aria-selected")) {
+    relancesBtn.click();
+    await new Promise((r) => window.setTimeout(r, 120));
   }
-  if (step.openRelances) {
-    await waitForTarget("relances", TARGET_WAIT_MS);
-    clickTourTarget("relances");
+}
+
+export async function prepareTourStep(
+  page: TourPageId,
+  step: TourStepDef,
+): Promise<HTMLElement | null> {
+  if (!isPageVisible(page)) return null;
+  if (step.prepare === "facturation-relances") {
+    await prepareFacturationRelances();
   }
-  return waitForTarget(step.target, TARGET_WAIT_MS);
+  return waitForTarget(page, step.target, TARGET_WAIT_MS);
 }
 
 export function leaveCompteTab() {
-  clickTourTarget("reception");
   document
     .querySelector<HTMLButtonElement>(
       ".push-page-portal--active .push-page-back",
