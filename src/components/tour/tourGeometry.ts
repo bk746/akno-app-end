@@ -133,12 +133,48 @@ export const BUBBLE_ARROW_H = 10;
 export const BUBBLE_ARROW_W = 18;
 export const BUBBLE_CORNER_R = 18;
 export const BUBBLE_SHADOW_PAD = 12;
+let liveBubbleBodyHeight = 0;
+
+/** Hauteur mesurée (ResizeObserver) — prioritaire pour le placement. */
+export function reportBubbleBodyHeight(height: number) {
+  liveBubbleBodyHeight = Math.max(0, Math.ceil(height));
+}
+
+export function resetBubbleBodyHeight() {
+  liveBubbleBodyHeight = 0;
+}
+
+function effectiveBubbleBodyHeight(fallback: number): number {
+  return Math.max(fallback, liveBubbleBodyHeight, 1);
+}
+
+export function bubbleShellTotalHeight(bodyHeight: number): number {
+  return bodyHeight + BUBBLE_ARROW_H;
+}
+
+/** Ajuste verticalement la bulle quand la hauteur mesurée dépasse celle du layout. */
+export function computeBubbleNudge(
+  layout: BubbleLayout,
+  measuredBodyHeight: number,
+): number {
+  const measuredTotal = bubbleShellTotalHeight(measuredBodyHeight);
+  const layoutTotal = bubbleShellTotalHeight(layout.bodyHeight);
+  const delta = measuredTotal - layoutTotal;
+  if (layout.placement === "above" && delta > 0) return -delta;
+
+  const vv = visualViewportRect();
+  const safe = safeInsets();
+  const vvBottom = vv.top + vv.height - safe.bottom;
+  const overflow = layout.y + measuredTotal - vvBottom;
+  return overflow > 0 ? -overflow : 0;
+}
 
 export function layoutBubble(
   hole: HoleRect,
   bubbleBodyH: number,
   aimCenterX: number,
 ): BubbleLayout {
+  const bodyH = effectiveBubbleBodyHeight(bubbleBodyH);
   const vv = visualViewportRect();
   const safe = safeInsets();
   const vvTop = vv.top + safe.top;
@@ -148,7 +184,7 @@ export function layoutBubble(
 
   const width = Math.min(BUBBLE_MAX_W, vv.width - safe.left - safe.right);
   const arrowPad = BUBBLE_ARROW_H;
-  const totalH = bubbleBodyH + arrowPad;
+  const totalH = bodyH + arrowPad;
 
   const holeCenterX = aimCenterX;
   const belowTop = hole.top + hole.height + BUBBLE_GAP;
@@ -217,7 +253,7 @@ export function layoutBubble(
     x: left,
     y: top,
     width,
-    bodyHeight: bubbleBodyH,
+    bodyHeight: bodyH,
     placement,
     arrowX,
   };

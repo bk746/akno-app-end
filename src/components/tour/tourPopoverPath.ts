@@ -11,7 +11,7 @@ export function buildPopoverPath(
   arrowX: number,
   placement: "above" | "below",
 ): string {
-  const r = Math.min(BUBBLE_CORNER_R, width / 2, bodyHeight / 2);
+  const r = Math.min(BUBBLE_CORNER_R, width / 2, Math.max(bodyHeight / 2, 8));
   const aw = BUBBLE_ARROW_W;
   const ah = BUBBLE_ARROW_H;
   const ax = Math.max(r + 6, Math.min(width - r - 6, arrowX));

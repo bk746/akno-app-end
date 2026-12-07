@@ -9,7 +9,13 @@ import {
 } from "react";
 import type { PanelRect } from "./tourGeometry";
 import type { HoleRect } from "./tourGeometry";
-import { BUBBLE_ARROW_H, BUBBLE_SHADOW_PAD } from "./tourGeometry";
+import {
+  BUBBLE_ARROW_H,
+  BUBBLE_SHADOW_PAD,
+  computeBubbleNudge,
+  reportBubbleBodyHeight,
+  resetBubbleBodyHeight,
+} from "./tourGeometry";
 import type { BubbleLayout } from "./tourGeometry";
 import { buildPopoverPath, popoverTotalHeight } from "./tourPopoverPath";
 import { viewportSize, type TourVisualChromeHandle } from "./tourVisualEngine";
@@ -67,13 +73,52 @@ export function TourBubbleFrame({
   headerSlot,
   footerSlot,
 }: TourBubbleFrameProps) {
+  const bodyWrapRef = useRef<HTMLDivElement>(null);
+  const [measuredBodyH, setMeasuredBodyH] = useState(bodyHeight);
+  const effectiveBodyH = Math.max(bodyHeight, measuredBodyH, 48);
+
   const path = useMemo(
-    () => buildPopoverPath(width, bodyHeight, arrowX, placement),
-    [width, bodyHeight, arrowX, placement],
+    () => buildPopoverPath(width, effectiveBodyH, arrowX, placement),
+    [width, effectiveBodyH, arrowX, placement],
   );
-  const svgH = popoverTotalHeight(bodyHeight, placement);
+  const svgH = popoverTotalHeight(effectiveBodyH, placement);
+  const nudgeY =
+    layout && measuredBodyH > 0
+      ? computeBubbleNudge(
+          { ...layout, bodyHeight: layout.bodyHeight },
+          effectiveBodyH,
+        )
+      : 0;
+
   const [contentKey, setContentKey] = useState(stepKey);
   const [fade, setFade] = useState<"in" | "out">("in");
+  const shadowFilterId = useRef(
+    `guided-tour-bubble-shadow-${Math.random().toString(36).slice(2, 9)}`,
+  );
+
+  useEffect(() => {
+    resetBubbleBodyHeight();
+    setMeasuredBodyH(bodyHeight);
+  }, [stepKey, bodyHeight]);
+
+  useEffect(() => {
+    const node = bodyWrapRef.current;
+    if (!node) return;
+
+    const measure = () => {
+      const h = Math.ceil(node.scrollHeight);
+      if (h < 1) return;
+      setMeasuredBodyH((prev) => (prev === h ? prev : h));
+      reportBubbleBodyHeight(h);
+    };
+
+    measure();
+    const ro = new ResizeObserver(() => {
+      measure();
+    });
+    ro.observe(node);
+    return () => ro.disconnect();
+  }, [contentKey, headerSlot, footerSlot]);
 
   useEffect(() => {
     if (contentKey === stepKey) return;
@@ -98,6 +143,7 @@ export function TourBubbleFrame({
       style={{
         width: width + BUBBLE_SHADOW_PAD * 2,
         height: svgH + BUBBLE_SHADOW_PAD * 2,
+        transform: nudgeY ? `translate3d(0, ${nudgeY}px, 0)` : undefined,
       }}
     >
       <svg
@@ -108,7 +154,7 @@ export function TourBubbleFrame({
       >
         <defs>
           <filter
-            id="guided-tour-bubble-shadow"
+            id={shadowFilterId.current}
             x="-20%"
             y="-20%"
             width="140%"
@@ -121,23 +167,12 @@ export function TourBubbleFrame({
               floodColor="rgba(0,0,0,0.35)"
             />
           </filter>
-          <clipPath id="guided-tour-bubble-clip">
-            <path
-              d={buildPopoverPath(
-                width,
-                bodyHeight,
-                arrowX,
-                placement,
-              )}
-              transform={`translate(${BUBBLE_SHADOW_PAD}, ${BUBBLE_SHADOW_PAD + (placement === "below" ? 0 : 0)})`}
-            />
-          </clipPath>
         </defs>
         <path
           className="guided-tour__bubble-shape"
           d={path}
           transform={`translate(${BUBBLE_SHADOW_PAD}, ${BUBBLE_SHADOW_PAD})`}
-          filter="url(#guided-tour-bubble-shadow)"
+          filter={`url(#${shadowFilterId.current})`}
         />
       </svg>
       <div
@@ -152,6 +187,7 @@ export function TourBubbleFrame({
         }}
       />
       <div
+        ref={bodyWrapRef}
         role="dialog"
         aria-modal="true"
         className={`guided-tour__bubble-body-wrap guided-tour__bubble-body-wrap--${placement}`}
@@ -159,7 +195,11 @@ export function TourBubbleFrame({
           left: BUBBLE_SHADOW_PAD,
           top: BUBBLE_SHADOW_PAD + (placement === "below" ? BUBBLE_ARROW_H : 0),
           width,
-          minHeight: bodyHeight,
+          height: effectiveBodyH,
+          minHeight: effectiveBodyH,
+          boxSizing: "border-box",
+          overflow: "hidden",
+          textAlign: "left",
         }}
       >
         {headerSlot}
@@ -176,6 +216,7 @@ export function TourBubbleFrame({
         <div
           key={contentKey}
           className={`guided-tour__bubble-content guided-tour__bubble-content--${fade}`}
+          style={{ textAlign: "left" }}
         >
           {children}
         </div>
@@ -206,17 +247,22 @@ export const TourVisualChrome = forwardRef<
   const bubbleWrapRef = useRef<HTMLDivElement>(null);
   const size = viewportSize();
   const maskId = useRef(`tour-mask-${Math.random().toString(36).slice(2, 9)}`);
+  const vw = size.width;
+  const vh = size.height;
 
   useImperativeHandle(ref, () => ({
     setHole(hole: HoleRect) {
       const rect = maskHoleRef.current;
       if (!rect) return;
+      const rx = Math.max(0, hole.borderRadius);
       rect.setAttribute("x", String(hole.left));
       rect.setAttribute("y", String(hole.top));
       rect.setAttribute("width", String(Math.max(0, hole.width)));
       rect.setAttribute("height", String(Math.max(0, hole.height)));
-      rect.setAttribute("rx", String(hole.borderRadius));
-      rect.setAttribute("ry", String(hole.borderRadius));
+      rect.setAttribute("rx", String(rx));
+      rect.setAttribute("ry", String(rx));
+      rect.setAttribute("fill", "black");
+      rect.setAttribute("stroke", "none");
     },
     setPanels(panels) {
       applyPanel(panelRefs.current.top, panels.top);
@@ -249,17 +295,26 @@ export const TourVisualChrome = forwardRef<
         aria-hidden
       >
         <defs>
-          <mask id={maskId.current}>
-            <rect x="0" y="0" width="100%" height="100%" fill="white" />
+          <mask
+            id={maskId.current}
+            maskUnits="userSpaceOnUse"
+            maskContentUnits="userSpaceOnUse"
+            x="0"
+            y="0"
+            width={vw}
+            height={vh}
+          >
+            <rect x="0" y="0" width={vw} height={vh} fill="white" />
             <rect
               ref={maskHoleRef}
               x="0"
               y="0"
               width="0"
               height="0"
-              rx="8"
-              ry="8"
+              rx="0"
+              ry="0"
               fill="black"
+              stroke="none"
             />
           </mask>
         </defs>
