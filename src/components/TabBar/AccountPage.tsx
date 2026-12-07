@@ -204,6 +204,17 @@ export function AccountPage(_props: AccountPageProps) {
   }, []);
 
   useEffect(() => {
+    const onPremiersPasNav = (e: Event) => {
+      const step = (e as CustomEvent<{ step?: string }>).detail?.step;
+      if (step === "entreprise") setSheet("entreprise");
+      else if (step === "receptionniste") setSheet("receptionniste");
+    };
+    window.addEventListener("akno-premiers-pas-nav", onPremiersPasNav);
+    return () =>
+      window.removeEventListener("akno-premiers-pas-nav", onPremiersPasNav);
+  }, []);
+
+  useEffect(() => {
     const apply = (meta: Record<string, unknown> | undefined) => {
       setSubscription(subscriptionDetail(meta));
     };

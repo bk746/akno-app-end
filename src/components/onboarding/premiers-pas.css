@@ -1,0 +1,210 @@
+.premiers-pas-host {
+  pointer-events: none;
+}
+
+.premiers-pas-pill {
+  position: fixed;
+  left: 50%;
+  z-index: 32000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transform: translateX(-50%);
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px) + 10px);
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 8px 14px 8px 10px;
+  border: none;
+  border-radius: 999px;
+  background: #fff;
+  color: #000;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.22);
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.premiers-pas-pill__ring {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
+.premiers-pas-pill__ring svg {
+  display: block;
+  width: 28px;
+  height: 28px;
+  transform: rotate(-90deg);
+}
+
+.premiers-pas-pill__ring-bg {
+  fill: none;
+  stroke: #e5e5ea;
+  stroke-width: 3;
+}
+
+.premiers-pas-pill__ring-fg {
+  fill: none;
+  stroke: #007aff;
+  stroke-width: 3;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 200ms ease;
+}
+
+.premiers-pas--reduce-motion .premiers-pas-pill__ring-fg {
+  transition: none;
+}
+
+.premiers-pas-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 36000;
+  display: flex;
+  flex-direction: column;
+  background: #f2f2f7;
+  color: #000;
+  pointer-events: auto;
+}
+
+.premiers-pas-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: max(12px, env(safe-area-inset-top)) 16px 12px;
+  background: #f2f2f7;
+}
+
+.premiers-pas-panel__title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.premiers-pas-panel__close {
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: #007aff;
+  font-size: 17px;
+  cursor: pointer;
+}
+
+.premiers-pas-panel__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 16px calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+.premiers-pas-panel__intro {
+  margin: 0 0 16px;
+  font-size: 17px;
+  line-height: 1.35;
+  color: #3a3a3c;
+}
+
+.premiers-pas-panel__bravo {
+  margin: 0 0 16px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #000;
+}
+
+.premiers-pas-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 14px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.premiers-pas-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 14px 16px;
+  border: none;
+  border-bottom: 0.5px solid #c6c6c8;
+  background: #fff;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.premiers-pas-step:last-child {
+  border-bottom: none;
+}
+
+.premiers-pas-step__mark {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid #c7c7cc;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.premiers-pas-step--done .premiers-pas-step__mark {
+  border-color: #34c759;
+  background: #34c759;
+}
+
+.premiers-pas-step__mark--pop {
+  animation: premiers-pas-check 220ms ease;
+}
+
+.premiers-pas--reduce-motion .premiers-pas-step__mark--pop {
+  animation: none;
+}
+
+@keyframes premiers-pas-check {
+  0% {
+    transform: scale(0.85);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.premiers-pas-step__text {
+  flex: 1;
+  min-width: 0;
+  font-size: 17px;
+  line-height: 1.25;
+}
+
+.premiers-pas-panel__hide {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 20px;
+  padding: 12px 16px;
+  border: none;
+  border-radius: 14px;
+  background: #fff;
+  color: #007aff;
+  font-size: 17px;
+  cursor: pointer;
+}

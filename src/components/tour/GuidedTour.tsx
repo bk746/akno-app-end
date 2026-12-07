@@ -11,7 +11,13 @@ import { useReducedMotion } from "motion/react";
 import { hapticTap } from "../ClientFiche/haptics";
 import { isOnboardingPending } from "../../onboarding/onboardingPending";
 import { supabase } from "../../lib/supabase";
-import { GUIDED_TOUR_STEPS, type TourStepDef } from "./tourSteps";
+import { GUIDED_TOUR_STEPS } from "./tourSteps";
+import {
+  clickTourTarget,
+  leaveCompteTab,
+  prepareTourStep,
+  targetElement,
+} from "./tourNav";
 import "./tour.css";
 
 const TOUR_START_EVENT = "akno-tour-start";
@@ -50,46 +56,6 @@ function isBlockingOverlayOpen(): boolean {
 
 function mainAppVisible(): boolean {
   return !!document.querySelector(".root .tab-bar");
-}
-
-function raf2(): Promise<void> {
-  return new Promise((resolve) => {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => resolve());
-    });
-  });
-}
-
-function clickTourTarget(key: string) {
-  const el = document.querySelector(
-    `[data-tour="${key}"]`,
-  ) as HTMLButtonElement | null;
-  el?.click();
-}
-
-async function prepareStep(step: TourStepDef) {
-  if (step.tab) clickTourTarget(step.tab);
-  if (step.openRelances) {
-    await raf2();
-    clickTourTarget("relances");
-  }
-  await raf2();
-}
-
-function targetElement(key: string): HTMLElement | null {
-  const el = document.querySelector(`[data-tour="${key}"]`);
-  if (!(el instanceof HTMLElement)) return null;
-  const rect = el.getBoundingClientRect();
-  if (rect.width < 1 || rect.height < 1) return null;
-  const style = getComputedStyle(el);
-  if (
-    style.display === "none" ||
-    style.visibility === "hidden" ||
-    Number(style.opacity) < 0.05
-  ) {
-    return null;
-  }
-  return el;
 }
 
 type HoleRect = {
@@ -203,9 +169,8 @@ function GuidedTour({ open, stepIndex, onStepIndex, onClose }: GuidedTourProps) 
     if (!open || !step) return;
     let cancelled = false;
     void (async () => {
-      await prepareStep(step);
+      const el = await prepareTourStep(step);
       if (cancelled) return;
-      const el = targetElement(step.target);
       if (!el) {
         if (stepIndex < total - 1) onStepIndex(stepIndex + 1);
         else onClose(true);
@@ -436,6 +401,14 @@ export function GuidedTourHost() {
     return () => clearInterval(id);
   }, [open, finish]);
 
+  useEffect(() => {
+    if (open) document.body.dataset.aknoGuidedTour = "1";
+    else delete document.body.dataset.aknoGuidedTour;
+    return () => {
+      delete document.body.dataset.aknoGuidedTour;
+    };
+  }, [open]);
+
   return (
     <GuidedTour
       open={open}
@@ -446,8 +419,18 @@ export function GuidedTourHost() {
   );
 }
 
+export function isGuidedTourOpen(): boolean {
+  return document.body.dataset.aknoGuidedTour === "1";
+}
+
 export function requestGuidedTour(force = true) {
-  window.dispatchEvent(
-    new CustomEvent(TOUR_START_EVENT, { detail: { force } }),
-  );
+  leaveCompteTab();
+  window.setTimeout(() => {
+    clickTourTarget("reception");
+    window.setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent(TOUR_START_EVENT, { detail: { force } }),
+      );
+    }, 220);
+  }, 120);
 }
