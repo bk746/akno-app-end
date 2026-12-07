@@ -1,6 +1,6 @@
 import { adminClient, appUrl, env } from "./_lib/mail.js"
 import { verifyTwilioSignature, toE164 } from "./_lib/sms.js"
-import { can, loadEntitlements } from "./_lib/plans.js"
+import { can, loadEffectiveAknoPlan, loadEntitlements } from "./_lib/plans.js"
 import { monthKey, usage } from "./_lib/limits.js"
 import { reportError } from "./_lib/monitoring.js"
 import { bridgeStreamUrl, connectStreamTwiml, dialNumberTwiml, sayHangup, signBridgeToken } from "./_lib/twilioVoice.js"
@@ -35,14 +35,17 @@ export async function artisanForNumber(to: string): Promise<string | null> {
 }
 
 const UNAVAILABLE = "Bonjour, l'assistante n'est pas disponible pour le moment. Merci de rappeler plus tard ou de laisser un message à l'entreprise par un autre moyen. Au revoir."
+const LITE_LINE_MSG = "Ce numéro n'est pas disponible pour le moment."
 
 async function incoming(p: Record<string, string>, base: string) {
   const artisanId = await artisanForNumber(p.To || "")
   if (!artisanId) return sayHangup("Bonjour, ce numéro n'est pas encore activé. Merci de rappeler plus tard. Au revoir.")
-  const ent = await loadEntitlements(adminClient(), artisanId)
+  const sb = adminClient()
+  if (await loadEffectiveAknoPlan(sb, artisanId) === "lite") return sayHangup(LITE_LINE_MSG)
+  const ent = await loadEntitlements(sb, artisanId)
   if (!can(ent, "reception")) return sayHangup(UNAVAILABLE)
   // update74/75 · enabled absent = l'IA répond. Si l'IA est coupée : Dial le portable seulement s'il n'y a pas de boucle.
-  const { data: rec, error: recErr } = await adminClient().from("artisans").select("reception_config, telephone, entreprise_telephone").eq("id", artisanId).maybeSingle()
+  const { data: rec, error: recErr } = await sb.from("artisans").select("reception_config, telephone, entreprise_telephone").eq("id", artisanId).maybeSingle()
   const raw = rec?.reception_config
   const cfg = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {}
   const iaOn = recErr || !rec ? true : cfg.enabled !== false

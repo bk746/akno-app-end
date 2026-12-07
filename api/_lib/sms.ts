@@ -1,9 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { adminClient, appUrl, env } from "./mail.js"
 import { consume, monthKey } from "./limits.js"
+import { loadEffectiveAknoPlan } from "./plans.js"
 
 export type SmsKind = "rappel_rdv" | "confirm_rdv" | "on_arrive" | "relance_devis" | "relance_facture" | "avis" | "lead" | "test" | "invite_equipe" | "envoi_devis" | "envoi_facture"
 export type SmsResult = { ok: true; id?: string } | { ok: false; skipped?: boolean; error: string }
+
+const LITE_SMS_ERROR =
+  "Les SMS ne sont pas inclus dans le forfait Lite. Passez en Standard ou Pro depuis Compte → Abonnement."
 
 /** SMS réels via Twilio, actifs seulement si les variables Twilio sont renseignées. */
 export function smsConfigured() {
@@ -32,6 +36,11 @@ export function isMobileFr(e164: string) {
 
 export async function sendSms(sb: SupabaseClient, input: { artisanId: string; to?: string | null; body: string; kind: SmsKind; sender?: string | null }): Promise<SmsResult> {
   if (!smsConfigured()) return { ok: false, skipped: true, error: "SMS non configurés (variables TWILIO_* manquantes)." }
+  try {
+    if (await loadEffectiveAknoPlan(sb, input.artisanId) === "lite") {
+      return { ok: false, error: LITE_SMS_ERROR }
+    }
+  } catch { /* lecture abonnement impossible : on ne bloque pas */ }
   const to = toE164(input.to)
   if (!to) return { ok: false, skipped: true, error: "Numéro de téléphone invalide." }
   const { data: optout } = await sb.from("sms_optout").select("phone").eq("phone", to).maybeSingle()

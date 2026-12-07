@@ -5,7 +5,7 @@ import {
   parisDayStart, parisYmd, reminderEmailHtml, replyToFor, reviewEmailHtml, reviewUrlOf,
   samePhone, sendResend, simpleHtml, stopDevisReminders, textToHtml,
 } from "./_lib/mail.js"
-import { can, loadEntitlements, type Entitlements, type Feature } from "./_lib/plans.js"
+import { can, effectiveAknoPlan, loadEntitlements, type Entitlements, type Feature } from "./_lib/plans.js"
 import { sendSms, smsConfigured } from "./_lib/sms.js"
 import { sendAptSms, confirmSmsText, eveSmsText, onArriveSmsText, artisanSmsOn, companyOf as companyOfApt } from "./_lib/agendaSms.js"
 import { consume, monthKey } from "./_lib/limits.js"
@@ -45,6 +45,7 @@ type ArtisanRow = {
 function makeCtx(sb: SupabaseClient) {
   const artisans = new Map<string, ArtisanRow | null>()
   const ents = new Map<string, Entitlements>()
+  const aknoPlans = new Map<string, ReturnType<typeof effectiveAknoPlan>>()
   return {
     async artisan(id: string) {
       if (!artisans.has(id)) {
@@ -60,6 +61,13 @@ function makeCtx(sb: SupabaseClient) {
     async ent(id: string) {
       if (!ents.has(id)) ents.set(id, await loadEntitlements(sb, id))
       return ents.get(id)!
+    },
+    async isLite(id: string) {
+      if (!aknoPlans.has(id)) {
+        const { data } = await sb.from("subscriptions").select("plan, plan_override, status").eq("artisan_id", id).maybeSingle()
+        aknoPlans.set(id, effectiveAknoPlan((data || null) as { plan?: string | null; plan_override?: string | null; status?: string | null } | null))
+      }
+      return aknoPlans.get(id) === "lite"
     },
   }
 }
@@ -127,6 +135,7 @@ async function processDueReminders(sb: SupabaseClient, ctx: Ctx, now: Date) {
       continue
     }
     if (!await ctx.can(devis.artisan_id, "relances_devis")) continue   // offre expirée : on garde la relance en attente
+    if (await ctx.isLite(devis.artisan_id)) continue
     const stop = await shouldStop(sb, devis)
     if (stop) {
       await stopDevisReminders(sb, devis.id)
@@ -231,6 +240,7 @@ async function processReviews(sb: SupabaseClient, ctx: Ctx, now: Date) {
   let sent = 0
   const errors: string[] = []
   for (const apt of apts || []) {
+    if (await ctx.isLite(apt.artisan_id)) continue
     if (!await ctx.can(apt.artisan_id, "avis")) continue
     const artisan = await ctx.artisan(apt.artisan_id)
     // update44 : plus de lien par défaut. Sans lien Google propre à l'artisan, on n'envoie rien.
@@ -287,6 +297,7 @@ async function processAppointmentReminders(sb: SupabaseClient, ctx: Ctx, now: Da
     .gt("start", now.toISOString())
     .limit(150)
   for (const apt of toConfirm || []) {
+    if (await ctx.isLite(apt.artisan_id)) continue
     if (!apt.telephone_client) continue
     if (apt.status === "annule" || apt.kind === "absence") continue
     const { artisan } = await artisanSmsOn(sb, apt.artisan_id)
@@ -304,6 +315,7 @@ async function processAppointmentReminders(sb: SupabaseClient, ctx: Ctx, now: Da
     .lt("start", parisDayStart(addDaysYmd(tomorrow, 1)).toISOString())
     .limit(150)
   for (const apt of apts || []) {
+    if (await ctx.isLite(apt.artisan_id)) continue
     if (!apt.telephone_client) continue
     if (apt.status === "annule" || apt.kind === "absence") continue
     const { artisan } = await artisanSmsOn(sb, apt.artisan_id)
@@ -320,6 +332,7 @@ async function processAppointmentReminders(sb: SupabaseClient, ctx: Ctx, now: Da
     .is("sms_on_the_way_at", null)
     .limit(80)
   for (const apt of going || []) {
+    if (await ctx.isLite(apt.artisan_id)) continue
     if (!apt.telephone_client) continue
     const { artisan } = await artisanSmsOn(sb, apt.artisan_id)
     const company = companyOfApt(artisan)
@@ -359,7 +372,7 @@ export async function prepareFactureRelances(sb: SupabaseClient, ctx: Ctx, now: 
     const link = f.token && appUrl() ? `${appUrl()}/payer/${f.token}` : undefined
     const tpl = impayeTemplate({ niveau: next.niveau, client: f.client_nom || undefined, numero: f.numero, company, ttc, echeance: f.date_echeance, pro: !!f.client_pro, iban: artisan?.iban, payUrl: link })
     // update71 : envoi automatique des 3 premières relances (jamais la mise en demeure)
-    if (artisan?.relances_auto === true && next.niveau < 4 && f.client_email) {
+    if (artisan?.relances_auto === true && next.niveau < 4 && f.client_email && !await ctx.isLite(f.artisan_id)) {
       const mailed = await sendResend({ to: f.client_email, subject: tpl.sujet, html: textToHtml(tpl.corps), replyTo: artisan.entreprise_email || artisan.email || undefined, company })
       const sms = await trySms(sb, ctx, f.artisan_id, f.client_telephone, `${company} : rappel, la facture n° ${f.numero} (${formatEuro(ttc)}) reste à régler.${link ? ` ${link}` : ""}`, "relance_facture")
       if (mailed.ok || sms) {

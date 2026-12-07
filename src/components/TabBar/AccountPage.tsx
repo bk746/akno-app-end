@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useEffect, useState, type RefObject } from "react";
 import { ChevronRight } from "lucide-react";
 import pkg from "../../../package.json";
+import { api } from "../../lib/accountApi";
 import { supabase } from "../../lib/supabase";
 import {
   FacturationSheetEmpty,
@@ -82,12 +83,14 @@ function SettingsRow({ label }: { label: string }) {
 function SettingsRowWithDetail({
   label,
   detail,
+  onClick,
 }: {
   label: string;
   detail: string;
+  onClick?: () => void;
 }) {
   return (
-    <button type="button" className="account-page__row">
+    <button type="button" className="account-page__row" onClick={onClick}>
       <span className="account-page__row-label">{label}</span>
       <span className="account-page__row-detail">{detail}</span>
       <ChevronRight
@@ -173,6 +176,27 @@ export function AccountPage(_props: AccountPageProps) {
     void supabase.auth.signOut();
   }, []);
 
+  const openForfaitChooser = useCallback(async () => {
+    const { error } = await supabase.auth.updateUser({
+      data: { onboarding_pending: true, onboarding_step: "forfait" },
+    });
+    if (error) return;
+    await supabase.auth.refreshSession();
+  }, []);
+
+  const manageSubscription = useCallback(() => {
+    void (async () => {
+      const r = await api("/api/account", { action: "billing_portal" });
+      if (r.ok && typeof r.url === "string") {
+        window.location.href = r.url;
+        return;
+      }
+      if (r.status === 404 || r.offers === true) {
+        await openForfaitChooser();
+      }
+    })();
+  }, [openForfaitChooser]);
+
   const showAccountSetupEmpty =
     profileReady && profileName === "Compte" && !profileCompany;
 
@@ -213,6 +237,7 @@ export function AccountPage(_props: AccountPageProps) {
                 <SettingsRowWithDetail
                   label="Abonnement"
                   detail={subscription}
+                  onClick={manageSubscription}
                 />
               </section>
               <p className="account-page__footnote">

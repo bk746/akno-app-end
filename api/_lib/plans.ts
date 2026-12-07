@@ -59,6 +59,28 @@ function asPlan(x?: string | null): PlanId | null {
   return x === "bureau" || x === "clients" ? x : null
 }
 
+/** Forfaits Lite / Standard / Pro (onboarding Akno). */
+export type AknoPlanId = "lite" | "standard" | "pro"
+
+function asAknoPlan(x?: string | null): AknoPlanId | null {
+  return x === "lite" || x === "standard" || x === "pro" ? x : null
+}
+
+/** Plan effectif : plan_override, sinon plan si abonnement actif ou en essai, sinon lite. */
+export function effectiveAknoPlan(sub: Pick<SubRow, "plan" | "plan_override" | "status"> | null): AknoPlanId {
+  const override = asAknoPlan(sub?.plan_override)
+  if (override) return override
+  const plan = asAknoPlan(sub?.plan)
+  const st = String(sub?.status || "")
+  if (plan && (st === "active" || st === "trialing")) return plan
+  return "lite"
+}
+
+export async function loadEffectiveAknoPlan(sb: SupabaseClient, artisanId: string): Promise<AknoPlanId> {
+  const { data } = await sb.from("subscriptions").select("plan, plan_override, status").eq("artisan_id", artisanId).maybeSingle()
+  return effectiveAknoPlan((data || null) as Pick<SubRow, "plan" | "plan_override" | "status"> | null)
+}
+
 /** Droits d'un artisan. Tant que Stripe n'est pas configuré, tout est ouvert (comportement d'avant l'update44). */
 export function computeEntitlements(sub: SubRow | null, artisanCreatedAt?: string | null, now = new Date()): Entitlements {
   const enabled = billingEnabled()

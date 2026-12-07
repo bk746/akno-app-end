@@ -212,14 +212,20 @@ async function upgrade(sb: import("@supabase/supabase-js").SupabaseClient, userI
   return { status: 200, body: { ok: true, done: true, preview: r.preview as unknown as Json, entitlements: ent as unknown as Json } }
 }
 
-async function portal(userId: string, headers?: Headers): Promise<ApiResult> {
+async function billingPortal(userId: string, headers?: Headers): Promise<ApiResult> {
   if (!billingEnabled()) return { status: 503, body: { error: "Le paiement en ligne n'est pas encore activé." } }
   let admin
   try { admin = adminClient() } catch { return { status: 503, body: { error: "SUPABASE_SERVICE_ROLE_KEY manquante." } } }
   const { data: sub } = await admin.from("subscriptions").select("stripe_customer_id").eq("artisan_id", userId).maybeSingle()
-  if (!sub?.stripe_customer_id) return { status: 404, body: { error: "Aucun abonnement Stripe pour ce compte." } }
-  const base = origin(headers)
-  const s = await stripe("POST", "/billing_portal/sessions", { customer: sub.stripe_customer_id, return_url: `${base}/reception?billing=portal`, locale: "fr" })
+  let customer = String(sub?.stripe_customer_id || "")
+  if (!customer) {
+    const { data: u } = await admin.auth.admin.getUserById(userId)
+    customer = String((u?.user?.user_metadata as Record<string, unknown> | undefined)?.stripe_customer_id || "")
+  }
+  if (!customer) return { status: 404, body: { error: "Aucun client Stripe pour ce compte.", offers: true } }
+  const base = (origin(headers) || appUrl()).replace(/\/$/, "")
+  if (!base) return { status: 503, body: { error: "APP_URL manquante." } }
+  const s = await stripe("POST", "/billing_portal/sessions", { customer, return_url: `${base}/`, locale: "fr" })
   if (!s.ok || !s.data.url) return { status: 502, body: { error: "Stripe : portail client indisponible (activez-le dans Stripe → Paramètres → Portail client)." } }
   return { status: 200, body: { ok: true, url: String(s.data.url) } }
 }
@@ -341,7 +347,7 @@ export async function handleAccount(authorization?: string, body?: unknown, head
     if (action === "checkout") return await checkout(supabase, userId, session.email, input, headers)
     if (action === "checkout_sync") return await checkoutSync(supabase, userId, input)
     if (action === "upgrade") return await upgrade(supabase, userId, input)
-    if (action === "portal") return await portal(userId, headers)
+    if (action === "portal" || action === "billing_portal") return await billingPortal(userId, headers)
     // update71 · Stripe Connect (paiement des factures sur le compte de l'artisan) — inactif tant que STRIPE_CONNECT_ENABLED≠1
     if (action === "connect_status") { try { return { status: 200, body: { ok: true, ...(await connectRefresh(adminClient(), userId)) } } } catch { return { status: 200, body: { ok: true, enabled: false, connected: false, charges: false } } } }
     if (action === "connect_onboard") return await connectOnboard(adminClient(), userId, session.email, `${appUrl() || `https://${header(headers, "host")}`}/reglages?connect=1`)
