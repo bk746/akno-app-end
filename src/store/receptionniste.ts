@@ -7,7 +7,9 @@ export type ReceptionVoiceId =
   | "rex"
   | "sal"
   | "ursa"
-  | "ma_voix";
+  | "ma_voix"
+  | "celeste"
+  | "3ixfadarbuwy";
 
 export type ReceptionUrgenceAction = "transfert_portable" | "noter_notifier";
 
@@ -60,6 +62,8 @@ export const RECEPTION_VOICE_LABEL: Record<ReceptionVoiceId, string> = {
   sal: "Sal",
   ursa: "Ursa",
   ma_voix: "Ma voix",
+  celeste: "Féminine",
+  "3ixfadarbuwy": "Masculine",
 };
 
 export const RECEPTION_VOICES: ReceptionVoiceId[] = [
@@ -90,7 +94,7 @@ export const DEFAULT_RECEPTIONNISTE_SETTINGS: ReceptionnisteSettings = {
     mode: "si_pas_decroche",
   },
   voix: {
-    voiceId: "sal",
+    voiceId: "celeste",
   },
   script: {
     messageAccueil:
