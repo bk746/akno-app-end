@@ -475,6 +475,7 @@ export const FacturationTopBar = forwardRef<HTMLDivElement>(
             ref={(node) => registerFacturationPlusButton(node)}
             type="button"
             className="top-bar__btn"
+            data-tour="devis-create"
             aria-label="Ajouter"
             aria-haspopup="menu"
             onClick={(e) => {

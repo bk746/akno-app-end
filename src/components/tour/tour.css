@@ -1,0 +1,103 @@
+.guided-tour {
+  position: fixed;
+  inset: 0;
+  z-index: 35000;
+  pointer-events: none;
+}
+
+.guided-tour--active {
+  pointer-events: auto;
+}
+
+.guided-tour__block {
+  position: fixed;
+  background: rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+  transition: opacity 200ms ease, top 200ms ease, left 200ms ease, width 200ms ease,
+    height 200ms ease;
+}
+
+.guided-tour--reduce-motion .guided-tour__block,
+.guided-tour--reduce-motion .guided-tour__bubble {
+  transition: none;
+}
+
+.guided-tour__hole {
+  position: fixed;
+  pointer-events: none;
+  border-radius: 14px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.6);
+  transition: top 200ms ease, left 200ms ease, width 200ms ease, height 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.guided-tour--reduce-motion .guided-tour__hole {
+  transition: none;
+}
+
+.guided-tour__bubble {
+  position: fixed;
+  box-sizing: border-box;
+  max-width: min(340px, calc(100vw - 32px));
+  padding: 16px 16px 12px;
+  border-radius: 14px;
+  background: #fff;
+  color: #000;
+  font-size: 17px;
+  line-height: 1.35;
+  pointer-events: auto;
+  transition: top 200ms ease, left 200ms ease, opacity 200ms ease;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.28);
+}
+
+.guided-tour__bubble-title {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.guided-tour__bubble-body {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: #3a3a3c;
+}
+
+.guided-tour__bubble-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.guided-tour__counter {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  color: #8e8e93;
+}
+
+.guided-tour__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: #007aff;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.guided-tour__btn--primary {
+  font-weight: 600;
+}

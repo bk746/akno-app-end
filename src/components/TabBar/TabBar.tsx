@@ -239,6 +239,14 @@ export function TabBar({ active, onChange }: TabBarProps) {
               key={tab.id}
               type="button"
               data-tab-id={tab.id}
+              data-tour={
+                tab.id === "reception" ||
+                tab.id === "agenda" ||
+                tab.id === "devis" ||
+                tab.id === "compte"
+                  ? tab.id
+                  : undefined
+              }
               className={`tab-bar__btn${isActive ? " tab-bar__btn--active" : ""}${tab.accountAvatar ? " tab-bar__btn--account" : ""}`}
               aria-current={isActive ? "page" : undefined}
             >

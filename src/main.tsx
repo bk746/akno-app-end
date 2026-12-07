@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import Legal from "./components/Legal";
+import { GuidedTourHost } from "./components/tour/GuidedTour";
 import { LEGAL_DOC_BY_PATH } from "./lib/legal";
 import { syncPushIfGranted } from "./lib/push";
 import { supabase } from "./lib/supabase";
@@ -15,7 +16,12 @@ function legalDocFromPathname(pathname: string): string | null {
 function Root() {
   const doc = legalDocFromPathname(window.location.pathname);
   if (doc) return <Legal doc={doc} />;
-  return <App />;
+  return (
+    <>
+      <App />
+      <GuidedTourHost />
+    </>
+  );
 }
 
 function isIosPwa(): boolean {
