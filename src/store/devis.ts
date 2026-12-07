@@ -2,34 +2,10 @@ import {
   allocateNextDocumentNumber,
   seedNumerotationFromExisting,
 } from "../lib/numerotation";
-import { clientFromRow } from "../components/ClientFiche/demo";
 import { getAuthUser, supabase } from "../lib/supabase";
 
 const AKNO_USER_CONTACTS_KEY = "akno-user-contacts";
 const AKNO_CLIENT_PROFILES_KEY = "akno.client.profiles.v1";
-
-const DEMO_CONTACT_ROWS: { id: string; name: string }[] = [
-  { id: "1", name: "Amélie Renard" },
-  { id: "2", name: "Bruno Cavalli" },
-  { id: "3", name: "Chloé Martin" },
-  { id: "4", name: "Claire Dubois" },
-  { id: "5", name: "David Nguyen" },
-  { id: "6", name: "Éléonore Vasseur" },
-  { id: "7", name: "Fatima El Amrani" },
-  { id: "8", name: "Guillaume Perret" },
-  { id: "9", name: "Hélène Girard" },
-  { id: "10", name: "Inès Fontaine" },
-  { id: "11", name: "Isabelle Roche" },
-  { id: "12", name: "Jacques Mercier" },
-  { id: "13", name: "Julien Morel" },
-  { id: "14", name: "Karim Haddad" },
-  { id: "15", name: "Léa Bonnet" },
-  { id: "16", name: "Marc Legrand" },
-  { id: "17", name: "Paul Garnier" },
-  { id: "18", name: "Sarah Martin" },
-  { id: "19", name: "Sophie Bernard" },
-  { id: "20", name: "Thomas Petit" },
-];
 
 export type DevisClientSnapshot = {
   contactId: string;
@@ -40,6 +16,108 @@ export type DevisClientSnapshot = {
   postalCode?: string;
   city?: string;
 };
+
+let contactRowsCache: { id: string; name: string }[] | null = null;
+
+export function ficheKey(n: string): string {
+  return (n || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/^(m\.|mme|mr|monsieur|madame)\s+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function mergeContactRows(
+  buckets: { id: string; name: string }[][],
+): { id: string; name: string }[] {
+  const map = new Map<string, { id: string; name: string }>();
+  for (const list of buckets) {
+    for (const r of list) {
+      const name = r.name.trim();
+      if (!name) continue;
+      const id = (r.id?.trim() || ficheKey(name)).trim();
+      if (!map.has(id)) map.set(id, { id, name });
+    }
+  }
+  return [...map.values()].sort((a, b) =>
+    a.name.localeCompare(b.name, "fr"),
+  );
+}
+
+export function appendUserContactRow(row: { id: string; name: string }): void {
+  const rows = readUserContactRows();
+  rows.push(row);
+  localStorage.setItem(AKNO_USER_CONTACTS_KEY, JSON.stringify(rows));
+  contactRowsCache = null;
+}
+
+export async function refreshContactRowsFromSupabase(): Promise<
+  { id: string; name: string }[]
+> {
+  const local = readUserContactRows();
+  const user = await getAuthUser();
+  if (!user) {
+    contactRowsCache = mergeContactRows([local]);
+    return contactRowsCache;
+  }
+  const buckets: { id: string; name: string }[][] = [local];
+
+  const { data: fiches, error: fErr } = await supabase
+    .from("client_fiches")
+    .select("id, nom, telephone, email, adresse, code_postal, ville")
+    .eq("artisan_id", user.id);
+  if (!fErr && Array.isArray(fiches)) {
+    buckets.push(
+      fiches
+        .map((row) => {
+          const r = row as Record<string, unknown>;
+          const nom = String(r.nom ?? r.name ?? "").trim();
+          const id = String(r.id ?? ficheKey(nom));
+          return { id, name: nom };
+        })
+        .filter((x) => x.name),
+    );
+    for (const row of fiches) {
+      const r = row as Record<string, unknown>;
+      const nom = String(r.nom ?? "").trim();
+      if (!nom) continue;
+      const id = String(r.id ?? ficheKey(nom));
+      registerUserClientProfile({
+        contactId: id,
+        name: nom,
+        phone: String(r.telephone ?? "").trim() || undefined,
+        email: String(r.email ?? "").trim() || undefined,
+        address: String(r.adresse ?? "").trim() || undefined,
+        postalCode: String(r.code_postal ?? "").trim() || undefined,
+        city: String(r.ville ?? "").trim() || undefined,
+      });
+    }
+  }
+
+  const { data: devisRows, error: dErr } = await supabase
+    .from("devis")
+    .select(
+      "client_nom, client_id, client_telephone, client_email, client_adresse",
+    )
+    .eq("artisan_id", user.id);
+  if (!dErr && Array.isArray(devisRows)) {
+    buckets.push(
+      devisRows
+        .map((row) => {
+          const r = row as Record<string, unknown>;
+          const name = String(r.client_nom ?? "").trim();
+          const id = String(r.client_id ?? ficheKey(name));
+          return { id, name };
+        })
+        .filter((x) => x.name),
+    );
+  }
+
+  contactRowsCache = mergeContactRows(buckets);
+  return contactRowsCache;
+}
 
 function readUserContactRows(): { id: string; name: string }[] {
   try {
@@ -92,9 +170,7 @@ function parseFrenchAddress(full: string): {
 export function resolveContactIdByName(name: string): string | undefined {
   const needle = name.trim();
   if (!needle) return undefined;
-  const row = [...DEMO_CONTACT_ROWS, ...readUserContactRows()].find(
-    (c) => c.name === needle,
-  );
+  const row = listAllContactRows().find((c) => c.name === needle);
   return row?.id;
 }
 
@@ -106,20 +182,11 @@ export function getClientSnapshotByContactId(
   const stored = readStoredClientProfiles()[id];
   if (stored) return { ...stored };
 
-  const row = [...DEMO_CONTACT_ROWS, ...readUserContactRows()].find(
-    (c) => c.id === id,
-  );
+  const row = listAllContactRows().find((c) => c.id === id);
   if (!row) return undefined;
-  const profile = clientFromRow({ name: row.name });
-  const parsed = parseFrenchAddress(profile.address ?? "");
   return {
     contactId: id,
     name: row.name,
-    phone: profile.phone?.trim() || undefined,
-    email: profile.email?.trim() || undefined,
-    address: parsed.address,
-    postalCode: parsed.postalCode,
-    city: parsed.city,
   };
 }
 
@@ -237,77 +304,15 @@ export type ClientReceptionCall = {
   duration?: string;
 };
 
-const RECEPTION_CALLS_DEMO: ClientReceptionCall[] = [
-  {
-    name: "Isabelle Roche",
-    motif: "Panne électrique",
-    time: "09:12",
-    duration: "2 min",
-  },
-  { name: "Julien Morel", motif: "Fuite sous évier", time: "10:40", duration: "3 min" },
-  { name: "Karim Haddad", motif: "WC bouché", time: "11:50", duration: "4 min" },
-  {
-    name: "Thomas Petit",
-    motif: "Devis salle de bain",
-    time: "08:42",
-    duration: "3 min",
-  },
-  {
-    name: "Claire Dubois",
-    motif: "RDV confirmé",
-    time: "08:15",
-    duration: "2 min",
-  },
-  {
-    name: "Marc Legrand",
-    motif: "Question facture",
-    time: "Hier",
-    duration: "5 min",
-  },
-  {
-    name: "Sarah Martin",
-    motif: "Urgence fuite",
-    time: "Hier",
-    duration: "6 min",
-  },
-  {
-    name: "Paul Garnier",
-    motif: "Renseignement",
-    time: "Lun.",
-    duration: "2 min",
-  },
-  {
-    name: "Léa Bonnet",
-    motif: "Demande de devis",
-    time: "Lun.",
-    duration: "4 min",
-  },
-  {
-    name: "Inès Fontaine",
-    motif: "Entretien chaudière",
-    time: "Hier",
-    duration: "3 min",
-  },
-  {
-    name: "Sophie Bernard",
-    motif: "Radiateur froid",
-    time: "08:05",
-    duration: "2 min",
-  },
-];
-
+/** @deprecated Préférer fetchCallsForClientName (Supabase). */
 export function listReceptionCallsForClient(
-  clientName: string,
+  _clientName: string,
 ): ClientReceptionCall[] {
-  const needle = clientName.trim();
-  if (!needle) return [];
-  return RECEPTION_CALLS_DEMO.filter(
-    (c) => c.name.localeCompare(needle, "fr", { sensitivity: "base" }) === 0,
-  );
+  return [];
 }
 
 export function listAllContactRows(): { id: string; name: string }[] {
-  return [...DEMO_CONTACT_ROWS, ...readUserContactRows()];
+  return contactRowsCache ?? readUserContactRows();
 }
 
 export type DevisStatus =
@@ -528,315 +533,6 @@ export const DEVIS_STATUS_COLOR: Record<DevisStatus, string> = {
   facture: "#007AFF",
   refuse: "#FF3B30",
   expire: "#8E8E93",
-};
-
-/** Données de démo — lecture seule (8 devis, 5 en attente). */
-export const DEMO_DEVIS: readonly Devis[] = [
-  {
-    id: "d-047",
-    number: "D-2026-047",
-    clientName: "Émilie Morel",
-    initials: "EM",
-    subject: "Rénovation salle de bain",
-    amountTtc: 5_508,
-    status: "en_attente",
-    dateShort: "28 nov.",
-    section: "recent",
-  },
-  {
-    id: "d-046",
-    number: "D-2026-046",
-    clientName: "SARL Alpes Chauffage",
-    initials: "AC",
-    subject: "Pose pompe à chaleur air/eau",
-    amountTtc: 18_036,
-    status: "en_attente",
-    dateShort: "27 nov.",
-    section: "recent",
-  },
-  {
-    id: "d-045",
-    number: "D-2026-045",
-    clientName: "Lucien Girard",
-    initials: "LG",
-    subject: "Mise aux normes tableau électrique",
-    amountTtc: 1_038,
-    status: "signe",
-    dateShort: "25 nov.",
-    section: "recent",
-  },
-  {
-    id: "d-044",
-    number: "D-2026-044",
-    clientName: "Mairie d'Annecy-le-Vieux",
-    initials: "MA",
-    subject: "Éclairage parkings Fier",
-    amountTtc: 14_508,
-    status: "en_attente",
-    dateShort: "22 nov.",
-    section: "older",
-  },
-  {
-    id: "d-043",
-    number: "D-2026-043",
-    clientName: "Caroline Perrier",
-    initials: "CP",
-    subject: "Extension terrasse bois",
-    amountTtc: 4_253,
-    status: "refuse",
-    dateShort: "18 nov.",
-    section: "older",
-  },
-  {
-    id: "d-042",
-    number: "D-2026-042",
-    clientName: "Résidence Les Érables",
-    initials: "RE",
-    subject: "Contrat entretien VMC",
-    amountTtc: 1_380,
-    status: "en_attente",
-    dateShort: "14 nov.",
-    section: "older",
-  },
-  {
-    id: "d-041",
-    number: "D-2026-041",
-    clientName: "Thomas Barnier",
-    initials: "TB",
-    subject: "Dépannage fuite corniche",
-    amountTtc: 378,
-    status: "expire",
-    dateShort: "8 nov.",
-    section: "older",
-  },
-  {
-    id: "d-040",
-    number: "D-2026-040",
-    clientName: "Hôtel du Lac",
-    initials: "HL",
-    subject: "Réfection sanitaires RDC",
-    amountTtc: 9_419,
-    status: "en_attente",
-    dateShort: "5 nov.",
-    section: "older",
-  },
-] as const;
-
-const DEVIS_EXTRA: Record<
-  string,
-  Omit<
-    DevisDetail,
-    keyof Devis | "totalHt" | "tva" | "lines" | "amountTtc"
-  > & {
-    lines: readonly DevisLine[];
-    onSiteSignature?: DevisOnSiteSignature;
-    draftForm?: DevisDraftFormData;
-  }
-> = {
-  "d-047": {
-    issuedAt: "28 nov. 2026",
-    validUntil: "28 déc. 2026",
-    chantierName: "Rénovation SDB · Morel",
-    lines: [
-      {
-        designation: "Dépose ancien carrelage et évacuation",
-        quantity: 1,
-        unitPriceHt: 680,
-      },
-      {
-        designation: "Pose faïence murale",
-        quantity: 18,
-        unitPriceHt: 95,
-      },
-      {
-        designation: "Raccordements plomberie",
-        quantity: 1,
-        unitPriceHt: 1_420,
-      },
-      {
-        designation: "Main-d'œuvre coordination",
-        quantity: 12,
-        unitPriceHt: 65,
-      },
-    ],
-    history: [
-      { kind: "envoye", label: "Envoyé", date: "28 nov. 2026 · 09:14" },
-      { kind: "ouvert", label: "Ouvert", date: "28 nov. 2026 · 11:02" },
-      { kind: "relance", label: "Relancé", date: "29 nov. 2026 · 16:40" },
-    ],
-  },
-  "d-046": {
-    issuedAt: "27 nov. 2026",
-    validUntil: "27 févr. 2026",
-    chantierName: "PAC air/eau · Cavalli",
-    lines: [
-      {
-        designation: "Pompe à chaleur Atlantic 8 kW",
-        quantity: 1,
-        unitPriceHt: 9_800,
-      },
-      {
-        designation: "Hydraulique et régulation",
-        quantity: 1,
-        unitPriceHt: 2_950,
-      },
-      {
-        designation: "Pose et mise en service",
-        quantity: 24,
-        unitPriceHt: 95,
-      },
-    ],
-    history: [
-      { kind: "envoye", label: "Envoyé", date: "27 nov. 2026 · 14:20" },
-      { kind: "ouvert", label: "Ouvert", date: "27 nov. 2026 · 17:55" },
-    ],
-  },
-  "d-045": {
-    issuedAt: "25 nov. 2026",
-    validUntil: "25 déc. 2026",
-    chantierName: null,
-    lines: [
-      {
-        designation: "Remplacement disjoncteur différentiel",
-        quantity: 2,
-        unitPriceHt: 185,
-      },
-      {
-        designation: "Étiquetage et PV de conformité",
-        quantity: 1,
-        unitPriceHt: 420,
-      },
-      {
-        designation: "Déplacement",
-        quantity: 1,
-        unitPriceHt: 75,
-      },
-    ],
-    history: [
-      { kind: "envoye", label: "Envoyé", date: "25 nov. 2026 · 08:30" },
-      { kind: "ouvert", label: "Ouvert", date: "25 nov. 2026 · 10:12" },
-      { kind: "signe", label: "Signé", date: "26 nov. 2026 · 09:05" },
-    ],
-  },
-  "d-044": {
-    issuedAt: "22 nov. 2026",
-    validUntil: "22 janv. 2027",
-    chantierName: "Éclairage Fier · Annecy-le-Vieux",
-    lines: [
-      {
-        designation: "Projecteurs LED 150 W",
-        quantity: 24,
-        unitPriceHt: 210,
-      },
-      {
-        designation: "Installation sur mâts existants",
-        quantity: 1,
-        unitPriceHt: 4_200,
-      },
-      {
-        designation: "Câblage et armoire",
-        quantity: 1,
-        unitPriceHt: 2_850,
-      },
-    ],
-    history: [
-      { kind: "envoye", label: "Envoyé", date: "22 nov. 2026 · 11:00" },
-      { kind: "relance", label: "Relancé", date: "27 nov. 2026 · 09:30" },
-    ],
-  },
-  "d-043": {
-    issuedAt: "18 nov. 2026",
-    validUntil: "18 déc. 2026",
-    chantierName: "Terrasse bois · Perrier",
-    lines: [
-      {
-        designation: "Structure lambourdes traitées",
-        quantity: 28,
-        unitPriceHt: 42,
-      },
-      {
-        designation: "Lames pin classe 4",
-        quantity: 32,
-        unitPriceHt: 38,
-      },
-      {
-        designation: "Pose et finitions",
-        quantity: 16,
-        unitPriceHt: 72,
-      },
-    ],
-    history: [
-      { kind: "envoye", label: "Envoyé", date: "18 nov. 2026 · 15:45" },
-      { kind: "ouvert", label: "Ouvert", date: "19 nov. 2026 · 08:20" },
-    ],
-  },
-  "d-042": {
-    issuedAt: "14 nov. 2026",
-    validUntil: "14 févr. 2027",
-    chantierName: null,
-    lines: [
-      {
-        designation: "Contrat entretien VMC (annuel)",
-        quantity: 1,
-        unitPriceHt: 890,
-      },
-      {
-        designation: "Remplacement filtres",
-        quantity: 12,
-        unitPriceHt: 18,
-      },
-    ],
-    history: [
-      { kind: "envoye", label: "Envoyé", date: "14 nov. 2026 · 10:00" },
-    ],
-  },
-  "d-041": {
-    issuedAt: "8 nov. 2026",
-    validUntil: "8 déc. 2026",
-    chantierName: null,
-    lines: [
-      {
-        designation: "Recherche de fuite et colmatage",
-        quantity: 1,
-        unitPriceHt: 220,
-      },
-      {
-        designation: "Déplacement urgence",
-        quantity: 1,
-        unitPriceHt: 95,
-      },
-    ],
-    history: [
-      { kind: "envoye", label: "Envoyé", date: "8 nov. 2026 · 07:50" },
-    ],
-  },
-  "d-040": {
-    issuedAt: "5 nov. 2026",
-    validUntil: "5 janv. 2027",
-    chantierName: "Sanitaires RDC · Hôtel du Lac",
-    lines: [
-      {
-        designation: "WC suspendus Geberit",
-        quantity: 6,
-        unitPriceHt: 474.15,
-      },
-      {
-        designation: "Robinetterie et accessoires",
-        quantity: 1,
-        unitPriceHt: 1_445.04,
-      },
-      {
-        designation: "Plomberie et carrelage",
-        quantity: 1,
-        unitPriceHt: 3_559.07,
-      },
-    ],
-    history: [
-      { kind: "envoye", label: "Envoyé", date: "5 nov. 2026 · 16:10" },
-      { kind: "ouvert", label: "Ouvert", date: "6 nov. 2026 · 09:25" },
-      { kind: "relance", label: "Relancé", date: "20 nov. 2026 · 14:00" },
-    ],
-  },
 };
 
 function sumLinesHt(lines: readonly DevisLine[]): number {

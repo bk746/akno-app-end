@@ -16,7 +16,7 @@ import {
 import { useReducedMotion } from "motion/react"
 import { FicheShell, DBlk, DRow, DarkAvatar, type FAct, type Tab } from "./FicheShell"
 import { formatPhonePairs } from "./phone"
-import { DEMO_CLIENT, clientFromRow } from "./demo"
+import { clientFromRow, emptyClientFiche } from "./demo"
 import type { ClientFicheModel, HistItem } from "./types"
 import { PushPage } from "../PushPage/PushPage"
 import { DevisFiche } from "../Facturation/DevisFiche"
@@ -31,7 +31,7 @@ import {
 import "./ClientFiche.css"
 
 export type { ClientFicheModel, HistItem }
-export { DEMO_CLIENT, clientFromRow }
+export { clientFromRow, emptyClientFiche }
 
 const HIST_ICON = {
   phone: Phone,
@@ -519,13 +519,13 @@ export function ClientFiche(props: ClientFicheProps) {
 
   const fromRow = named
     ? clientFromRow({
-        name: props.name || DEMO_CLIENT.name,
+        name: props.name || "Client",
         motif: props.motif ?? props.lastCall?.text,
         time: props.time ?? props.lastCall?.when,
         recall: props.recall ?? props.callback,
         urgent: props.urgent,
       })
-    : DEMO_CLIENT
+    : emptyClientFiche(props.name)
 
   const c: ClientFicheModel = callDetail
     ? {

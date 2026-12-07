@@ -1,9 +1,12 @@
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   type ComponentType,
 } from "react";
+import { supabase } from "../../lib/supabase";
 import { motion, useReducedMotion, useSpring } from "motion/react";
 import { Calendar, FileText, HardHat, Phone } from "lucide-react";
 import { hapticTap } from "../ClientFiche/haptics";
@@ -41,14 +44,43 @@ export type TabBarProps = {
 /** Identique à `FacturationSegmented` (SEG_SPRING). */
 const TAB_SPRING = { stiffness: 400, damping: 32 };
 const TAP_SLOP_PX = 8;
-const DEMO_INITIALS = "KB";
+function profileInitials(prenom?: string | null, nom?: string | null): string {
+  const a = (prenom ?? "").trim().charAt(0);
+  const b = (nom ?? "").trim().charAt(0);
+  const s = `${a}${b}`.toUpperCase();
+  return s || "?";
+}
 
 function indexOfTab(id: TabId): number {
   return TABS.findIndex((t) => t.id === id);
 }
 
 export function TabBar({ active, onChange }: TabBarProps) {
+  const [avatarInitials, setAvatarInitials] = useState("?");
   const reduceMotion = useReducedMotion();
+
+  useEffect(() => {
+  const load = async () => {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return;
+    const { data } = await supabase
+      .from("artisans")
+      .select("prenom, nom")
+      .eq("id", user.id)
+      .maybeSingle();
+    if (data) {
+      setAvatarInitials(
+        profileInitials(
+          (data as { prenom?: string }).prenom,
+          (data as { nom?: string }).nom,
+        ),
+      );
+    }
+  };
+    void load();
+  }, []);
   const trackRef = useRef<HTMLDivElement>(null);
   const segmentRef = useRef(0);
   const dragRef = useRef({
@@ -206,7 +238,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
             >
               <span className="tab-bar__icon" aria-hidden>
                 {tab.accountAvatar ? (
-                  <span className="tab-bar__avatar">{DEMO_INITIALS}</span>
+                  <span className="tab-bar__avatar">{avatarInitials}</span>
                 ) : Icon ? (
                   <Icon size={21} strokeWidth={2} />
                 ) : null}

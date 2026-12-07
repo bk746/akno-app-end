@@ -266,6 +266,50 @@ export async function fetchCallDetail(id: string): Promise<CallDetail | null> {
   return mapCallDetailRow(data as CallDbDetailRow);
 }
 
+export type ClientCallSummary = {
+  name: string;
+  motif: string;
+  time: string;
+  duration?: string;
+};
+
+export async function fetchCallsForClientName(
+  clientName: string,
+): Promise<ClientCallSummary[]> {
+  const needle = clientName.trim();
+  if (!needle) return [];
+  const { data, error } = await supabase
+    .from("calls")
+    .select(CALLS_SELECT)
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) {
+    console.error("[calls] fetchCallsForClientName", error.message);
+    return [];
+  }
+  const rows = (data as CallDbRow[] | null) ?? [];
+  return rows
+    .filter(
+      (r) =>
+        displayName(r.nom_client, r.telephone_client).localeCompare(
+          needle,
+          "fr",
+          { sensitivity: "base" },
+        ) === 0,
+    )
+    .map((r) => ({
+      name: displayName(r.nom_client, r.telephone_client),
+      motif: displayMotif(r.motif),
+      time: formatCallTime(r.created_at),
+      duration:
+        r.duration != null && r.duration > 0
+          ? r.duration >= 60
+            ? `${Math.round(r.duration / 60)} min`
+            : `${r.duration} s`
+          : undefined,
+    }));
+}
+
 export async function fetchCalls(): Promise<CallListRow[]> {
   const { data, error } = await supabase
     .from("calls")

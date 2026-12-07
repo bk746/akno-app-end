@@ -11,7 +11,11 @@ import { ClientFicheScreen } from "../Facturation/ClientFiche";
 import { hapticTap } from "../ClientFiche/haptics";
 import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
 import { PushPage } from "../PushPage/PushPage";
-import { getClientSnapshotByContactId } from "../../store/devis";
+import {
+  appendUserContactRow,
+  getClientSnapshotByContactId,
+  refreshContactRowsFromSupabase,
+} from "../../store/devis";
 import "./ContactsList.css";
 
 const APPLE_SPRING = {
@@ -64,29 +68,6 @@ const NO_RESULTS_STYLE: CSSProperties = {
 };
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
-
-const INITIAL_DEMO_CONTACTS: { id: string; name: string }[] = [
-  { id: "1", name: "Amélie Renard" },
-  { id: "2", name: "Bruno Cavalli" },
-  { id: "3", name: "Chloé Martin" },
-  { id: "4", name: "Claire Dubois" },
-  { id: "5", name: "David Nguyen" },
-  { id: "6", name: "Éléonore Vasseur" },
-  { id: "7", name: "Fatima El Amrani" },
-  { id: "8", name: "Guillaume Perret" },
-  { id: "9", name: "Hélène Girard" },
-  { id: "10", name: "Inès Fontaine" },
-  { id: "11", name: "Isabelle Roche" },
-  { id: "12", name: "Jacques Mercier" },
-  { id: "13", name: "Julien Morel" },
-  { id: "14", name: "Karim Haddad" },
-  { id: "15", name: "Léa Bonnet" },
-  { id: "16", name: "Marc Legrand" },
-  { id: "17", name: "Paul Garnier" },
-  { id: "18", name: "Sarah Martin" },
-  { id: "19", name: "Sophie Bernard" },
-  { id: "20", name: "Thomas Petit" },
-];
 
 function stripAccents(s: string): string {
   return s.normalize("NFD").replace(/\p{M}/gu, "");
@@ -157,7 +138,7 @@ export function ContactsList() {
   const indexRef = useRef<HTMLDivElement>(null);
   const indexLetterRef = useRef<string | null>(null);
   const [headerHeight, setHeaderHeight] = useState(88);
-  const [contacts, setContacts] = useState(INITIAL_DEMO_CONTACTS);
+  const [contacts, setContacts] = useState<{ id: string; name: string }[]>([]);
   const [query, setQuery] = useState("");
   const [clientOpen, setClientOpen] = useState(false);
   const [newClientOpen, setNewClientOpen] = useState(false);
@@ -176,6 +157,16 @@ export function ContactsList() {
   const sections = useMemo(() => groupByLetter(filtered), [filtered]);
   const isSearching = query.trim().length > 0;
   const noSearchResults = isSearching && filtered.length === 0;
+
+  useEffect(() => {
+    let active = true;
+    void refreshContactRowsFromSupabase().then((rows) => {
+      if (active) setContacts(rows);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const scrollEl = scrollRef.current;
@@ -266,6 +257,7 @@ export function ContactsList() {
   const handleSaveNewClient = (draft: NewClientDraft) => {
     const name = `${draft.firstName} ${draft.lastName}`.trim();
     const id = `contact-${Date.now()}`;
+    appendUserContactRow({ id, name });
     setContacts((prev) => [...prev, { id, name }]);
     setNewClientOpen(false);
   };

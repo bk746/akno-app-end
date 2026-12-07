@@ -100,7 +100,7 @@ import {
   useKeyboardInset,
   useNouveauDocKeyboardHeight,
 } from "../../hooks/useKeyboardInset";
-import { DEMO_CHANTIERS, type Chantier } from "../../store/chantiers";
+import type { Chantier } from "../../store/chantiers";
 import {
   addFreeLineArticleToCatalog,
   CATEGORIE_LABEL,
@@ -290,7 +290,7 @@ function readChantiersForPicker(): Chantier[] {
   } catch {
     /* démo */
   }
-  return [...DEMO_CHANTIERS];
+  return [];
 }
 
 function newSectionId(): string {

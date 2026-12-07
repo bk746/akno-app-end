@@ -6,11 +6,12 @@ import "./AccountPage.css";
 
 const APP_VERSION = pkg.version;
 
-const DEMO_PROFILE = {
-  name: "Keryan Bouzerda",
-  company: "AKNO Artisan",
-  initials: "KB",
-} as const;
+function profileInitials(prenom?: string | null, nom?: string | null): string {
+  const a = (prenom ?? "").trim().charAt(0);
+  const b = (nom ?? "").trim().charAt(0);
+  const s = `${a}${b}`.toUpperCase();
+  return s || "?";
+}
 
 const ORGANISATION_ROWS = [
   "Entreprise",
@@ -110,18 +111,44 @@ export const AccountTopBar = forwardRef<HTMLDivElement>(
 
 export function AccountPage(_props: AccountPageProps) {
   const [subscription, setSubscription] = useState("");
+  const [profileName, setProfileName] = useState("");
+  const [profileCompany, setProfileCompany] = useState("");
+  const [profileInitialsLabel, setProfileInitialsLabel] = useState("?");
 
   useEffect(() => {
     const apply = (meta: Record<string, unknown> | undefined) => {
       setSubscription(subscriptionDetail(meta));
     };
+    const loadArtisan = async (userId: string) => {
+      const { data } = await supabase
+        .from("artisans")
+        .select("prenom, nom, entreprise_nom, nom_entreprise")
+        .eq("id", userId)
+        .maybeSingle();
+      if (!data) return;
+      const row = data as {
+        prenom?: string;
+        nom?: string;
+        entreprise_nom?: string;
+        nom_entreprise?: string;
+      };
+      const prenom = (row.prenom ?? "").trim();
+      const nom = (row.nom ?? "").trim();
+      setProfileName([prenom, nom].filter(Boolean).join(" ") || "Compte");
+      setProfileCompany(
+        (row.entreprise_nom ?? row.nom_entreprise ?? "").trim() || "",
+      );
+      setProfileInitialsLabel(profileInitials(prenom, nom));
+    };
     void supabase.auth.getUser().then(({ data: { user } }) => {
       apply(user?.user_metadata);
+      if (user?.id) void loadArtisan(user.id);
     });
     const {
       data: { subscription: authSub },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       apply(session?.user.user_metadata);
+      if (session?.user?.id) void loadArtisan(session.user.id);
     });
     return () => authSub.unsubscribe();
   }, []);
@@ -141,14 +168,14 @@ export function AccountPage(_props: AccountPageProps) {
               className="account-page__card account-page__profile"
             >
               <span className="account-page__avatar" aria-hidden>
-                {DEMO_PROFILE.initials}
+                {profileInitialsLabel}
               </span>
               <span className="account-page__profile-text">
                 <span className="account-page__profile-name">
-                  {DEMO_PROFILE.name}
+                  {profileName || "Compte"}
                 </span>
                 <span className="account-page__profile-company">
-                  {DEMO_PROFILE.company}
+                  {profileCompany || "—"}
                 </span>
               </span>
               <ChevronRight

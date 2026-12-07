@@ -11,7 +11,6 @@ import {
   TYPE_COLOR,
   TYPE_LABEL,
   appointmentDurationHours,
-  buildDemoAppointments,
   dateKey,
   parseMinutes,
   weekDayKeys,
@@ -82,9 +81,6 @@ export function EmployeeSchedule({ employeeId }: EmployeeScheduleProps) {
 
   const weekAppointments = useMemo(() => {
     const weekKeys = new Set(weekDayKeys(today, weekOffset));
-    const demo = buildDemoAppointments(today, weekOffset).filter(
-      (a) => a.employeeId === employeeId,
-    );
     const fromStore: ScheduleAppointment[] = storedAppointments
       .filter((a) => a.employeeId === employeeId && weekKeys.has(a.date))
       .map((a) => ({
@@ -97,7 +93,7 @@ export function EmployeeSchedule({ employeeId }: EmployeeScheduleProps) {
         address: a.address,
         type: a.type,
       }));
-    return [...demo, ...fromStore];
+    return fromStore;
   }, [today, weekOffset, employeeId, storedAppointments]);
 
   const dayAppointments = useMemo(

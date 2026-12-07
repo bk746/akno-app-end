@@ -14,13 +14,12 @@ import {
 } from "../../lib/motion";
 import { Mail, MessageCircle, Phone } from "lucide-react";
 import { PushPage } from "../PushPage/PushPage";
-import { clientFromRow } from "../ClientFiche/demo";
 import LegacyClientFiche from "../ClientFiche/ClientFiche";
+import { clientFromRow } from "../ClientFiche/demo";
 import { formatPhonePairs } from "../ClientFiche/phone";
 import { ChantierFiche } from "../ChantierFiche/ChantierFiche";
 import {
   CHANTIER_STATUS_COLOR,
-  DEMO_CHANTIERS,
   type Chantier,
 } from "../../store/chantiers";
 import {
@@ -32,10 +31,12 @@ import {
   getClientNotes,
   getClientSnapshotByContactId,
   listDevisForClientContact,
-  listReceptionCallsForClient,
   setClientNotes,
-  type ClientReceptionCall,
 } from "../../store/devis";
+import {
+  fetchCallsForClientName,
+  type ClientCallSummary,
+} from "../../store/calls";
 import {
   FACTURE_STATUS_COLOR,
   formatFactureAmountTtc,
@@ -100,13 +101,12 @@ function mapsHref(address: string): string | undefined {
 function readChantiersFromStorage(): Chantier[] {
   try {
     const raw = localStorage.getItem("akno-chantiers");
-    if (!raw) return [...DEMO_CHANTIERS];
+    if (!raw) return [];
     const parsed = JSON.parse(raw) as Chantier[];
-    return Array.isArray(parsed) && parsed.length > 0
-      ? parsed
-      : [...DEMO_CHANTIERS];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((c) => !String(c.id).startsWith("demo-"));
   } catch {
-    return [...DEMO_CHANTIERS];
+    return [];
   }
 }
 
@@ -299,7 +299,8 @@ export function ClientFicheScreen({
   const [factureFicheId, setFactureFicheId] = useState<string | null>(null);
   const [chantierId, setChantierId] = useState<string | null>(null);
   const [nouveauDevisId, setNouveauDevisId] = useState<string | null>(null);
-  const [callDetail, setCallDetail] = useState<ClientReceptionCall | null>(null);
+  const [calls, setCalls] = useState<ClientCallSummary[]>([]);
+  const [callDetail, setCallDetail] = useState<ClientCallSummary | null>(null);
   const [docListTick, setDocListTick] = useState(0);
 
   useEffect(() => {
@@ -324,10 +325,18 @@ export function ClientFicheScreen({
     profile?.phone &&
     (formatPhonePairs(profile.phone.replace(/\s/g, "")) || profile.phone);
   const address = formatClientSnapshotAddress(profile);
-  const demoExtra = clientFromRow({ name });
+  const phone = profile?.phone;
+  const email = profile?.email;
 
-  const phone = profile?.phone ?? demoExtra.phone;
-  const email = profile?.email ?? demoExtra.email;
+  useEffect(() => {
+    let active = true;
+    void fetchCallsForClientName(name).then((rows) => {
+      if (active) setCalls(rows);
+    });
+    return () => {
+      active = false;
+    };
+  }, [name]);
   const tel = phoneHref(phone);
   const sms = smsHref(phone);
   const mail = mailHref(email);
@@ -354,7 +363,6 @@ export function ClientFicheScreen({
     );
   }, [name]);
 
-  const calls = useMemo(() => listReceptionCallsForClient(name), [name]);
 
   const selectedChantier = useMemo(
     () => chantiers.find((c) => c.id === chantierId),

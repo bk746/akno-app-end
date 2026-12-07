@@ -88,7 +88,7 @@ import {
   type FactureStatus,
 } from "../store/factures";
 import { SuccessHud } from "../components/SuccessHud";
-import { getRelanceDetail } from "../store/relances";
+import { fetchRelancesForArtisan, getRelanceDetail } from "../store/relances";
 import {
   cloneFacturationSettings,
   loadRelancesSettingsFromArtisans,
@@ -122,8 +122,6 @@ const METRIC_VALUE_WIDTH_SAMPLES = [
   "3 240 €",
   "15 000 €",
 ] as const;
-
-const RELANCES_ACTIVES_METRIC_VALUE = "4";
 
 let openFacturationReglagesHandler: (() => void) | null = null;
 
@@ -1913,6 +1911,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   );
   const [docLaunch, setDocLaunch] = useState<NouveauDocLaunch | null>(null);
   const [listTick, setListTick] = useState(0);
+  const [relanceMetric, setRelanceMetric] = useState("0");
   const [devisFicheTick, setDevisFicheTick] = useState(0);
   const [exitingDevisId, setExitingDevisId] = useState<string | null>(null);
   const [enteringDevisId, setEnteringDevisId] = useState<string | null>(null);
@@ -1928,6 +1927,13 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const facturationSettings = useFacturationSettings();
 
   const refreshLists = () => setListTick((t) => t + 1);
+
+  useEffect(() => {
+    void fetchRelancesForArtisan().then((rows) => {
+      const n = rows.filter((r) => r.bucket !== "envoyee").length;
+      setRelanceMetric(String(n));
+    });
+  }, [listTick]);
 
   useEffect(() => {
     void ensureFacturesLoaded().then(() => refreshLists());
@@ -1973,10 +1979,10 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       };
     }
     return {
-      value: RELANCES_ACTIVES_METRIC_VALUE,
+      value: relanceMetric,
       caption: FACTURATION_METRIC_CAPTIONS[2],
     };
-  }, [listTick, segment]);
+  }, [listTick, relanceMetric, segment]);
 
   useEffect(
     () => registerFacturationPlusOpenHandler(() => setPlusOpen(true)),

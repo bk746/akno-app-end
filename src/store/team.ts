@@ -1,66 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import { getAuthUser, supabase } from "../lib/supabase";
 
 const STORAGE_KEY = "akno-team-members";
-
-/** Données de démo — à retirer quand l’API sera branchée. */
-const DEMO_TEAM: TeamMember[] = [
-  {
-    id: "demo-lucas-martin",
-    firstName: "Lucas",
-    lastName: "Martin",
-    role: "Chef d'équipe",
-    phone: "06 00 00 00 01",
-    email: "lucas@exemple.fr",
-    hireDate: "2021-03-01",
-    contractType: "CDI",
-    hourlyRate: "18",
-    skills: ["Maçonnerie", "Carrelage"],
-    color: "#007AFF",
-    notes: "",
-  },
-  {
-    id: "demo-sarah-benali",
-    firstName: "Sarah",
-    lastName: "Benali",
-    role: "Plombière",
-    phone: "06 00 00 00 02",
-    email: "sarah@exemple.fr",
-    hireDate: "2022-09-01",
-    contractType: "CDI",
-    hourlyRate: "16,50",
-    skills: ["Plomberie", "Chauffage"],
-    color: "#FF9500",
-    notes: "",
-  },
-  {
-    id: "demo-thomas-garnier",
-    firstName: "Thomas",
-    lastName: "Garnier",
-    role: "Électricien",
-    phone: "06 00 00 00 03",
-    email: "thomas@exemple.fr",
-    hireDate: "2025-01-01",
-    contractType: "CDD",
-    hourlyRate: "15",
-    skills: ["Électricité", "Domotique"],
-    color: "#34C759",
-    notes: "",
-  },
-  {
-    id: "demo-enzo-petit",
-    firstName: "Enzo",
-    lastName: "Petit",
-    role: "Apprenti",
-    phone: "06 00 00 00 04",
-    email: "enzo@exemple.fr",
-    hireDate: "2025-09-01",
-    contractType: "Apprenti",
-    hourlyRate: "7",
-    skills: ["Peinture", "Placo"],
-    color: "#AF52DE",
-    notes: "",
-  },
-];
 
 export type ContractType = "CDI" | "CDD" | "Apprenti" | "Intérim";
 
@@ -81,15 +22,19 @@ export type TeamMember = {
 
 export type TeamMemberDraft = Omit<TeamMember, "id">;
 
-function readStorage(): TeamMember[] {
+function isLegacyDemoMember(id: string): boolean {
+  return id.startsWith("demo-");
+}
+
+function readLocalMembers(): TeamMember[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [...DEMO_TEAM];
+    if (!raw) return [];
     const parsed = JSON.parse(raw) as TeamMember[];
-    if (!Array.isArray(parsed) || parsed.length === 0) return [...DEMO_TEAM];
-    return parsed;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((m) => !isLegacyDemoMember(m.id));
   } catch {
-    return [...DEMO_TEAM];
+    return [];
   }
 }
 
@@ -101,11 +46,60 @@ function writeStorage(members: TeamMember[]) {
   }
 }
 
+function mapEmployeRow(row: Record<string, unknown>): TeamMember {
+  const first = String(row.first_name ?? "").trim();
+  const last = String(row.last_name ?? "").trim();
+  return {
+    id: String(row.id),
+    firstName: first || "—",
+    lastName: last,
+    role: String(row.access_role ?? row.role ?? "Employé"),
+    phone: String(row.phone ?? "").trim(),
+    email: String(row.email ?? "").trim(),
+    hireDate: "",
+    contractType: "CDI",
+    hourlyRate: "",
+    skills: [],
+    color: "#007AFF",
+    notes: "",
+  };
+}
+
+async function fetchTeamFromSupabase(): Promise<TeamMember[]> {
+  const user = await getAuthUser();
+  if (!user) return [];
+  const { data, error } = await supabase
+    .from("employes")
+    .select("id, first_name, last_name, phone, email, access_role")
+    .eq("artisan_id", user.id)
+    .order("first_name", { ascending: true });
+  if (error) {
+    console.warn("[team] fetch", error.message);
+    return [];
+  }
+  return (data ?? []).map((r) => mapEmployeRow(r as Record<string, unknown>));
+}
+
 export function useTeam() {
-  const [members, setMembers] = useState<TeamMember[]>(() => readStorage());
+  const [members, setMembers] = useState<TeamMember[]>([]);
 
   useEffect(() => {
-    writeStorage(members);
+    let active = true;
+    void fetchTeamFromSupabase().then((remote) => {
+      if (!active) return;
+      if (remote.length > 0) {
+        setMembers(remote);
+        return;
+      }
+      setMembers(readLocalMembers());
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (members.length > 0) writeStorage(members);
   }, [members]);
 
   const addMember = useCallback((draft: TeamMemberDraft) => {

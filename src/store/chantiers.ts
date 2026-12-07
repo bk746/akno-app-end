@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { getAuthUser, supabase } from "../lib/supabase";
 
 const STORAGE_KEY = "akno-chantiers";
 
@@ -171,69 +172,6 @@ function formatShortDay(iso: string): string {
   });
 }
 
-/** Documents de démo par chantier — retirer avec DEMO_CHANTIERS. */
-const DEMO_DOCUMENTS: Record<string, ChantierDocument[]> = {
-  "demo-chantier-annecy-sdb": [
-    {
-      id: "doc-sdb-devis-3",
-      title: "Devis N° 3",
-      amount: 8450,
-      date: "2026-10-28",
-      status: "Signé",
-    },
-    {
-      id: "doc-sdb-facture-12",
-      title: "Facture d'acompte N° 12",
-      amount: 2535,
-      date: "2026-11-04",
-      status: "Payée",
-    },
-  ],
-  "demo-chantier-seynod": [
-    {
-      id: "doc-seynod-devis-7",
-      title: "Devis N° 7",
-      amount: 23900,
-      date: "2026-11-18",
-      status: "En attente",
-    },
-  ],
-  "demo-chantier-literie": [
-    {
-      id: "doc-literie-devis-2",
-      title: "Devis N° 2",
-      amount: 4200,
-      date: "2026-11-10",
-      status: "Signé",
-    },
-  ],
-  "demo-chantier-poisy": [
-    {
-      id: "doc-poisy-devis-5",
-      title: "Devis N° 5",
-      amount: 6120,
-      date: "2026-10-09",
-      status: "Signé",
-    },
-    {
-      id: "doc-poisy-facture-15",
-      title: "Facture N° 15",
-      amount: 3060,
-      date: "2026-11-20",
-      status: "En attente",
-    },
-  ],
-  "demo-chantier-annecy-le-vieux": [
-    {
-      id: "doc-cedres-facture-9",
-      title: "Facture N° 9",
-      amount: 14280,
-      date: "2026-10-20",
-      status: "Payée",
-    },
-  ],
-};
-
 function newPhotoId() {
   return typeof crypto !== "undefined" && crypto.randomUUID
     ? crypto.randomUUID()
@@ -281,91 +219,10 @@ function withCompatFields(raw: ChantierInput): Chantier {
     photos: normalizePhotos(raw.photos),
     history: Array.isArray(raw.history) ? raw.history : [],
     journal: Array.isArray(raw.journal) ? raw.journal : [],
-    documents: Array.isArray(raw.documents)
-      ? raw.documents
-      : (DEMO_DOCUMENTS[raw.id] ?? []),
+    documents: Array.isArray(raw.documents) ? raw.documents : [],
     favori: Boolean(raw.favori),
   };
 }
-
-/** Données de démo — retirer DEMO_CHANTIERS quand l’API sera branchée. */
-export const DEMO_CHANTIERS: Chantier[] = [
-  withCompatFields({
-    id: "demo-chantier-annecy-sdb",
-    client: "Famille Moreau",
-    title: "Rénovation salle de bain",
-    adresse: "12 rue Royale, 74000 Annecy",
-    equipe: ["demo-lucas-martin", "demo-sarah-benali", "demo-enzo-petit"],
-    lat: 45.8992,
-    lng: 6.1294,
-    status: "En cours",
-    progress: 62,
-    startDate: "2026-11-03",
-    endDate: "2026-12-15",
-    notes: "Carrelage mural posé, plomberie en cours.",
-    phone: "06 71 24 88 12",
-  }),
-  withCompatFields({
-    id: "demo-chantier-seynod",
-    client: "SCI du Lac",
-    title: "Extension cuisine",
-    adresse: "8 chemin des Fins, 74600 Seynod",
-    equipe: ["demo-thomas-garnier"],
-    lat: 45.8847,
-    lng: 6.098,
-    status: "À venir",
-    progress: 0,
-    startDate: "2026-12-01",
-    endDate: "2027-02-28",
-    notes: "Permis validé, démarrage après les fêtes.",
-    phone: "04 50 45 22 18",
-  }),
-  withCompatFields({
-    id: "demo-chantier-literie",
-    client: "Charlie",
-    title: "Literie",
-    adresse: "17 allée Paul Gauguin, 74600 Annecy",
-    equipe: ["demo-sarah-benali"],
-    lat: 45.8912,
-    lng: 6.1094,
-    status: "En cours",
-    progress: 42,
-    startDate: "2026-11-10",
-    endDate: "2026-12-20",
-    notes: "Livraison et montage chambre principale.",
-    phone: "06 45 33 18 07",
-  }),
-  withCompatFields({
-    id: "demo-chantier-poisy",
-    client: "M. et Mme Girard",
-    title: "Isolation combles",
-    adresse: "22 route de Poisy, 74330 Poisy",
-    equipe: ["demo-enzo-petit", "demo-lucas-martin"],
-    lat: 45.922,
-    lng: 6.0627,
-    status: "En cours",
-    progress: 85,
-    startDate: "2026-10-20",
-    endDate: "2026-11-25",
-    notes: "Laine de bois livrée, deux pans restants.",
-    phone: "06 82 11 09 44",
-  }),
-  withCompatFields({
-    id: "demo-chantier-annecy-le-vieux",
-    client: "Résidence Les Cèdres",
-    title: "Mise aux normes électriques",
-    adresse: "18 avenue d'Albigny, 74940 Annecy-le-Vieux",
-    equipe: ["demo-thomas-garnier", "demo-sarah-benali"],
-    lat: 45.9197,
-    lng: 6.1389,
-    status: "Terminé",
-    progress: 100,
-    startDate: "2026-09-01",
-    endDate: "2026-10-18",
-    notes: "Réception signée, DOE envoyée.",
-    phone: "04 50 93 40 01",
-  }),
-];
 
 export type AddPhotosResult = "ok" | "storage_full";
 
@@ -405,15 +262,66 @@ function normalizeList(items: unknown[]): Chantier[] {
   );
 }
 
+function isLegacyDemoChantier(id: string): boolean {
+  return id.startsWith("demo-");
+}
+
+function dbStatusToUi(s: string | null | undefined): ChantierStatus {
+  const v = (s ?? "").toLowerCase();
+  if (v === "done" || v === "termine" || v === "terminé") return "Terminé";
+  if (v === "upcoming" || v === "a_venir") return "À venir";
+  return "En cours";
+}
+
+function mapChantierFromDb(row: Record<string, unknown>): Chantier {
+  const today = new Date().toISOString().slice(0, 10);
+  const client = String(row.client_nom ?? row.client ?? "").trim() || "Client";
+  const adresse = String(row.address ?? row.adresse ?? "").trim();
+  return withCompatFields({
+    id: String(row.id),
+    client,
+    title: String(row.title ?? "Chantier").trim() || "Chantier",
+    adresse,
+    equipe: [],
+    lat: Number(row.lat) || 0,
+    lng: Number(row.lng) || 0,
+    status: dbStatusToUi(String(row.status ?? "")),
+    progress: 0,
+    startDate: String(row.start_date ?? row.startDate ?? today),
+    endDate: String(row.end_date ?? row.endDate ?? today),
+    notes: String(row.notes ?? ""),
+    phone: String(row.client_telephone ?? row.phone ?? ""),
+  });
+}
+
+async function fetchChantiersFromSupabase(): Promise<Chantier[]> {
+  const user = await getAuthUser();
+  if (!user) return [];
+  const { data, error } = await supabase
+    .from("chantiers")
+    .select(
+      "id, title, client_nom, client_telephone, address, lat, lng, status, notes, start_date, end_date",
+    )
+    .eq("artisan_id", user.id)
+    .order("created_at", { ascending: false });
+  if (error) {
+    console.warn("[chantiers] fetch", error.message);
+    return [];
+  }
+  return (data ?? []).map((r) =>
+    mapChantierFromDb(r as Record<string, unknown>),
+  );
+}
+
 function readStorage(): Chantier[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [...DEMO_CHANTIERS];
+    if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown[];
-    if (!Array.isArray(parsed) || parsed.length === 0) return [...DEMO_CHANTIERS];
-    return normalizeList(parsed);
+    if (!Array.isArray(parsed) || parsed.length === 0) return [];
+    return normalizeList(parsed).filter((c) => !isLegacyDemoChantier(c.id));
   } catch {
-    return [...DEMO_CHANTIERS];
+    return [];
   }
 }
 
@@ -439,6 +347,17 @@ function useChantiersState(): ChantiersContextValue {
   useEffect(() => {
     writeStorage(rawChantiers);
   }, [rawChantiers]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchChantiersFromSupabase().then((remote) => {
+      if (!active || remote.length === 0) return;
+      setChantiers(remote);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Statut et progression toujours dérivés des dates (jamais saisis).
   const chantiers = useMemo(
