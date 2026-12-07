@@ -28,8 +28,6 @@ import {
   RECEPTION_MODE_LABEL,
   RECEPTION_RETENTION_LABEL,
   RECEPTION_URGENCE_LABEL,
-  RECEPTION_VOICE_LABEL,
-  RECEPTION_VOICES,
   textFilledSummary,
   type ReceptionMode,
   type ReceptionnisteSettings,
@@ -45,6 +43,27 @@ import {
   type ReceptionLoaded,
 } from "./store/reception";
 import { motionPopoverPhase, motionTransitionStandard } from "./lib/motion";
+
+const RECEPTION_VOICE_FEMININE = "celeste";
+const RECEPTION_VOICE_MASCULINE = "3ixfadarbuwy";
+
+const RECEPTION_VOICE_OPTIONS = [
+  { id: RECEPTION_VOICE_FEMININE, label: "Féminine" },
+  { id: RECEPTION_VOICE_MASCULINE, label: "Masculine" },
+] as const;
+
+function normalizeReceptionVoiceId(
+  voiceId: ReceptionVoiceId | string,
+): typeof RECEPTION_VOICE_FEMININE | typeof RECEPTION_VOICE_MASCULINE {
+  if (voiceId === RECEPTION_VOICE_MASCULINE) return RECEPTION_VOICE_MASCULINE;
+  return RECEPTION_VOICE_FEMININE;
+}
+
+function receptionVoiceSummaryLabel(voiceId: ReceptionVoiceId | string): string {
+  return normalizeReceptionVoiceId(voiceId) === RECEPTION_VOICE_MASCULINE
+    ? "Masculine"
+    : "Féminine";
+}
 import {
   CARD,
   FOOTNOTE,
@@ -310,6 +329,7 @@ function ReglagesVoixScreen({
 }) {
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
+  const activeVoiceId = normalizeReceptionVoiceId(voiceId);
   return (
     <div className="reception-reglages" style={SHELL}>
       <ReglagesPushNav title="Voix" onBack={() => nav.pop()} />
@@ -319,14 +339,14 @@ function ReglagesVoixScreen({
         style={{ ...SCROLL, paddingTop: 8 }}
       >
         <section className="reception-reglages__card" style={CARD}>
-          {RECEPTION_VOICES.map((id, index) => {
-            const selected = id === voiceId;
+          {RECEPTION_VOICE_OPTIONS.map((option, index) => {
+            const selected = option.id === activeVoiceId;
             return (
               <button
-                key={id}
+                key={option.id}
                 type="button"
                 onClick={() => {
-                  onPick(id);
+                  onPick(option.id as ReceptionVoiceId);
                   nav.pop();
                 }}
                 style={{
@@ -345,11 +365,11 @@ function ReglagesVoixScreen({
                 }}
               >
                 <span style={{ flex: 1, fontSize: 17, color: "#000" }}>
-                  {RECEPTION_VOICE_LABEL[id]}
+                  {option.label}
                 </span>
                 <span
                   role="img"
-                  aria-label={`Écouter ${RECEPTION_VOICE_LABEL[id]} (bientôt)`}
+                  aria-label={`Écouter ${option.label} (bientôt)`}
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -369,7 +389,7 @@ function ReglagesVoixScreen({
                 ) : (
                   <span style={{ width: 20 }} aria-hidden />
                 )}
-                {index < RECEPTION_VOICES.length - 1 ? (
+                {index < RECEPTION_VOICE_OPTIONS.length - 1 ? (
                   <span
                     aria-hidden
                     style={{
@@ -836,7 +856,7 @@ function ReglagesHome({
         <section className="reception-reglages__card" style={CARD}>
           <ReceptionSettingsNavRow
             label="Voix"
-            summary={RECEPTION_VOICE_LABEL[settings.voix.voiceId]}
+            summary={receptionVoiceSummaryLabel(settings.voix.voiceId)}
             icon={<Mic size={17} strokeWidth={2.2} />}
             iconBg="#5856d6"
             onPress={() =>

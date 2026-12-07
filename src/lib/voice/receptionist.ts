@@ -38,6 +38,7 @@ export const VOICES: VoiceInfo[] = [
   { id: "leo", name: "Leo", gender: "male", tone: "Autoritaire et puissant", use: "Polyvalent", accent: "britannique" },
   { id: "rigel", name: "Rigel", gender: "male", tone: "Précis, professionnel, calme", use: "Assistant, support", accent: "australien" },
   { id: "naksh", name: "Naksh", gender: "male", tone: "Chaleureux, réfléchi", use: "Assistant, support", accent: "indien" },
+  { id: "3ixfadarbuwy", name: "Akno Keryan", gender: "male", tone: "Voix de Keryan", use: "Accueil", accent: "français" },
 ]
 
 /** Voix par défaut (update57) : « celeste » — voix féminine que xAI destine à l'accueil / l'assistance
