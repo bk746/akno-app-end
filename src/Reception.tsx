@@ -14,6 +14,10 @@ import { AppleSheet } from "./components/AppleSheet/AppleSheet";
 import { BotHeader } from "./components/BotHeader/BotHeader";
 import ClientFiche, { clientFromRow } from "./components/ClientFiche/ClientFiche";
 import { PushPage } from "./components/PushPage/PushPage";
+import {
+  FacturationSheetEmpty,
+  sheetEmptyPresets,
+} from "./components/Facturation/FacturationSheetEmpty";
 import { ReglagesReceptionniste } from "./ReglagesReceptionniste";
 import botReceptionImage from "./assets/bot-reception.png";
 import {
@@ -219,14 +223,11 @@ export function Reception({ headerRef }: ReceptionProps) {
         headerRef={headerRef}
       >
         {listItems.length === 0 ? (
-          <p
-            className="recall-motif"
-            style={{ textAlign: "center", padding: "16px 20px", margin: 0 }}
-          >
-            {calls.length === 0
-              ? "Aucun appel pour l'instant"
-              : "Aucun appel à rappeler"}
-          </p>
+          <FacturationSheetEmpty
+            {...(calls.length === 0
+              ? sheetEmptyPresets.receptionRecent
+              : sheetEmptyPresets.receptionRecall)}
+          />
         ) : (
           <ul className="recall-list">
             {listItems.map((item) => (
