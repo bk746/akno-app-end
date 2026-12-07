@@ -1,7 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   applyFacturationSettings,
+  loadEntrepriseSettingsFromArtisans,
   maskIban,
+  saveEntrepriseSettingsToArtisans,
   type EntrepriseSettings,
   type FacturationSettings,
   validateIban,
@@ -61,29 +63,62 @@ export function ReglagesEntreprise({
 
   const { editing, draft, setDraft, errors, setErrors, startEdit, cancelEdit, endEdit } =
     useReglagesEditDraft(settings.entreprise);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadEntrepriseSettingsFromArtisans().then((loaded) => {
+      if (cancelled || !loaded) return;
+      onSettingsChange(
+        applyFacturationSettings({
+          ...settings,
+          entreprise: loaded,
+        }),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Chargement initial depuis Supabase à l’ouverture de l’écran.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const patch = (partial: Partial<EntrepriseSettings>) => {
     setDraft({ ...draft, ...partial });
   };
 
   const save = () => {
-    const msgs: string[] = [];
-    const sErr = validateSiret(draft.siret);
-    const tErr = validateTvaIntra(draft.tvaIntra);
-    const iErr = validateIban(draft.iban);
-    if (sErr) msgs.push(sErr);
-    if (tErr) msgs.push(tErr);
-    if (iErr) msgs.push(iErr);
-    setErrors(msgs);
-    if (msgs.length > 0) return;
+    void (async () => {
+      const msgs: string[] = [];
+      const sErr = draft.siret.trim() ? validateSiret(draft.siret) : null;
+      const tErr = draft.tvaIntra.trim() ? validateTvaIntra(draft.tvaIntra) : null;
+      const iErr = draft.iban.trim() ? validateIban(draft.iban) : null;
+      if (sErr) msgs.push(sErr);
+      if (tErr) msgs.push(tErr);
+      if (iErr) msgs.push(iErr);
+      setErrors(msgs);
+      if (msgs.length > 0) return;
 
-    const next = applyFacturationSettings({
-      ...settings,
-      entreprise: { ...draft },
-    });
-    onSettingsChange(next);
-    endEdit();
-    nav.pop();
+      setSaving(true);
+      const remoteError = await saveEntrepriseSettingsToArtisans(draft);
+      setSaving(false);
+      if (remoteError) {
+        setErrors([remoteError]);
+        return;
+      }
+
+      let entreprise = draft;
+      const refreshed = await loadEntrepriseSettingsFromArtisans();
+      if (refreshed) entreprise = refreshed;
+
+      const next = applyFacturationSettings({
+        ...settings,
+        entreprise: { ...entreprise },
+      });
+      onSettingsChange(next);
+      endEdit();
+      nav.pop();
+    })();
   };
 
   const onLogoPick = (file: File | undefined) => {
@@ -106,8 +141,8 @@ export function ReglagesEntreprise({
           cancelEdit();
           nav.pop();
         }}
-        onOk={editing ? save : startEdit}
-        okLabel={editing ? "OK" : "Modifier"}
+        onOk={editing ? (saving ? undefined : save) : startEdit}
+        okLabel={editing ? (saving ? "…" : "OK") : "Modifier"}
       />
       <input
         ref={fileRef}

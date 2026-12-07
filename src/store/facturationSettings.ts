@@ -4,6 +4,8 @@ export type MessageTone = "aimable" | "ferme" | "mise_en_demeure";
 
 export type DefaultVatRate = 20 | 10 | 5.5;
 
+import { getAuthUser, supabase } from "../lib/supabase";
+
 export type EntrepriseSettings = {
   raisonSociale: string;
   formeJuridique: string;
@@ -172,7 +174,183 @@ export function entrepriseInitials(name: string): string {
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2);
-  return parts.map((p) => p[0]?.toUpperCase() ?? "").join("") || "AK";
+  return parts.map((p) => p[0]?.toUpperCase() ?? "").join("");
+}
+
+export function emptyEntrepriseSettings(): EntrepriseSettings {
+  return {
+    raisonSociale: "",
+    formeJuridique: "",
+    capital: "",
+    siret: "",
+    tvaIntra: "",
+    rcsRm: "",
+    adresse: "",
+    telephone: "",
+    email: "",
+    siteWeb: "",
+    iban: "",
+    bic: "",
+    logoDataUrl: null,
+  };
+}
+
+const ARTISAN_ENTREPRISE_SELECT =
+  "nom_entreprise, entreprise_nom, entreprise_forme, entreprise_capital, entreprise_siret, entreprise_tva, entreprise_rcs_rm, entreprise_adresse, entreprise_telephone, entreprise_email, iban, bic, logo_path";
+
+type ArtisanEntrepriseRow = {
+  nom_entreprise: string | null;
+  entreprise_nom: string | null;
+  entreprise_forme: string | null;
+  entreprise_capital: string | null;
+  entreprise_siret: string | null;
+  entreprise_tva: string | null;
+  entreprise_rcs_rm: string | null;
+  entreprise_adresse: string | null;
+  entreprise_telephone: string | null;
+  entreprise_email: string | null;
+  iban: string | null;
+  bic: string | null;
+  logo_path: string | null;
+};
+
+function dbText(value: unknown): string {
+  if (value == null) return "";
+  return String(value).trim();
+}
+
+async function signedLogoUrl(logoPath: string | null): Promise<string | null> {
+  const path = dbText(logoPath);
+  if (!path) return null;
+  try {
+    const { data, error } = await supabase.storage
+      .from("logos")
+      .createSignedUrl(path, 3600);
+    if (error || !data?.signedUrl) return null;
+    return data.signedUrl;
+  } catch {
+    return null;
+  }
+}
+
+function entrepriseFromArtisanRow(row: ArtisanEntrepriseRow): EntrepriseSettings {
+  const base = emptyEntrepriseSettings();
+  const raison =
+    dbText(row.nom_entreprise) || dbText(row.entreprise_nom);
+  return {
+    ...base,
+    raisonSociale: raison,
+    formeJuridique: dbText(row.entreprise_forme),
+    capital: dbText(row.entreprise_capital),
+    siret: digitsOnly(dbText(row.entreprise_siret)),
+    tvaIntra: dbText(row.entreprise_tva).replace(/\s/g, "").toUpperCase(),
+    rcsRm: dbText(row.entreprise_rcs_rm),
+    adresse: dbText(row.entreprise_adresse),
+    telephone: dbText(row.entreprise_telephone),
+    email: dbText(row.entreprise_email),
+    iban: dbText(row.iban).replace(/\s/g, "").toUpperCase(),
+    bic: dbText(row.bic).toUpperCase(),
+  };
+}
+
+export async function loadEntrepriseSettingsFromArtisans(): Promise<
+  EntrepriseSettings | null
+> {
+  const user = await getAuthUser();
+  if (!user) return null;
+  const { data, error } = await supabase
+    .from("artisans")
+    .select(ARTISAN_ENTREPRISE_SELECT)
+    .eq("id", user.id)
+    .maybeSingle();
+  if (error) {
+    console.warn("[entreprise] chargement artisans:", error.message);
+    return null;
+  }
+  if (!data) return emptyEntrepriseSettings();
+  const entreprise = entrepriseFromArtisanRow(data as ArtisanEntrepriseRow);
+  const logoUrl = await signedLogoUrl((data as ArtisanEntrepriseRow).logo_path);
+  entreprise.logoDataUrl = logoUrl;
+  return entreprise;
+}
+
+function dataUrlToUpload(
+  dataUrl: string,
+): { bytes: Uint8Array; contentType: string; ext: string } | null {
+  const match = /^data:(image\/[a-z+]+);base64,(.+)$/i.exec(dataUrl.trim());
+  if (!match) return null;
+  const contentType = match[1]!.toLowerCase();
+  const ext =
+    contentType.includes("png")
+      ? "png"
+      : contentType.includes("webp")
+        ? "webp"
+        : "jpg";
+  try {
+    const raw = atob(match[2]!);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+    return { bytes, contentType, ext };
+  } catch {
+    return null;
+  }
+}
+
+async function uploadEntrepriseLogo(
+  userId: string,
+  logoDataUrl: string,
+): Promise<{ path: string | null; error: string | null }> {
+  const parsed = dataUrlToUpload(logoDataUrl);
+  if (!parsed) {
+    return { path: null, error: "Format de logo invalide." };
+  }
+  const path = `${userId}/logo.${parsed.ext}`;
+  const { error } = await supabase.storage
+    .from("logos")
+    .upload(path, parsed.bytes, {
+      contentType: parsed.contentType,
+      upsert: true,
+    });
+  if (error) return { path: null, error: error.message };
+  return { path, error: null };
+}
+
+export async function saveEntrepriseSettingsToArtisans(
+  entreprise: EntrepriseSettings,
+): Promise<string | null> {
+  const user = await getAuthUser();
+  if (!user) return "Session expirée. Reconnectez-vous.";
+
+  const patch: Record<string, string | null> = {
+    nom_entreprise: entreprise.raisonSociale.trim() || null,
+    entreprise_forme: entreprise.formeJuridique.trim() || null,
+    entreprise_capital: entreprise.capital.trim() || null,
+    entreprise_siret: digitsOnly(entreprise.siret) || null,
+    entreprise_tva: entreprise.tvaIntra.replace(/\s/g, "").toUpperCase() || null,
+    entreprise_rcs_rm: entreprise.rcsRm.trim() || null,
+    entreprise_adresse: entreprise.adresse.trim() || null,
+    entreprise_telephone: entreprise.telephone.trim() || null,
+    entreprise_email: entreprise.email.trim() || null,
+    iban: entreprise.iban.replace(/\s/g, "").toUpperCase() || null,
+    bic: entreprise.bic.trim().toUpperCase() || null,
+  };
+
+  if (entreprise.logoDataUrl?.startsWith("data:")) {
+    const logo = await uploadEntrepriseLogo(user.id, entreprise.logoDataUrl);
+    if (logo.error) return logo.error;
+    if (logo.path) patch.logo_path = logo.path;
+  }
+
+  const { error } = await supabase
+    .from("artisans")
+    .update(patch)
+    .eq("id", user.id);
+  if (error) return error.message;
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("akno-refresh"));
+  }
+  return null;
 }
 
 export function assuranceShortName(name: string): string {
@@ -180,21 +358,7 @@ export function assuranceShortName(name: string): string {
 }
 
 export const DEFAULT_FACTURATION_SETTINGS: FacturationSettings = {
-  entreprise: {
-    raisonSociale: "AKNO Électricité SARL",
-    formeJuridique: "SARL",
-    capital: "10 000 €",
-    siret: "91234567800019",
-    tvaIntra: "FR12912345678",
-    rcsRm: "RCS Annecy · RM 74",
-    adresse: "12 rue des Artisans, 74000 Annecy",
-    telephone: "0450123456",
-    email: "contact@akno-electricite.fr",
-    siteWeb: "https://akno-electricite.fr",
-    iban: "FR7630004000010012345678901",
-    bic: "BNPAFRPP",
-    logoDataUrl: null,
-  },
+  entreprise: emptyEntrepriseSettings(),
   assurance: {
     assureur: "Allianz France",
     numeroContrat: "DEC-2024-88421",

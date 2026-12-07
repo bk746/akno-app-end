@@ -16,6 +16,23 @@ type Json = Record<string, unknown>
 type Line = { l: string; q: number; u: string; pu: number; tv: number }
 type ApiResult = { status: number; body: Json }
 
+type ArtisanNameRow = {
+  nom_entreprise?: string | null
+  entreprise_nom?: string | null
+  prenom?: string | null
+}
+
+function artisanDisplayName(
+  artisan: ArtisanNameRow | null | undefined,
+  fallback = "votre artisan",
+): string {
+  const nom = String(artisan?.nom_entreprise ?? "").trim()
+  if (nom) return nom
+  const prenom = String(artisan?.prenom ?? "").trim()
+  if (prenom) return prenom
+  return fallback
+}
+
 const CHAT_MODEL = () => env("XAI_CHAT_MODEL") || "grok-4-latest"
 const ENVOIS_METRIC = "envois"
 const MIN_PDF_BYTES = 1024
@@ -276,7 +293,7 @@ async function handleDraft(supabase: SupabaseClient, userId: string, body: Json,
   }
   const { data: artisan } = await supabase.from("artisans").select("entreprise_nom, nom_entreprise, prenom, tarifs").eq("id", userId).maybeSingle()
   const drafted = await draftFromXai({
-    company: artisan?.entreprise_nom || artisan?.nom_entreprise || "",
+    company: artisanDisplayName(artisan, ""),
     client: call.nom_client || "",
     resume: call.resume || "",
     motif: call.motif || "",
@@ -356,8 +373,8 @@ async function handleSend(supabase: SupabaseClient, userId: string, body: Json):
   )
   if ("error" in pdfParsed) return { status: 400, body: { error: pdfParsed.error } }
 
-  const { data: artisan } = await supabase.from("artisans").select("entreprise_nom, nom_entreprise, prenom, entreprise_email, email, relance_delais").eq("id", userId).maybeSingle()
-  const company = artisan?.entreprise_nom || artisan?.nom_entreprise || "votre artisan"
+  const { data: artisan } = await supabase.from("artisans").select("nom_entreprise, prenom, entreprise_email, email, relance_delais").eq("id", userId).maybeSingle()
+  const company = artisanDisplayName(artisan)
   const token = String(devis.token || "")
   const acceptUrl = token ? devisAcceptUrl(token) : ""
   const { attachment } = pdfParsed
@@ -545,8 +562,8 @@ async function factureSend(supabase: SupabaseClient, userId: string, body: Json)
   if (!env("RESEND_API_KEY")) {
     return { status: 503, body: { ok: false, download: true, error: "L'envoi d'e-mail n'est pas configuré (RESEND_API_KEY manquante). Téléchargez le PDF et envoyez-le vous-même." } }
   }
-  const { data: artisan } = await supabase.from("artisans").select("entreprise_nom, nom_entreprise, entreprise_email, email, iban").eq("id", userId).maybeSingle()
-  const company = artisan?.entreprise_nom || artisan?.nom_entreprise || "votre artisan"
+  const { data: artisan } = await supabase.from("artisans").select("nom_entreprise, prenom, entreprise_email, email, iban").eq("id", userId).maybeSingle()
+  const company = artisanDisplayName(artisan)
   const avoir = f.type === "avoir"
   const mailed = await sendResend({
     to: email,
@@ -576,8 +593,8 @@ async function handleSendSms(supabase: SupabaseClient, userId: string, body: Jso
   const phone = String(body.phone || devis.client_telephone || "").trim()
   if (!toE164(phone)) return { status: 400, body: { error: "Indiquez le numéro de portable du client." } }
   if (!smsConfigured()) return { status: 503, body: { error: "L'envoi de SMS n'est pas encore activé. Envoyez le devis par e-mail ou copiez le lien.", copy: true } }
-  const { data: artisan } = await supabase.from("artisans").select("entreprise_nom, nom_entreprise, sms_sender, relance_delais").eq("id", userId).maybeSingle()
-  const company = artisan?.entreprise_nom || artisan?.nom_entreprise || "votre artisan"
+  const { data: artisan } = await supabase.from("artisans").select("nom_entreprise, prenom, sms_sender, relance_delais").eq("id", userId).maybeSingle()
+  const company = artisanDisplayName(artisan)
   const link = devis.token ? devisAcceptUrl(String(devis.token)) : ""
   if (!link) return { status: 409, body: { error: "Lien de signature indisponible." } }
   const sms = await sendSmsMetered({ artisanId: userId, to: phone, kind: "envoi_devis", sender: artisan?.sms_sender || company,
@@ -607,8 +624,8 @@ async function factureSendSms(supabase: SupabaseClient, userId: string, body: Js
   if (!smsConfigured()) return { status: 503, body: { error: "L'envoi de SMS n'est pas encore activé. Envoyez la facture par e-mail.", copy: true } }
   const link = f.token ? payUrl(String(f.token)) : ""
   if (!link) return { status: 409, body: { error: "Lien de paiement indisponible." } }
-  const { data: artisan } = await supabase.from("artisans").select("entreprise_nom, nom_entreprise, sms_sender").eq("id", userId).maybeSingle()
-  const company = artisan?.entreprise_nom || artisan?.nom_entreprise || "votre artisan"
+  const { data: artisan } = await supabase.from("artisans").select("nom_entreprise, prenom, sms_sender").eq("id", userId).maybeSingle()
+  const company = artisanDisplayName(artisan)
   const what = f.type === "acompte" ? "la facture d'acompte" : "la facture"
   const sms = await sendSmsMetered({ artisanId: userId, to: phone, kind: "envoi_facture", sender: artisan?.sms_sender || company, body: `Bonjour, voici ${what} n° ${f.numero} de ${company} (${String(dueOfRow(f).toFixed(2)).replace(".", ",")} €). Consultez-la et réglez-la ici : ${link}` }, ent.quotas.sms)
   if (!sms.ok) return { status: 502, body: { error: sms.error || "Le SMS n'a pas pu partir." } }
@@ -645,8 +662,8 @@ async function factureRelanceSend(supabase: SupabaseClient, userId: string, body
   const sujet = String(body.sujet || rel.sujet || `Facture n° ${f.numero}`).slice(0, 200)
   const corps = String(body.corps || rel.corps || "").slice(0, 6000)
   if (!corps.trim()) return { status: 400, body: { error: "Le message est vide." } }
-  const { data: artisan } = await supabase.from("artisans").select("entreprise_nom, nom_entreprise, entreprise_email, email").eq("id", userId).maybeSingle()
-  const company = artisan?.entreprise_nom || artisan?.nom_entreprise || "votre artisan"
+  const { data: artisan } = await supabase.from("artisans").select("nom_entreprise, prenom, entreprise_email, email").eq("id", userId).maybeSingle()
+  const company = artisanDisplayName(artisan)
   const pdf = cleanPdf(body.pdf_base64)
   const mailed = await sendResend({
     to: email,
