@@ -33,7 +33,7 @@ export const TOUR_STEPS_BY_PAGE: Record<TourPageId, TourStepDef[]> = {
     {
       target: { type: "aria", value: "Ajouter", inHeader: true },
       title: "Ajouter",
-      body: "Ouvre une note rapide pour noter un détail sur un appel.",
+      body: "Ajoute une note rapide sur un appel.",
     },
     {
       target: { type: "aria", value: "Contacts", inHeader: true },
@@ -102,7 +102,7 @@ export const TOUR_STEPS_BY_PAGE: Record<TourPageId, TourStepDef[]> = {
     {
       target: { type: "css", value: ".chantier-list-host" },
       title: "Liste",
-      body: "Parcours tes chantiers et ouvre une fiche d’un appui.",
+      body: "Parcours tes chantiers et ouvre une fiche d'un simple appui.",
     },
     {
       target: { type: "aria", value: "Réglages", inHeader: true },
@@ -128,11 +128,6 @@ export const TOUR_STEPS_BY_PAGE: Record<TourPageId, TourStepDef[]> = {
       prepare: "facturation-relances",
     },
     {
-      target: { type: "css", value: ".facturation-page-root .bot-header" },
-      title: "Relances auto",
-      body: "Vois si les relances automatiques sont activées pour tes factures.",
-    },
-    {
       target: { type: "aria", value: "Réglages", inHeader: true },
       title: "Réglages",
       body: "Ouvre les réglages de devis, factures et relances.",
@@ -147,7 +142,7 @@ export const TOUR_STEPS_BY_PAGE: Record<TourPageId, TourStepDef[]> = {
     {
       target: { type: "account-row", label: "Abonnement" },
       title: "Abonnement",
-      body: "Gère ton forfait, tes crédits et la facturation Akno.",
+      body: "Gère ton forfait et ta facturation Akno.",
     },
     {
       target: { type: "account-row", label: "Entreprise" },
