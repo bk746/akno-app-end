@@ -1,4 +1,6 @@
 import {
+  useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -21,13 +23,13 @@ import {
 } from "lucide-react";
 import "./ReglagesReceptionniste.css";
 import {
-  applyReceptionnisteSettings,
+  DEFAULT_RECEPTIONNISTE_SETTINGS,
+  cloneReceptionnisteSettings,
   RECEPTION_MODE_LABEL,
   RECEPTION_RETENTION_LABEL,
   RECEPTION_URGENCE_LABEL,
   RECEPTION_VOICE_LABEL,
   RECEPTION_VOICES,
-  readReceptionnisteSettings,
   textFilledSummary,
   type ReceptionMode,
   type ReceptionnisteSettings,
@@ -35,6 +37,13 @@ import {
   type ReceptionUrgenceAction,
   type ReceptionVoiceId,
 } from "./store/receptionniste";
+import {
+  RECEPTION_SAVE_ERROR,
+  loadReception,
+  saveReceptionFromSettings,
+  settingsFromReception,
+  type ReceptionLoaded,
+} from "./store/reception";
 import { motionPopoverPhase, motionTransitionStandard } from "./lib/motion";
 import {
   CARD,
@@ -393,12 +402,10 @@ function ReglagesCapacitesScreen({
   const { scrollRef } = useReglagesScroll();
   const { script } = settings;
   const patch = (partial: Partial<ReceptionnisteSettings["script"]>) => {
-    onChange(
-      applyReceptionnisteSettings({
-        ...settings,
-        script: { ...script, ...partial },
-      }),
-    );
+    void onChange({
+      ...settings,
+      script: { ...script, ...partial },
+    });
   };
   return (
     <div className="reception-reglages" style={SHELL}>
@@ -447,15 +454,13 @@ function ReglagesQuestionsScreen({
   const [newQ, setNewQ] = useState("");
 
   const save = () => {
-    onChange(
-      applyReceptionnisteSettings({
-        ...settings,
-        script: {
-          ...settings.script,
-          questions: draft.map((q) => q.trim()).filter(Boolean),
-        },
-      }),
-    );
+    void onChange({
+      ...settings,
+      script: {
+        ...settings.script,
+        questions: draft.map((q) => q.trim()).filter(Boolean),
+      },
+    });
     setEditing(false);
     nav.pop();
   };
@@ -656,12 +661,10 @@ function ReglagesTransfertNumeroScreen({
   const [numero, setNumero] = useState(settings.transfert.numero);
 
   const save = () => {
-    onChange(
-      applyReceptionnisteSettings({
-        ...settings,
-        transfert: { ...settings.transfert, numero },
-      }),
-    );
+    void onChange({
+      ...settings,
+      transfert: { ...settings.transfert, numero },
+    });
     setEditing(false);
     nav.pop();
   };
@@ -717,12 +720,10 @@ function ReglagesRenvoiAppelScreen({
             label="Renvoi d'appel"
             checked={actif}
             onChange={(renvoiAppelActif) =>
-              onChange(
-                applyReceptionnisteSettings({
-                  ...settings,
-                  transfert: { ...settings.transfert, renvoiAppelActif },
-                }),
-              )
+              void onChange({
+                ...settings,
+                transfert: { ...settings.transfert, renvoiAppelActif },
+              })
             }
             last
           />
@@ -748,7 +749,7 @@ function ReglagesHome({
   onSettingsChange,
 }: {
   settings: ReceptionnisteSettings;
-  onSettingsChange: (next: ReceptionnisteSettings) => void;
+  onSettingsChange: (next: ReceptionnisteSettings) => void | Promise<void>;
 }) {
   const nav = useReglagesNav();
   const { scrollRef, scrollProgress } = useReglagesScroll();
@@ -762,7 +763,7 @@ function ReglagesHome({
   const open = (key: string, screen: ReactElement) => nav.push(key, screen);
 
   const patch = (partial: Partial<ReceptionnisteSettings>) => {
-    onSettingsChange(applyReceptionnisteSettings({ ...settings, ...partial }));
+    void onSettingsChange({ ...settings, ...partial });
   };
 
   const openModeMenu = () => {
@@ -1100,11 +1101,65 @@ function ReglagesHome({
 }
 
 export function ReglagesReceptionniste() {
-  const [settings, setSettings] = useState(() => readReceptionnisteSettings());
+  const receptionBaseRef = useRef<ReceptionLoaded | null>(null);
+  const [settings, setSettings] = useState(() =>
+    cloneReceptionnisteSettings(DEFAULT_RECEPTIONNISTE_SETTINGS),
+  );
+  const [persistError, setPersistError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void loadReception().then((loaded) => {
+      if (!active || !loaded) return;
+      receptionBaseRef.current = loaded;
+      setSettings(settingsFromReception(loaded));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const commitSettings = useCallback(
+    async (next: ReceptionnisteSettings) => {
+      const merged = cloneReceptionnisteSettings(next);
+      const base = receptionBaseRef.current;
+      if (!base) {
+        setSettings(merged);
+        return;
+      }
+      const prev = settings;
+      setSettings(merged);
+      setPersistError(null);
+      const res = await saveReceptionFromSettings(merged, base);
+      if (!res.ok) {
+        setSettings(prev);
+        setPersistError(RECEPTION_SAVE_ERROR);
+        return;
+      }
+      receptionBaseRef.current = res.data;
+      setSettings(settingsFromReception(res.data));
+    },
+    [settings],
+  );
+
   return (
     <div className="reception-reglages reception-reglages--root">
+      {persistError ? (
+        <p
+          role="alert"
+          style={{
+            margin: 0,
+            padding: "8px 16px",
+            color: "#ff3b30",
+            fontSize: 15,
+            textAlign: "center",
+          }}
+        >
+          {persistError}
+        </p>
+      ) : null}
       <ReglagesInternalNavHost>
-        <ReglagesHome settings={settings} onSettingsChange={setSettings} />
+        <ReglagesHome settings={settings} onSettingsChange={commitSettings} />
       </ReglagesInternalNavHost>
     </div>
   );
