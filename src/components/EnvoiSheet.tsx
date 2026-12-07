@@ -3,6 +3,7 @@ import { ModalSheet } from "./ModalSheet/ModalSheet";
 import { hapticTap } from "./ClientFiche/haptics";
 import { supabase } from "../lib/supabase";
 import { refreshFactureFromSupabase } from "../store/factures";
+import { ensureDocumentCoFromArtisans } from "../store/facturationSettings";
 import { PLAN_LIMITS, type PlanId } from "../onboarding/plans";
 import "./EnvoiSheet.css";
 
@@ -452,6 +453,7 @@ export function EnvoiSheet({
         await refreshFactureFromSupabase(documentId);
       }
 
+      await ensureDocumentCoFromArtisans();
       const pdfPayload = await buildPdfPayload();
       if (!pdfPayload) {
         setError("Impossible de préparer le PDF.");

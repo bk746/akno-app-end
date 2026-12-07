@@ -28,9 +28,12 @@ import {
   findDevisIdByNumber,
   formatClientSnapshotAddress,
 } from "../../store/devis";
-import { CO, factureDetailToDDoc, setCO } from "../../lib/devisDoc";
+import { factureDetailToDDoc } from "../../lib/devisDoc";
 import { makePdf } from "../../lib/devisPdf";
-import { readFacturationSettingsFromStorage } from "../../store/facturationSettings";
+import {
+  bootstrapEntrepriseDocumentCoOnAuth,
+  ensureDocumentCoFromArtisans,
+} from "../../store/facturationSettings";
 import { resolveFactureClientContactId } from "../../store/factures";
 import { FactureApercuFromDetail } from "./ApercuDoc";
 import { ClientFicheScreen } from "./ClientFiche";
@@ -185,33 +188,6 @@ function formatEnvoiHistoryStamp(d = new Date()): string {
     minute: "2-digit",
   });
   return `${date} · ${time}`;
-}
-
-function syncCompanyForPdf() {
-  const s = readFacturationSettingsFromStorage();
-  const e = s.entreprise;
-  setCO({
-    entreprise_nom: e.raisonSociale,
-    entreprise_forme: e.formeJuridique,
-    entreprise_capital: e.capital,
-    entreprise_adresse: e.adresse,
-    entreprise_cp_ville: "",
-    entreprise_telephone: e.telephone,
-    entreprise_email: e.email,
-    entreprise_siret: e.siret,
-    entreprise_tva: e.tvaIntra,
-    entreprise_rcs_rm: e.rcsRm,
-    iban: e.iban,
-    bic: e.bic,
-    assurance_nom: s.assurance.assureur,
-    assurance_numero: s.assurance.numeroContrat,
-    assurance_zone: s.assurance.zoneCouverte,
-    devis_validite_jours: s.devis.validityDays,
-  });
-  if (e.logoDataUrl) {
-    CO.logo = e.logoDataUrl;
-    CO.logoPath = "facturation-settings";
-  }
 }
 
 function IosAlert({
@@ -1175,6 +1151,11 @@ export function FactureFiche({
     null,
   );
 
+  useEffect(() => {
+    bootstrapEntrepriseDocumentCoOnAuth();
+    void ensureDocumentCoFromArtisans();
+  }, []);
+
   const scheduleOpenNouveauDoc = useCallback(
     (launch: NouveauDocLaunch, afterOverlayClose?: () => void) => {
       if (deferredDocTimerRef.current != null) {
@@ -1544,7 +1525,11 @@ export function FactureFiche({
               <ActionChip
                 icon={FileText}
                 label="PDF"
-                onPress={() => setApercuOpen(true)}
+                onPress={() => {
+                  void ensureDocumentCoFromArtisans().then(() =>
+                    setApercuOpen(true),
+                  );
+                }}
               />
             </>
           ) : null}
@@ -1959,7 +1944,7 @@ export function FactureFiche({
           buildPdfPayload={async () => {
             const detail = getFactureDetail(displayFactureId);
             if (!detail) return null;
-            syncCompanyForPdf();
+            await ensureDocumentCoFromArtisans();
             const doc = factureDetailToDDoc(detail);
             const pdf = makePdf(doc);
             const dataUri = pdf.output("datauristring");

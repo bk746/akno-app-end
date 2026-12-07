@@ -4,6 +4,7 @@ export type MessageTone = "aimable" | "ferme" | "mise_en_demeure";
 
 export type DefaultVatRate = 20 | 10 | 5.5;
 
+import { CO, setCO } from "../lib/devisDoc";
 import { getAuthUser, supabase } from "../lib/supabase";
 
 export type EntrepriseSettings = {
@@ -363,6 +364,68 @@ export async function saveEntrepriseSettingsToArtisans(
     window.dispatchEvent(new Event("akno-refresh"));
   }
   return null;
+}
+
+export function applyEntrepriseSettingsToDocumentCo(
+  entreprise: EntrepriseSettings,
+): void {
+  const s = readFacturationSettingsFromStorage();
+  const name = entreprise.raisonSociale.trim();
+  setCO({
+    nom_entreprise: name,
+    entreprise_nom: name,
+    entreprise_forme: entreprise.formeJuridique,
+    entreprise_capital: entreprise.capital,
+    entreprise_adresse: entreprise.adresse,
+    entreprise_cp_ville: "",
+    entreprise_telephone: entreprise.telephone,
+    entreprise_email: entreprise.email,
+    entreprise_siret: entreprise.siret,
+    entreprise_tva: entreprise.tvaIntra,
+    entreprise_rcs_rm: entreprise.rcsRm,
+    iban: entreprise.iban,
+    bic: entreprise.bic,
+    assurance_nom: s.assurance.assureur,
+    assurance_numero: s.assurance.numeroContrat,
+    assurance_zone: s.assurance.zoneCouverte,
+    devis_validite_jours: s.devis.validityDays,
+  });
+  if (entreprise.logoDataUrl) {
+    CO.logo = entreprise.logoDataUrl;
+    CO.logoPath = "artisan-logo";
+  }
+}
+
+let documentCoSyncInflight: Promise<void> | null = null;
+
+/** Synchronise CO (PDF / aperçu) depuis public.artisans. */
+export async function ensureDocumentCoFromArtisans(): Promise<void> {
+  if (!documentCoSyncInflight) {
+    documentCoSyncInflight = (async () => {
+      const entreprise = await loadEntrepriseSettingsFromArtisans();
+      if (!entreprise) return;
+      applyEntrepriseSettingsToDocumentCo(entreprise);
+      const current = readFacturationSettingsFromStorage();
+      applyFacturationSettings({ ...current, entreprise });
+    })().finally(() => {
+      documentCoSyncInflight = null;
+    });
+  }
+  await documentCoSyncInflight;
+}
+
+let entrepriseDocumentCoBootstrapped = false;
+
+/** Une fois par session : chargement entreprise connectée pour l'aperçu document. */
+export function bootstrapEntrepriseDocumentCoOnAuth(): void {
+  if (entrepriseDocumentCoBootstrapped || typeof window === "undefined") return;
+  entrepriseDocumentCoBootstrapped = true;
+  void getAuthUser().then((user) => {
+    if (user) void ensureDocumentCoFromArtisans();
+  });
+  supabase.auth.onAuthStateChange((_event, session) => {
+    if (session?.user) void ensureDocumentCoFromArtisans();
+  });
 }
 
 export function assuranceShortName(name: string): string {

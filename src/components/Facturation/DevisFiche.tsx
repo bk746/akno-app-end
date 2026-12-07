@@ -53,6 +53,10 @@ import {
 } from "../../store/devis";
 import { devisDetailToDDoc } from "../../lib/devisDoc";
 import { makePdf } from "../../lib/devisPdf";
+import {
+  bootstrapEntrepriseDocumentCoOnAuth,
+  ensureDocumentCoFromArtisans,
+} from "../../store/facturationSettings";
 import { EnvoiSheet } from "../EnvoiSheet";
 import {
   MOTION_SPRING_STANDARD,
@@ -80,10 +84,11 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
-function buildDevisPdfForEmail(detail: DevisDetail): {
+async function buildDevisPdfForEmail(detail: DevisDetail): Promise<{
   pdfBase64: string;
   filename: string;
-} | null {
+} | null> {
+  await ensureDocumentCoFromArtisans();
   const doc = devisDetailToDDoc(detail);
   const pdf = makePdf(doc);
   const buffer = pdf.output("arraybuffer") as ArrayBuffer;
@@ -1269,6 +1274,11 @@ export function DevisFiche({
     setSendPatch(null);
   }, [devisId]);
 
+  useEffect(() => {
+    bootstrapEntrepriseDocumentCoOnAuth();
+    void ensureDocumentCoFromArtisans();
+  }, []);
+
   const devis = useMemo(() => {
     const base = getDevisDetail(devisId);
     if (!base || !sendPatch) return base;
@@ -1522,7 +1532,9 @@ export function DevisFiche({
           devis={devis}
           signed={devis.status === "signe" || devis.status === "facture"}
           onEnvoi={() => setEnvoiOpen(true)}
-          onPdf={() => setApercuOpen(true)}
+          onPdf={() => {
+            void ensureDocumentCoFromArtisans().then(() => setApercuOpen(true));
+          }}
           onEdit={() => onEditDevis()}
           onEditBlocked={() => {
             window.alert(
