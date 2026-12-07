@@ -32,8 +32,6 @@ import {
   missionFieldSatisfied,
   prepareMissionStep,
   prepareTourStep,
-  resolveMissionStepTarget,
-  targetElement,
 } from "./tourNav";
 import "./tour.css";
 
@@ -120,17 +118,121 @@ function borderRadiusPx(el: HTMLElement, width: number, height: number): number 
   return Math.min(expanded, width / 2, height / 2);
 }
 
+const HOLE_MOVE_EPS = 1;
+
+/** Cible elle-même + PAD, jamais un parent. */
 function holeFromElement(el: HTMLElement): HoleRect {
   const rect = el.getBoundingClientRect();
   const width = rect.width + PAD * 2;
   const height = rect.height + PAD * 2;
   return {
-    top: Math.max(0, rect.top - PAD),
-    left: Math.max(0, rect.left - PAD),
+    top: rect.top - PAD,
+    left: rect.left - PAD,
     width,
     height,
     borderRadius: borderRadiusPx(el, width, height),
   };
+}
+
+function targetOffScreen(el: HTMLElement): boolean {
+  const rect = el.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return true;
+  const vh = window.innerHeight;
+  const vw = window.innerWidth;
+  return (
+    rect.bottom <= 0 ||
+    rect.top >= vh ||
+    rect.right <= 0 ||
+    rect.left >= vw
+  );
+}
+
+function measureTargetHole(el: HTMLElement): HoleRect {
+  if (targetOffScreen(el)) {
+    el.scrollIntoView({ block: "center", inline: "nearest" });
+  }
+  return holeFromElement(el);
+}
+
+function holeMoved(a: HoleRect, b: HoleRect): boolean {
+  return (
+    Math.abs(a.top - b.top) > HOLE_MOVE_EPS ||
+    Math.abs(a.left - b.left) > HOLE_MOVE_EPS ||
+    Math.abs(a.width - b.width) > HOLE_MOVE_EPS ||
+    Math.abs(a.height - b.height) > HOLE_MOVE_EPS
+  );
+}
+
+function targetCenterX(el: HTMLElement): number {
+  const rect = el.getBoundingClientRect();
+  return rect.left + rect.width / 2;
+}
+
+function layoutBubbleForTarget(
+  el: HTMLElement,
+  bubbleRef: React.RefObject<HTMLDivElement | null>,
+  fallbackBubbleH: number,
+): { hole: HoleRect; bubbleH: number; layout: BubbleLayout } {
+  const hole = measureTargetHole(el);
+  const bubbleH = bubbleRef.current?.offsetHeight ?? fallbackBubbleH;
+  const bubbleW =
+    bubbleRef.current?.offsetWidth ??
+    Math.min(340, window.innerWidth - 24);
+  const layout = bubblePosition(hole, bubbleW, bubbleH, targetCenterX(el));
+  return { hole, bubbleH, layout };
+}
+
+function useTargetHoleRaf(
+  tracking: boolean,
+  targetEl: HTMLElement | null,
+  bubbleRef: React.RefObject<HTMLDivElement | null>,
+  fallbackBubbleH: number,
+  onLayout: (hole: HoleRect, bubbleH: number, layout: BubbleLayout) => void,
+) {
+  const fallbackBubbleHRef = useRef(fallbackBubbleH);
+  fallbackBubbleHRef.current = fallbackBubbleH;
+  const onLayoutRef = useRef(onLayout);
+  onLayoutRef.current = onLayout;
+
+  useEffect(() => {
+    if (!tracking || !targetEl) return;
+
+    let rafId = 0;
+    let prevHole: HoleRect | null = null;
+    let prevBubbleH = 0;
+
+    const frame = () => {
+      if (!targetEl.isConnected) {
+        rafId = requestAnimationFrame(frame);
+        return;
+      }
+      const hole = measureTargetHole(targetEl);
+      const bubbleH =
+        bubbleRef.current?.offsetHeight ?? fallbackBubbleHRef.current;
+      const bubbleW =
+        bubbleRef.current?.offsetWidth ??
+        Math.min(340, window.innerWidth - 24);
+      const layout = bubblePosition(
+        hole,
+        bubbleW,
+        bubbleH,
+        targetCenterX(targetEl),
+      );
+      if (
+        !prevHole ||
+        holeMoved(prevHole, hole) ||
+        Math.abs(bubbleH - prevBubbleH) > HOLE_MOVE_EPS
+      ) {
+        prevHole = hole;
+        prevBubbleH = bubbleH;
+        onLayoutRef.current(hole, bubbleH, layout);
+      }
+      rafId = requestAnimationFrame(frame);
+    };
+
+    rafId = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(rafId);
+  }, [tracking, targetEl, bubbleRef]);
 }
 
 type ScrimPanelRect = {
@@ -228,7 +330,12 @@ function intersects(
   );
 }
 
-function bubblePosition(hole: HoleRect, bubbleW: number, bubbleH: number): BubbleLayout {
+function bubblePosition(
+  hole: HoleRect,
+  bubbleW: number,
+  bubbleH: number,
+  aimCenterX?: number,
+): BubbleLayout {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const safe = safeInsets();
@@ -239,7 +346,7 @@ function bubblePosition(hole: HoleRect, bubbleW: number, bubbleH: number): Bubbl
     Math.min((vw - width) / 2, vw - safe.right - width),
   );
 
-  const holeCenterX = hole.left + hole.width / 2;
+  const holeCenterX = aimCenterX ?? hole.left + hole.width / 2;
   const belowTop = hole.top + hole.height + GAP;
   const aboveTop = hole.top - bubbleH - GAP;
 
@@ -333,18 +440,16 @@ function GuidedTour({
   const total = steps.length;
   const isLast = stepIndex >= total - 1;
 
-  const relayout = useCallback(() => {
-    if (!open || !step) return;
-    const el = targetElement(page, step.target);
-    setTargetEl(el);
-    if (!el) return;
-    const h = holeFromElement(el);
-    setHole(h);
-    const bh = bubbleRef.current?.offsetHeight ?? bubbleH;
-    const bw = bubbleRef.current?.offsetWidth ?? Math.min(340, window.innerWidth - 24);
-    setBubbleH(bh);
-    setBubbleLayout(bubblePosition(h, bw, bh));
-  }, [open, step, bubbleH, page]);
+  const applyLayout = useCallback(
+    (hole: HoleRect, bh: number, layout: BubbleLayout) => {
+      setHole(hole);
+      setBubbleH(bh);
+      setBubbleLayout(layout);
+    },
+    [],
+  );
+
+  useTargetHoleRaf(open && !!step && !!targetEl, targetEl, bubbleRef, bubbleH, applyLayout);
 
   useLayoutEffect(() => {
     if (!open || !step) return;
@@ -358,40 +463,19 @@ function GuidedTour({
         return;
       }
       setTargetEl(el);
-      const h = holeFromElement(el);
-      setHole(h);
-      const bh = bubbleRef.current?.offsetHeight ?? bubbleH;
-      const bw = bubbleRef.current?.offsetWidth ?? Math.min(340, window.innerWidth - 24);
+      const { hole, bubbleH: bh, layout } = layoutBubbleForTarget(
+        el,
+        bubbleRef,
+        bubbleH,
+      );
+      setHole(hole);
       setBubbleH(bh);
-      setBubbleLayout(bubblePosition(h, bw, bh));
+      setBubbleLayout(layout);
     })();
     return () => {
       cancelled = true;
     };
   }, [open, stepIndex, step, total, onStepIndex, onClose, bubbleH, page]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onResize = () => relayout();
-    window.addEventListener("resize", onResize);
-    window.addEventListener("orientationchange", onResize);
-    const scrollOpts = { capture: true, passive: true } as const;
-    window.addEventListener("scroll", onResize, scrollOpts);
-    document.addEventListener("scroll", onResize, scrollOpts);
-    return () => {
-      window.removeEventListener("resize", onResize);
-      window.removeEventListener("orientationchange", onResize);
-      window.removeEventListener("scroll", onResize, scrollOpts);
-      document.removeEventListener("scroll", onResize, scrollOpts);
-    };
-  }, [open, relayout]);
-
-  useEffect(() => {
-    if (!open || !targetEl) return;
-    const ro = new ResizeObserver(() => relayout());
-    ro.observe(targetEl);
-    return () => ro.disconnect();
-  }, [open, targetEl, relayout]);
 
   const goNext = useCallback(() => {
     if (advancingRef.current) return;
@@ -410,13 +494,6 @@ function GuidedTour({
     targetEl.addEventListener("click", onTargetClick);
     return () => targetEl.removeEventListener("click", onTargetClick);
   }, [open, targetEl, goNext]);
-
-  useLayoutEffect(() => {
-    if (!open || !hole) return;
-    const bh = bubbleRef.current?.offsetHeight ?? bubbleH;
-    const bw = bubbleRef.current?.offsetWidth ?? Math.min(340, window.innerWidth - 24);
-    setBubbleLayout(bubblePosition(hole, bw, bh));
-  }, [open, hole, stepIndex, bubbleH]);
 
   if (!open || !step || !hole) return null;
 
@@ -682,18 +759,19 @@ function GuidedMission({
   const isFirst = stepIndex === 0;
   const isLast = stepIndex >= total - 1;
 
-  const relayout = useCallback(() => {
-    if (!open || phase !== "steps" || !step) return;
-    const el = resolveMissionStepTarget(step);
-    setTargetEl(el);
-    if (!el) return;
-    const h = holeFromElement(el);
-    setHole(h);
-    const bh = bubbleRef.current?.offsetHeight ?? bubbleH;
-    const bw = bubbleRef.current?.offsetWidth ?? Math.min(340, window.innerWidth - 24);
-    setBubbleH(bh);
-    setBubbleLayout(bubblePosition(h, bw, bh));
-  }, [open, phase, step, bubbleH]);
+  const applyLayout = useCallback(
+    (hole: HoleRect, bh: number, layout: BubbleLayout) => {
+      setHole(hole);
+      setBubbleH(bh);
+      setBubbleLayout(layout);
+    },
+    [],
+  );
+
+  const tracking =
+    open && phase === "steps" && !stalled && targetEl !== null;
+
+  useTargetHoleRaf(tracking, targetEl, bubbleRef, bubbleH, applyLayout);
 
   const advance = useCallback(() => {
     if (advancingRef.current || phase !== "steps") return;
@@ -724,12 +802,14 @@ function GuidedMission({
         return;
       }
       setTargetEl(el);
-      const h = holeFromElement(el);
-      setHole(h);
-      const bh = bubbleRef.current?.offsetHeight ?? bubbleH;
-      const bw = bubbleRef.current?.offsetWidth ?? Math.min(340, window.innerWidth - 24);
+      const { hole, bubbleH: bh, layout } = layoutBubbleForTarget(
+        el,
+        bubbleRef,
+        bubbleH,
+      );
+      setHole(hole);
       setBubbleH(bh);
-      setBubbleLayout(bubblePosition(h, bw, bh));
+      setBubbleLayout(layout);
       if (
         step.advance.kind === "field" ||
         step.advance.kind === "field-price"
@@ -750,29 +830,6 @@ function GuidedMission({
     bubbleH,
     advance,
   ]);
-
-  useEffect(() => {
-    if (!open || phase !== "steps") return;
-    const onResize = () => relayout();
-    window.addEventListener("resize", onResize);
-    window.addEventListener("orientationchange", onResize);
-    const scrollOpts = { capture: true, passive: true } as const;
-    window.addEventListener("scroll", onResize, scrollOpts);
-    document.addEventListener("scroll", onResize, scrollOpts);
-    return () => {
-      window.removeEventListener("resize", onResize);
-      window.removeEventListener("orientationchange", onResize);
-      window.removeEventListener("scroll", onResize, scrollOpts);
-      document.removeEventListener("scroll", onResize, scrollOpts);
-    };
-  }, [open, phase, relayout]);
-
-  useEffect(() => {
-    if (!open || phase !== "steps" || !targetEl || !step) return;
-    const ro = new ResizeObserver(() => relayout());
-    ro.observe(targetEl);
-    return () => ro.disconnect();
-  }, [open, phase, targetEl, step, relayout]);
 
   useEffect(() => {
     if (!open || phase !== "steps" || !targetEl || !step) return;
@@ -799,13 +856,6 @@ function GuidedMission({
       input.removeEventListener("change", onInput);
     };
   }, [open, phase, targetEl, step, advance]);
-
-  useLayoutEffect(() => {
-    if (!open || phase !== "steps" || !hole) return;
-    const bh = bubbleRef.current?.offsetHeight ?? bubbleH;
-    const bw = bubbleRef.current?.offsetWidth ?? Math.min(340, window.innerWidth - 24);
-    setBubbleLayout(bubblePosition(hole, bw, bh));
-  }, [open, phase, hole, stepIndex, bubbleH]);
 
   if (!open) return null;
 
