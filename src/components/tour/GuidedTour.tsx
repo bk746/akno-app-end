@@ -37,6 +37,7 @@ import {
 import {
   activePageId,
   dismissCompteOverlaysAndGoTo,
+  isMissionTabStepSatisfied,
   isTargetUsable,
   missionFieldSatisfied,
   prepareMissionStep,
@@ -822,6 +823,10 @@ function GuidedMission({
     setStalled(false);
     let cancelled = false;
     void (async () => {
+      if (isMissionTabStepSatisfied(step)) {
+        advance();
+        return;
+      }
       const el = await prepareMissionStep(step);
       if (cancelled) return;
       if (!el || !isTargetUsable(el)) {

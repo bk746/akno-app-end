@@ -41,9 +41,7 @@ export function activeTabTourId(): string | null {
 }
 
 export function clickTourTarget(key: string) {
-  const el = document.querySelector(
-    `[data-tour="${key}"]`,
-  ) as HTMLButtonElement | null;
+  const el = queryDataTourUsable(key);
   el?.click();
 }
 
@@ -77,6 +75,19 @@ function isVisible(el: HTMLElement): boolean {
   return true;
 }
 
+function isGuidedTourOverlay(node: Element): boolean {
+  return node instanceof HTMLElement && !!node.closest(".guided-tour");
+}
+
+function pickFirstUsable(
+  nodes: NodeListOf<HTMLElement> | HTMLElement[],
+): HTMLElement | null {
+  for (const node of nodes) {
+    if (isTargetUsable(node)) return node;
+  }
+  return null;
+}
+
 /** Cible réellement cliquable : visible, taille > 0, pas masquée par une autre couche. */
 export function isTargetUsable(el: HTMLElement): boolean {
   if (!isVisible(el)) return false;
@@ -84,9 +95,62 @@ export function isTargetUsable(el: HTMLElement): boolean {
   if (rect.width < 1 || rect.height < 1) return false;
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
-  const hit = document.elementFromPoint(cx, cy);
-  if (!hit) return false;
-  return el === hit || el.contains(hit);
+  const stack = document.elementsFromPoint(cx, cy);
+  for (const node of stack) {
+    if (!(node instanceof HTMLElement)) continue;
+    if (isGuidedTourOverlay(node)) continue;
+    if (el === node || el.contains(node)) return true;
+    return false;
+  }
+  return false;
+}
+
+const TAB_TOUR_PAGE_IDS: TourPageId[] = [
+  "reception",
+  "agenda",
+  "chantier",
+  "devis",
+  "compte",
+];
+
+/** Étape « ouvre l’onglet X » (data-tour = id d’onglet) déjà satisfaite. */
+export function isMissionTabStepSatisfied(step: MissionStepDef): boolean {
+  const t = step.target;
+  if (t.type !== "data-tour") return false;
+  if (!TAB_TOUR_PAGE_IDS.includes(t.value as TourPageId)) return false;
+  return isPageVisible(t.value as TourPageId);
+}
+
+function queryDataTourUsable(value: string): HTMLElement | null {
+  return pickFirstUsable(
+    document.querySelectorAll<HTMLElement>(`[data-tour="${value}"]`),
+  );
+}
+
+function queryAriaLabelUsable(value: string): HTMLElement | null {
+  return pickFirstUsable(
+    document.querySelectorAll<HTMLElement>(`[aria-label="${value}"]`),
+  );
+}
+
+function queryHeaderAriaUsable(value: string): HTMLElement | null {
+  const buttons: HTMLElement[] = [];
+  for (const header of document.querySelectorAll<HTMLElement>(
+    ".app-pages > header.top-bar",
+  )) {
+    for (const btn of header.querySelectorAll<HTMLElement>(
+      `button[aria-label="${value}"]`,
+    )) {
+      buttons.push(btn);
+    }
+  }
+  return pickFirstUsable(buttons);
+}
+
+function queryCssUsable(selector: string): HTMLElement | null {
+  return pickFirstUsable(
+    document.querySelectorAll<HTMLElement>(selector),
+  );
 }
 
 function triggerPushPageBack(btn: HTMLButtonElement): void {
@@ -130,25 +194,28 @@ export async function dismissCompteOverlaysAndGoTo(
 }
 
 function findAccountRow(label: string): HTMLElement | null {
-  const root = document.querySelector(".account-page");
-  if (!root) return null;
-  for (const btn of root.querySelectorAll<HTMLElement>(".account-page__row")) {
-    const text =
-      btn.querySelector(".account-page__row-label")?.textContent?.trim() ?? "";
-    if (text === label) return btn;
+  const matches: HTMLElement[] = [];
+  for (const root of document.querySelectorAll<HTMLElement>(".account-page")) {
+    for (const btn of root.querySelectorAll<HTMLElement>(".account-page__row")) {
+      const text =
+        btn.querySelector(".account-page__row-label")?.textContent?.trim() ??
+        "";
+      if (text === label) matches.push(btn);
+    }
   }
-  return null;
+  return pickFirstUsable(matches);
 }
 
 function findTab(tablistAria: string, name: string): HTMLElement | null {
-  const list = document.querySelector(
+  const matches: HTMLElement[] = [];
+  for (const list of document.querySelectorAll<HTMLElement>(
     `[role="tablist"][aria-label="${tablistAria}"]`,
-  );
-  if (!list) return null;
-  for (const tab of list.querySelectorAll<HTMLElement>('[role="tab"]')) {
-    if (tab.textContent?.trim() === name) return tab;
+  )) {
+    for (const tab of list.querySelectorAll<HTMLElement>('[role="tab"]')) {
+      if (tab.textContent?.trim() === name) matches.push(tab);
+    }
   }
-  return null;
+  return pickFirstUsable(matches);
 }
 
 export function resolveTarget(
@@ -158,32 +225,18 @@ export function resolveTarget(
   if (!isPageVisible(page)) return null;
 
   let el: HTMLElement | null = null;
-  const header = pageHeader();
 
   switch (selector.type) {
     case "data-tour":
-      el = document.querySelector(
-        `[data-tour="${selector.value}"]`,
-      ) as HTMLElement | null;
+      el = queryDataTourUsable(selector.value);
       break;
     case "aria":
-      if (selector.inHeader && header) {
-        for (const btn of header.querySelectorAll<HTMLElement>(
-          `button[aria-label="${selector.value}"]`,
-        )) {
-          if (isVisible(btn)) {
-            el = btn;
-            break;
-          }
-        }
-      } else {
-        el = document.querySelector(
-          `[aria-label="${selector.value}"]`,
-        ) as HTMLElement | null;
-      }
+      el = selector.inHeader
+        ? queryHeaderAriaUsable(selector.value)
+        : queryAriaLabelUsable(selector.value);
       break;
     case "css":
-      el = document.querySelector(selector.value) as HTMLElement | null;
+      el = queryCssUsable(selector.value);
       break;
     case "tab":
       el = findTab(selector.tablistAria, selector.name);
@@ -195,7 +248,6 @@ export function resolveTarget(
       el = null;
   }
 
-  if (!el || !isTargetUsable(el)) return null;
   return el;
 }
 
@@ -249,46 +301,22 @@ export function leaveCompteTab() {
 }
 
 function resolveSelectorGlobal(selector: TourSelector): HTMLElement | null {
-  let el: HTMLElement | null = null;
-  const header = pageHeader();
-
   switch (selector.type) {
     case "data-tour":
-      el = document.querySelector(
-        `[data-tour="${selector.value}"]`,
-      ) as HTMLElement | null;
-      break;
+      return queryDataTourUsable(selector.value);
     case "aria":
-      if (selector.inHeader && header) {
-        for (const btn of header.querySelectorAll<HTMLElement>(
-          `button[aria-label="${selector.value}"]`,
-        )) {
-          if (isVisible(btn)) {
-            el = btn;
-            break;
-          }
-        }
-      } else {
-        el = document.querySelector(
-          `[aria-label="${selector.value}"]`,
-        ) as HTMLElement | null;
-      }
-      break;
+      return selector.inHeader
+        ? queryHeaderAriaUsable(selector.value)
+        : queryAriaLabelUsable(selector.value);
     case "css":
-      el = document.querySelector(selector.value) as HTMLElement | null;
-      break;
+      return queryCssUsable(selector.value);
     case "tab":
-      el = findTab(selector.tablistAria, selector.name);
-      break;
+      return findTab(selector.tablistAria, selector.name);
     case "account-row":
-      el = findAccountRow(selector.label);
-      break;
+      return findAccountRow(selector.label);
     default:
-      el = null;
+      return null;
   }
-
-  if (!el || !isTargetUsable(el)) return null;
-  return el;
 }
 
 export function resolveMissionTarget(
