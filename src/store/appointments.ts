@@ -80,10 +80,41 @@ function formatAddress(adresse: string | null, ville: string | null): string {
   return [street, city].filter(Boolean).join(", ");
 }
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function uuidOrNull(value: string | null | undefined): string | null {
+  const v = (value ?? "").trim();
+  return UUID_RE.test(v) ? v : null;
+}
+
+function logSupabaseError(
+  scope: string,
+  error: { message?: string; code?: string } | null | undefined,
+) {
+  if (!error) return;
+  console.error(`[appointments] ${scope}`, error.message, error.code);
+}
+
+/** UI → colonne `kind` (appointments_kind_chk). */
+function appointmentTypeToDbKind(type: AppointmentType): string {
+  switch (type) {
+    case "chantier":
+      return "chantier";
+    case "depannage":
+      return "urgence";
+    case "devis":
+    default:
+      return "visite";
+  }
+}
+
+/** Lecture fetch / realtime : kind DB → type agenda. */
 function mapKind(kind: string | null | undefined): AppointmentType {
   const k = (kind ?? "").toLowerCase();
   if (k === "chantier") return "chantier";
-  if (k === "depannage" || k === "urgence") return "depannage";
+  if (k === "urgence" || k === "sav") return "depannage";
+  if (k === "visite" || k === "rdv") return "devis";
   return "devis";
 }
 
@@ -199,7 +230,7 @@ export async function fetchAppointments(
     .order("start");
 
   if (error) {
-    console.error("[appointments] fetchAppointments", error.message);
+    logSupabaseError("fetchAppointments", error);
     return [];
   }
   return (data as AppointmentDbRow[] | null)
@@ -237,11 +268,11 @@ export async function createAppointment(
     adresse: adresse || null,
     ville: ville || null,
     notes: (input.notes ?? "").trim() || null,
-    kind: input.kind,
+    kind: appointmentTypeToDbKind(input.kind),
     status: "prevu",
-    client_id: input.client_id ?? null,
-    chantier_id: input.chantier_id ?? null,
-    employe_id: input.employe_id ?? null,
+    client_id: uuidOrNull(input.client_id),
+    chantier_id: uuidOrNull(input.chantier_id),
+    employe_id: uuidOrNull(input.employe_id),
   };
 
   const { data, error } = await supabase
@@ -251,7 +282,7 @@ export async function createAppointment(
     .maybeSingle();
 
   if (error || !data) {
-    console.error("[appointments] createAppointment", error?.message);
+    logSupabaseError("createAppointment", error);
     return { ok: false, error: error?.message || "insert_failed" };
   }
 
@@ -282,15 +313,21 @@ export async function updateAppointment(
     body.title = existing.subject.trim() || "Rendez-vous";
   }
   if (existing.notes != null) body.notes = existing.notes.trim() || null;
-  if (existing.kind != null) body.kind = existing.kind;
+  if (existing.kind != null) {
+    body.kind = appointmentTypeToDbKind(existing.kind);
+  }
   if (existing.telephone_client !== undefined) {
     body.telephone_client = existing.telephone_client;
   }
-  if (existing.client_id !== undefined) body.client_id = existing.client_id;
-  if (existing.chantier_id !== undefined) {
-    body.chantier_id = existing.chantier_id;
+  if (existing.client_id !== undefined) {
+    body.client_id = uuidOrNull(existing.client_id);
   }
-  if (existing.employe_id !== undefined) body.employe_id = existing.employe_id;
+  if (existing.chantier_id !== undefined) {
+    body.chantier_id = uuidOrNull(existing.chantier_id);
+  }
+  if (existing.employe_id !== undefined) {
+    body.employe_id = uuidOrNull(existing.employe_id);
+  }
 
   if (existing.address != null) {
     const { adresse, ville } = splitAddress(existing.address);
@@ -313,7 +350,7 @@ export async function updateAppointment(
     .maybeSingle();
 
   if (error || !data) {
-    console.error("[appointments] updateAppointment", error?.message);
+    logSupabaseError("updateAppointment", error);
     return { ok: false, error: error?.message || "update_failed" };
   }
 
@@ -340,7 +377,7 @@ export async function deleteAppointment(
     .eq("id", id);
 
   if (error) {
-    console.error("[appointments] deleteAppointment", error.message);
+    logSupabaseError("deleteAppointment", error);
     return { ok: false, error: error.message };
   }
   return { ok: true };
