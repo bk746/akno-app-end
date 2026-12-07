@@ -12,6 +12,9 @@ export type CallListRow = {
 const CALLS_SELECT =
   "id, nom_client, telephone_client, motif, resume, urgence, type_demande, statut, duration, rdv_date, rappel_souhaite, created_at, recording_url";
 
+const CALL_DETAIL_EXTRA =
+  "besoin_detail, adresse, code_postal, ville, email_client, notes, transcript, rappel_creneau";
+
 type CallDbRow = {
   id: string;
   nom_client: string | null;
@@ -27,6 +30,43 @@ type CallDbRow = {
   created_at: string;
   recording_url: string | null;
 };
+
+type CallDbDetailRow = CallDbRow & {
+  besoin_detail: string | null;
+  adresse: string | null;
+  code_postal: string | null;
+  ville: string | null;
+  email_client: string | null;
+  notes: string | null;
+  transcript: string | null;
+  rappel_creneau: string | null;
+};
+
+export type CallDetail = CallListRow & {
+  resume: string;
+  besoinDetail: string;
+  phone: string;
+  email: string;
+  address: string;
+  notes: string;
+  transcriptLines: string[];
+  recordingUrl: string | null;
+  rdvLabel: string | null;
+  callWhen: string;
+  urgent: boolean;
+};
+
+let cachedCalls: CallListRow[] = [];
+
+export function findCallIdByListRow(
+  name: string,
+  time: string,
+  motif: string,
+): string | undefined {
+  return cachedCalls.find(
+    (c) => c.name === name && c.time === time && c.motif === motif,
+  )?.id;
+}
 
 function displayName(nom: string | null | undefined, tel: string | null | undefined): string {
   const n = (nom ?? "").trim();
@@ -72,6 +112,75 @@ function formatCallTime(createdAt: string): string {
   return short.replace(/\.$/, "");
 }
 
+function formatCallWhen(createdAt: string, duration: number | null): string {
+  const d = new Date(createdAt);
+  if (Number.isNaN(d.getTime())) return "—";
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfDay = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const diffDays = Math.round(
+    (startOfToday.getTime() - startOfDay.getTime()) / 86_400_000,
+  );
+  let datePart: string;
+  if (diffDays === 0) {
+    datePart = `Aujourd'hui, ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
+  } else if (diffDays === 1) {
+    datePart = `Hier, ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
+  } else {
+    datePart = d.toLocaleString("fr-FR", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+  const dur =
+    duration != null && duration > 0
+      ? ` · ${duration >= 60 ? `${Math.round(duration / 60)} min` : `${duration} s`}`
+      : "";
+  return `${datePart}${dur}`;
+}
+
+function formatAddress(row: Pick<CallDbDetailRow, "adresse" | "code_postal" | "ville">): string {
+  const street = (row.adresse ?? "").trim();
+  const city = [(row.code_postal ?? "").trim(), (row.ville ?? "").trim()]
+    .filter(Boolean)
+    .join(" ");
+  return [street, city].filter(Boolean).join(", ");
+}
+
+function formatRdvLabel(
+  rdvDate: string | null | undefined,
+  rappelCreneau: string | null | undefined,
+): string | null {
+  const creneau = (rappelCreneau ?? "").trim();
+  const iso = (rdvDate ?? "").trim();
+  if (!iso && !creneau) return null;
+  if (!iso) return creneau;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return creneau || iso;
+  const date = d.toLocaleDateString("fr-FR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+  const time = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const base = `${date} à ${time}`;
+  return creneau ? `${base} · ${creneau}` : base;
+}
+
+function transcriptLines(transcript: string | null | undefined): string[] {
+  return (transcript ?? "")
+    .split(/\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function isUrgent(urgence: string | null | undefined): boolean {
+  const u = (urgence ?? "").toLowerCase();
+  return u === "urgent" || u === "haute" || u === "oui";
+}
+
 function isRecallRow(row: Pick<CallDbRow, "statut" | "rappel_souhaite">): boolean {
   if (row.rappel_souhaite === true) return true;
   return (row.statut ?? "").toLowerCase() === "a_rappeler";
@@ -89,6 +198,41 @@ export function mapCallRow(row: CallDbRow): CallListRow {
   };
 }
 
+export function mapCallDetailRow(row: CallDbDetailRow): CallDetail {
+  const list = mapCallRow(row);
+  const resume = (row.resume ?? "").trim();
+  const besoinDetail = (row.besoin_detail ?? "").trim();
+  return {
+    ...list,
+    resume: resume || besoinDetail || list.motif,
+    besoinDetail,
+    phone: (row.telephone_client ?? "").trim(),
+    email: (row.email_client ?? "").trim(),
+    address: formatAddress(row),
+    notes: (row.notes ?? "").trim(),
+    transcriptLines: transcriptLines(row.transcript),
+    recordingUrl: (row.recording_url ?? "").trim() || null,
+    rdvLabel: formatRdvLabel(row.rdv_date, row.rappel_creneau),
+    callWhen: formatCallWhen(row.created_at, row.duration),
+    urgent: isUrgent(row.urgence),
+  };
+}
+
+export async function fetchCallDetail(id: string): Promise<CallDetail | null> {
+  const { data, error } = await supabase
+    .from("calls")
+    .select(`${CALLS_SELECT}, ${CALL_DETAIL_EXTRA}`)
+    .eq("id", id)
+    .maybeSingle();
+
+  if (error) {
+    console.error("[calls] fetchCallDetail", error.message);
+    return null;
+  }
+  if (!data) return null;
+  return mapCallDetailRow(data as CallDbDetailRow);
+}
+
 export async function fetchCalls(): Promise<CallListRow[]> {
   const { data, error } = await supabase
     .from("calls")
@@ -100,7 +244,9 @@ export async function fetchCalls(): Promise<CallListRow[]> {
     console.error("[calls] fetchCalls", error.message);
     return [];
   }
-  return (data as CallDbRow[] | null)?.map(mapCallRow) ?? [];
+  const rows = (data as CallDbRow[] | null)?.map(mapCallRow) ?? [];
+  cachedCalls = rows;
+  return rows;
 }
 
 export function subscribeCallsInserts(
@@ -114,7 +260,12 @@ export function subscribeCallsInserts(
       (payload) => {
         const row = payload.new as CallDbRow;
         if (!row?.id) return;
-        onInsert(mapCallRow(row));
+        const mapped = mapCallRow(row);
+        cachedCalls = [mapped, ...cachedCalls.filter((c) => c.id !== mapped.id)].slice(
+          0,
+          100,
+        );
+        onInsert(mapped);
       },
     )
     .subscribe();
