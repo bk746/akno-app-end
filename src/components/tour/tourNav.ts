@@ -400,6 +400,16 @@ export async function prepareMissionStep(
   return waitForMissionStepTarget(step, wait);
 }
 
+/** Feuilles, menus et overlays qui bloquent la mesure du projecteur. */
+export function isTourChromeBusy(): boolean {
+  if (document.querySelector(".app-onboarding-exit")) return true;
+  if (document.querySelector(".modal-sheet-portal--active")) return true;
+  if (document.querySelector(".push-page-portal--active")) return true;
+  if (document.body.hasAttribute("data-akno-facturation-nouveau-doc")) return true;
+  if (document.body.hasAttribute("data-akno-facturation-envoi-sheet")) return true;
+  return false;
+}
+
 export function missionFieldSatisfied(
   el: HTMLElement,
   advance: MissionStepDef["advance"],
