@@ -31,6 +31,7 @@ export type {
   MissionStepDef,
 } from "./missionTypes";
 export { MISSION_STALL_MESSAGE, MISSION_TARGET_WAIT_MS } from "./missionTypes";
+export { dismissCompteOverlaysAndGoTo, isTargetUsable } from "./tourNav";
 
 const MISSION_HEAD_STEPS: MissionStepDef[] = [
   {

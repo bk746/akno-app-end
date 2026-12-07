@@ -6,6 +6,9 @@ import type { TourPageId, TourSelector, TourStepDef } from "./tourSteps";
 
 const WAIT_POLL_MS = 40;
 export const TARGET_WAIT_MS = 1500;
+/** Durée de transition PushPage (voir PushPage.tsx). */
+const PUSH_CLOSE_MS = 520;
+const TAB_PAGE_READY_MS = 600;
 
 const PAGE_HEADER_TITLE: Record<TourPageId, string> = {
   reception: "Réception",
@@ -74,6 +77,58 @@ function isVisible(el: HTMLElement): boolean {
   return true;
 }
 
+/** Cible réellement cliquable : visible, taille > 0, pas masquée par une autre couche. */
+export function isTargetUsable(el: HTMLElement): boolean {
+  if (!isVisible(el)) return false;
+  const rect = el.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return false;
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const hit = document.elementFromPoint(cx, cy);
+  if (!hit) return false;
+  return el === hit || el.contains(hit);
+}
+
+function triggerPushPageBack(btn: HTMLButtonElement): void {
+  btn.dispatchEvent(
+    new PointerEvent("pointerdown", { bubbles: true, cancelable: true }),
+  );
+  btn.dispatchEvent(
+    new PointerEvent("pointerup", { bubbles: true, cancelable: true }),
+  );
+}
+
+function dismissActivePushPages(): void {
+  for (let i = 0; i < 4; i++) {
+    const back = document.querySelector<HTMLButtonElement>(
+      ".push-page-portal--active .push-page-back",
+    );
+    if (!back) break;
+    triggerPushPageBack(back);
+  }
+}
+
+async function waitUntil(cond: () => boolean, maxMs: number): Promise<void> {
+  const deadline = Date.now() + maxMs;
+  while (Date.now() < deadline) {
+    if (cond()) return;
+    await new Promise((r) => window.setTimeout(r, WAIT_POLL_MS));
+  }
+}
+
+/** Ferme Apprendre / autres PushPage Compte, attend la fermeture, ouvre l’onglet cible. */
+export async function dismissCompteOverlaysAndGoTo(
+  page: TourPageId,
+): Promise<void> {
+  dismissActivePushPages();
+  await waitUntil(
+    () => !document.querySelector(".push-page-portal--active"),
+    PUSH_CLOSE_MS + 80,
+  );
+  clickTourTarget(page);
+  await waitUntil(() => isPageVisible(page), TAB_PAGE_READY_MS);
+}
+
 function findAccountRow(label: string): HTMLElement | null {
   const root = document.querySelector(".account-page");
   if (!root) return null;
@@ -140,7 +195,7 @@ export function resolveTarget(
       el = null;
   }
 
-  if (!el || !isVisible(el)) return null;
+  if (!el || !isTargetUsable(el)) return null;
   return el;
 }
 
@@ -187,11 +242,10 @@ export async function prepareTourStep(
 }
 
 export function leaveCompteTab() {
-  document
-    .querySelector<HTMLButtonElement>(
-      ".push-page-portal--active .push-page-back",
-    )
-    ?.click();
+  const back = document.querySelector<HTMLButtonElement>(
+    ".push-page-portal--active .push-page-back",
+  );
+  if (back) triggerPushPageBack(back);
 }
 
 function resolveSelectorGlobal(selector: TourSelector): HTMLElement | null {
@@ -233,7 +287,7 @@ function resolveSelectorGlobal(selector: TourSelector): HTMLElement | null {
       el = null;
   }
 
-  if (!el || !isVisible(el)) return null;
+  if (!el || !isTargetUsable(el)) return null;
   return el;
 }
 

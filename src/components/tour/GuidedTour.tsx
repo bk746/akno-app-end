@@ -36,8 +36,8 @@ import {
 } from "./tourSteps";
 import {
   activePageId,
-  clickTourTarget,
-  leaveCompteTab,
+  dismissCompteOverlaysAndGoTo,
+  isTargetUsable,
   missionFieldSatisfied,
   prepareMissionStep,
   prepareTourStep,
@@ -171,11 +171,15 @@ function targetOffScreen(el: HTMLElement): boolean {
   );
 }
 
-function measureTargetHole(el: HTMLElement): HoleRect {
+function measureTargetHole(el: HTMLElement): HoleRect | null {
+  if (!isTargetUsable(el)) return null;
   if (targetOffScreen(el)) {
     el.scrollIntoView({ block: "center", inline: "nearest" });
   }
-  return holeFromElement(el);
+  if (!isTargetUsable(el)) return null;
+  const hole = holeFromElement(el);
+  if (hole.width < 1 || hole.height < 1) return null;
+  return hole;
 }
 
 function holeMoved(a: HoleRect, b: HoleRect): boolean {
@@ -196,8 +200,9 @@ function layoutBubbleForTarget(
   el: HTMLElement,
   bubbleRef: React.RefObject<HTMLDivElement | null>,
   fallbackBubbleH: number,
-): { hole: HoleRect; bubbleH: number; layout: BubbleLayout } {
+): { hole: HoleRect | null; bubbleH: number; layout: BubbleLayout | null } {
   const hole = measureTargetHole(el);
+  if (!hole) return { hole: null, bubbleH: fallbackBubbleH, layout: null };
   const bubbleH = bubbleRef.current?.offsetHeight ?? fallbackBubbleH;
   const bubbleW =
     bubbleRef.current?.offsetWidth ??
@@ -226,11 +231,15 @@ function useTargetHoleRaf(
     let prevBubbleH = 0;
 
     const frame = () => {
-      if (!targetEl.isConnected) {
+      if (!targetEl.isConnected || !isTargetUsable(targetEl)) {
         rafId = requestAnimationFrame(frame);
         return;
       }
       const hole = measureTargetHole(targetEl);
+      if (!hole) {
+        rafId = requestAnimationFrame(frame);
+        return;
+      }
       const bubbleH =
         bubbleRef.current?.offsetHeight ?? fallbackBubbleHRef.current;
       const bubbleW =
@@ -481,7 +490,7 @@ function GuidedTour({
     void (async () => {
       const el = await prepareTourStep(page, step);
       if (cancelled) return;
-      if (!el) {
+      if (!el || !isTargetUsable(el)) {
         if (stepIndex < total - 1) onStepIndex(stepIndex + 1);
         else onClose("complete");
         return;
@@ -492,6 +501,7 @@ function GuidedTour({
         bubbleRef,
         bubbleH,
       );
+      if (!hole || !layout) return;
       setHole(hole);
       setBubbleH(bh);
       setBubbleLayout(layout);
@@ -732,13 +742,12 @@ export function isGuidedTourOpen(): boolean {
 }
 
 export function requestGuidedTour(force = true) {
-  leaveCompteTab();
-  window.setTimeout(() => {
-    const page = activePageId() ?? "reception";
+  const page = activePageId() ?? "reception";
+  void dismissCompteOverlaysAndGoTo(page).then(() => {
     window.dispatchEvent(
       new CustomEvent(TOUR_START_EVENT, { detail: { force, page } }),
     );
-  }, 160);
+  });
 }
 
 type MissionPhase = "steps" | "done";
@@ -815,7 +824,7 @@ function GuidedMission({
     void (async () => {
       const el = await prepareMissionStep(step);
       if (cancelled) return;
-      if (!el) {
+      if (!el || !isTargetUsable(el)) {
         if (step.branchIfEmptyClientPicker && isClientPickerEmpty()) {
           onActivateNewClientBranch();
           return;
@@ -831,6 +840,12 @@ function GuidedMission({
         bubbleRef,
         bubbleH,
       );
+      if (!hole || !layout) {
+        setStalled(true);
+        setTargetEl(null);
+        setHole(null);
+        return;
+      }
       setHole(hole);
       setBubbleH(bh);
       setBubbleLayout(layout);
@@ -1265,15 +1280,11 @@ export function isGuidedMissionOpen(): boolean {
 export function requestMission(id: MissionId) {
   const entry = MISSION_CATALOG.find((m) => m.id === id);
   const tab = entry?.page ?? "devis";
-  leaveCompteTab();
-  window.setTimeout(() => {
-    if (tab !== "compte") clickTourTarget(tab);
-    window.setTimeout(() => {
-      window.dispatchEvent(
-        new CustomEvent(MISSION_START_EVENT, { detail: { id } }),
-      );
-    }, 360);
-  }, 120);
+  void dismissCompteOverlaysAndGoTo(tab).then(() => {
+    window.dispatchEvent(
+      new CustomEvent(MISSION_START_EVENT, { detail: { id } }),
+    );
+  });
 }
 
 export function requestPremierDevisMission() {
@@ -1281,15 +1292,11 @@ export function requestPremierDevisMission() {
 }
 
 export function requestPageTour(page: TourPageId, force = true) {
-  leaveCompteTab();
-  window.setTimeout(() => {
-    if (page !== "compte") clickTourTarget(page);
-    window.setTimeout(() => {
-      window.dispatchEvent(
-        new CustomEvent(TOUR_START_EVENT, { detail: { force, page } }),
-      );
-    }, 360);
-  }, 160);
+  void dismissCompteOverlaysAndGoTo(page).then(() => {
+    window.dispatchEvent(
+      new CustomEvent(TOUR_START_EVENT, { detail: { force, page } }),
+    );
+  });
 }
 
 export { MISSION_DONE_EVENT };
