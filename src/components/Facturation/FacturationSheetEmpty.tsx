@@ -92,7 +92,7 @@ export const sheetEmptyPresets = {
   },
   chantier: {
     title: "Aucun chantier en cours",
-    help: "Ajoutez un chantier depuis la carte ou le bouton +.",
+    help: "Appuie sur + pour créer ton premier chantier.",
     icon: HardHat,
   },
   client: {

@@ -278,6 +278,7 @@ export function ChantierList({ onSelect, listVisible = true }: ChantierListProps
   const rows = useMemo(
     () =>
       chantiers
+        .filter((c) => !c.id.startsWith("demo-"))
         .filter((c) => {
           const status = getStatus(c);
           return status !== "Terminé" && status in LIST_STATUS_COLOR;
