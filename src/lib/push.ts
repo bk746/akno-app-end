@@ -11,11 +11,8 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return outputArray
 }
 
-async function fetchVapidPublicKey(): Promise<string | null> {
-  const res = await fetch("/api/vapid-public-key", { cache: "no-store" })
-  if (!res.ok) return null
-  const data = (await res.json()) as { key?: string }
-  const key = typeof data.key === "string" ? data.key.trim() : ""
+function vapidPublicKey(): string | null {
+  const key = String(import.meta.env.VITE_VAPID_PUBLIC_KEY ?? "").trim()
   return key || null
 }
 
@@ -64,7 +61,7 @@ async function getPushRegistration(): Promise<ServiceWorkerRegistration | null> 
 async function subscribeWithVapid(
   registration: ServiceWorkerRegistration,
 ): Promise<PushSubscription> {
-  const publicKey = await fetchVapidPublicKey()
+  const publicKey = vapidPublicKey()
   if (!publicKey) throw new Error("Clé VAPID publique indisponible.")
 
   const existing = await registration.pushManager.getSubscription()
