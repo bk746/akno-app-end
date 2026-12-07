@@ -76,6 +76,7 @@ import {
 } from "../../store/devis";
 import {
   addFactureDraft,
+  updateFactureFromDraft,
   getFactureNouveauDocSeed,
   listFactureNumbers,
   type FactureDocKind,
@@ -5090,6 +5091,13 @@ export function NouveauDoc({
         sourceDevisId: factureSourceDevisRef.current.id,
         sourceDevisNumber: factureSourceDevisRef.current.number,
       };
+      if (mode === "edit" && sourceId) {
+        if (updateFactureFromDraft(sourceId, base)) {
+          onSaved?.(sourceId);
+          requestClose();
+        }
+        return;
+      }
       const id = addFactureDraft(base);
       if (onCreated) onCreated(id);
       else requestClose();

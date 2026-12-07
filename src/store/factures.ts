@@ -2,10 +2,12 @@ import {
   allocateNextDocumentNumber,
   seedNumerotationFromExisting,
 } from "../lib/numerotation";
+import { supabase } from "../lib/supabase";
 import {
   clientSnapshotForName,
   computeRetenueGarantieAmount,
   clampRetenueRatePercent,
+  formatClientSnapshotAddress,
   resolveContactIdByName,
   resolveDocumentClientContactId,
   type DevisClientSnapshot,
@@ -821,6 +823,563 @@ function buildFactureDraftForm(
   };
 }
 
+type FactureDbRow = {
+  id: string;
+  artisan_id: string;
+  devis_id: string | null;
+  numero: string | null;
+  type: string;
+  statut: string;
+  client_nom: string | null;
+  client_email: string | null;
+  client_telephone: string | null;
+  client_adresse: string | null;
+  objet: string | null;
+  lignes: unknown;
+  total_ht: number | null;
+  total_tva: number | null;
+  total_ttc: number | null;
+  date_emission: string | null;
+  date_echeance: string | null;
+  delai_paiement_jours: number | null;
+  created_at?: string;
+  envoyee_le?: string | null;
+  payee_le?: string | null;
+};
+
+const factureStoreListeners = new Set<() => void>();
+let facturesLoadGen = 0;
+let facturesLoadPromise: Promise<void> | null = null;
+
+function notifyFactureStore() {
+  factureStoreListeners.forEach((fn) => fn());
+}
+
+export function subscribeUserFactures(listener: () => void): () => void {
+  factureStoreListeners.add(listener);
+  return () => {
+    factureStoreListeners.delete(listener);
+  };
+}
+
+export function ensureFacturesLoaded(): Promise<void> {
+  if (!facturesLoadPromise) {
+    facturesLoadPromise = loadFacturesFromSupabase().finally(() => {
+      facturesLoadPromise = null;
+    });
+  }
+  return facturesLoadPromise;
+}
+
+function paymentDelayDays(
+  delayId: FacturePaymentFormStored["delayId"] | undefined,
+): number {
+  switch (delayId) {
+    case "reception":
+      return 0;
+    case "15":
+      return 15;
+    case "45fm":
+      return 45;
+    case "60":
+      return 60;
+    case "30":
+    default:
+      return 30;
+  }
+}
+
+function roundMoney(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function draftLinesToLignes(
+  lines: readonly FactureDraftLineInput[],
+): Record<string, unknown>[] {
+  return lines
+    .filter((l) => l.quantity > 0 && l.designation.trim())
+    .map((l) => ({
+      l: l.designation.trim(),
+      q: l.quantity,
+      u: "u",
+      pu: roundMoney(l.unitPriceHt),
+      tv: l.tvaRate ?? 20,
+    }));
+}
+
+function editorLinesToLignes(
+  lines: readonly FactureEditorLineStored[],
+): Record<string, unknown>[] {
+  return lines
+    .filter((l) => l.quantity > 0 && l.designation.trim())
+    .map((l) => ({
+      l: l.designation.trim(),
+      q: l.quantity,
+      u: (l.unite || "u").trim() || "u",
+      pu: roundMoney(l.unitPriceHt),
+      tv: l.tvaRate ?? 20,
+    }));
+}
+
+function lignesFromPersistContext(
+  factureId: string,
+  input?: AddFactureDraftInput,
+): Record<string, unknown>[] {
+  if (input?.editorSnapshot?.editorLines?.length) {
+    return editorLinesToLignes(input.editorSnapshot.editorLines);
+  }
+  if (input?.lines?.length) return draftLinesToLignes(input.lines);
+  const extra = USER_FACTURE_EXTRA[factureId];
+  if (extra?.draftForm?.editorLines?.length) {
+    return editorLinesToLignes(extra.draftForm.editorLines);
+  }
+  const detail = getFactureDetail(factureId);
+  if (!detail) return [];
+  const avgTva =
+    detail.totalHt > 0.004
+      ? Math.round((detail.tva / detail.totalHt) * 1000) / 10
+      : 20;
+  return detail.lines.map((l) => ({
+    l: l.designation,
+    q: l.quantity,
+    u: "u",
+    pu: roundMoney(l.unitPriceHt),
+    tv: avgTva,
+  }));
+}
+
+function dbTypeFromLocal(
+  factureType: FactureType,
+  typeLabel: string,
+  docKind?: FactureDocKind,
+): string {
+  if (factureType === "avoir") return "avoir";
+  if (docKind === "simple" || typeLabel === "Facture simple") return "facture";
+  if (factureType === "acompte" && typeLabel === "Facture simple") {
+    return "facture";
+  }
+  return factureType;
+}
+
+function localTypeFromDb(
+  type: string,
+  typeLabelHint?: string,
+): { factureType: FactureType; typeLabel: string; docKind: FactureDocKind } {
+  const t = type.trim().toLowerCase();
+  if (t === "avoir") {
+    return { factureType: "avoir", typeLabel: "Avoir", docKind: "avoir" };
+  }
+  if (t === "situation") {
+    const label = typeLabelHint?.startsWith("Situation")
+      ? typeLabelHint
+      : "Situation";
+    return { factureType: "situation", typeLabel: label, docKind: "situation" };
+  }
+  if (t === "solde") {
+    return { factureType: "solde", typeLabel: "Solde", docKind: "solde" };
+  }
+  if (t === "acompte") {
+    return {
+      factureType: "acompte",
+      typeLabel: typeLabelHint || "Acompte",
+      docKind: "acompte",
+    };
+  }
+  return {
+    factureType: "acompte",
+    typeLabel: typeLabelHint || "Facture simple",
+    docKind: "simple",
+  };
+}
+
+function dbStatutFromDetail(detail: FactureDetail): string {
+  if (detail.status === "payee" || detail.paidAt) return "payee";
+  if (detail.statusHeader === "Brouillon") return "brouillon";
+  if (
+    detail.statusHeader === "Envoyée" ||
+    detail.history.some((h) => h.kind === "envoyee")
+  ) {
+    return "envoyee";
+  }
+  if (detail.statusHeader === "Annulée") return "annulee";
+  return "emise";
+}
+
+function parseIsoDateOnly(raw: string | null | undefined): Date | null {
+  if (!raw) return null;
+  const d = new Date(`${raw.slice(0, 10)}T12:00:00`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function overdueDays(isoDue: string | null): number {
+  const due = parseIsoDateOnly(isoDue);
+  if (!due) return 0;
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  const diff = Math.ceil((today.getTime() - due.getTime()) / 86400000);
+  return Math.max(0, diff);
+}
+
+function uiStatusFromDbRow(row: FactureDbRow): {
+  status: FactureStatus;
+  statusHeader: string;
+  dateLine: string;
+  paidAt: string | null;
+} {
+  const statut = String(row.statut || "").toLowerCase();
+  if (statut === "payee" || row.payee_le) {
+    const paid = parseIsoDateOnly(row.payee_le) ?? new Date();
+    const label = formatFactureDateLong(paid);
+    return {
+      status: "payee",
+      statusHeader: "Payée",
+      dateLine: `payée le ${label}`,
+      paidAt: label,
+    };
+  }
+  if (statut === "annulee") {
+    return {
+      status: "a_encaisser",
+      statusHeader: "Annulée",
+      dateLine: "—",
+      paidAt: null,
+    };
+  }
+  const due = row.date_echeance;
+  const overdue = overdueDays(due);
+  if (overdue > 0 && statut !== "brouillon") {
+    const dueLabel = due
+      ? formatFactureDateShort(parseIsoDateOnly(due) ?? new Date())
+      : "—";
+    return {
+      status: "en_retard",
+      statusHeader: `En retard de ${overdue} j`,
+      dateLine: dueLabel,
+      paidAt: null,
+    };
+  }
+  if (statut === "brouillon") {
+    return {
+      status: "a_encaisser",
+      statusHeader: "Brouillon",
+      dateLine: due
+        ? formatFactureDateShort(parseIsoDateOnly(due) ?? new Date())
+        : formatFactureDateShort(new Date()),
+      paidAt: null,
+    };
+  }
+  if (statut === "envoyee") {
+    return {
+      status: "a_encaisser",
+      statusHeader: "Envoyée",
+      dateLine: due
+        ? formatFactureDateShort(parseIsoDateOnly(due) ?? new Date())
+        : "—",
+      paidAt: null,
+    };
+  }
+  return {
+    status: "a_encaisser",
+    statusHeader: "Émise",
+    dateLine: due
+      ? formatFactureDateShort(parseIsoDateOnly(due) ?? new Date())
+      : formatFactureDateShort(new Date()),
+    paidAt: null,
+  };
+}
+
+function lignesToStoreLines(lignes: unknown): FactureLine[] {
+  if (!Array.isArray(lignes)) return [];
+  const out: FactureLine[] = [];
+  for (const item of lignes) {
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    if (o.k === "sec" || o.k === "meta") continue;
+    const designation = String(o.l ?? o.designation ?? "").trim();
+    const quantity = Number(o.q ?? o.quantite);
+    const unitPriceHt = Number(o.pu ?? o.prix_ht);
+    if (!designation || !Number.isFinite(quantity) || quantity <= 0) continue;
+    if (!Number.isFinite(unitPriceHt)) continue;
+    out.push({ designation, quantity, unitPriceHt: roundMoney(unitPriceHt) });
+  }
+  return out;
+}
+
+function clientFromDbRow(row: FactureDbRow): DevisClientSnapshot {
+  const name = row.client_nom?.trim() || "Client";
+  const fromName = clientSnapshotForName(name);
+  const adresse = row.client_adresse?.trim();
+  return {
+    contactId: fromName?.contactId ?? `db-${row.id}`,
+    name,
+    email: row.client_email?.trim() || fromName?.email,
+    phone: row.client_telephone?.trim() || fromName?.phone,
+    address: adresse || fromName?.address,
+    postalCode: fromName?.postalCode,
+    city: fromName?.city,
+  };
+}
+
+function applyDbRowToLocal(row: FactureDbRow): void {
+  const { status, statusHeader, dateLine, paidAt } = uiStatusFromDbRow(row);
+  const devisNumber =
+    (row.devis_id ? getDevisDetail(row.devis_id)?.number : undefined) ?? "—";
+  const typeBits = localTypeFromDb(String(row.type || "facture"));
+  const amountTtc = Math.round(Number(row.total_ttc) || 0);
+  const clientName = row.client_nom?.trim() || "Client";
+  const lines = lignesToStoreLines(row.lignes);
+  const issued =
+    parseIsoDateOnly(row.date_emission) ?? parseIsoDateOnly(row.created_at);
+  const due = parseIsoDateOnly(row.date_echeance);
+  const id = row.id;
+
+  const listIdx = USER_FACTURES.findIndex((f) => f.id === id);
+  const listItem: Facture = {
+    id,
+    number: row.numero?.trim() || "Brouillon",
+    clientName,
+    initials: initialsFromClientName(clientName),
+    amountTtc,
+    status,
+    factureType: typeBits.factureType,
+    typeLabel: typeBits.typeLabel,
+    devisNumber,
+    dateLine,
+  };
+  if (listIdx >= 0) USER_FACTURES[listIdx] = listItem;
+  else USER_FACTURES.push(listItem);
+
+  const history: FactureHistoryEntry[] = [];
+  if (row.envoyee_le) {
+    history.push({
+      kind: "envoyee",
+      label: "Envoyée",
+      date: formatFactureHistoryStamp(new Date(row.envoyee_le)),
+    });
+  }
+  if (statusHeader === "Émise" || statusHeader === "Envoyée") {
+    history.push({
+      kind: "emise",
+      label: "Émise",
+      date: formatFactureHistoryStamp(issued ?? new Date()),
+    });
+  }
+
+  USER_FACTURE_EXTRA[id] = {
+    statusHeader,
+    issuedAt: issued ? formatFactureDateLong(issued) : formatFactureDateLong(new Date()),
+    createdAt: row.created_at ?? new Date().toISOString(),
+    dueAt: due ? formatDueFromIso(due.toISOString().slice(0, 10)) : "—",
+    paidAt,
+    chantierName: null,
+    paymentMode: "—",
+    alreadyPaid: status === "payee" ? amountTtc : 0,
+    remainingToPay: status === "payee" ? 0 : amountTtc,
+    lines,
+    history,
+    sourceDevisId: row.devis_id ?? undefined,
+    client: clientFromDbRow(row),
+    draftForm: {
+      subject: row.objet?.trim() || lines[0]?.designation || "Facture",
+      sections: [{ id: "sec-default", title: "" }],
+      remise: { mode: "percent", value: 0 },
+      totals: {
+        totalHtBrut: Number(row.total_ht) || 0,
+        totalHtNet: Number(row.total_ht) || 0,
+        tvaByRate: { "20": Number(row.total_tva) || 0 },
+        totalTtc: amountTtc,
+      },
+      mentions: { paymentConditions: "", latePenalties: "", clientNote: "" },
+      docKind: typeBits.docKind,
+      dueAt: row.date_echeance?.slice(0, 10),
+      editorLines: lines.map((l, index) => ({
+        id: `line-db-${id}-${index}`,
+        sectionId: "sec-default",
+        articleId: null,
+        designation: l.designation,
+        quantity: l.quantity,
+        unitPriceHt: l.unitPriceHt,
+        tvaRate: 20,
+        unite: "u",
+      })),
+    },
+  };
+}
+
+async function loadFacturesFromSupabase(): Promise<void> {
+  const gen = ++facturesLoadGen;
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const uid = session?.user?.id;
+  if (!uid) {
+    if (gen !== facturesLoadGen) return;
+    USER_FACTURES.length = 0;
+    for (const key of Object.keys(USER_FACTURE_EXTRA)) {
+      delete USER_FACTURE_EXTRA[key];
+    }
+    notifyFactureStore();
+    return;
+  }
+  const { data, error } = await supabase
+    .from("factures")
+    .select(
+      "id, artisan_id, devis_id, numero, type, statut, client_nom, client_email, client_telephone, client_adresse, objet, lignes, total_ht, total_tva, total_ttc, date_emission, date_echeance, delai_paiement_jours, created_at, envoyee_le, payee_le",
+    )
+    .eq("artisan_id", uid)
+    .order("created_at", { ascending: false });
+  if (gen !== facturesLoadGen) return;
+  if (error) {
+    console.error("[factures] chargement Supabase:", error.message);
+    return;
+  }
+  USER_FACTURES.length = 0;
+  for (const key of Object.keys(USER_FACTURE_EXTRA)) {
+    delete USER_FACTURE_EXTRA[key];
+  }
+  for (const row of (data || []) as FactureDbRow[]) {
+    applyDbRowToLocal(row);
+  }
+  seedNumerotationFromExisting(USER_FACTURES.map((f) => f.number));
+  notifyFactureStore();
+}
+
+function buildSupabasePayload(
+  factureId: string,
+  input?: AddFactureDraftInput,
+): Record<string, unknown> | null {
+  const listItem = USER_FACTURES.find((f) => f.id === factureId);
+  const extra = USER_FACTURE_EXTRA[factureId];
+  if (!listItem || !extra) return null;
+  const detail = getFactureDetail(factureId);
+  if (!detail) return null;
+
+  const subject =
+    input?.subject?.trim() ||
+    extra.draftForm?.subject?.trim() ||
+    detail.lines[0]?.designation ||
+    "Facture";
+  const clientLabel = input?.clientName ?? detail.clientName;
+  const client: DevisClientSnapshot =
+    input?.client ??
+    extra.client ??
+    clientSnapshotForName(clientLabel) ?? {
+      contactId: `local-${factureId}`,
+      name: clientLabel,
+    };
+  const totals = input?.totals ??
+    extra.draftForm?.totals ?? {
+      totalHtBrut: detail.totalHt,
+      totalHtNet: detail.totalHt,
+      tvaByRate: { "20": detail.tva } as FactureDraftTotalsInput["tvaByRate"],
+      totalTtc: detail.amountTtc,
+    };
+  const docKind = input?.docKind ?? extra.draftForm?.docKind ?? detail.factureType;
+  const dueIso =
+    input?.dueAt ??
+    extra.draftForm?.dueAt ??
+    (detail.dueAt && detail.dueAt !== "—"
+      ? defaultDueIsoFallback()
+      : defaultDueIsoFallback());
+  const delayId = input?.editorSnapshot?.paymentForm?.delayId ??
+    extra.draftForm?.paymentForm?.delayId;
+  const issued =
+    detail.statusHeader === "Brouillon"
+      ? null
+      : new Date().toISOString().slice(0, 10);
+
+  return {
+    devis_id: input?.sourceDevisId ?? extra.sourceDevisId ?? null,
+    numero: listItem.number || null,
+    type: dbTypeFromLocal(detail.factureType, listItem.typeLabel, docKind),
+    statut: dbStatutFromDetail(detail),
+    client_nom: client.name || detail.clientName,
+    client_email: client.email?.trim() || null,
+    client_telephone: client.phone?.trim() || null,
+    client_adresse: formatClientSnapshotAddress(client) || null,
+    objet: subject,
+    lignes: lignesFromPersistContext(factureId, input),
+    total_ht: roundMoney(totals.totalHtNet ?? totals.totalHtBrut),
+    total_tva: roundMoney(
+      Object.values(totals.tvaByRate).reduce(
+        (a, v) => a + (Number(v) || 0),
+        0,
+      ),
+    ),
+    total_ttc: roundMoney(totals.totalTtc),
+    date_emission: issued,
+    date_echeance: dueIso?.slice(0, 10) ?? null,
+    delai_paiement_jours: paymentDelayDays(delayId),
+  };
+}
+
+async function persistFactureToSupabase(
+  factureId: string,
+  mode: "insert" | "update",
+  input?: AddFactureDraftInput,
+): Promise<void> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const uid = session?.user?.id;
+  if (!uid) return;
+  const payload = buildSupabasePayload(factureId, input);
+  if (!payload) return;
+  if (mode === "insert") {
+    const { error } = await supabase.from("factures").insert({
+      id: factureId,
+      artisan_id: uid,
+      ...payload,
+    });
+    if (error) {
+      console.error("[factures] insert:", error.message);
+    }
+    return;
+  }
+  const { error } = await supabase
+    .from("factures")
+    .update(payload)
+    .eq("id", factureId)
+    .eq("artisan_id", uid);
+  if (error) {
+    console.error("[factures] update:", error.message);
+  }
+}
+
+function queuePersistFacture(
+  factureId: string,
+  mode: "insert" | "update" = "update",
+  input?: AddFactureDraftInput,
+): void {
+  void persistFactureToSupabase(factureId, mode, input).then(() => {
+    notifyFactureStore();
+  });
+}
+
+export function markFactureSentLocally(factureId: string, email: string): void {
+  const extra = USER_FACTURE_EXTRA[factureId];
+  const list = USER_FACTURES.find((f) => f.id === factureId);
+  if (!extra || !list) return;
+  const stamp = formatFactureHistoryStamp(new Date());
+  USER_FACTURE_EXTRA[factureId] = {
+    ...extra,
+    statusHeader: "Envoyée",
+    history: [
+      ...extra.history.filter((h) => h.kind !== "envoyee"),
+      { kind: "envoyee", label: "Envoyée", date: stamp },
+    ],
+    client: {
+      ...(extra.client ??
+        clientSnapshotForName(list.clientName) ?? {
+          contactId: `local-${factureId}`,
+          name: list.clientName,
+        }),
+      email,
+    },
+  };
+  notifyFactureStore();
+}
+
 export function getFactureNouveauDocSeed(
   id: string,
 ): FactureNouveauDocSeed | undefined {
@@ -1342,6 +1901,8 @@ export function createSituationFactureFromDevis(
     markDevisInvoiced(devisId, id);
   }
 
+  queuePersistFacture(id, "update");
+  notifyFactureStore();
   return id;
 }
 
@@ -1546,6 +2107,8 @@ export function createRetenueGarantieReleaseFacture(
     };
   }
 
+  queuePersistFacture(id, "update");
+  notifyFactureStore();
   return id;
 }
 
@@ -1714,8 +2277,7 @@ function addAvoirRecord(
   motif?: string,
 ): string {
   const now = new Date();
-  userFactureSeq += 1;
-  const id = `f-user-${userFactureSeq}`;
+  const id = crypto.randomUUID();
   const number = allocateNextDocumentNumber("avoir", now.getFullYear());
 
   USER_FACTURES.push({
@@ -1770,6 +2332,9 @@ function addAvoirRecord(
     isTotal,
     preview.totalTtc,
   );
+  queuePersistFacture(id, "insert");
+  queuePersistFacture(source.id, "update");
+  notifyFactureStore();
   return id;
 }
 
@@ -1827,7 +2392,7 @@ export function deleteFacture(id: string): boolean {
 }
 
 export function getAllFactures(): Facture[] {
-  return [...DEMO_FACTURES, ...USER_FACTURES];
+  return [...USER_FACTURES];
 }
 
 export function resolveFactureClientContactId(
@@ -1995,13 +2560,14 @@ export function createFactureFromDevis(
 
   applyRetenueGarantieToFactureExtra(id, totalTtc, billingOptions);
 
+  queuePersistFacture(id, "update");
+  notifyFactureStore();
   return id;
 }
 
 export function addFactureDraft(input: AddFactureDraftInput): string {
   const now = new Date();
-  userFactureSeq += 1;
-  const id = `f-user-${userFactureSeq}`;
+  const id = crypto.randomUUID();
   const number = allocateNextDocumentNumber("facture", now.getFullYear());
   const { factureType, typeLabel } = factureTypeFromKind(input.docKind);
   const amountTtc = input.totals?.totalTtc ?? factureAmountTtc(input.lines);
@@ -2060,7 +2626,67 @@ export function addFactureDraft(input: AddFactureDraftInput): string {
     input.billingOptions ?? draftForm?.billingOptions,
   );
 
+  queuePersistFacture(id, "insert", input);
+  notifyFactureStore();
   return id;
+}
+
+export function updateFactureFromDraft(
+  id: string,
+  input: AddFactureDraftInput,
+): boolean {
+  const detail = getFactureDetail(id);
+  if (!detail || detail.statusHeader !== "Brouillon") return false;
+  const userIdx = USER_FACTURES.findIndex((f) => f.id === id);
+  if (userIdx < 0) return false;
+  const extra = USER_FACTURE_EXTRA[id];
+  if (!extra) return false;
+
+  const subject =
+    input.subject?.trim() ||
+    input.lines[0]?.designation.trim() ||
+    "Facture";
+  const draftForm = buildFactureDraftForm(input, subject);
+  const { factureType, typeLabel } = factureTypeFromKind(input.docKind);
+  const amountTtc = input.totals?.totalTtc ?? factureAmountTtc(input.lines);
+  const storeLines: FactureLine[] = input.lines.map((l) => ({
+    designation: l.designation,
+    quantity: l.quantity,
+    unitPriceHt: l.unitPriceHt,
+  }));
+
+  USER_FACTURES[userIdx] = {
+    ...USER_FACTURES[userIdx]!,
+    clientName: input.clientName,
+    initials: initialsFromClientName(input.clientName),
+    amountTtc,
+    factureType,
+    typeLabel,
+    devisNumber: input.sourceDevisNumber?.trim() || USER_FACTURES[userIdx]!.devisNumber,
+  };
+
+  USER_FACTURE_EXTRA[id] = {
+    ...extra,
+    dueAt: formatDueFromIso(input.dueAt),
+    chantierName: input.chantierName ?? null,
+    lines: storeLines,
+    remainingToPay: amountTtc,
+    client:
+      input.client ??
+      clientSnapshotForName(input.clientName),
+    sourceDevisId: input.sourceDevisId ?? extra.sourceDevisId,
+    ...(draftForm ? { draftForm } : {}),
+  };
+
+  applyRetenueGarantieToFactureExtra(
+    id,
+    amountTtc,
+    input.billingOptions ?? draftForm?.billingOptions,
+  );
+
+  queuePersistFacture(id, "update", input);
+  notifyFactureStore();
+  return true;
 }
 
 export function getUserFactures(): readonly Facture[] {

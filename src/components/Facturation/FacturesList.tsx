@@ -1,8 +1,10 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  DEMO_FACTURES,
+  ensureFacturesLoaded,
   FACTURE_STATUS_COLOR,
   formatFactureAmountTtc,
+  getUserFactures,
+  subscribeUserFactures,
   type Facture,
   type FactureStatus,
 } from "../../store/factures";
@@ -111,15 +113,23 @@ export type FacturesListProps = {
 };
 
 export function FacturesList({ onOpenFacture }: FacturesListProps) {
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    void ensureFacturesLoaded().then(() => setTick((n) => n + 1));
+    return subscribeUserFactures(() => setTick((n) => n + 1));
+  }, []);
+
   const sections = useMemo((): DocListSection[] => {
+    const source = getUserFactures();
     const enRetard = sortNewestFirst(
-      DEMO_FACTURES.filter((f) => f.status === "en_retard"),
+      source.filter((f) => f.status === "en_retard"),
     );
     const aEncaisser = sortNewestFirst(
-      DEMO_FACTURES.filter((f) => f.status === "a_encaisser"),
+      source.filter((f) => f.status === "a_encaisser"),
     );
     const payees = sortNewestFirst(
-      DEMO_FACTURES.filter((f) => f.status === "payee"),
+      source.filter((f) => f.status === "payee"),
     );
     const out: DocListSection[] = [];
     if (enRetard.length > 0) {
@@ -144,7 +154,7 @@ export function FacturesList({ onOpenFacture }: FacturesListProps) {
       });
     }
     return out;
-  }, []);
+  }, [tick]);
 
   return <DocList sections={sections} onOpenItem={onOpenFacture} />;
 }
