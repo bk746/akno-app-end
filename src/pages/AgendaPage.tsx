@@ -103,6 +103,95 @@ function weekOffsetForDate(date: Date, today: Date): number {
   return Math.round((a - b) / (7 * 86_400_000));
 }
 
+function addDays(date: Date, days: number): Date {
+  const d = new Date(date);
+  d.setDate(d.getDate() + days);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function isSameDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+function startOfWeekMondayWithOffset(anchor: Date, weekOffset: number): Date {
+  const d = new Date(anchor);
+  d.setDate(d.getDate() + weekOffset * 7);
+  const w = d.getDay();
+  const delta = w === 0 ? -6 : 1 - w;
+  d.setDate(d.getDate() + delta);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+const MONTHS_FULL_FR = [
+  "janvier",
+  "février",
+  "mars",
+  "avril",
+  "mai",
+  "juin",
+  "juillet",
+  "août",
+  "septembre",
+  "octobre",
+  "novembre",
+  "décembre",
+] as const;
+
+function agendaBotMetrics(
+  segment: number,
+  appointments: { date: string }[],
+  today: Date,
+  selectedDate: Date,
+  weekOffset: number,
+): { value: number; caption: string } {
+  const todayKey = agendaDateKey(today);
+  const todayCount = appointments.filter((a) => a.date === todayKey).length;
+
+  if (segment === 3) {
+    return { value: todayCount, caption: "rendez-vous aujourd'hui" };
+  }
+
+  if (segment === 0) {
+    const dayKey = agendaDateKey(selectedDate);
+    const value = appointments.filter((a) => a.date === dayKey).length;
+    const caption = isSameDay(selectedDate, today)
+      ? "rendez-vous aujourd'hui"
+      : "rendez-vous ce jour-là";
+    return { value, caption };
+  }
+
+  if (segment === 1) {
+    const weekStart = startOfWeekMondayWithOffset(today, weekOffset);
+    const weekKeys = new Set(
+      Array.from({ length: 7 }, (_, i) => agendaDateKey(addDays(weekStart, i))),
+    );
+    const value = appointments.filter((a) => weekKeys.has(a.date)).length;
+    const currentWeekStart = startOfWeekMonday(today);
+    const caption =
+      weekStart.getTime() === currentWeekStart.getTime()
+        ? "rendez-vous cette semaine"
+        : "rendez-vous cette semaine-là";
+    return { value, caption };
+  }
+
+  const year = selectedDate.getFullYear();
+  const month = selectedDate.getMonth();
+  const monthPrefix = `${year}-${String(month + 1).padStart(2, "0")}`;
+  const value = appointments.filter((a) => a.date.startsWith(monthPrefix)).length;
+  const isCurrentMonth =
+    year === today.getFullYear() && month === today.getMonth();
+  const caption = isCurrentMonth
+    ? "rendez-vous ce mois-ci"
+    : `rendez-vous en ${MONTHS_FULL_FR[month]}`;
+  return { value, caption };
+}
+
 export const AgendaTopBar = forwardRef<HTMLDivElement>(function AgendaTopBar(
   _props,
   ref,
@@ -295,10 +384,16 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
     setSegment(0);
   };
 
-  const todayAppointmentsCount = useMemo(
+  const botMetrics = useMemo(
     () =>
-      appointments.filter((a) => a.date === agendaDateKey(today)).length,
-    [appointments, today],
+      agendaBotMetrics(
+        segment,
+        appointments,
+        today,
+        selectedDate,
+        weekOffset,
+      ),
+    [segment, appointments, today, selectedDate, weekOffset],
   );
 
   const openSearchAppointment = (id: string) => {
@@ -345,8 +440,8 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
       <style>{AGENDA_SHEET_SCROLL_CSS}</style>
       <AgendaBotHeader
         label="Agenda"
-        value={todayAppointmentsCount}
-        caption="rendez-vous aujourd'hui"
+        value={botMetrics.value}
+        caption={botMetrics.caption}
       />
       <AgendaSegmented active={segment} onChange={setSegment} />
       <AppleSheet title="Aujourd'hui" headerRef={headerRef}>
