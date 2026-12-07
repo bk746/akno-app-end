@@ -42,6 +42,8 @@ import {
   missionFieldSatisfied,
   prepareMissionStep,
   prepareTourStep,
+  resolveMissionStepTarget,
+  visualViewportRect,
 } from "./tourNav";
 import "./tour.css";
 
@@ -144,6 +146,7 @@ function borderRadiusPx(el: HTMLElement, width: number, height: number): number 
 }
 
 const HOLE_MOVE_EPS = 1;
+const MISSION_FIELD_IDLE_MS = 1200;
 
 /** Cible elle-même + PAD, jamais un parent. */
 function holeFromElement(el: HTMLElement): HoleRect {
@@ -162,13 +165,14 @@ function holeFromElement(el: HTMLElement): HoleRect {
 function targetOffScreen(el: HTMLElement): boolean {
   const rect = el.getBoundingClientRect();
   if (rect.width < 1 || rect.height < 1) return true;
-  const vh = window.innerHeight;
-  const vw = window.innerWidth;
+  const vv = visualViewportRect();
+  const vvBottom = vv.top + vv.height;
+  const vvRight = vv.left + vv.width;
   return (
-    rect.bottom <= 0 ||
-    rect.top >= vh ||
-    rect.right <= 0 ||
-    rect.left >= vw
+    rect.bottom <= vv.top ||
+    rect.top >= vvBottom ||
+    rect.right <= vv.left ||
+    rect.left >= vvRight
   );
 }
 
@@ -264,8 +268,19 @@ function useTargetHoleRaf(
       rafId = requestAnimationFrame(frame);
     };
 
+    const vv = window.visualViewport;
+    const onViewportChange = () => {
+      frame();
+    };
+
     rafId = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(rafId);
+    vv?.addEventListener("resize", onViewportChange);
+    vv?.addEventListener("scroll", onViewportChange);
+    return () => {
+      cancelAnimationFrame(rafId);
+      vv?.removeEventListener("resize", onViewportChange);
+      vv?.removeEventListener("scroll", onViewportChange);
+    };
   }, [tracking, targetEl, bubbleRef]);
 }
 
@@ -281,31 +296,44 @@ function scrimPanelsFromHole(hole: HoleRect): {
   bottom: ScrimPanelRect;
   left: ScrimPanelRect;
   right: ScrimPanelRect;
+  belowVisual: ScrimPanelRect | null;
 } {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
+  const vv = visualViewportRect();
+  const vvBottom = vv.top + vv.height;
   const holeBottom = hole.top + hole.height;
   const holeRight = hole.left + hole.width;
+  const scrimTop = Math.max(0, hole.top - vv.top);
   return {
-    top: { top: 0, left: 0, width: vw, height: Math.max(0, hole.top) },
+    top: { top: vv.top, left: vv.left, width: vv.width, height: Math.max(0, scrimTop) },
     bottom: {
-      top: holeBottom,
-      left: 0,
-      width: vw,
-      height: Math.max(0, vh - holeBottom),
+      top: Math.max(holeBottom, vv.top),
+      left: vv.left,
+      width: vv.width,
+      height: Math.max(0, vvBottom - Math.max(holeBottom, vv.top)),
     },
     left: {
       top: hole.top,
-      left: 0,
-      width: Math.max(0, hole.left),
+      left: vv.left,
+      width: Math.max(0, hole.left - vv.left),
       height: hole.height,
     },
     right: {
       top: hole.top,
       left: holeRight,
-      width: Math.max(0, vw - holeRight),
+      width: Math.max(0, vv.left + vv.width - holeRight),
       height: hole.height,
     },
+    belowVisual:
+      vvBottom < vh
+        ? {
+            top: vvBottom,
+            left: 0,
+            width: vw,
+            height: Math.max(0, vh - vvBottom),
+          }
+        : null,
   };
 }
 
@@ -330,6 +358,20 @@ function GuidedTourScrimPanels({ hole }: { hole: HoleRect }) {
           />
         );
       })}
+      {panels.belowVisual &&
+      panels.belowVisual.width >= 1 &&
+      panels.belowVisual.height >= 1 ? (
+        <div
+          className="guided-tour__panel guided-tour__panel--bottom"
+          style={{
+            top: panels.belowVisual.top,
+            left: panels.belowVisual.left,
+            width: panels.belowVisual.width,
+            height: panels.belowVisual.height,
+          }}
+          aria-hidden
+        />
+      ) : null}
     </>
   );
 }
@@ -370,22 +412,25 @@ function bubblePosition(
   bubbleH: number,
   aimCenterX?: number,
 ): BubbleLayout {
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
+  const vv = visualViewportRect();
   const safe = safeInsets();
+  const vvTop = vv.top + safe.top;
+  const vvBottom = vv.top + vv.height - safe.bottom;
+  const vvLeft = vv.left + safe.left;
+  const vvRight = vv.left + vv.width - safe.right;
 
-  const width = Math.min(340, vw - safe.left - safe.right);
+  const width = Math.min(340, vv.width - safe.left - safe.right);
   const left = Math.max(
-    safe.left,
-    Math.min((vw - width) / 2, vw - safe.right - width),
+    vvLeft,
+    Math.min(vv.left + (vv.width - width) / 2, vvRight - width),
   );
 
   const holeCenterX = aimCenterX ?? hole.left + hole.width / 2;
   const belowTop = hole.top + hole.height + GAP;
   const aboveTop = hole.top - bubbleH - GAP;
 
-  const fitsBelow = belowTop + bubbleH <= vh - safe.bottom;
-  const fitsAbove = aboveTop >= safe.top;
+  const fitsBelow = belowTop + bubbleH <= vvBottom;
+  const fitsAbove = aboveTop >= vvTop;
 
   let placement: "above" | "below" = "below";
   let top = belowTop;
@@ -397,8 +442,8 @@ function bubblePosition(
     placement = "above";
     top = aboveTop;
   } else {
-    const roomBelow = vh - safe.bottom - belowTop;
-    const roomAbove = aboveTop - safe.top;
+    const roomBelow = vvBottom - belowTop;
+    const roomAbove = aboveTop - vvTop;
     if (roomAbove > roomBelow && roomAbove > 0) {
       placement = "above";
       top = aboveTop;
@@ -408,7 +453,7 @@ function bubblePosition(
     }
   }
 
-  top = Math.max(safe.top, Math.min(top, vh - safe.bottom - bubbleH));
+  top = Math.max(vvTop, Math.min(top, vvBottom - bubbleH));
 
   const bubbleRect = { top, left, width, height: bubbleH };
   const holeRect = {
@@ -421,15 +466,15 @@ function bubblePosition(
   if (intersects(bubbleRect, holeRect)) {
     if (placement === "below" && fitsAbove) {
       placement = "above";
-      top = Math.max(safe.top, hole.top - bubbleH - GAP);
+      top = Math.max(vvTop, hole.top - bubbleH - GAP);
     } else if (placement === "above" && fitsBelow) {
       placement = "below";
-      top = Math.min(vh - safe.bottom - bubbleH, hole.top + hole.height + GAP);
+      top = Math.min(vvBottom - bubbleH, hole.top + hole.height + GAP);
     } else {
       top =
         placement === "below"
-          ? Math.min(vh - safe.bottom - bubbleH, hole.top + hole.height + GAP)
-          : Math.max(safe.top, hole.top - bubbleH - GAP);
+          ? Math.min(vvBottom - bubbleH, hole.top + hole.height + GAP)
+          : Math.max(vvTop, hole.top - bubbleH - GAP);
     }
   }
 
@@ -854,12 +899,6 @@ function GuidedMission({
       setHole(hole);
       setBubbleH(bh);
       setBubbleLayout(layout);
-      if (
-        step.advance.kind === "field" ||
-        step.advance.kind === "field-price"
-      ) {
-        if (missionFieldSatisfied(el, step.advance)) advance();
-      }
     })();
     return () => {
       cancelled = true;
@@ -898,16 +937,67 @@ function GuidedMission({
             "input, textarea",
           );
     if (!input) return;
-    const onInput = () => {
+    const tryAdvanceIfFieldComplete = () => {
       if (missionFieldSatisfied(targetEl, step.advance)) advance();
+    };
+    let idleTimer = 0;
+    const clearIdleTimer = () => {
+      if (idleTimer) {
+        window.clearTimeout(idleTimer);
+        idleTimer = 0;
+      }
+    };
+    const scheduleIdleAdvance = () => {
+      clearIdleTimer();
+      idleTimer = window.setTimeout(
+        tryAdvanceIfFieldComplete,
+        MISSION_FIELD_IDLE_MS,
+      );
+    };
+    const onInput = () => {
+      if (!missionFieldSatisfied(targetEl, step.advance)) {
+        clearIdleTimer();
+        return;
+      }
+      scheduleIdleAdvance();
+    };
+    const onBlur = () => {
+      clearIdleTimer();
+      tryAdvanceIfFieldComplete();
     };
     input.addEventListener("input", onInput);
     input.addEventListener("change", onInput);
+    input.addEventListener("blur", onBlur);
+    if (missionFieldSatisfied(targetEl, step.advance)) {
+      scheduleIdleAdvance();
+    }
     return () => {
+      clearIdleTimer();
       input.removeEventListener("input", onInput);
       input.removeEventListener("change", onInput);
+      input.removeEventListener("blur", onBlur);
     };
   }, [open, phase, targetEl, step, advance]);
+
+  useEffect(() => {
+    if (!open || phase !== "steps" || !step) return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    const refreshTarget = () => {
+      if (step.advance.kind === "terminer") return;
+      const next = resolveMissionStepTarget(step);
+      if (!next || !isTargetUsable(next)) return;
+      setTargetEl((prev) => (prev === next ? prev : next));
+    };
+
+    vv.addEventListener("resize", refreshTarget);
+    vv.addEventListener("scroll", refreshTarget);
+    return () => {
+      vv.removeEventListener("resize", refreshTarget);
+      vv.removeEventListener("scroll", refreshTarget);
+    };
+  }, [open, phase, step]);
 
   if (!open) return null;
 

@@ -88,11 +88,49 @@ function pickFirstUsable(
   return null;
 }
 
+export type VisualViewportRect = {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+};
+
+export function visualViewportRect(): VisualViewportRect {
+  const vv = window.visualViewport;
+  if (!vv) {
+    return {
+      top: 0,
+      left: 0,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    };
+  }
+  return {
+    top: vv.offsetTop,
+    left: vv.offsetLeft,
+    width: vv.width,
+    height: vv.height,
+  };
+}
+
+function isCenterInVisualViewport(el: HTMLElement): boolean {
+  const rect = el.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const vv = visualViewportRect();
+  const bottom = vv.top + vv.height;
+  const right = vv.left + vv.width;
+  if (cy > bottom) return false;
+  if (cy < vv.top || cx < vv.left || cx > right) return false;
+  return true;
+}
+
 /** Cible réellement cliquable : visible, taille > 0, pas masquée par une autre couche. */
 export function isTargetUsable(el: HTMLElement): boolean {
   if (!isVisible(el)) return false;
   const rect = el.getBoundingClientRect();
   if (rect.width < 1 || rect.height < 1) return false;
+  if (!isCenterInVisualViewport(el)) return false;
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
   const stack = document.elementsFromPoint(cx, cy);
