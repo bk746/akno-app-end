@@ -7,31 +7,27 @@
 }
 
 .guided-tour--active {
-  pointer-events: auto;
+  pointer-events: none;
 }
 
-.guided-tour__scrim {
+.guided-tour__panel {
   position: fixed;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+  transition: top 300ms ease-out, left 300ms ease-out, width 300ms ease-out,
+    height 300ms ease-out;
 }
 
 .guided-tour__scrim-fill {
   pointer-events: auto;
 }
 
-.guided-tour__scrim-hole {
-  transition: x 300ms ease-out, y 300ms ease-out, width 300ms ease-out,
-    height 300ms ease-out, rx 300ms ease-out, ry 300ms ease-out;
-}
-
 .guided-tour__ring {
   position: fixed;
   box-sizing: border-box;
   pointer-events: none;
+  background: transparent;
   border: 1.5px solid var(--guided-tour-accent);
   box-shadow:
     0 0 0 1px rgba(0, 122, 255, 0.22),
@@ -40,7 +36,7 @@
     height 300ms ease-out, border-radius 300ms ease-out;
 }
 
-.guided-tour--reduce-motion .guided-tour__scrim-hole,
+.guided-tour--reduce-motion .guided-tour__panel,
 .guided-tour--reduce-motion .guided-tour__ring,
 .guided-tour--reduce-motion .guided-tour__bubble {
   transition: none;
@@ -97,6 +93,15 @@
   bottom: -7px;
 }
 
+.guided-tour__bubble-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  margin: -4px 0 4px;
+}
+
 .guided-tour__skip {
   position: absolute;
   top: 16px;
@@ -114,9 +119,31 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+.guided-tour__skip--header {
+  position: static;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 4px;
+  margin: 0;
+}
+
 .guided-tour__skip:focus-visible {
   outline: 2px solid var(--guided-tour-accent);
   outline-offset: 2px;
+}
+
+.guided-tour__bubble-intro {
+  margin: 0 0 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(235, 235, 245, 0.14);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: rgba(235, 235, 245, 0.45);
 }
 
 .guided-tour__bubble-title {
@@ -125,6 +152,10 @@
   font-weight: 600;
   line-height: 1.25;
   color: #fff;
+}
+
+.guided-tour__bubble--mission .guided-tour__bubble-title {
+  margin: 0 0 8px;
 }
 
 .guided-tour__bubble-body {
@@ -141,6 +172,13 @@
   justify-content: center;
   gap: 6px;
   margin: 20px 0 16px;
+}
+
+.guided-tour__bubble--mission .guided-tour__dots {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  justify-content: center;
 }
 
 .guided-tour__dot {

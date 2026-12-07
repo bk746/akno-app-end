@@ -39,7 +39,6 @@ import "./tour.css";
 
 const TOUR_START_EVENT = "akno-tour-start";
 const MISSION_START_EVENT = "akno-mission-start";
-const MISSION_MASK_ID = "guided-tour-mission-cutout-mask";
 const PAD = 6;
 const GAP = 12;
 const SAFE = 12;
@@ -134,7 +133,70 @@ function holeFromElement(el: HTMLElement): HoleRect {
   };
 }
 
-const TOUR_MASK_ID = "guided-tour-cutout-mask";
+type ScrimPanelRect = {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+};
+
+function scrimPanelsFromHole(hole: HoleRect): {
+  top: ScrimPanelRect;
+  bottom: ScrimPanelRect;
+  left: ScrimPanelRect;
+  right: ScrimPanelRect;
+} {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const holeBottom = hole.top + hole.height;
+  const holeRight = hole.left + hole.width;
+  return {
+    top: { top: 0, left: 0, width: vw, height: Math.max(0, hole.top) },
+    bottom: {
+      top: holeBottom,
+      left: 0,
+      width: vw,
+      height: Math.max(0, vh - holeBottom),
+    },
+    left: {
+      top: hole.top,
+      left: 0,
+      width: Math.max(0, hole.left),
+      height: hole.height,
+    },
+    right: {
+      top: hole.top,
+      left: holeRight,
+      width: Math.max(0, vw - holeRight),
+      height: hole.height,
+    },
+  };
+}
+
+function GuidedTourScrimPanels({ hole }: { hole: HoleRect }) {
+  const panels = scrimPanelsFromHole(hole);
+  return (
+    <>
+      {(["top", "bottom", "left", "right"] as const).map((side) => {
+        const p = panels[side];
+        if (p.width < 1 || p.height < 1) return null;
+        return (
+          <div
+            key={side}
+            className={`guided-tour__panel guided-tour__panel--${side}`}
+            style={{
+              top: p.top,
+              left: p.left,
+              width: p.width,
+              height: p.height,
+            }}
+            aria-hidden
+          />
+        );
+      })}
+    </>
+  );
+}
 
 type BubbleLayout = {
   top: number;
@@ -356,9 +418,6 @@ function GuidedTour({
     setBubbleLayout(bubblePosition(hole, bw, bh));
   }, [open, hole, stepIndex, bubbleH]);
 
-  const scrimW = window.innerWidth;
-  const scrimH = window.innerHeight;
-
   if (!open || !step || !hole) return null;
 
   return createPortal(
@@ -366,36 +425,7 @@ function GuidedTour({
       className={`guided-tour guided-tour--active${reduceMotion ? " guided-tour--reduce-motion" : ""}`}
       aria-hidden={false}
     >
-      <svg
-        className="guided-tour__scrim"
-        aria-hidden
-        width={scrimW}
-        height={scrimH}
-        viewBox={`0 0 ${scrimW} ${scrimH}`}
-      >
-        <defs>
-          <mask id={TOUR_MASK_ID}>
-            <rect width="100%" height="100%" fill="white" />
-            <rect
-              className="guided-tour__scrim-hole"
-              x={hole.left}
-              y={hole.top}
-              width={hole.width}
-              height={hole.height}
-              rx={hole.borderRadius}
-              ry={hole.borderRadius}
-              fill="black"
-            />
-          </mask>
-        </defs>
-        <rect
-          className="guided-tour__scrim-fill"
-          width="100%"
-          height="100%"
-          fill="rgba(0, 0, 0, 0.6)"
-          mask={`url(#${TOUR_MASK_ID})`}
-        />
-      </svg>
+      <GuidedTourScrimPanels hole={hole} />
       <div
         aria-hidden
         className="guided-tour__ring"
@@ -748,8 +778,8 @@ function GuidedMission({
     if (!open || phase !== "steps" || !targetEl || !step) return;
     if (step.advance.kind === "click") {
       const onClick = () => advance();
-      targetEl.addEventListener("click", onClick);
-      return () => targetEl.removeEventListener("click", onClick);
+      targetEl.addEventListener("click", onClick, false);
+      return () => targetEl.removeEventListener("click", onClick, false);
     }
     const input =
       targetEl instanceof HTMLInputElement ||
@@ -776,9 +806,6 @@ function GuidedMission({
     const bw = bubbleRef.current?.offsetWidth ?? Math.min(340, window.innerWidth - 24);
     setBubbleLayout(bubblePosition(hole, bw, bh));
   }, [open, phase, hole, stepIndex, bubbleH]);
-
-  const scrimW = window.innerWidth;
-  const scrimH = window.innerHeight;
 
   if (!open) return null;
 
@@ -887,36 +914,7 @@ function GuidedMission({
       className={`guided-tour guided-tour--active${reduceMotion ? " guided-tour--reduce-motion" : ""}`}
       aria-hidden={false}
     >
-      <svg
-        className="guided-tour__scrim"
-        aria-hidden
-        width={scrimW}
-        height={scrimH}
-        viewBox={`0 0 ${scrimW} ${scrimH}`}
-      >
-        <defs>
-          <mask id={MISSION_MASK_ID}>
-            <rect width="100%" height="100%" fill="white" />
-            <rect
-              className="guided-tour__scrim-hole"
-              x={hole.left}
-              y={hole.top}
-              width={hole.width}
-              height={hole.height}
-              rx={hole.borderRadius}
-              ry={hole.borderRadius}
-              fill="black"
-            />
-          </mask>
-        </defs>
-        <rect
-          className="guided-tour__scrim-fill"
-          width="100%"
-          height="100%"
-          fill="rgba(0, 0, 0, 0.6)"
-          mask={`url(#${MISSION_MASK_ID})`}
-        />
-      </svg>
+      <GuidedTourScrimPanels hole={hole} />
       <div
         aria-hidden
         className="guided-tour__ring"
@@ -935,25 +933,39 @@ function GuidedMission({
         aria-modal="true"
         aria-labelledby="guided-mission-title"
         aria-describedby="guided-mission-body"
-        className={`guided-tour__bubble guided-tour__bubble--${bubbleLayout.placement}`}
+        className={`guided-tour__bubble guided-tour__bubble--mission guided-tour__bubble--${bubbleLayout.placement}`}
         style={{
           top: bubbleLayout.top,
           left: bubbleLayout.left,
           ["--guided-tour-arrow-x" as string]: `${bubbleLayout.arrowX}px`,
-          pointerEvents: "auto",
         }}
       >
-        <button
-          type="button"
-          className="guided-tour__skip"
-          onClick={onClose}
-          aria-label="Quitter la mission"
-        >
-          Quitter
-        </button>
+        <div className="guided-tour__bubble-header">
+          <div
+            className="guided-tour__dots"
+            aria-label={`Étape ${stepIndex + 1} sur ${total}`}
+            role="group"
+          >
+            {Array.from({ length: total }, (_, i) => (
+              <span
+                key={i}
+                className={`guided-tour__dot${i === stepIndex ? " guided-tour__dot--active" : ""}`}
+                aria-hidden
+              />
+            ))}
+          </div>
+          <button
+            type="button"
+            className="guided-tour__skip guided-tour__skip--header"
+            onClick={onClose}
+            aria-label="Quitter la mission"
+          >
+            Quitter
+          </button>
+        </div>
         {isFirst ? (
-          <p className="guided-tour__bubble-body">
-            {mission.intro} ({total} étapes)
+          <p className="guided-tour__bubble-intro">
+            {total} étapes · touche les zones en surbrillance
           </p>
         ) : null}
         <h2 id="guided-mission-title" className="guided-tour__bubble-title">
@@ -962,19 +974,6 @@ function GuidedMission({
         <p id="guided-mission-body" className="guided-tour__bubble-body">
           {step.body}
         </p>
-        <div
-          className="guided-tour__dots"
-          aria-label={`Étape ${stepIndex + 1} sur ${total}`}
-          role="group"
-        >
-          {Array.from({ length: total }, (_, i) => (
-            <span
-              key={i}
-              className={`guided-tour__dot${i === stepIndex ? " guided-tour__dot--active" : ""}`}
-              aria-hidden
-            />
-          ))}
-        </div>
       </div>
     </div>,
     document.body,
