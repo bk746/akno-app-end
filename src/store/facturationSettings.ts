@@ -124,13 +124,15 @@ export function digitsOnly(s: string): string {
 }
 
 export function validateSiret(siret: string): string | null {
-  const d = digitsOnly(siret);
+  const d = digitsOnly(siret.trim());
+  if (!d) return null;
   if (d.length !== 14) return "Le SIRET doit comporter 14 chiffres.";
   return null;
 }
 
 export function validateTvaIntra(tva: string): string | null {
-  const n = tva.replace(/\s/g, "").toUpperCase();
+  const n = tva.replace(/\s/g, "").toUpperCase().trim();
+  if (!n) return null;
   if (!/^FR[A-Z0-9]{2}\d{9}$/.test(n)) {
     return "Format attendu : FR + clé à 2 caractères + 9 chiffres.";
   }
@@ -154,8 +156,18 @@ function ibanToCheckDigits(iban: string): string {
   return remainder === 1 ? "ok" : "bad";
 }
 
+export function validateBic(bic: string): string | null {
+  const n = bic.replace(/\s/g, "").toUpperCase().trim();
+  if (!n) return null;
+  if (!/^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(n)) {
+    return "BIC invalide (8 ou 11 caractères).";
+  }
+  return null;
+}
+
 export function validateIban(iban: string): string | null {
-  const n = iban.replace(/\s/g, "").toUpperCase();
+  const n = iban.replace(/\s/g, "").toUpperCase().trim();
+  if (!n) return null;
   if (n.length < 15 || n.length > 34) return "IBAN invalide.";
   if (!/^[A-Z]{2}\d{2}[A-Z0-9]+$/.test(n)) return "IBAN invalide.";
   if (ibanToCheckDigits(n) !== "ok") return "IBAN invalide (contrôle modulo 97).";

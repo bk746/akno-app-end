@@ -6,6 +6,7 @@ import {
   saveEntrepriseSettingsToArtisans,
   type EntrepriseSettings,
   type FacturationSettings,
+  validateBic,
   validateIban,
   validateSiret,
   validateTvaIntra,
@@ -90,12 +91,14 @@ export function ReglagesEntreprise({
   const save = () => {
     void (async () => {
       const msgs: string[] = [];
-      const sErr = draft.siret.trim() ? validateSiret(draft.siret) : null;
-      const tErr = draft.tvaIntra.trim() ? validateTvaIntra(draft.tvaIntra) : null;
-      const iErr = draft.iban.trim() ? validateIban(draft.iban) : null;
+      const sErr = validateSiret(draft.siret);
+      const tErr = validateTvaIntra(draft.tvaIntra);
+      const iErr = validateIban(draft.iban);
+      const bErr = validateBic(draft.bic);
       if (sErr) msgs.push(sErr);
       if (tErr) msgs.push(tErr);
       if (iErr) msgs.push(iErr);
+      if (bErr) msgs.push(bErr);
       setErrors(msgs);
       if (msgs.length > 0) return;
 
@@ -141,7 +144,16 @@ export function ReglagesEntreprise({
           cancelEdit();
           nav.pop();
         }}
-        onOk={editing ? (saving ? undefined : save) : startEdit}
+        onOk={
+          editing
+            ? saving
+              ? undefined
+              : save
+            : () => {
+                setErrors([]);
+                startEdit();
+              }
+        }
         okLabel={editing ? (saving ? "…" : "OK") : "Modifier"}
       />
       <input
@@ -230,14 +242,12 @@ export function ReglagesEntreprise({
             editing={editing}
             inputMode="numeric"
             onChange={(v) => patch({ siret: v.replace(/\D/g, "").slice(0, 14) })}
-            error={editing ? validateSiret(draft.siret) : null}
           />
           <ReglageChamp
             label="TVA intracom."
             value={draft.tvaIntra}
             editing={editing}
             onChange={(v) => patch({ tvaIntra: v.replace(/\s/g, "").toUpperCase() })}
-            error={editing ? validateTvaIntra(draft.tvaIntra) : null}
           />
           <ReglageChamp
             label="RCS / RM"
@@ -302,7 +312,6 @@ export function ReglagesEntreprise({
             displayValue={editing ? draft.iban : maskIban(draft.iban)}
             editing={editing}
             onChange={(v) => patch({ iban: v.replace(/\s/g, "").toUpperCase() })}
-            error={editing ? validateIban(draft.iban) : null}
           />
           <ReglageChamp
             label="BIC"
