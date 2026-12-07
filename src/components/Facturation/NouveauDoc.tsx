@@ -5193,6 +5193,7 @@ export function NouveauDoc({
                   <button
                     type="button"
                     className="nouveau-doc__clients-add"
+                    data-tour="mission-devis-new-client-picker"
                     aria-label="Nouveau client"
                     onClick={openNewClient}
                   >
@@ -5352,6 +5353,7 @@ export function NouveauDoc({
               <button
                 type="button"
                 className="nouveau-doc__link nouveau-doc__link--client"
+                data-tour="mission-devis-new-client"
                 onClick={openNewClient}
               >
                 Nouveau client

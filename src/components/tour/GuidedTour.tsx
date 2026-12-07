@@ -11,9 +11,13 @@ import { hapticTap } from "../ClientFiche/haptics";
 import { isOnboardingPending } from "../../onboarding/onboardingPending";
 import { supabase } from "../../lib/supabase";
 import {
+  buildPremierDevisSteps,
+  isClientPickerEmpty,
+  MISSION_STALL_MESSAGE,
   MISSIONS,
   type MissionDef,
   type MissionId,
+  type MissionStepDef,
 } from "./tourMissions";
 import {
   TOUR_PAGE_ORDER,
@@ -28,7 +32,7 @@ import {
   missionFieldSatisfied,
   prepareMissionStep,
   prepareTourStep,
-  resolveMissionTarget,
+  resolveMissionStepTarget,
   targetElement,
 } from "./tourNav";
 import "./tour.css";
@@ -611,19 +615,23 @@ type MissionPhase = "steps" | "done";
 function GuidedMission({
   open,
   mission,
+  steps,
   stepIndex,
   onStepIndex,
   phase,
   onClose,
   onDone,
+  onActivateNewClientBranch,
 }: {
   open: boolean;
   mission: MissionDef;
+  steps: MissionStepDef[];
   stepIndex: number;
   onStepIndex: (i: number) => void;
   phase: MissionPhase;
   onClose: () => void;
   onDone: () => void;
+  onActivateNewClientBranch: () => void;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
   const bubbleRef = useRef<HTMLDivElement>(null);
@@ -636,9 +644,9 @@ function GuidedMission({
   });
   const [targetEl, setTargetEl] = useState<HTMLElement | null>(null);
   const [bubbleH, setBubbleH] = useState(160);
+  const [stalled, setStalled] = useState(false);
   const advancingRef = useRef(false);
 
-  const steps = mission.steps;
   const step = phase === "steps" ? steps[stepIndex] : null;
   const total = steps.length;
   const isFirst = stepIndex === 0;
@@ -646,7 +654,7 @@ function GuidedMission({
 
   const relayout = useCallback(() => {
     if (!open || phase !== "steps" || !step) return;
-    const el = resolveMissionTarget(step.target);
+    const el = resolveMissionStepTarget(step);
     setTargetEl(el);
     if (!el) return;
     const h = holeFromElement(el);
@@ -670,13 +678,19 @@ function GuidedMission({
 
   useLayoutEffect(() => {
     if (!open || phase !== "steps" || !step) return;
+    setStalled(false);
     let cancelled = false;
     void (async () => {
       const el = await prepareMissionStep(step);
       if (cancelled) return;
       if (!el) {
-        if (stepIndex < total - 1) onStepIndex(stepIndex + 1);
-        else onClose();
+        if (step.branchIfEmptyClientPicker && isClientPickerEmpty()) {
+          onActivateNewClientBranch();
+          return;
+        }
+        setStalled(true);
+        setTargetEl(null);
+        setHole(null);
         return;
       }
       setTargetEl(el);
@@ -696,7 +710,16 @@ function GuidedMission({
     return () => {
       cancelled = true;
     };
-  }, [open, phase, stepIndex, step, total, onStepIndex, onClose, bubbleH, advance]);
+  }, [
+    open,
+    phase,
+    stepIndex,
+    step,
+    total,
+    onActivateNewClientBranch,
+    bubbleH,
+    advance,
+  ]);
 
   useEffect(() => {
     if (!open || phase !== "steps") return;
@@ -807,7 +830,57 @@ function GuidedMission({
     );
   }
 
-  if (!step || !hole) return null;
+  if (!step) return null;
+
+  if (stalled) {
+    return createPortal(
+    <div
+      className={`guided-tour guided-tour--active${reduceMotion ? " guided-tour--reduce-motion" : ""}`}
+    >
+      <div
+        className="guided-tour__scrim-fill"
+        style={{
+          position: "fixed",
+          inset: 0,
+          background: "rgba(0, 0, 0, 0.6)",
+          pointerEvents: "auto",
+        }}
+        aria-hidden
+      />
+      <div
+        ref={bubbleRef}
+        role="dialog"
+        aria-modal="true"
+        className="guided-tour__bubble guided-tour__bubble--below"
+        style={{
+          top: Math.max(
+            safeInsets().top,
+            (window.innerHeight - (bubbleRef.current?.offsetHeight ?? bubbleH)) / 2,
+          ),
+          left: Math.max(
+            safeInsets().left,
+            (window.innerWidth - Math.min(340, window.innerWidth - 24)) / 2,
+          ),
+          pointerEvents: "auto",
+        }}
+      >
+        <button
+          type="button"
+          className="guided-tour__skip"
+          onClick={onClose}
+          aria-label="Quitter la mission"
+        >
+          Quitter
+        </button>
+        <h2 className="guided-tour__bubble-title">{step.title}</h2>
+        <p className="guided-tour__bubble-body">{MISSION_STALL_MESSAGE}</p>
+      </div>
+    </div>,
+    document.body,
+  );
+  }
+
+  if (!hole) return null;
 
   return createPortal(
     <div
@@ -913,13 +986,23 @@ export function GuidedMissionHost() {
   const [missionId, setMissionId] = useState<MissionId>("premier-devis");
   const [stepIndex, setStepIndex] = useState(0);
   const [phase, setPhase] = useState<MissionPhase>("steps");
+  const [newClientBranch, setNewClientBranch] = useState(false);
 
   const mission = MISSIONS[missionId];
+  const steps =
+    missionId === "premier-devis"
+      ? buildPremierDevisSteps(newClientBranch)
+      : mission.steps;
 
   const close = useCallback(() => {
     setOpen(false);
     setStepIndex(0);
     setPhase("steps");
+    setNewClientBranch(false);
+  }, []);
+
+  const activateNewClientBranch = useCallback(() => {
+    setNewClientBranch(true);
   }, []);
 
   useEffect(() => {
@@ -928,6 +1011,7 @@ export function GuidedMissionHost() {
       setMissionId(id);
       setStepIndex(0);
       setPhase("steps");
+      setNewClientBranch(false);
       setOpen(true);
       void hapticTap("light");
     };
@@ -954,11 +1038,13 @@ export function GuidedMissionHost() {
     <GuidedMission
       open={open}
       mission={mission}
+      steps={steps}
       stepIndex={stepIndex}
       onStepIndex={setStepIndex}
       phase={phase}
       onClose={close}
       onDone={onDone}
+      onActivateNewClientBranch={activateNewClientBranch}
     />
   );
 }

@@ -1,4 +1,7 @@
-import type { MissionStepDef } from "./tourMissions";
+import {
+  MISSION_TARGET_WAIT_MS,
+  type MissionStepDef,
+} from "./tourMissions";
 import type { TourPageId, TourSelector, TourStepDef } from "./tourSteps";
 
 const WAIT_POLL_MS = 40;
@@ -240,6 +243,14 @@ export function resolveMissionTarget(
   return resolveSelectorGlobal(selector);
 }
 
+export function resolveMissionStepTarget(
+  step: MissionStepDef,
+): HTMLElement | null {
+  const primary = resolveMissionTarget(step.target);
+  if (primary || !step.fallbackTarget) return primary;
+  return resolveMissionTarget(step.fallbackTarget);
+}
+
 export async function waitForMissionTarget(
   selector: TourSelector,
   maxMs = TARGET_WAIT_MS,
@@ -253,11 +264,20 @@ export async function waitForMissionTarget(
   return resolveSelectorGlobal(selector);
 }
 
+async function waitForMissionStepTarget(
+  step: MissionStepDef,
+  maxMs: number,
+): Promise<HTMLElement | null> {
+  const primary = await waitForMissionTarget(step.target, maxMs);
+  if (primary || !step.fallbackTarget) return primary;
+  return waitForMissionTarget(step.fallbackTarget, maxMs);
+}
+
 export async function prepareMissionStep(
   step: MissionStepDef,
 ): Promise<HTMLElement | null> {
-  const wait = step.waitMs ?? TARGET_WAIT_MS;
-  return waitForMissionTarget(step.target, wait);
+  const wait = step.waitMs ?? MISSION_TARGET_WAIT_MS;
+  return waitForMissionStepTarget(step, wait);
 }
 
 export function missionFieldSatisfied(
