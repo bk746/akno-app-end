@@ -1,6 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { syncPushIfGranted } from "./lib/push";
+import { supabase } from "./lib/supabase";
 import "./index.css";
 
 function isIosPwa(): boolean {
@@ -28,6 +30,13 @@ document.addEventListener(
   },
   { passive: false },
 );
+
+void syncPushIfGranted();
+supabase.auth.onAuthStateChange((event) => {
+  if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
+    void syncPushIfGranted();
+  }
+});
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

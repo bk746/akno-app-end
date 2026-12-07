@@ -1,0 +1,33 @@
+self.addEventListener("push", (event) => {
+  let payload = { title: "Akno", body: "", url: "/", tag: "akno" }
+  try {
+    if (event.data) payload = { ...payload, ...event.data.json() }
+  } catch {
+    /* ignore */
+  }
+  event.waitUntil(
+    self.registration.showNotification(payload.title || "Akno", {
+      body: payload.body || "",
+      icon: payload.icon || "/icons/icon-192.png",
+      tag: payload.tag || "akno",
+      badge: payload.badge,
+      data: { url: payload.url || "/" },
+    }),
+  )
+})
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close()
+  const url = event.notification.data?.url || "/"
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if (client.url.includes(self.location.origin) && "focus" in client) {
+          client.navigate(url)
+          return client.focus()
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(url)
+    }),
+  )
+})
