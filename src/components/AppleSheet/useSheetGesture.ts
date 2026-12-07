@@ -67,6 +67,28 @@ function readSafeAreaInsetTop(): number {
   return top;
 }
 
+function readSheetCssTopPx(sheet: HTMLElement, layoutHeight: number): number {
+  const topPx = parseFloat(getComputedStyle(sheet).top);
+  if (Number.isFinite(topPx)) return topPx;
+  return layoutHeight * CSS_LOW_TOP;
+}
+
+function readHighSnapTopInRoot(
+  root: HTMLElement,
+  topBar: HTMLElement | null,
+): number {
+  const rootRect = root.getBoundingClientRect();
+  const header =
+    topBar?.closest("header.top-bar") ??
+    topBar?.closest<HTMLElement>(".top-bar") ??
+    topBar;
+  if (header) {
+    const headerRect = header.getBoundingClientRect();
+    return Math.max(0, headerRect.bottom - rootRect.top);
+  }
+  return Math.max(0, readSafeAreaInsetTop() + 12 - rootRect.top);
+}
+
 function withRubberBand(y: number, minY: number, maxY: number): number {
   if (y > maxY) return maxY + (y - maxY) / 3;
   if (y < minY) {
@@ -380,11 +402,14 @@ export function useSheetGesture({
     const sheet = sheetRef.current;
     const root = sheet?.parentElement;
     if (!root || !sheet) return;
-    const height = root.getBoundingClientRect().height;
-    const cssTop = height * CSS_LOW_TOP;
-    const lowTop = height * (openTop ?? CSS_LOW_TOP);
-    const midTop = height * 0.2;
-    const highTop = readSafeAreaInsetTop() + 12;
+    const rootRect = root.getBoundingClientRect();
+    if (rootRect.height < 80) return;
+
+    const cssTop = readSheetCssTopPx(sheet, rootRect.height);
+    const lowFrac = openTop ?? CSS_LOW_TOP;
+    const lowTop = rootRect.height * lowFrac;
+    const midTop = rootRect.height * 0.2;
+    const highTop = readHighSnapTopInRoot(root, topBarRef.current);
     limitsRef.current = {
       minY: highTop - cssTop,
       midY: midTop - cssTop,
@@ -396,12 +421,22 @@ export function useSheetGesture({
     translateRef.current = y;
     setSnapTarget(y);
     paintMotionFrame(y, { sheet: "none", veil: "none", bar: "none" });
-  }, [openTop, paintMotionFrame, setSnapTarget, sheetRef, snapPositions]);
+  }, [
+    openTop,
+    paintMotionFrame,
+    setSnapTarget,
+    sheetRef,
+    snapPositions,
+    topBarRef,
+  ]);
 
   const readClosedY = useCallback(() => {
-    const root = sheetRef.current?.parentElement;
-    const height = root ? root.getBoundingClientRect().height : 0;
-    return height * (1 - CSS_LOW_TOP);
+    const sheet = sheetRef.current;
+    const root = sheet?.parentElement;
+    if (!root || !sheet) return 0;
+    const height = root.getBoundingClientRect().height;
+    const cssTop = readSheetCssTopPx(sheet, height);
+    return height - cssTop;
   }, [sheetRef]);
 
   const runSpring = useCallback(
@@ -583,8 +618,17 @@ export function useSheetGesture({
   useEffect(() => {
     measureLimits();
     window.addEventListener("resize", measureLimits);
-    return () => window.removeEventListener("resize", measureLimits);
-  }, [measureLimits]);
+    const root = sheetRef.current?.parentElement;
+    const observer =
+      root && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => measureLimits())
+        : null;
+    if (root && observer) observer.observe(root);
+    return () => {
+      window.removeEventListener("resize", measureLimits);
+      observer?.disconnect();
+    };
+  }, [measureLimits, sheetRef]);
 
   useEffect(() => {
     const sheet = sheetRef.current;
