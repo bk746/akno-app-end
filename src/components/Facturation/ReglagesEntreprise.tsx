@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type InputHTMLAttributes,
+} from "react";
+import ChevronLeftIcon from "../PushPage/chevron.left.svg?react";
 import {
   applyFacturationSettings,
   loadEntrepriseSettingsFromArtisans,
@@ -13,39 +21,390 @@ import {
 } from "../../store/facturationSettings";
 import {
   CARD,
-  ReglageChamp,
   ReglagesSwitchStyles,
-  ReglagesTextEditorScreen,
   SCROLL,
   SECTION_TITLE,
   SHELL,
-  ValidationErrors,
-  useReglagesEditDraft,
   useReglagesScroll,
 } from "./ReglageChamp";
-import { ReglagesPushNav, useReglagesNav } from "./ReglagesInternalNav";
+import { useReglagesNav } from "./ReglagesInternalNav";
 
-function EntrepriseAdresseEditor({
-  initial,
-  onCommit,
+const SEP: CSSProperties = {
+  position: "absolute",
+  right: 0,
+  bottom: 0,
+  left: 16,
+  height: 0.5,
+  background: "rgba(60, 60, 67, 0.12)",
+};
+
+const NAV_BTN: CSSProperties = {
+  margin: 0,
+  padding: "0 8px",
+  border: "none",
+  background: "transparent",
+  color: "#007aff",
+  fontSize: 17,
+  fontWeight: 400,
+  cursor: "pointer",
+  WebkitTapHighlightColor: "transparent",
+};
+
+type EntrepriseFieldId = keyof Omit<EntrepriseSettings, "logoDataUrl">;
+
+type RowInputMode = "text" | "numeric" | "email" | "tel" | "url" | "iban";
+
+type EntrepriseRowConfig = {
+  id: EntrepriseFieldId;
+  label: string;
+  inputMode?: RowInputMode;
+  required?: boolean;
+  formatRead?: (value: string) => string;
+  formatWrite?: (value: string) => string;
+  multiline?: boolean;
+};
+
+const IDENTITY_ROWS: EntrepriseRowConfig[] = [
+  { id: "raisonSociale", label: "Raison sociale", required: true },
+  { id: "formeJuridique", label: "Forme juridique" },
+  { id: "capital", label: "Capital", inputMode: "numeric" },
+  {
+    id: "siret",
+    label: "SIRET",
+    inputMode: "numeric",
+    formatWrite: (v) => v.replace(/\D/g, "").slice(0, 14),
+  },
+  {
+    id: "tvaIntra",
+    label: "TVA intracom.",
+    formatWrite: (v) => v.replace(/\s/g, "").toUpperCase(),
+  },
+  { id: "rcsRm", label: "RCS / RM" },
+];
+
+const CONTACT_ROWS: EntrepriseRowConfig[] = [
+  { id: "adresse", label: "Adresse", multiline: true },
+  { id: "telephone", label: "Téléphone", inputMode: "tel" },
+  { id: "email", label: "E-mail", inputMode: "email" },
+  { id: "siteWeb", label: "Site web", inputMode: "url" },
+];
+
+const BANK_ROWS: EntrepriseRowConfig[] = [
+  {
+    id: "iban",
+    label: "IBAN",
+    inputMode: "iban",
+    formatWrite: (v) => v.replace(/\s/g, "").toUpperCase(),
+    formatRead: (v) => maskIban(v),
+  },
+  {
+    id: "bic",
+    label: "BIC",
+    formatWrite: (v) => v.replace(/\s/g, "").toUpperCase(),
+  },
+];
+
+function readDisplayValue(
+  id: EntrepriseFieldId,
+  value: string,
+  formatRead?: (value: string) => string,
+): string {
+  const raw = value.trim();
+  if (!raw) return "—";
+  return formatRead ? formatRead(raw) : raw;
+}
+
+function placeholderFor(required?: boolean): string {
+  return required ? "Obligatoire" : "Facultatif";
+}
+
+function IosEntrepriseRow({
+  label,
+  value,
+  editing,
+  displayValue,
+  onChange,
+  onClear,
+  inputMode = "text",
+  placeholder,
+  multiline,
+  fieldError,
+  last,
 }: {
-  initial: string;
-  onCommit: (v: string) => void;
+  label: string;
+  value: string;
+  editing: boolean;
+  displayValue: string;
+  onChange: (value: string) => void;
+  onClear: () => void;
+  inputMode?: RowInputMode;
+  placeholder: string;
+  multiline?: boolean;
+  fieldError?: string | null;
+  last?: boolean;
 }) {
-  const nav = useReglagesNav();
-  const [value, setValue] = useState(initial);
+  const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
+  const errorId = useId();
+
+  const focusField = () => {
+    inputRef.current?.focus();
+  };
+
+  const inputProps: InputHTMLAttributes<HTMLInputElement> = {
+    value,
+    placeholder,
+    onChange: (e) => onChange(e.target.value),
+    autoCapitalize: inputMode === "iban" ? "characters" : "sentences",
+    autoCorrect: inputMode === "iban" ? "off" : undefined,
+    spellCheck: inputMode === "iban" ? false : undefined,
+    style: {
+      flex: 1,
+      minWidth: 0,
+      margin: 0,
+      padding: 0,
+      border: "none",
+      background: "transparent",
+      color: "#000",
+      fontSize: 17,
+      lineHeight: 1.25,
+      textAlign: "right" as const,
+      outline: "none",
+      resize: "none" as const,
+    },
+  };
+
   return (
-    <ReglagesTextEditorScreen
-      title="Adresse"
-      footnote="Adresse affichée sur vos devis et factures."
-      value={value}
-      onChange={setValue}
-      onBack={() => nav.pop()}
-      onOk={() => {
-        onCommit(value);
-        nav.pop();
+    <div style={{ position: "relative" }}>
+      <div style={{ width: "100%" }}>
+        <label
+          htmlFor={editing ? errorId : undefined}
+          onClick={(e) => {
+            if (!editing) return;
+            e.preventDefault();
+            focusField();
+          }}
+          style={{
+            display: "flex",
+            alignItems: multiline ? "flex-start" : "center",
+            gap: 8,
+            minHeight: 44,
+            padding: "11px 16px",
+            boxSizing: "border-box",
+            width: "100%",
+            cursor: editing ? "text" : "default",
+          }}
+        >
+          <span
+            style={{
+              flexShrink: 0,
+              maxWidth: "42%",
+              color: "#000",
+              fontSize: 17,
+              lineHeight: 1.25,
+              paddingTop: multiline ? 2 : 0,
+            }}
+          >
+            {label}
+          </span>
+          {editing ? (
+            multiline ? (
+              <textarea
+                {...(inputProps as object)}
+                ref={inputRef as React.RefObject<HTMLTextAreaElement>}
+                id={errorId}
+                rows={2}
+              />
+            ) : (
+              <input
+                {...inputProps}
+                ref={inputRef as React.RefObject<HTMLInputElement>}
+                id={errorId}
+                type={
+                  inputMode === "email"
+                    ? "email"
+                    : inputMode === "url"
+                      ? "url"
+                      : "text"
+                }
+                inputMode={
+                  inputMode === "numeric"
+                    ? "numeric"
+                    : inputMode === "tel"
+                      ? "tel"
+                      : inputMode === "email"
+                        ? "email"
+                        : "text"
+                }
+              />
+            )
+          ) : (
+            <span
+              style={{
+                flex: 1,
+                minWidth: 0,
+                color: "rgba(60, 60, 67, 0.6)",
+                fontSize: 17,
+                lineHeight: 1.25,
+                textAlign: "right",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: multiline ? "pre-wrap" : "nowrap",
+              }}
+            >
+              {displayValue}
+            </span>
+          )}
+          {editing && value.trim() ? (
+            <button
+              type="button"
+              aria-label="Effacer"
+              onClick={(e) => {
+                e.stopPropagation();
+                onClear();
+                focusField();
+              }}
+              style={{
+                flexShrink: 0,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 22,
+                height: 22,
+                margin: 0,
+                padding: 0,
+                border: "none",
+                borderRadius: "50%",
+                background: "rgba(120, 120, 128, 0.24)",
+                color: "rgba(60, 60, 67, 0.6)",
+                fontSize: 15,
+                lineHeight: 1,
+                cursor: "pointer",
+              }}
+            >
+              ×
+            </button>
+          ) : null}
+        </label>
+      </div>
+      {fieldError ? (
+        <p
+          style={{
+            margin: 0,
+            padding: "0 16px 8px",
+            color: "#ff3b30",
+            fontSize: 13,
+            lineHeight: 1.35,
+          }}
+        >
+          {fieldError}
+        </p>
+      ) : null}
+      {!last ? <span aria-hidden style={SEP} /> : null}
+    </div>
+  );
+}
+
+function EntrepriseNav({
+  editing,
+  saving,
+  onBack,
+  onCancel,
+  onOk,
+  onStartEdit,
+}: {
+  editing: boolean;
+  saving: boolean;
+  onBack: () => void;
+  onCancel: () => void;
+  onOk: () => void;
+  onStartEdit: () => void;
+}) {
+  return (
+    <header
+      style={{
+        flex: "none",
+        paddingTop: "calc(env(safe-area-inset-top, 0px) + 6px)",
+        background: "#f2f2f7",
       }}
-    />
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          height: 44,
+          padding: "0 8px",
+          boxSizing: "border-box",
+        }}
+      >
+        {editing ? (
+          <button type="button" style={{ ...NAV_BTN, minWidth: 72, textAlign: "left" }} onClick={onCancel}>
+            Annuler
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Retour"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 44,
+              height: 44,
+              margin: 0,
+              padding: 0,
+              border: "none",
+              background: "transparent",
+              cursor: "pointer",
+              WebkitTapHighlightColor: "transparent",
+            }}
+          >
+            <ChevronLeftIcon width={22} height={22} aria-hidden />
+          </button>
+        )}
+        <h1
+          style={{
+            flex: 1,
+            minWidth: 0,
+            margin: 0,
+            padding: "0 4px",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+            fontSize: 17,
+            fontWeight: 600,
+            textAlign: "center",
+            color: "#000",
+          }}
+        >
+          Entreprise
+        </h1>
+        {editing ? (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onOk}
+            style={{
+              ...NAV_BTN,
+              minWidth: 52,
+              fontWeight: 600,
+              textAlign: "right",
+              color: saving ? "#c7c7cc" : "#007aff",
+            }}
+          >
+            {saving ? "…" : "OK"}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onStartEdit}
+            style={{ ...NAV_BTN, minWidth: 72, fontWeight: 600, textAlign: "right" }}
+          >
+            Modifier
+          </button>
+        )}
+      </div>
+    </header>
   );
 }
 
@@ -61,10 +420,21 @@ export function ReglagesEntreprise({
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
   const fileRef = useRef<HTMLInputElement>(null);
+  const snapshotRef = useRef<EntrepriseSettings | null>(null);
 
-  const { editing, draft, setDraft, errors, setErrors, startEdit, cancelEdit, endEdit } =
-    useReglagesEditDraft(settings.entreprise);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<EntrepriseSettings>({
+    ...settings.entreprise,
+  });
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<EntrepriseFieldId, string>>
+  >({});
+
+  useEffect(() => {
+    if (!editing) setDraft({ ...settings.entreprise });
+  }, [settings.entreprise, editing]);
 
   useEffect(() => {
     let cancelled = false;
@@ -80,47 +450,72 @@ export function ReglagesEntreprise({
     return () => {
       cancelled = true;
     };
-    // Chargement initial depuis Supabase à l’ouverture de l’écran.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const patch = (partial: Partial<EntrepriseSettings>) => {
-    setDraft({ ...draft, ...partial });
+    setDraft((prev) => ({ ...prev, ...partial }));
+  };
+
+  const startEdit = () => {
+    snapshotRef.current = { ...settings.entreprise };
+    setDraft({ ...settings.entreprise });
+    setFieldErrors({});
+    setSaveError(null);
+    setEditing(true);
+  };
+
+  const cancelEdit = () => {
+    const snap = snapshotRef.current ?? settings.entreprise;
+    setDraft({ ...snap });
+    setFieldErrors({});
+    setSaveError(null);
+    setEditing(false);
+  };
+
+  const validateDraft = (): Partial<Record<EntrepriseFieldId, string>> => {
+    const next: Partial<Record<EntrepriseFieldId, string>> = {};
+    if (!draft.raisonSociale.trim()) {
+      next.raisonSociale = "La raison sociale est obligatoire.";
+    }
+    const sErr = validateSiret(draft.siret);
+    if (sErr) next.siret = sErr;
+    const tErr = validateTvaIntra(draft.tvaIntra);
+    if (tErr) next.tvaIntra = tErr;
+    const iErr = validateIban(draft.iban);
+    if (iErr) next.iban = iErr;
+    const bErr = validateBic(draft.bic);
+    if (bErr) next.bic = bErr;
+    return next;
   };
 
   const save = () => {
     void (async () => {
-      const msgs: string[] = [];
-      const sErr = validateSiret(draft.siret);
-      const tErr = validateTvaIntra(draft.tvaIntra);
-      const iErr = validateIban(draft.iban);
-      const bErr = validateBic(draft.bic);
-      if (sErr) msgs.push(sErr);
-      if (tErr) msgs.push(tErr);
-      if (iErr) msgs.push(iErr);
-      if (bErr) msgs.push(bErr);
-      setErrors(msgs);
-      if (msgs.length > 0) return;
+      const nextFieldErrors = validateDraft();
+      setFieldErrors(nextFieldErrors);
+      setSaveError(null);
+      if (Object.keys(nextFieldErrors).length > 0) return;
 
       setSaving(true);
       const remoteError = await saveEntrepriseSettingsToArtisans(draft);
       setSaving(false);
       if (remoteError) {
-        setErrors([remoteError]);
+        setSaveError(remoteError);
         return;
       }
 
-      let entreprise = draft;
       const refreshed = await loadEntrepriseSettingsFromArtisans();
-      if (refreshed) entreprise = refreshed;
-
-      const next = applyFacturationSettings({
-        ...settings,
-        entreprise: { ...entreprise },
-      });
-      onSettingsChange(next);
-      endEdit();
-      nav.pop();
+      const entreprise = refreshed ?? draft;
+      onSettingsChange(
+        applyFacturationSettings({
+          ...settings,
+          entreprise: { ...entreprise },
+        }),
+      );
+      snapshotRef.current = null;
+      setFieldErrors({});
+      setSaveError(null);
+      setEditing(false);
     })();
   };
 
@@ -135,26 +530,48 @@ export function ReglagesEntreprise({
     reader.readAsDataURL(file);
   };
 
+  const renderRows = (rows: EntrepriseRowConfig[]) =>
+    rows.map((row, index) => {
+      const raw = draft[row.id];
+      const display =
+        editing && row.id === "iban"
+          ? raw
+          : readDisplayValue(row.id, raw, editing ? undefined : row.formatRead);
+      return (
+        <IosEntrepriseRow
+          key={row.id}
+          label={row.label}
+          value={raw}
+          editing={editing}
+          displayValue={editing ? "" : display}
+          placeholder={placeholderFor(row.required)}
+          inputMode={row.inputMode}
+          multiline={row.multiline}
+          fieldError={fieldErrors[row.id]}
+          last={index === rows.length - 1}
+          onChange={(v) =>
+            patch({ [row.id]: row.formatWrite ? row.formatWrite(v) : v })
+          }
+          onClear={() => patch({ [row.id]: "" })}
+        />
+      );
+    });
+
+  const shown = editing ? draft : settings.entreprise;
+
   return (
     <div style={SHELL}>
       <ReglagesSwitchStyles />
-      <ReglagesPushNav
-        title="Entreprise"
+      <EntrepriseNav
+        editing={editing}
+        saving={saving}
         onBack={() => {
           cancelEdit();
           nav.pop();
         }}
-        onOk={
-          editing
-            ? saving
-              ? undefined
-              : save
-            : () => {
-                setErrors([]);
-                startEdit();
-              }
-        }
-        okLabel={editing ? (saving ? "…" : "OK") : "Modifier"}
+        onCancel={cancelEdit}
+        onOk={save}
+        onStartEdit={startEdit}
       />
       <input
         ref={fileRef}
@@ -174,12 +591,14 @@ export function ReglagesEntreprise({
               alignItems: "center",
               gap: 12,
               width: "100%",
-              padding: "14px 16px",
+              minHeight: 44,
+              padding: "11px 16px",
               margin: 0,
               border: "none",
               background: "transparent",
               cursor: editing ? "pointer" : "default",
               opacity: editing ? 1 : 0.85,
+              boxSizing: "border-box",
             }}
           >
             <span
@@ -198,14 +617,14 @@ export function ReglagesEntreprise({
                 flexShrink: 0,
               }}
             >
-              {draft.logoDataUrl ? (
+              {shown.logoDataUrl ? (
                 <img
-                  src={draft.logoDataUrl}
+                  src={shown.logoDataUrl}
                   alt=""
                   style={{ width: "100%", height: "100%", objectFit: "cover" }}
                 />
               ) : (
-                draft.raisonSociale.slice(0, 2).toUpperCase()
+                shown.raisonSociale.slice(0, 2).toUpperCase()
               )}
             </span>
             <span style={{ fontSize: 17, color: "#007aff" }}>
@@ -214,115 +633,34 @@ export function ReglagesEntreprise({
           </button>
         </section>
 
-        <ValidationErrors messages={errors} />
+        {saveError ? (
+          <p
+            style={{
+              margin: "0 16px 12px",
+              color: "#ff3b30",
+              fontSize: 13,
+              lineHeight: 1.35,
+            }}
+          >
+            {saveError}
+          </p>
+        ) : null}
 
         <p style={SECTION_TITLE}>Identité</p>
         <section style={CARD} aria-label="Identité">
-          <ReglageChamp
-            label="Raison sociale"
-            value={draft.raisonSociale}
-            editing={editing}
-            onChange={(v) => patch({ raisonSociale: v })}
-          />
-          <ReglageChamp
-            label="Forme juridique"
-            value={draft.formeJuridique}
-            editing={editing}
-            onChange={(v) => patch({ formeJuridique: v })}
-          />
-          <ReglageChamp
-            label="Capital"
-            value={draft.capital}
-            editing={editing}
-            onChange={(v) => patch({ capital: v })}
-          />
-          <ReglageChamp
-            label="SIRET"
-            value={draft.siret}
-            editing={editing}
-            inputMode="numeric"
-            onChange={(v) => patch({ siret: v.replace(/\D/g, "").slice(0, 14) })}
-          />
-          <ReglageChamp
-            label="TVA intracom."
-            value={draft.tvaIntra}
-            editing={editing}
-            onChange={(v) => patch({ tvaIntra: v.replace(/\s/g, "").toUpperCase() })}
-          />
-          <ReglageChamp
-            label="RCS / RM"
-            value={draft.rcsRm}
-            editing={editing}
-            onChange={(v) => patch({ rcsRm: v })}
-            last
-          />
+          {renderRows(IDENTITY_ROWS)}
         </section>
 
         <p style={SECTION_TITLE}>Coordonnées</p>
-        <section style={CARD}>
-          <ReglageChamp
-            label="Adresse"
-            value={draft.adresse}
-            editing={editing}
-            multiline
-            onOpenLongText={
-              editing
-                ? () => {
-                    nav.push(
-                      `entreprise-adresse-${Date.now()}`,
-                      <EntrepriseAdresseEditor
-                        initial={draft.adresse}
-                        onCommit={(adresse) => patch({ adresse })}
-                      />,
-                    );
-                  }
-                : undefined
-            }
-            onChange={(v) => patch({ adresse: v })}
-          />
-          <ReglageChamp
-            label="Téléphone"
-            value={draft.telephone}
-            editing={editing}
-            inputMode="tel"
-            onChange={(v) => patch({ telephone: v })}
-          />
-          <ReglageChamp
-            label="E-mail"
-            value={draft.email}
-            editing={editing}
-            inputMode="email"
-            onChange={(v) => patch({ email: v })}
-          />
-          <ReglageChamp
-            label="Site web"
-            value={draft.siteWeb}
-            editing={editing}
-            inputMode="url"
-            onChange={(v) => patch({ siteWeb: v })}
-            last
-          />
+        <section style={CARD} aria-label="Coordonnées">
+          {renderRows(CONTACT_ROWS)}
         </section>
 
         <p style={SECTION_TITLE}>Banque</p>
-        <section style={CARD}>
-          <ReglageChamp
-            label="IBAN"
-            value={draft.iban}
-            displayValue={editing ? draft.iban : maskIban(draft.iban)}
-            editing={editing}
-            onChange={(v) => patch({ iban: v.replace(/\s/g, "").toUpperCase() })}
-          />
-          <ReglageChamp
-            label="BIC"
-            value={draft.bic}
-            editing={editing}
-            onChange={(v) => patch({ bic: v.toUpperCase() })}
-            last
-          />
+        <section style={CARD} aria-label="Banque">
+          {renderRows(BANK_ROWS)}
         </section>
       </div>
-
     </div>
   );
 }

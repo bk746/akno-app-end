@@ -334,7 +334,7 @@ export async function saveEntrepriseSettingsToArtisans(
   if (!user) return "Session expirée. Reconnectez-vous.";
 
   const patch: Record<string, string | null> = {
-    nom_entreprise: entreprise.raisonSociale.trim() || null,
+    nom_entreprise: entreprise.raisonSociale.trim(),
     entreprise_forme: entreprise.formeJuridique.trim() || null,
     entreprise_capital: entreprise.capital.trim() || null,
     entreprise_siret: digitsOnly(entreprise.siret) || null,
@@ -349,7 +349,7 @@ export async function saveEntrepriseSettingsToArtisans(
 
   if (entreprise.logoDataUrl?.startsWith("data:")) {
     const logo = await uploadEntrepriseLogo(user.id, entreprise.logoDataUrl);
-    if (logo.error) return logo.error;
+    if (logo.error) return "Enregistrement impossible, réessaie.";
     if (logo.path) patch.logo_path = logo.path;
   }
 
@@ -357,7 +357,7 @@ export async function saveEntrepriseSettingsToArtisans(
     .from("artisans")
     .update(patch)
     .eq("id", user.id);
-  if (error) return error.message;
+  if (error) return "Enregistrement impossible, réessaie.";
 
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("akno-refresh"));
