@@ -11,7 +11,9 @@ import {
   Play,
   Receipt,
   Send,
+  type LucideIcon,
 } from "lucide-react"
+import { useReducedMotion } from "motion/react"
 import { FicheShell, DBlk, DRow, DarkAvatar, type FAct, type Tab } from "./FicheShell"
 import { formatPhonePairs } from "./phone"
 import { DEMO_CLIENT, clientFromRow } from "./demo"
@@ -39,6 +41,75 @@ const HIST_ICON = {
   receipt: Receipt,
   card: CreditCard,
 } as const
+
+const DEVIS_ACT_PRESS_STYLE = `
+@keyframes cf-devis-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes cf-devis-dot-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.client-fiche--immersive .cf-act[aria-label="Devis"]:active:not(:disabled) .cf-act-circle,
+.client-fiche--immersive .cf-act[aria-label="Création…"]:active:not(:disabled) .cf-act-circle {
+  opacity: 0.6 !important;
+  transition: opacity 150ms ease;
+}
+.client-fiche--immersive .cf-act[aria-label="Création…"] {
+  pointer-events: none;
+}
+`
+
+function DevisLoadingIcon({
+  size: _size,
+  strokeWidth = 1.5,
+}: {
+  size?: number
+  strokeWidth?: number
+}) {
+  const reduceMotion = useReducedMotion()
+  const px = 18
+  if (reduceMotion) {
+    return (
+      <span
+        aria-hidden
+        style={{
+          display: "block",
+          width: px * 0.4,
+          height: px * 0.4,
+          borderRadius: "50%",
+          background: "currentColor",
+          animation: "cf-devis-dot-pulse 1.1s ease-in-out infinite",
+        }}
+      />
+    )
+  }
+  return (
+    <svg
+      width={px}
+      height={px}
+      viewBox="0 0 18 18"
+      aria-hidden
+      style={{
+        display: "block",
+        animation: "cf-devis-spin 0.75s linear infinite",
+      }}
+    >
+      <circle
+        cx="9"
+        cy="9"
+        r="6.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeDasharray="28 14"
+      />
+    </svg>
+  )
+}
+
+const DevisLoadingIconAct = DevisLoadingIcon as unknown as LucideIcon
 
 const RECORDING_TIME_STYLE = {
   fontSize: 12,
@@ -521,10 +592,10 @@ export function ClientFiche(props: ClientFicheProps) {
       dis: !addr,
     },
     {
-      I: Receipt,
-      l: "Devis",
-      on: resolvedCallId ? () => void handleDraftDevis() : noop,
-      dis: !resolvedCallId || draftLoading,
+      I: draftLoading ? DevisLoadingIconAct : Receipt,
+      l: draftLoading ? "Création…" : "Devis",
+      on: resolvedCallId ? () => void handleDraftDevis() : undefined,
+      dis: !resolvedCallId,
     },
   ]
 
@@ -673,6 +744,7 @@ export function ClientFiche(props: ClientFicheProps) {
 
   return (
     <>
+      <style>{DEVIS_ACT_PRESS_STYLE}</style>
       <div className="client-fiche client-fiche--immersive">
         <FicheShell
           name={c.name}
