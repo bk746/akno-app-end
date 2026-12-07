@@ -1,5 +1,14 @@
-import { useEffect, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import { motion, useSpring } from "motion/react";
 import { createPortal } from "react-dom";
+import "./pages/AgendaPage.css";
 import EllipsisIcon from "./assets/icons/ellipsis.svg?react";
 import { AppleSheet } from "./components/AppleSheet/AppleSheet";
 import { BotHeader } from "./components/BotHeader/BotHeader";
@@ -12,6 +21,69 @@ import {
   subscribeCallsInserts,
   type CallListRow,
 } from "./store/calls";
+
+const RECEPTION_SEGMENTS = ["Récents", "À rappeler"] as const;
+const SEG_SPRING = { stiffness: 400, damping: 32 };
+
+function ReceptionSegmented({
+  active,
+  onChange,
+}: {
+  active: number;
+  onChange: (index: number) => void;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const segmentRef = useRef(0);
+  const x = useSpring(0, SEG_SPRING);
+
+  const measure = useCallback(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    segmentRef.current = track.clientWidth / RECEPTION_SEGMENTS.length;
+    x.set(active * segmentRef.current);
+  }, [active, x]);
+
+  useLayoutEffect(() => {
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measure]);
+
+  useLayoutEffect(() => {
+    x.set(active * segmentRef.current);
+  }, [active, x]);
+
+  const seg = segmentRef.current;
+
+  return (
+    <div className="agenda-seg" role="tablist" aria-label="Vue réception">
+      <div ref={trackRef} className="agenda-seg__track">
+        <motion.div
+          className="agenda-seg__capsule"
+          style={{
+            width: seg || `${100 / RECEPTION_SEGMENTS.length}%`,
+            x,
+          }}
+        />
+        {RECEPTION_SEGMENTS.map((label, index) => {
+          const isActive = index === active;
+          return (
+            <button
+              key={label}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              className={`agenda-seg__btn${isActive ? " agenda-seg__btn--active" : ""}`}
+              onClick={() => onChange(index)}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export type ClientLineData = CallListRow;
 
@@ -26,7 +98,7 @@ function RecallLine({
 }: {
   item: ClientLineData;
   treated?: boolean;
-  onInfo: (item: ClientLineData, recall: boolean) => void;
+  onInfo: (item: ClientLineData) => void;
 }) {
   return (
     <li className="recall-row">
@@ -51,7 +123,7 @@ function RecallLine({
           aria-label={`Fiche de ${item.name}`}
           onPointerUp={(e) => {
             e.stopPropagation();
-            onInfo(item, !treated);
+            onInfo(item);
           }}
         >
           i
@@ -70,6 +142,7 @@ export function Reception({ headerRef }: ReceptionProps) {
   const [reglagesOpen, setReglagesOpen] = useState(false);
   const [topBarPill, setTopBarPill] = useState<HTMLElement | null>(null);
   const [calls, setCalls] = useState<CallListRow[]>([]);
+  const [segment, setSegment] = useState(0);
   const [selectedClient, setSelectedClient] = useState<{
     row: ClientLineData;
     recall: boolean;
@@ -90,8 +163,7 @@ export function Reception({ headerRef }: ReceptionProps) {
     };
   }, []);
 
-  const recallItems = calls.filter((c) => c.recall);
-  const recentItems = calls.filter((c) => !c.recall);
+  const listItems = segment === 0 ? calls : calls.filter((c) => c.recall);
 
   useEffect(() => {
     const header = headerRef.current?.closest("header.top-bar");
@@ -106,8 +178,8 @@ export function Reception({ headerRef }: ReceptionProps) {
     };
   }, [headerRef]);
 
-  const openClient = (item: ClientLineData, recall: boolean) => {
-    setSelectedClient({ row: item, recall });
+  const openClient = (item: ClientLineData) => {
+    setSelectedClient({ row: item, recall: item.recall });
     setClientOpen(true);
   };
 
@@ -141,37 +213,31 @@ export function Reception({ headerRef }: ReceptionProps) {
         value={8}
         caption="appels reçus cette semaine"
       />
-      <AppleSheet title="À rappeler" headerRef={headerRef}>
-        {calls.length === 0 ? (
+      <ReceptionSegmented active={segment} onChange={setSegment} />
+      <AppleSheet
+        title={segment === 0 ? "Récents" : "À rappeler"}
+        headerRef={headerRef}
+      >
+        {listItems.length === 0 ? (
           <p
             className="recall-motif"
             style={{ textAlign: "center", padding: "16px 20px", margin: 0 }}
           >
-            Aucun appel pour l&apos;instant
+            {calls.length === 0
+              ? "Aucun appel pour l'instant"
+              : "Aucun appel à rappeler"}
           </p>
         ) : (
-          <>
-            <ul className="recall-list">
-              {recallItems.map((item) => (
-                <RecallLine
-                  key={item.id}
-                  item={item}
-                  onInfo={openClient}
-                />
-              ))}
-            </ul>
-            <h3 className="recall-section-title">Appels récents</h3>
-            <ul className="recall-list">
-              {recentItems.map((item) => (
-                <RecallLine
-                  key={item.id}
-                  item={item}
-                  treated
-                  onInfo={openClient}
-                />
-              ))}
-            </ul>
-          </>
+          <ul className="recall-list">
+            {listItems.map((item) => (
+              <RecallLine
+                key={item.id}
+                item={item}
+                treated={segment === 0 && !item.recall}
+                onInfo={openClient}
+              />
+            ))}
+          </ul>
         )}
       </AppleSheet>
       <PushPage
