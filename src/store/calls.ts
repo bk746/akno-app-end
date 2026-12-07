@@ -58,14 +58,47 @@ export type CallDetail = CallListRow & {
 
 let cachedCalls: CallListRow[] = [];
 
+function matchListRowId(
+  rows: CallListRow[],
+  name: string,
+  time: string,
+  motif: string,
+): string | undefined {
+  return rows.find(
+    (c) => c.name === name && c.time === time && c.motif === motif,
+  )?.id;
+}
+
 export function findCallIdByListRow(
   name: string,
   time: string,
   motif: string,
 ): string | undefined {
-  return cachedCalls.find(
-    (c) => c.name === name && c.time === time && c.motif === motif,
-  )?.id;
+  return matchListRowId(cachedCalls, name, time, motif);
+}
+
+/** Repli si le cache ne contient pas la ligne (ex. fiche ouverte sans id). */
+export async function resolveCallIdByListRow(
+  name: string,
+  time: string,
+  motif: string,
+): Promise<string | undefined> {
+  const cached = findCallIdByListRow(name, time, motif);
+  if (cached) return cached;
+
+  const { data, error } = await supabase
+    .from("calls")
+    .select(CALLS_SELECT)
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (error) {
+    console.error("[calls] resolveCallIdByListRow", error.message);
+    return undefined;
+  }
+  const rows = (data as CallDbRow[] | null)?.map(mapCallRow) ?? [];
+  cachedCalls = rows;
+  return matchListRowId(rows, name, time, motif);
 }
 
 function displayName(nom: string | null | undefined, tel: string | null | undefined): string {

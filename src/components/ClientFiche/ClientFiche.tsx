@@ -12,6 +12,7 @@ import { signedRecordingUrl } from "../../lib/recordings"
 import {
   fetchCallDetail,
   findCallIdByListRow,
+  resolveCallIdByListRow,
   type CallDetail,
 } from "../../store/calls"
 import "./ClientFiche.css"
@@ -90,11 +91,40 @@ function TelRow({ phone, formatted, first }: { phone: string; formatted: string;
 
 export function ClientFiche(props: ClientFicheProps) {
   const named = !!(props.name || props.motif || props.time || props.recall != null || props.lastCall)
-  const resolvedCallId =
-    props.callId ||
-    (props.name && props.time && props.motif
-      ? findCallIdByListRow(props.name, props.time, props.motif)
-      : undefined)
+
+  const [resolvedCallId, setResolvedCallId] = useState<string | undefined>(
+    () =>
+      props.callId ||
+      (props.name && props.time && props.motif
+        ? findCallIdByListRow(props.name, props.time, props.motif)
+        : undefined),
+  )
+
+  useEffect(() => {
+    if (props.callId) {
+      setResolvedCallId(props.callId)
+      return
+    }
+    const fromCache =
+      props.name && props.time && props.motif
+        ? findCallIdByListRow(props.name, props.time, props.motif)
+        : undefined
+    if (fromCache) {
+      setResolvedCallId(fromCache)
+      return
+    }
+    if (!props.name || !props.time || !props.motif) {
+      setResolvedCallId(undefined)
+      return
+    }
+    let active = true
+    void resolveCallIdByListRow(props.name, props.time, props.motif).then((id) => {
+      if (active) setResolvedCallId(id)
+    })
+    return () => {
+      active = false
+    }
+  }, [props.callId, props.name, props.time, props.motif])
 
   const [callDetail, setCallDetail] = useState<CallDetail | null>(null)
   const [audioSrc, setAudioSrc] = useState<string | null>(null)

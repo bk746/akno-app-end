@@ -13,12 +13,7 @@ import {
   type CallListRow,
 } from "./store/calls";
 
-export type ClientLineData = {
-  name: string;
-  motif: string;
-  time: string;
-  initials: string;
-};
+export type ClientLineData = CallListRow;
 
 type ReceptionProps = {
   headerRef: RefObject<HTMLElement | null>;
@@ -190,6 +185,7 @@ export function Reception({ headerRef }: ReceptionProps) {
       >
         {selectedClient ? (
           <ClientFiche
+            callId={selectedClient.row.id}
             {...clientFromRow({
               name: selectedClient.row.name,
               motif: selectedClient.row.motif,
