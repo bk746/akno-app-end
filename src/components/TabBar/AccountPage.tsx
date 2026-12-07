@@ -2,6 +2,10 @@ import { forwardRef, useCallback, useEffect, useState, type RefObject } from "re
 import { ChevronRight } from "lucide-react";
 import pkg from "../../../package.json";
 import { supabase } from "../../lib/supabase";
+import {
+  FacturationSheetEmpty,
+  sheetEmptyPresets,
+} from "../Facturation/FacturationSheetEmpty";
 import "./AccountPage.css";
 
 const APP_VERSION = pkg.version;
@@ -114,6 +118,7 @@ export function AccountPage(_props: AccountPageProps) {
   const [profileName, setProfileName] = useState("");
   const [profileCompany, setProfileCompany] = useState("");
   const [profileInitialsLabel, setProfileInitialsLabel] = useState("?");
+  const [profileReady, setProfileReady] = useState(false);
 
   useEffect(() => {
     const apply = (meta: Record<string, unknown> | undefined) => {
@@ -125,6 +130,7 @@ export function AccountPage(_props: AccountPageProps) {
         .select("prenom, nom, entreprise_nom, nom_entreprise")
         .eq("id", userId)
         .maybeSingle();
+      setProfileReady(true);
       if (!data) return;
       const row = data as {
         prenom?: string;
@@ -143,6 +149,7 @@ export function AccountPage(_props: AccountPageProps) {
     void supabase.auth.getUser().then(({ data: { user } }) => {
       apply(user?.user_metadata);
       if (user?.id) void loadArtisan(user.id);
+      else setProfileReady(true);
     });
     const {
       data: { subscription: authSub },
@@ -157,11 +164,17 @@ export function AccountPage(_props: AccountPageProps) {
     void supabase.auth.signOut();
   }, []);
 
+  const showAccountSetupEmpty =
+    profileReady && profileName === "Compte" && !profileCompany;
+
   return (
     <div className="account-page">
       <div className="account-page__scroll">
         <h1 className="account-page__title">Compte</h1>
         <div className="account-page__content">
+          {showAccountSetupEmpty ? (
+            <FacturationSheetEmpty {...sheetEmptyPresets.account} />
+          ) : (
           <div className="account-page__sections">
             <button
               type="button"
@@ -223,6 +236,7 @@ export function AccountPage(_props: AccountPageProps) {
               <DestructiveRow label="Se déconnecter" onClick={signOut} />
             </section>
           </div>
+          )}
         </div>
       </div>
     </div>

@@ -12,6 +12,10 @@ import { hapticTap } from "../ClientFiche/haptics";
 import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
 import { PushPage } from "../PushPage/PushPage";
 import {
+  FacturationSheetEmpty,
+  sheetEmptyPresets,
+} from "../Facturation/FacturationSheetEmpty";
+import {
   appendUserContactRow,
   getClientSnapshotByContactId,
   refreshContactRowsFromSupabase,
@@ -157,6 +161,7 @@ export function ContactsList() {
   const sections = useMemo(() => groupByLetter(filtered), [filtered]);
   const isSearching = query.trim().length > 0;
   const noSearchResults = isSearching && filtered.length === 0;
+  const noContactsAtAll = !isSearching && contacts.length === 0;
 
   useEffect(() => {
     let active = true;
@@ -285,7 +290,9 @@ export function ContactsList() {
             style={{ height: headerHeight }}
             aria-hidden
           />
-          {noSearchResults ? (
+          {noContactsAtAll ? (
+            <FacturationSheetEmpty {...sheetEmptyPresets.client} />
+          ) : noSearchResults ? (
             <p style={NO_RESULTS_STYLE}>Aucun résultat</p>
           ) : (
             sections.map(({ letter, items }) => (
@@ -318,7 +325,7 @@ export function ContactsList() {
           )}
         </div>
 
-        {!isSearching ? (
+        {!isSearching && !noContactsAtAll ? (
           <div
             ref={indexRef}
             className="contacts-list__index"

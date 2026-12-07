@@ -14,6 +14,7 @@ import {
 } from "../../lib/motion";
 import { ChevronRight, Search } from "lucide-react";
 import { hapticTap } from "../ClientFiche/haptics";
+import { FacturationSheetEmpty } from "./FacturationSheetEmpty";
 import {
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
@@ -532,7 +533,17 @@ const MonthList = memo(function MonthList({
   onOpen: (id: string) => void;
 }) {
   if (sections.length === 0) {
-    return <p className="hist-docs__empty">{emptyLabel}</p>;
+  const help =
+    emptyLabel.toLowerCase().includes("devis")
+      ? "Vos devis archivés s'afficheront ici une fois créés."
+      : "Vos factures archivées s'afficheront ici une fois émises.";
+    return (
+      <FacturationSheetEmpty
+        title={emptyLabel}
+        help={help}
+        compact
+      />
+    );
   }
   return (
     <>

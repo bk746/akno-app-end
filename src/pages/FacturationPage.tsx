@@ -1057,6 +1057,10 @@ const FacturationDevisList = memo(function FacturationDevisList({
     [onOpenDevis],
   );
 
+  if (sections.every((s) => s.items.length === 0)) {
+    return <FacturationSheetEmpty segment={0} />;
+  }
+
   return (
     <DevisHomeDocList
       sections={sections}

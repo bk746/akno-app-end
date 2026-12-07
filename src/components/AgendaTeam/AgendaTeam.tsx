@@ -10,6 +10,10 @@ import {
   type TeamMember,
   type TeamMemberDraft,
 } from "../../store/team";
+import {
+  FacturationSheetEmpty,
+  sheetEmptyPresets,
+} from "../Facturation/FacturationSheetEmpty";
 import "./AgendaTeam.css";
 
 export function AgendaTeam() {
@@ -39,7 +43,7 @@ export function AgendaTeam() {
       </button>
 
       {sorted.length === 0 ? (
-        <p className="agenda-team__empty">Aucun salarié</p>
+        <FacturationSheetEmpty {...sheetEmptyPresets.team} />
       ) : (
         <ul className="agenda-team__group">
           {sorted.map((m) => (

@@ -13,6 +13,7 @@ import {
   NewChantier,
   type NewChantierDraft,
 } from "../components/NewChantier/NewChantier";
+import { FacturationSheetEmpty, sheetEmptyPresets } from "../components/Facturation/FacturationSheetEmpty";
 import { getStatus, useChantiers, type Chantier } from "../store/chantiers";
 import {
   ChantierContextMenu,
@@ -345,7 +346,7 @@ export function ChantierList({ onSelect, listVisible = true }: ChantierListProps
         onContextMenu={blockNativeMenu}
         onSelectCapture={blockNativeMenu}
       >
-        <p className="chantier-list__empty">Aucun chantier en cours</p>
+        <FacturationSheetEmpty {...sheetEmptyPresets.chantier} />
       </div>
     );
   }

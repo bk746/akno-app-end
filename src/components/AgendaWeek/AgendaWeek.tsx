@@ -5,6 +5,10 @@ import {
   WeekAppointmentCard,
   type WeekAppointment,
 } from "./WeekAppointmentCard";
+import {
+  FacturationSheetEmpty,
+  sheetEmptyPresets,
+} from "../Facturation/FacturationSheetEmpty";
 import "./AgendaWeek.css";
 
 const DOW_LETTERS = ["L", "M", "M", "J", "V", "S", "D"] as const;
@@ -296,7 +300,7 @@ export function AgendaWeek({ weekOffset, onWeekOffsetChange }: AgendaWeekProps) 
                 </span>
               </div>
               {rdvs.length === 0 ? (
-                <p className="agenda-week__nothing">Rien de prévu</p>
+                <FacturationSheetEmpty {...sheetEmptyPresets.agendaRdv} compact />
               ) : (
                 <ul className="agenda-day__cards">
                   {rdvs.map((rdv) => (

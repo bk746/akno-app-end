@@ -3,6 +3,10 @@ import { MapPin } from "lucide-react";
 import { useAgenda } from "../../store/agenda";
 import { memberInitials, useTeam } from "../../store/team";
 import { useOpenAppointmentFiche } from "../AppointmentFiche/AppointmentFiche";
+import {
+  FacturationSheetEmpty,
+  sheetEmptyPresets,
+} from "../Facturation/FacturationSheetEmpty";
 import "./AgendaDay.css";
 
 const DOW_LETTERS = ["L", "M", "M", "J", "V", "S", "D"] as const;
@@ -267,7 +271,7 @@ export function AgendaDay({
           Rendez-vous
         </h3>
         {appointments.length === 0 ? (
-          <p className="agenda-day__empty">Aucun rendez-vous</p>
+          <FacturationSheetEmpty {...sheetEmptyPresets.agendaRdv} compact />
         ) : (
           <ul className="agenda-day__cards">
             {appointments.map((rdv) => {
@@ -354,7 +358,7 @@ export function AgendaDay({
           Tâches
         </h3>
         {tasks.length === 0 ? (
-          <p className="agenda-day__empty">Aucune tâche</p>
+          <FacturationSheetEmpty {...sheetEmptyPresets.agendaTask} compact />
         ) : (
           <ul className="agenda-day__tasks">
             {tasks.map((task) => {

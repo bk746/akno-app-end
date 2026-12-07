@@ -8,6 +8,10 @@ import {
   type MonthAppointment,
   type MonthAppointmentType,
 } from "./MonthAppointmentCard";
+import {
+  FacturationSheetEmpty,
+  sheetEmptyPresets,
+} from "../Facturation/FacturationSheetEmpty";
 import "./AgendaMonth.css";
 
 const DOW_LETTERS = ["L", "M", "M", "J", "V", "S", "D"] as const;
@@ -353,7 +357,7 @@ export function AgendaMonth({ onPickDay: _onPickDay }: AgendaMonthProps) {
       <p className="agenda-month__selected-label">{formatSelectedLabel(selected)}</p>
 
       {selectedRdvs.length === 0 ? (
-        <p className="agenda-month__nothing">Rien de prévu</p>
+        <FacturationSheetEmpty {...sheetEmptyPresets.agendaRdv} compact />
       ) : (
         <ul className="agenda-day__cards">
           {selectedRdvs.map((rdv) => (

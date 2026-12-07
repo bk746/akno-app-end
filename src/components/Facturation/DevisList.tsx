@@ -9,6 +9,7 @@ import {
   type Devis,
 } from "../../store/devis";
 import { DocList, type DocListItem, type DocListSection } from "./DocList";
+import { FacturationSheetEmpty } from "./FacturationSheetEmpty";
 
 function devisRecencyRank(devis: Devis): number {
   const match = devis.number.match(/(\d+)\s*$/);
@@ -75,6 +76,10 @@ export function DevisList({ onOpenDevis }: DevisListProps) {
     }
     return out;
   }, [storeTick]);
+
+  if (sections.length === 0) {
+    return <FacturationSheetEmpty segment={0} />;
+  }
 
   return <DocList sections={sections} onOpenItem={onOpenDevis} />;
 }
