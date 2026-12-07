@@ -876,8 +876,8 @@ function GuidedMission({
         <p className="guided-tour__bubble-body">{MISSION_STALL_MESSAGE}</p>
       </div>
     </div>,
-    document.body,
-  );
+      document.body,
+    );
   }
 
   if (!hole) return null;
