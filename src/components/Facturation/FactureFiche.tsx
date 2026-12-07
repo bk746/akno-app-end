@@ -35,6 +35,7 @@ import {
   ensureDocumentCoFromArtisans,
 } from "../../store/facturationSettings";
 import { resolveFactureClientContactId } from "../../store/factures";
+import { postManualRelance } from "../../lib/relancesApi";
 import { FactureApercuFromDetail } from "./ApercuDoc";
 import { ClientFicheScreen } from "./ClientFiche";
 import { PushPage } from "../PushPage/PushPage";
@@ -176,6 +177,24 @@ const GLASS_MORE_ICON: CSSProperties = {
 function logAction(action: string, facture: FactureDetail) {
   console.log(`[FactureFiche] ${action}`, facture.number);
 }
+
+const RELANCE_TOAST_STYLE: CSSProperties = {
+  position: "fixed",
+  left: "50%",
+  bottom: "calc(env(safe-area-inset-bottom, 0px) + 24px)",
+  transform: "translateX(-50%)",
+  zIndex: 5000,
+  margin: 0,
+  padding: "10px 16px",
+  borderRadius: 10,
+  background: "rgba(0, 0, 0, 0.82)",
+  color: "#fff",
+  fontSize: 15,
+  fontWeight: 500,
+  pointerEvents: "none",
+  maxWidth: "min(320px, calc(100vw - 32px))",
+  textAlign: "center",
+};
 
 function formatEnvoiHistoryStamp(d = new Date()): string {
   const date = d.toLocaleDateString("fr-FR", {
@@ -810,10 +829,12 @@ function ActionChip({
   icon: Icon,
   label,
   onPress,
+  disabled,
 }: {
   icon: typeof Send;
   label: string;
   onPress: () => void;
+  disabled?: boolean;
 }) {
   const [pressed, setPressed] = useState(false);
 
@@ -821,6 +842,7 @@ function ActionChip({
     <button
       type="button"
       aria-label={label}
+      disabled={disabled}
       onClick={onPress}
       onPointerDown={() => setPressed(true)}
       onPointerUp={() => setPressed(false)}
@@ -1147,6 +1169,8 @@ export function FactureFiche({
   const [persistErrorOpen, setPersistErrorOpen] = useState(false);
   const [persistErrorMessage, setPersistErrorMessage] = useState("");
   const [detailTick, setDetailTick] = useState(0);
+  const [relanceToast, setRelanceToast] = useState<string | null>(null);
+  const [relanceBusy, setRelanceBusy] = useState(false);
   const deferredDocTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -1155,6 +1179,17 @@ export function FactureFiche({
     bootstrapEntrepriseDocumentCoOnAuth();
     void ensureDocumentCoFromArtisans();
   }, []);
+
+  const handleRelancer = useCallback(() => {
+    if (relanceBusy) return;
+    setRelanceBusy(true);
+    void postManualRelance({ facture_id: displayFactureId }).then((res) => {
+      setRelanceBusy(false);
+      setRelanceToast(res.ok ? "Relance envoyée" : res.error || "Erreur");
+      if (res.ok) onDocumentsChanged?.();
+      window.setTimeout(() => setRelanceToast(null), 2600);
+    });
+  }, [displayFactureId, onDocumentsChanged, relanceBusy]);
 
   const scheduleOpenNouveauDoc = useCallback(
     (launch: NouveauDocLaunch, afterOverlayClose?: () => void) => {
@@ -1512,7 +1547,8 @@ export function FactureFiche({
             <ActionChip
               icon={BellRing}
               label="Relancer"
-              onPress={() => logAction("Relancer", facture)}
+              disabled={relanceBusy}
+              onPress={handleRelancer}
             />
           ) : null}
           {!isAvoir ? (
@@ -2001,6 +2037,12 @@ export function FactureFiche({
         subtitle={successHud?.subtitle}
         onHidden={() => setSuccessHud(null)}
       />
+
+      {relanceToast ? (
+        <p style={RELANCE_TOAST_STYLE} role="status">
+          {relanceToast}
+        </p>
+      ) : null}
 
       {photoLightbox ? (
         <button

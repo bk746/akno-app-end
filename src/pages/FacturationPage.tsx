@@ -91,6 +91,7 @@ import { SuccessHud } from "../components/SuccessHud";
 import { getRelanceDetail } from "../store/relances";
 import {
   cloneFacturationSettings,
+  loadRelancesSettingsFromArtisans,
   type FacturationSettings,
 } from "../store/facturationSettings";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
@@ -1933,6 +1934,16 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
     return subscribeUserFactures(() => refreshLists());
   }, []);
 
+  useEffect(() => {
+    void loadRelancesSettingsFromArtisans().then((relances) => {
+      if (!relances) return;
+      facturationSettingsStore.setSettings({
+        ...facturationSettingsStore.settings,
+        relances,
+      });
+    });
+  }, []);
+
   const revealHud = useCallback(
     (title: string, subtitle: string, delayMs = DOC_SHEET_DISMISS_MS) => {
       window.setTimeout(() => {
@@ -2336,7 +2347,10 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
                   onSeeAllHistorique={openHistoriqueFactures}
                 />
               ) : (
-                <RelancesList onOpenRelance={openRelanceFiche} />
+                <RelancesList
+                  listTick={listTick}
+                  onOpenRelance={openRelanceFiche}
+                />
               )}
             </div>
           </AppleSheet>

@@ -10,6 +10,7 @@ import {
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
+  BellRing,
   ChartNoAxesColumnIncreasing,
   ChevronLeft,
   Copy,
@@ -58,12 +59,31 @@ import {
   ensureDocumentCoFromArtisans,
 } from "../../store/facturationSettings";
 import { EnvoiSheet } from "../EnvoiSheet";
+import { postManualRelance } from "../../lib/relancesApi";
 import {
   MOTION_SPRING_STANDARD,
   motionPushPanelPhase,
   motionPushUnderTarget,
   motionTransitionStandard,
 } from "../../lib/motion";
+
+const RELANCE_TOAST_STYLE: CSSProperties = {
+  position: "fixed",
+  left: "50%",
+  bottom: "calc(env(safe-area-inset-bottom, 0px) + 24px)",
+  transform: "translateX(-50%)",
+  zIndex: 5000,
+  margin: 0,
+  padding: "10px 16px",
+  borderRadius: 10,
+  background: "rgba(0, 0, 0, 0.82)",
+  color: "#fff",
+  fontSize: 15,
+  fontWeight: 500,
+  pointerEvents: "none",
+  maxWidth: "min(320px, calc(100vw - 32px))",
+  textAlign: "center",
+};
 
 function resetWindowScrollTop() {
   if (window.scrollY !== 0) {
@@ -457,7 +477,10 @@ function ActionChip({
     <button
       type="button"
       aria-label={label}
-      onClick={onPress}
+      disabled={disabled}
+      onClick={() => {
+        if (!disabled) onPress();
+      }}
       onPointerDown={() => setPressed(true)}
       onPointerUp={() => setPressed(false)}
       onPointerCancel={() => setPressed(false)}
@@ -1262,6 +1285,8 @@ export function DevisFiche({
     subtitle?: string;
   } | null>(null);
   const [envoiOpen, setEnvoiOpen] = useState(false);
+  const [relanceToast, setRelanceToast] = useState<string | null>(null);
+  const [relanceBusy, setRelanceBusy] = useState(false);
   const [sendPatch, setSendPatch] = useState<{
     statusLabel: string;
     status: DevisStatus;
@@ -1531,6 +1556,17 @@ export function DevisFiche({
         <DevisQuickActions
           devis={devis}
           signed={devis.status === "signe" || devis.status === "facture"}
+          relanceBusy={relanceBusy}
+          onRelancer={() => {
+            if (relanceBusy) return;
+            setRelanceBusy(true);
+            void postManualRelance({ devis_id: devisId }).then((res) => {
+              setRelanceBusy(false);
+              setRelanceToast(res.ok ? "Relance envoyée" : res.error || "Erreur");
+              if (res.ok) onDocumentsChanged?.();
+              window.setTimeout(() => setRelanceToast(null), 2600);
+            });
+          }}
           onEnvoi={() => setEnvoiOpen(true)}
           onPdf={() => {
             void ensureDocumentCoFromArtisans().then(() => setApercuOpen(true));
@@ -1879,6 +1915,12 @@ export function DevisFiche({
         onHidden={() => setSuccessHud(null)}
       />
 
+      {relanceToast ? (
+        <p style={RELANCE_TOAST_STYLE} role="status">
+          {relanceToast}
+        </p>
+      ) : null}
+
       <PushPage
         open={clientFicheContactId != null}
         onClose={() => setClientFicheContactId(null)}
@@ -1927,6 +1969,8 @@ export function DevisFiche({
 function DevisQuickActions({
   devis: _devis,
   signed,
+  relanceBusy,
+  onRelancer,
   onEnvoi,
   onPdf,
   onEdit,
@@ -1934,6 +1978,8 @@ function DevisQuickActions({
 }: {
   devis: DevisDetail;
   signed: boolean;
+  relanceBusy?: boolean;
+  onRelancer: () => void;
   onEnvoi: () => void;
   onPdf: () => void;
   onEdit: () => void;
@@ -1948,6 +1994,12 @@ function DevisQuickActions({
         boxSizing: "border-box",
       }}
     >
+      <ActionChip
+        icon={BellRing}
+        label="Relancer"
+        disabled={relanceBusy}
+        onPress={onRelancer}
+      />
       <ActionChip
         icon={Send}
         label="Envoyer"

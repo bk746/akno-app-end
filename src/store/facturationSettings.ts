@@ -328,6 +328,71 @@ async function uploadEntrepriseLogo(
   return { path, error: null };
 }
 
+type ArtisanRelancesRow = {
+  relances_auto: boolean | null;
+  relance_delais: unknown;
+};
+
+export async function loadRelancesSettingsFromArtisans(): Promise<
+  RelancesSettings | null
+> {
+  const user = await getAuthUser();
+  if (!user) return null;
+  const { data, error } = await supabase
+    .from("artisans")
+    .select("relances_auto, relance_delais")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (error) {
+    console.warn("[relances] chargement artisans:", error.message);
+    return null;
+  }
+  if (!data) return null;
+  const row = data as ArtisanRelancesRow;
+  const base = cloneFacturationSettings().relances;
+  const delais = row.relance_delais;
+  let devisDelayDays = [...base.devisDelayDays];
+  let impayesDelayDays = [...base.impayesDelayDays];
+  if (delais && typeof delais === "object" && !Array.isArray(delais)) {
+    const d = (delais as { devis?: unknown }).devis;
+    const i = (delais as { impayes?: unknown }).impayes;
+    if (Array.isArray(d)) {
+      devisDelayDays = d.map(Number).filter((n) => Number.isFinite(n) && n >= 1);
+    }
+    if (Array.isArray(i)) {
+      impayesDelayDays = i.map(Number).filter((n) => Number.isFinite(n) && n >= 1);
+    }
+  } else if (Array.isArray(delais)) {
+    devisDelayDays = delais.map(Number).filter((n) => Number.isFinite(n) && n >= 1);
+  }
+  return {
+    ...base,
+    automaticEnabled: row.relances_auto === true,
+    devisDelayDays,
+    impayesDelayDays,
+  };
+}
+
+export async function saveRelancesSettingsToArtisans(
+  relances: RelancesSettings,
+): Promise<string | null> {
+  const user = await getAuthUser();
+  if (!user) return "Session expirée. Reconnectez-vous.";
+
+  const { error } = await supabase
+    .from("artisans")
+    .update({
+      relances_auto: relances.automaticEnabled,
+      relance_delais: {
+        devis: [...relances.devisDelayDays],
+        impayes: [...relances.impayesDelayDays],
+      },
+    })
+    .eq("id", user.id);
+  if (error) return "Enregistrement impossible, réessaie.";
+  return null;
+}
+
 export async function saveEntrepriseSettingsToArtisans(
   entreprise: EntrepriseSettings,
 ): Promise<string | null> {

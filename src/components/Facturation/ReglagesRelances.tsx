@@ -4,6 +4,7 @@ import {
   MESSAGE_TEMPLATES,
   MESSAGE_TONE_LABEL,
   applyFacturationSettings,
+  saveRelancesSettingsToArtisans,
   formatDelayPill,
   formatHourRange,
   renderMessagePreview,
@@ -206,17 +207,25 @@ export function ReglagesRelances({
     setDraft({ ...draft, ...partial });
 
   const save = () => {
-    const next = applyFacturationSettings({
-      ...settings,
-      relances: {
-        ...draft,
-        devisDelayDays: [...draft.devisDelayDays],
-        impayesDelayDays: [...draft.impayesDelayDays],
-      },
-    });
-    onSettingsChange(next);
-    endEdit();
-    nav.pop();
+    const relances = {
+      ...draft,
+      devisDelayDays: [...draft.devisDelayDays],
+      impayesDelayDays: [...draft.impayesDelayDays],
+    };
+    void (async () => {
+      const err = await saveRelancesSettingsToArtisans(relances);
+      if (err) {
+        window.alert(err);
+        return;
+      }
+      const next = applyFacturationSettings({
+        ...settings,
+        relances,
+      });
+      onSettingsChange(next);
+      endEdit();
+      nav.pop();
+    })();
   };
 
   const sectionWrap = (children: ReactNode) => (

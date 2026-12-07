@@ -12,6 +12,7 @@ import { consume, monthKey } from "./_lib/limits.js"
 import { notifyArtisan } from "./_lib/push.js"
 import { reportError } from "./_lib/monitoring.js"
 import { sweepPhoneNumbers, twilioNumbers } from "./_lib/phoneProvision.js"
+import { authed, isResult, parseBody, type Session } from "./_lib/http.js"
 
 type Json = Record<string, unknown>
 type ApiResult = { status: number; body: Json }
@@ -497,6 +498,269 @@ async function purgeRecordings(sb: SupabaseClient, now: Date) {
   return { purged }
 }
 
+async function executeDevisRelanceSend(
+  sb: SupabaseClient,
+  ctx: Ctx,
+  devis: DevisRow,
+  rel: { id: string; type?: string | null } | null,
+  now: Date,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!await ctx.can(devis.artisan_id, "relances_devis")) {
+    return { ok: false, error: "Les relances devis ne sont pas incluses dans votre offre." }
+  }
+  const stop = await shouldStop(sb, devis)
+  if (stop) return { ok: false, error: "Ce devis ne peut plus être relancé." }
+
+  const artisan = await ctx.artisan(devis.artisan_id)
+  const company = companyOf(artisan)
+  const type = String(rel?.type || "Relance manuelle")
+  const wave = Number(/j\+(\d+)/i.exec(type)?.[1] || 0)
+  const relId = rel?.id
+  let last = true
+  if (relId) {
+    const { count: remaining } = await sb
+      .from("relances")
+      .select("id", { count: "exact", head: true })
+      .eq("devis_id", devis.id)
+      .eq("statut", "prog")
+      .neq("id", relId)
+    last = !remaining
+  }
+
+  const acceptUrl = devis.token ? devisAcceptUrl(devis.token) : appUrl()
+  const email = (devis.client_email || "").trim()
+  let ok = false
+  let canal = ""
+  if (email) {
+    const mailed = await sendResend({
+      to: email,
+      subject: `Rappel — devis n° ${devis.numero} — ${company}`,
+      html: reminderEmailHtml({
+        client: devis.client_nom,
+        numero: devis.numero,
+        objet: devis.objet || undefined,
+        company,
+        acceptUrl,
+        wave,
+        last,
+      }),
+      replyTo: replyToFor(devis.token, artisan?.entreprise_email || artisan?.email || undefined),
+      company,
+    })
+    if (mailed.ok) { ok = true; canal = "E-mail" }
+    else return { ok: false, error: mailed.error || "L'e-mail n'a pas pu être envoyé." }
+  }
+  const smsOk = await trySms(
+    sb,
+    ctx,
+    devis.artisan_id,
+    devis.client_telephone,
+    `${company} : petit rappel concernant notre devis n° ${devis.numero}. Vous pouvez le consulter et l'accepter ici : ${acceptUrl}`,
+    "relance_devis",
+  )
+  if (smsOk) { ok = true; canal = canal ? "E-mail + SMS" : "SMS" }
+  if (!ok) {
+    return {
+      ok: false,
+      error: !email && !devis.client_telephone
+        ? "Aucun e-mail ni téléphone client pour envoyer la relance."
+        : "La relance n'a pas pu être envoyée.",
+    }
+  }
+
+  const sentAt = now.toISOString()
+  if (relId) {
+    await sb
+      .from("relances")
+      .update({
+        statut: "env",
+        sent_at: sentAt,
+        canal,
+        date_label: wave ? `Envoyée · J+${wave}` : "Envoyée",
+      })
+      .eq("id", relId)
+  } else {
+    await sb.from("relances").insert({
+      artisan_id: devis.artisan_id,
+      client: devis.client_nom,
+      type,
+      canal,
+      statut: "env",
+      date_label: wave ? `Envoyée · J+${wave}` : "Envoyée",
+      devis_id: devis.id,
+      sent_at: sentAt,
+    })
+  }
+  const count = Number(devis.relances || 0) + 1
+  await sb
+    .from("devis")
+    .update({ relances: count, derniere_relance: sentAt })
+    .eq("id", devis.id)
+  return { ok: true }
+}
+
+async function manualDevisRelance(
+  sb: SupabaseClient,
+  ctx: Ctx,
+  artisanId: string,
+  devisId: string,
+  now: Date,
+): Promise<ApiResult> {
+  const devis = await loadDevis(sb, devisId)
+  if (!devis || devis.artisan_id !== artisanId) {
+    return { status: 404, body: { error: "Devis introuvable." } }
+  }
+  const { data: rel } = await sb
+    .from("relances")
+    .select("id, type")
+    .eq("devis_id", devisId)
+    .eq("statut", "prog")
+    .order("scheduled_for", { ascending: true })
+    .limit(1)
+    .maybeSingle()
+  const result = await executeDevisRelanceSend(
+    sb,
+    ctx,
+    devis,
+  rel as { id: string; type?: string | null } | null,
+    now,
+  )
+  if (!result.ok) return { status: 502, body: { ok: false, error: result.error } }
+  return { status: 200, body: { ok: true } }
+}
+
+async function manualFactureRelance(
+  sb: SupabaseClient,
+  ctx: Ctx,
+  artisanId: string,
+  factureId: string,
+  now: Date,
+): Promise<ApiResult> {
+  const { data: f } = await sb
+    .from("factures")
+    .select(
+      "id, artisan_id, numero, client_nom, client_pro, client_email, client_telephone, total_ttc, acompte_deduit, date_echeance, type, token, statut, relances_off",
+    )
+    .eq("id", factureId)
+    .eq("artisan_id", artisanId)
+    .maybeSingle()
+  if (!f) return { status: 404, body: { error: "Facture introuvable." } }
+  if (f.statut === "payee" || f.statut === "annulee") {
+    return { status: 409, body: { error: "Cette facture est réglée ou annulée." } }
+  }
+  if (f.relances_off) return { status: 409, body: { error: "Les relances sont désactivées sur cette facture." } }
+  if (!await ctx.can(f.artisan_id, "relances_impayes")) {
+    return { status: 403, body: { error: "Les relances d'impayés ne sont pas incluses dans votre offre." } }
+  }
+
+  const today = parisYmd(now)
+  const { data: existing } = await sb
+    .from("facture_relances")
+    .select("niveau, statut")
+    .eq("facture_id", f.id)
+  const maxLevel = Math.max(0, ...(existing || []).map((r) => Number(r.niveau)))
+  const next = IMPAYE_STEPS.find((s) => s.niveau === maxLevel + 1) ?? IMPAYE_STEPS[IMPAYE_STEPS.length - 1]
+
+  const artisan = await ctx.artisan(f.artisan_id)
+  const company = companyOf(artisan)
+  const ttc = Number(f.total_ttc || 0) - Number(f.acompte_deduit || 0)
+  const link = f.token && appUrl() ? `${appUrl()}/payer/${f.token}` : undefined
+  const tpl = impayeTemplate({
+    niveau: next.niveau,
+    client: f.client_nom || undefined,
+    numero: f.numero,
+    company,
+    ttc,
+    echeance: f.date_echeance,
+    pro: !!f.client_pro,
+    iban: artisan?.iban,
+    payUrl: link,
+  })
+
+  const email = (f.client_email || "").trim()
+  let ok = false
+  let canal = ""
+  if (email) {
+    const mailed = await sendResend({
+      to: email,
+      subject: tpl.sujet,
+      html: textToHtml(tpl.corps),
+      replyTo: artisan?.entreprise_email || artisan?.email || undefined,
+      company,
+    })
+    if (mailed.ok) { ok = true; canal = "E-mail" }
+    else return { status: 502, body: { ok: false, error: mailed.error || "L'e-mail n'a pas pu être envoyé." } }
+  }
+  const sms = await trySms(
+    sb,
+    ctx,
+    f.artisan_id,
+    f.client_telephone,
+    `${company} : rappel, la facture n° ${f.numero} (${formatEuro(ttc)}) reste à régler.${link ? ` ${link}` : ""}`,
+    "relance_facture",
+  )
+  if (sms) { ok = true; canal = canal ? "E-mail + SMS" : "SMS" }
+  if (!ok) {
+    return {
+      status: 400,
+      body: {
+        ok: false,
+        error: !email && !f.client_telephone
+          ? "Aucun e-mail ni téléphone client pour envoyer la relance."
+          : "La relance n'a pas pu être envoyée.",
+      },
+    }
+  }
+
+  const sentAt = now.toISOString()
+  await sb.from("facture_relances").insert({
+    artisan_id: f.artisan_id,
+    facture_id: f.id,
+    niveau: next.niveau,
+    statut: "envoyee",
+    canal,
+    sujet: tpl.sujet,
+    corps: tpl.corps,
+    sent_at: sentAt,
+  })
+  await sb.from("relances").insert({
+    artisan_id: f.artisan_id,
+    client: f.client_nom || "Client",
+    type: `Relance impayé J+${next.days}`,
+    canal,
+    statut: "env",
+    date_label: `Envoyée · J+${next.days}`,
+    facture_id: f.id,
+    sent_at: sentAt,
+  })
+  return { status: 200, body: { ok: true } }
+}
+
+export async function handleManualRelance(
+  session: Session,
+  body: Json,
+): Promise<ApiResult> {
+  const devisId = String(body.devis_id || "").trim()
+  const factureId = String(body.facture_id || "").trim()
+  if (!devisId && !factureId) {
+    return { status: 400, body: { error: "devis_id ou facture_id requis." } }
+  }
+  if (devisId && factureId) {
+    return { status: 400, body: { error: "Indiquez un seul document." } }
+  }
+
+  let sb: SupabaseClient
+  try {
+    sb = adminClient()
+  } catch {
+    return { status: 503, body: { error: "Configuration serveur incomplète." } }
+  }
+  const ctx = makeCtx(sb)
+  const now = new Date()
+  if (devisId) return manualDevisRelance(sb, ctx, session.userId, devisId, now)
+  return manualFactureRelance(sb, ctx, session.userId, factureId, now)
+}
+
 export async function handleRelancesCron(authorization?: string, opts?: { forceReport?: boolean }): Promise<ApiResult> {
   const secret = env("CRON_SECRET")
   if (!secret) return { status: 503, body: { error: "CRON_SECRET n'est pas configuré." } }
@@ -535,12 +799,40 @@ export async function handleRelancesCron(authorization?: string, opts?: { forceR
 
 type Res = { status: (n: number) => Res; json: (b: unknown) => void; setHeader: (k: string, v: string) => void; end: () => void }
 
-export default async function handler(req: { method?: string; headers: Record<string, string | string[] | undefined> }, res: Res) {
+export default async function handler(
+  req: {
+    method?: string
+    headers: Record<string, string | string[] | undefined>
+    body?: unknown
+    url?: string
+  },
+  res: Res,
+) {
   res.setHeader("Cache-Control", "no-store")
   if (req.method === "OPTIONS") { res.status(204).end(); return }
-  if (req.method !== "GET" && req.method !== "POST") { res.status(405).json({ error: "Méthode non autorisée." }); return }
   const raw = req.headers.authorization ?? req.headers.Authorization
   const auth = Array.isArray(raw) ? raw[0] : raw
-  const { status, body } = await handleRelancesCron(auth, { forceReport: /[?&]report=1/.test(String((req as { url?: string }).url || "")) })
+
+  if (req.method === "POST") {
+    const input = parseBody(req.body)
+    if (String(input.action || "") === "manual") {
+      const session = await authed(auth)
+      if (isResult(session)) {
+        res.status(session.status).json(session.body)
+        return
+      }
+      const { status, body } = await handleManualRelance(session, input)
+      res.status(status).json(body)
+      return
+    }
+  }
+
+  if (req.method !== "GET" && req.method !== "POST") {
+    res.status(405).json({ error: "Méthode non autorisée." })
+    return
+  }
+  const { status, body } = await handleRelancesCron(auth, {
+    forceReport: /[?&]report=1/.test(String(req.url || "")),
+  })
   res.status(status).json(body)
 }

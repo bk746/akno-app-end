@@ -167,6 +167,10 @@ function formatRelLabel(n: number, ymd: string) {
 }
 
 export function reminderDelays(raw?: unknown): number[] {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const d = (raw as { devis?: unknown }).devis
+    if (d !== undefined) return reminderDelays(d)
+  }
   const arr = Array.isArray(raw) ? raw.map(Number).filter(n => Number.isFinite(n) && n >= 1 && n <= 60) : []
   const uniq = [...new Set(arr)].sort((a, b) => a - b).slice(0, 3)
   return uniq.length ? uniq : [3, 7]

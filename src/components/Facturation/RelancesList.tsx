@@ -1,13 +1,14 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  DEMO_RELANCES,
   RELANCE_BUCKET_COLOR,
+  fetchRelancesForArtisan,
   formatRelanceAmount,
   relanceSubtitle,
   type Relance,
   type RelanceBucket,
 } from "../../store/relances";
 import { DocList, type DocListItem, type DocListSection } from "./DocList";
+import { FacturationSheetEmpty } from "./FacturationSheetEmpty";
 
 const SECTION_COLOR: Record<RelanceBucket, string> = {
   aujourdhui: "#007AFF",
@@ -34,13 +35,32 @@ function relanceToListItem(relance: Relance): DocListItem {
 
 export type RelancesListProps = {
   onOpenRelance: (id: string) => void;
+  listTick?: number;
 };
 
-export function RelancesList({ onOpenRelance }: RelancesListProps) {
+export function RelancesList({ onOpenRelance, listTick = 0 }: RelancesListProps) {
+  const [relances, setRelances] = useState<Relance[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    void fetchRelancesForArtisan()
+      .then((rows) => {
+        if (active) setRelances(rows);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [listTick]);
+
   const sections = useMemo((): DocListSection[] => {
-    const aujourdhui = DEMO_RELANCES.filter((r) => r.bucket === "aujourdhui");
-    const programmees = DEMO_RELANCES.filter((r) => r.bucket === "programmee");
-    const envoyees = DEMO_RELANCES.filter((r) => r.bucket === "envoyee");
+    const aujourdhui = relances.filter((r) => r.bucket === "aujourdhui");
+    const programmees = relances.filter((r) => r.bucket === "programmee");
+    const envoyees = relances.filter((r) => r.bucket === "envoyee");
     const out: DocListSection[] = [];
 
     if (aujourdhui.length > 0) {
@@ -65,7 +85,15 @@ export function RelancesList({ onOpenRelance }: RelancesListProps) {
       });
     }
     return out;
-  }, []);
+  }, [relances]);
+
+  if (!loading && sections.length === 0) {
+    return <FacturationSheetEmpty segment={2} />;
+  }
+
+  if (loading && sections.length === 0) {
+    return null;
+  }
 
   return <DocList sections={sections} onOpenItem={onOpenRelance} />;
 }
