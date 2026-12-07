@@ -1,5 +1,6 @@
 import { formatPhonePairs } from "../components/ClientFiche/phone";
 import { getAuthUser, supabase } from "../lib/supabase";
+import { parisDateTimeToIso } from "./appointments";
 
 export type CallListRow = {
   id: string;
@@ -338,6 +339,78 @@ export async function fetchCallsForClientName(
     }));
 }
 
+function parisYmd(d = new Date()): string {
+  return d.toLocaleDateString("en-CA", { timeZone: "Europe/Paris" });
+}
+
+function addDaysYmd(ymd: string, delta: number): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + delta));
+  return dt.toISOString().slice(0, 10);
+}
+
+/** Lundi 00:00 Europe/Paris → ISO UTC (borne incluse pour created_at). */
+function mondayStartParisIso(): string {
+  const today = parisYmd();
+  const wd = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Europe/Paris",
+    weekday: "short",
+  }).format(new Date());
+  const daysSinceMonday: Record<string, number> = {
+    Mon: 0,
+    Tue: 1,
+    Wed: 2,
+    Thu: 3,
+    Fri: 4,
+    Sat: 5,
+    Sun: 6,
+  };
+  const since = daysSinceMonday[wd] ?? 0;
+  const mondayYmd = addDaysYmd(today, -since);
+  return parisDateTimeToIso(mondayYmd, "00:00").toISOString();
+}
+
+const weekCallCountListeners = new Set<(count: number) => void>();
+
+function publishWeekCallCount(count: number): void {
+  weekCallCountListeners.forEach((fn) => fn(count));
+}
+
+function refreshWeekCallCount(): void {
+  void countCallsThisWeek().then(publishWeekCallCount);
+}
+
+/** Appels artisan depuis lundi 00:00 (Paris), hors notes rapides (source « note »). */
+export async function countCallsThisWeek(): Promise<number> {
+  const user = await getAuthUser();
+  if (!user) return 0;
+
+  const since = mondayStartParisIso();
+  const { count, error } = await supabase
+    .from("calls")
+    .select("id", { count: "exact", head: true })
+    .eq("artisan_id", user.id)
+    .gte("created_at", since)
+    .or("source.is.null,source.neq.note");
+
+  if (error) {
+    console.error("[calls] countCallsThisWeek", error.message);
+    return 0;
+  }
+  return count ?? 0;
+}
+
+/** Compteur semaine + rafraîchissement sur le canal Realtime des appels. */
+export function subscribeCallsWeekCount(
+  onCount: (count: number) => void,
+): () => void {
+  weekCallCountListeners.add(onCount);
+  void countCallsThisWeek().then(onCount);
+  return () => {
+    weekCallCountListeners.delete(onCount);
+  };
+}
+
 export async function hasAnyCallInList(): Promise<boolean> {
   const rows = cachedCalls.length > 0 ? cachedCalls : await fetchCalls();
   return rows.length > 0;
@@ -488,6 +561,7 @@ export function subscribeCallsInserts(
     const mapped = mapCallRow(row);
     applyCallListRow(mapped);
     onInsert(mapped);
+    refreshWeekCallCount();
   };
 
   const channel = supabase

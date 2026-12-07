@@ -20,9 +20,12 @@ import {
 } from "./components/Facturation/FacturationSheetEmpty";
 import { ReglagesReceptionniste } from "./ReglagesReceptionniste";
 import botReceptionImage from "./assets/bot-reception.png";
+/* VERROUILLÉ — page Réception (exception compteur hebdo validée). Ne pas modifier sans « je déverrouille Reception.tsx ». */
+
 import {
   fetchCalls,
   subscribeCallsInserts,
+  subscribeCallsWeekCount,
   type CallListRow,
 } from "./store/calls";
 
@@ -151,6 +154,11 @@ export function Reception({ headerRef }: ReceptionProps) {
     row: ClientLineData;
     recall: boolean;
   } | null>(null);
+  const [callsThisWeek, setCallsThisWeek] = useState(0);
+
+  useEffect(() => {
+    return subscribeCallsWeekCount(setCallsThisWeek);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -214,7 +222,7 @@ export function Reception({ headerRef }: ReceptionProps) {
         image={botReceptionImage}
         label="Réceptionniste"
         status="En ligne"
-        value={8}
+        value={callsThisWeek}
         caption="appels reçus cette semaine"
       />
       <ReceptionSegmented active={segment} onChange={setSegment} />
