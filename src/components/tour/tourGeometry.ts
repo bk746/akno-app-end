@@ -131,7 +131,7 @@ function intersects(
 
 export const BUBBLE_ARROW_H = 10;
 export const BUBBLE_ARROW_W = 18;
-export const BUBBLE_CORNER_R = 18;
+export const BUBBLE_CORNER_R = 16;
 export const BUBBLE_SHADOW_PAD = 12;
 let liveBubbleBodyHeight = 0;
 
@@ -142,6 +142,10 @@ export function reportBubbleBodyHeight(height: number) {
 
 export function resetBubbleBodyHeight() {
   liveBubbleBodyHeight = 0;
+}
+
+export function getReportedBubbleBodyHeight(): number {
+  return liveBubbleBodyHeight;
 }
 
 function effectiveBubbleBodyHeight(fallback: number): number {

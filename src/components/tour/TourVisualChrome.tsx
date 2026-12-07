@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { LucideIcon } from "lucide-react";
 import type { PanelRect } from "./tourGeometry";
 import type { HoleRect } from "./tourGeometry";
 import {
@@ -38,6 +39,38 @@ function applyPanel(
   el.style.height = `${rect.height}px`;
 }
 
+export function TourTipClose({
+  onClick,
+  ariaLabel,
+}: {
+  onClick: () => void;
+  ariaLabel: string;
+}) {
+  return (
+    <button
+      type="button"
+      className="guided-tour__close"
+      onClick={onClick}
+      aria-label={ariaLabel}
+    >
+      <svg
+        className="guided-tour__close-glyph"
+        width="12"
+        height="12"
+        viewBox="0 0 12 12"
+        aria-hidden
+      >
+        <path
+          d="M2 2l8 8M10 2L2 10"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      </svg>
+    </button>
+  );
+}
+
 export type TourBubbleFrameProps = {
   layout: BubbleLayout | null;
   placement: "above" | "below";
@@ -47,13 +80,20 @@ export type TourBubbleFrameProps = {
   waiting?: boolean;
   reduceMotion?: boolean;
   stepKey: string | number;
-  children: ReactNode;
-  className?: string;
-  skipLabel: string;
-  onSkip: () => void;
-  skipAriaLabel: string;
-  headerSlot?: ReactNode;
-  footerSlot?: ReactNode;
+  mode: "page" | "mission";
+  title: string;
+  body: string;
+  icon: LucideIcon;
+  stepIndex: number;
+  stepTotal: number;
+  isLast?: boolean;
+  onClose: () => void;
+  closeAriaLabel: string;
+  onNext?: () => void;
+  missionIntro?: string | null;
+  missionTerminer?: (() => void) | null;
+  titleId?: string;
+  bodyId?: string;
 };
 
 export function TourBubbleFrame({
@@ -65,14 +105,22 @@ export function TourBubbleFrame({
   waiting,
   reduceMotion,
   stepKey,
-  children,
-  className,
-  skipLabel,
-  onSkip,
-  skipAriaLabel,
-  headerSlot,
-  footerSlot,
+  mode,
+  title,
+  body,
+  icon: Icon,
+  stepIndex,
+  stepTotal,
+  isLast,
+  onClose,
+  closeAriaLabel,
+  onNext,
+  missionIntro,
+  missionTerminer,
+  titleId = "guided-tour-title",
+  bodyId = "guided-tour-body",
 }: TourBubbleFrameProps) {
+  const IconComponent = Icon;
   const bodyWrapRef = useRef<HTMLDivElement>(null);
   const [measuredBodyH, setMeasuredBodyH] = useState(bodyHeight);
   const effectiveBodyH = Math.max(bodyHeight, measuredBodyH, 48);
@@ -118,7 +166,7 @@ export function TourBubbleFrame({
     });
     ro.observe(node);
     return () => ro.disconnect();
-  }, [contentKey, headerSlot, footerSlot]);
+  }, [contentKey, mode, title, body, missionIntro, missionTerminer, isLast]);
 
   useEffect(() => {
     if (contentKey === stepKey) return;
@@ -139,7 +187,7 @@ export function TourBubbleFrame({
 
   return (
     <div
-      className={`guided-tour__bubble-shell${waiting ? " guided-tour__bubble-shell--waiting" : ""}${className ? ` ${className}` : ""}`}
+      className={`guided-tour__bubble-shell${waiting ? " guided-tour__bubble-shell--waiting" : ""}`}
       style={{
         width: width + BUBBLE_SHADOW_PAD * 2,
         height: svgH + BUBBLE_SHADOW_PAD * 2,
@@ -163,7 +211,7 @@ export function TourBubbleFrame({
             <feDropShadow
               dx="0"
               dy="8"
-              stdDeviation="12"
+              stdDeviation="15"
               floodColor="rgba(0,0,0,0.35)"
             />
           </filter>
@@ -176,20 +224,11 @@ export function TourBubbleFrame({
         />
       </svg>
       <div
-        className="guided-tour__bubble-glass"
-        style={{
-          clipPath: `path('${path.replace(/'/g, "\\'")}')`,
-          WebkitClipPath: `path('${path.replace(/'/g, "\\'")}')`,
-          width,
-          height: svgH,
-          left: BUBBLE_SHADOW_PAD,
-          top: BUBBLE_SHADOW_PAD,
-        }}
-      />
-      <div
         ref={bodyWrapRef}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={bodyId}
         className={`guided-tour__bubble-body-wrap guided-tour__bubble-body-wrap--${placement}`}
         style={{
           left: BUBBLE_SHADOW_PAD,
@@ -197,30 +236,58 @@ export function TourBubbleFrame({
           width,
           height: effectiveBodyH,
           minHeight: effectiveBodyH,
-          boxSizing: "border-box",
-          overflow: "hidden",
-          textAlign: "left",
         }}
       >
-        {headerSlot}
-        {!headerSlot ? (
-          <button
-            type="button"
-            className="guided-tour__skip"
-            onClick={onSkip}
-            aria-label={skipAriaLabel}
-          >
-            {skipLabel}
-          </button>
-        ) : null}
+        <TourTipClose onClick={onClose} ariaLabel={closeAriaLabel} />
         <div
           key={contentKey}
           className={`guided-tour__bubble-content guided-tour__bubble-content--${fade}`}
-          style={{ textAlign: "left" }}
         >
-          {children}
+          <div className="guided-tour__tip-main">
+            <div className="guided-tour__tip-row">
+              <div className="guided-tour__tip-icon" aria-hidden>
+                <IconComponent size={28} strokeWidth={2} />
+              </div>
+              <div className="guided-tour__tip-copy">
+                {missionIntro ? (
+                  <p className="guided-tour__bubble-intro">{missionIntro}</p>
+                ) : null}
+                <h2 id={titleId} className="guided-tour__bubble-title">
+                  {title}
+                </h2>
+                <p id={bodyId} className="guided-tour__bubble-body">
+                  {body}
+                </p>
+                {mode === "mission" && missionTerminer ? (
+                  <button
+                    type="button"
+                    className="guided-tour__text-action guided-tour__text-action--solo"
+                    onClick={missionTerminer}
+                  >
+                    Terminer
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </div>
+          {mode === "page" && onNext ? (
+            <>
+              <hr className="guided-tour__tip-sep" />
+              <div className="guided-tour__tip-actions">
+                <span className="guided-tour__tip-progress">
+                  {stepIndex + 1} sur {stepTotal}
+                </span>
+                <button
+                  type="button"
+                  className="guided-tour__text-action"
+                  onClick={onNext}
+                >
+                  {isLast ? "Terminer" : "Suivant"}
+                </button>
+              </div>
+            </>
+          ) : null}
         </div>
-        {footerSlot}
       </div>
     </div>
   );
@@ -237,6 +304,7 @@ export const TourVisualChrome = forwardRef<
   TourVisualChromeProps
 >(function TourVisualChrome({ visible, reduceMotion, bubble }, ref) {
   const maskHoleRef = useRef<SVGRectElement>(null);
+  const ringHoleRef = useRef<SVGRectElement>(null);
   const panelRefs = useRef<Record<PanelKey, HTMLDivElement | null>>({
     top: null,
     bottom: null,
@@ -252,17 +320,35 @@ export const TourVisualChrome = forwardRef<
 
   useImperativeHandle(ref, () => ({
     setHole(hole: HoleRect) {
-      const rect = maskHoleRef.current;
-      if (!rect) return;
       const rx = Math.max(0, hole.borderRadius);
-      rect.setAttribute("x", String(hole.left));
-      rect.setAttribute("y", String(hole.top));
-      rect.setAttribute("width", String(Math.max(0, hole.width)));
-      rect.setAttribute("height", String(Math.max(0, hole.height)));
-      rect.setAttribute("rx", String(rx));
-      rect.setAttribute("ry", String(rx));
-      rect.setAttribute("fill", "black");
-      rect.setAttribute("stroke", "none");
+      const attrs = {
+        x: String(hole.left),
+        y: String(hole.top),
+        width: String(Math.max(0, hole.width)),
+        height: String(Math.max(0, hole.height)),
+        rx: String(rx),
+        ry: String(rx),
+      };
+      const rect = maskHoleRef.current;
+      if (rect) {
+        rect.setAttribute("x", attrs.x);
+        rect.setAttribute("y", attrs.y);
+        rect.setAttribute("width", attrs.width);
+        rect.setAttribute("height", attrs.height);
+        rect.setAttribute("rx", attrs.rx);
+        rect.setAttribute("ry", attrs.ry);
+        rect.setAttribute("fill", "black");
+        rect.setAttribute("stroke", "none");
+      }
+      const ring = ringHoleRef.current;
+      if (ring) {
+        ring.setAttribute("x", attrs.x);
+        ring.setAttribute("y", attrs.y);
+        ring.setAttribute("width", attrs.width);
+        ring.setAttribute("height", attrs.height);
+        ring.setAttribute("rx", attrs.rx);
+        ring.setAttribute("ry", attrs.ry);
+      }
     },
     setPanels(panels) {
       applyPanel(panelRefs.current.top, panels.top);
@@ -323,8 +409,21 @@ export const TourVisualChrome = forwardRef<
           y="0"
           width="100%"
           height="100%"
-          fill="rgba(0, 0, 0, 0.55)"
+          fill="rgba(0, 0, 0, 0.35)"
           mask={`url(#${maskId.current})`}
+        />
+        <rect
+          ref={ringHoleRef}
+          className="guided-tour__spotlight-ring"
+          x="0"
+          y="0"
+          width="0"
+          height="0"
+          rx="0"
+          ry="0"
+          fill="none"
+          stroke="rgba(255, 255, 255, 0.35)"
+          strokeWidth="1.5"
         />
       </svg>
 
@@ -381,14 +480,7 @@ export function MissionDoneCelebration({
   return (
     <TourScrimOnly reduceMotion={reduceMotion}>
       <div className="guided-tour__done-card" role="dialog" aria-modal="true">
-        <button
-          type="button"
-          className="guided-tour__skip"
-          onClick={onClose}
-          aria-label="Quitter la mission"
-        >
-          Quitter
-        </button>
+        <TourTipClose onClick={onClose} ariaLabel="Fermer" />
         <svg
           className={`guided-tour__check${reduceMotion ? " guided-tour__check--static" : ""}`}
           viewBox="0 0 52 52"

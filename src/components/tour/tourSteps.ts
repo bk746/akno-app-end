@@ -1,3 +1,5 @@
+import type { LucideIcon } from "lucide-react";
+
 export type TourPageId =
   | "reception"
   | "agenda"
@@ -16,6 +18,7 @@ export type TourStepDef = {
   target: TourSelector;
   title: string;
   body: string;
+  icon?: LucideIcon;
   /** Prépare l’UI avant de cibler l’élément (sans changer d’onglet). */
   prepare?: "facturation-relances";
 };

@@ -23,10 +23,13 @@ import {
   prepareTourStep,
   resolveMissionStepTarget,
 } from "./tourNav";
+import { getReportedBubbleBodyHeight } from "./tourGeometry";
+import { missionStepIcon, tourStepIcon } from "./tourIcons";
 import {
   MissionDoneCelebration,
   TourBubbleFrame,
   TourScrimOnly,
+  TourTipClose,
   TourVisualChrome,
 } from "./TourVisualChrome";
 import {
@@ -35,25 +38,7 @@ import {
 } from "./tourVisualEngine";
 
 const MISSION_FIELD_IDLE_MS = 1200;
-const FALLBACK_BODY_H = 148;
-
-function TourDots({ total, active }: { total: number; active: number }) {
-  return (
-    <div
-      className="guided-tour__dots"
-      aria-label={`Étape ${active + 1} sur ${total}`}
-      role="group"
-    >
-      {Array.from({ length: total }, (_, i) => (
-        <span
-          key={i}
-          className={`guided-tour__dot${i === active ? " guided-tour__dot--active" : ""}`}
-          aria-hidden
-        />
-      ))}
-    </div>
-  );
-}
+const FALLBACK_BODY_H = 160;
 
 type TourCloseReason = "complete" | "skip" | "abort";
 
@@ -75,7 +60,6 @@ export function PageTourOverlay({
   reduceMotion: boolean;
 }) {
   const chromeRef = useRef<TourVisualChromeHandle>(null);
-  const bodyMeasureRef = useRef<HTMLDivElement>(null);
   const [targetEl, setTargetEl] = useState<HTMLElement | null>(null);
   const [chromeVisible, setChromeVisible] = useState(false);
   const advancingRef = useRef(false);
@@ -85,7 +69,7 @@ export function PageTourOverlay({
   const isLast = stepIndex >= total - 1;
 
   const measureBubbleBodyHeight = useCallback(
-    () => bodyMeasureRef.current?.offsetHeight ?? FALLBACK_BODY_H,
+    () => getReportedBubbleBodyHeight() || FALLBACK_BODY_H,
     [],
   );
 
@@ -162,34 +146,17 @@ export function PageTourOverlay({
           waiting={waiting}
           reduceMotion={reduceMotion}
           stepKey={stepIndex}
-          skipLabel="Passer"
-          skipAriaLabel="Passer le tutoriel de cette page"
-          onSkip={() => onClose("skip")}
-          footerSlot={
-            <button
-              type="button"
-              className="guided-tour__next"
-              onClick={goNext}
-              aria-label={
-                isLast
-                  ? "Terminer le tutoriel de cette page, c'est parti"
-                  : "Étape suivante du tutoriel"
-              }
-            >
-              {isLast ? "C'est parti" : "Suivant"}
-            </button>
-          }
-        >
-          <div ref={bodyMeasureRef}>
-            <h2 id="guided-tour-title" className="guided-tour__bubble-title">
-              {step.title}
-            </h2>
-            <p id="guided-tour-body" className="guided-tour__bubble-body">
-              {step.body}
-            </p>
-            <TourDots total={total} active={stepIndex} />
-          </div>
-        </TourBubbleFrame>
+          mode="page"
+          title={step.title}
+          body={step.body}
+          icon={tourStepIcon(page, step.icon)}
+          stepIndex={stepIndex}
+          stepTotal={total}
+          isLast={isLast}
+          onClose={() => onClose("skip")}
+          closeAriaLabel="Fermer le tutoriel de cette page"
+          onNext={goNext}
+        />
       }
     />,
     document.body,
@@ -222,7 +189,6 @@ export function MissionTourOverlay({
   reduceMotion: boolean;
 }) {
   const chromeRef = useRef<TourVisualChromeHandle>(null);
-  const bodyMeasureRef = useRef<HTMLDivElement>(null);
   const [targetEl, setTargetEl] = useState<HTMLElement | null>(null);
   const [stalled, setStalled] = useState(false);
   const [chromeVisible, setChromeVisible] = useState(false);
@@ -234,7 +200,7 @@ export function MissionTourOverlay({
   const isLast = stepIndex >= total - 1;
 
   const measureBubbleBodyHeight = useCallback(
-    () => bodyMeasureRef.current?.offsetHeight ?? FALLBACK_BODY_H,
+    () => getReportedBubbleBodyHeight() || FALLBACK_BODY_H,
     [],
   );
 
@@ -294,14 +260,7 @@ export function MissionTourOverlay({
     return () => {
       cancelled = true;
     };
-  }, [
-    open,
-    phase,
-    stepIndex,
-    step,
-    onActivateNewClientBranch,
-    advance,
-  ]);
+  }, [open, phase, stepIndex, step, onActivateNewClientBranch, advance]);
 
   useEffect(() => {
     if (!open || phase !== "steps" || !targetEl || !step) return;
@@ -406,14 +365,7 @@ export function MissionTourOverlay({
     return createPortal(
       <TourScrimOnly reduceMotion={reduceMotion}>
         <div className="guided-tour__modal-card" role="dialog" aria-modal="true">
-          <button
-            type="button"
-            className="guided-tour__skip"
-            onClick={onClose}
-            aria-label="Quitter la mission"
-          >
-            Quitter
-          </button>
+          <TourTipClose onClick={onClose} ariaLabel="Fermer la mission" />
           <h2 className="guided-tour__bubble-title">{step.title}</h2>
           <p className="guided-tour__bubble-body">{MISSION_STALL_MESSAGE}</p>
         </div>
@@ -423,20 +375,6 @@ export function MissionTourOverlay({
   }
 
   if (!chromeVisible || !bubbleLayout) return null;
-
-  const headerSlot = (
-    <div className="guided-tour__bubble-header">
-      <TourDots total={total} active={stepIndex} />
-      <button
-        type="button"
-        className="guided-tour__skip guided-tour__skip--header"
-        onClick={onClose}
-        aria-label="Quitter la mission"
-      >
-        Quitter
-      </button>
-    </div>
-  );
 
   return createPortal(
     <TourVisualChrome
@@ -453,38 +391,25 @@ export function MissionTourOverlay({
           waiting={waiting}
           reduceMotion={reduceMotion}
           stepKey={stepIndex}
-          className="guided-tour__bubble--mission"
-          skipLabel="Quitter"
-          skipAriaLabel="Quitter la mission"
-          onSkip={onClose}
-          headerSlot={headerSlot}
-          footerSlot={
-            step.advance.kind === "terminer" ? (
-              <button
-                type="button"
-                className="guided-tour__next"
-                onClick={() => advance()}
-                aria-label="Terminer cette étape sans envoyer"
-              >
-                Terminer
-              </button>
-            ) : null
+          mode="mission"
+          title={step.title}
+          body={step.body}
+          icon={missionStepIcon(step.icon)}
+          stepIndex={stepIndex}
+          stepTotal={total}
+          onClose={onClose}
+          closeAriaLabel="Fermer la mission"
+          missionIntro={
+            isFirst
+              ? `${total} étapes · touche les zones en surbrillance`
+              : null
           }
-        >
-          <div ref={bodyMeasureRef}>
-            {isFirst ? (
-              <p className="guided-tour__bubble-intro">
-                {total} étapes · touche les zones en surbrillance
-              </p>
-            ) : null}
-            <h2 id="guided-mission-title" className="guided-tour__bubble-title">
-              {step.title}
-            </h2>
-            <p id="guided-mission-body" className="guided-tour__bubble-body">
-              {step.body}
-            </p>
-          </div>
-        </TourBubbleFrame>
+          missionTerminer={
+            step.advance.kind === "terminer" ? () => advance() : null
+          }
+          titleId="guided-mission-title"
+          bodyId="guided-mission-body"
+        />
       }
     />,
     document.body,
@@ -511,20 +436,13 @@ export function MissionPrerequisiteOverlay({
   return createPortal(
     <TourScrimOnly reduceMotion={reduceMotion}>
       <div className="guided-tour__modal-card" role="dialog" aria-modal="true">
-        <button
-          type="button"
-          className="guided-tour__skip"
-          onClick={onClose}
-          aria-label="Quitter la mission"
-        >
-          Quitter
-        </button>
+        <TourTipClose onClick={onClose} ariaLabel="Fermer" />
         <h2 className="guided-tour__bubble-title">{mission.title}</h2>
         <p className="guided-tour__bubble-body">{prerequisite.message}</p>
         {prerequisite.launchMissionId && label ? (
           <button
             type="button"
-            className="guided-tour__next"
+            className="guided-tour__text-action guided-tour__text-action--solo"
             onClick={() => {
               onClose();
               onLaunch(prerequisite.launchMissionId!);

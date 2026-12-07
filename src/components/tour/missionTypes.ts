@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import type { MissionId } from "./missionsCatalog";
 import type { TourSelector } from "./tourSteps";
 
@@ -12,6 +13,7 @@ export type MissionStepDef = {
   fallbackTarget?: TourSelector;
   title: string;
   body: string;
+  icon?: LucideIcon;
   advance: MissionAdvanceKind;
   waitMs?: number;
   branchIfEmptyClientPicker?: boolean;
