@@ -20,6 +20,7 @@ import {
 import { ReglagesEntreprise } from "../Facturation/ReglagesEntreprise";
 import { ReglagesInternalNavHost } from "../Facturation/ReglagesInternalNav";
 import { PushPage } from "../PushPage/PushPage";
+import { AccountSecurityScreen } from "./AccountSecurityScreen";
 import "./AccountPage.css";
 
 const APP_VERSION = pkg.version;
@@ -69,7 +70,8 @@ type AccountSheet =
   | "receptionniste"
   | "equipe"
   | "notifications"
-  | "legal";
+  | "legal"
+  | "securite";
 
 export type AccountPageProps = {
   headerRef?: RefObject<HTMLElement | null>;
@@ -169,6 +171,8 @@ export function AccountPage(_props: AccountPageProps) {
   const [profileInitialsLabel, setProfileInitialsLabel] = useState("?");
   const [profileReady, setProfileReady] = useState(false);
   const [sheet, setSheet] = useState<AccountSheet>(null);
+  const [authUserId, setAuthUserId] = useState("");
+  const [authEmail, setAuthEmail] = useState("");
   const [facturationSettings, setFacturationSettings] = useState(
     () => readFacturationSettingsFromStorage(),
   );
@@ -195,7 +199,8 @@ export function AccountPage(_props: AccountPageProps) {
   }, []);
 
   const assistanceAction = useCallback((label: (typeof LEGAL_ROWS)[number]) => {
-    if (label === "Aide et contact") openContactMail();
+    if (label === "Sécurité et Face ID") setSheet("securite");
+    else if (label === "Aide et contact") openContactMail();
     else if (label === "Conditions et confidentialité") setSheet("legal");
   }, [openContactMail]);
 
@@ -239,6 +244,8 @@ export function AccountPage(_props: AccountPageProps) {
     };
     void supabase.auth.getUser().then(({ data: { user } }) => {
       apply(user?.user_metadata);
+      setAuthUserId(user?.id ?? "");
+      setAuthEmail(user?.email ?? "");
       if (user?.id) void loadArtisan(user.id);
       else setProfileReady(true);
     });
@@ -246,6 +253,8 @@ export function AccountPage(_props: AccountPageProps) {
       data: { subscription: authSub },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       apply(session?.user.user_metadata);
+      setAuthUserId(session?.user?.id ?? "");
+      setAuthEmail(session?.user?.email ?? "");
       if (session?.user?.id) void loadArtisan(session.user.id);
     });
     return () => authSub.unsubscribe();
@@ -438,6 +447,15 @@ export function AccountPage(_props: AccountPageProps) {
             />
           ))}
         </section>
+      </PushPage>
+      <PushPage
+        open={sheet === "securite"}
+        onClose={() => setSheet(null)}
+        title="Sécurité"
+      >
+        {sheet === "securite" && authUserId ? (
+          <AccountSecurityScreen userId={authUserId} email={authEmail} />
+        ) : null}
       </PushPage>
     </div>
   );

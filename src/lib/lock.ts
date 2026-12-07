@@ -6,6 +6,13 @@ const b64 = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uin
 const unb64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0))
 export const getLock = (uid: string): Rec | null => { try { return JSON.parse(localStorage.getItem(K(uid)) || "null") } catch { return null } }
 const save = (uid: string, r: Rec) => localStorage.setItem(K(uid), JSON.stringify(r))
+/** Enregistrement minimal pour stocker une passkey / Face ID sans code à 6 chiffres. */
+const shellLock = (uid: string): Rec => {
+  const r = getLock(uid)
+  if (r) return r
+  const salt = crypto.getRandomValues(new Uint8Array(16))
+  return { salt: b64(salt), hash: "", fails: 0 }
+}
 export const hasLock = (uid: string) => !!getLock(uid)?.hash
 export const clearLock = (uid: string) => localStorage.removeItem(K(uid))
 async function derive(code: string, salt: Uint8Array) {
@@ -23,7 +30,8 @@ export async function checkCode(uid: string, code: string): Promise<"ok" | "bad"
    Sur le web, WebAuthn plateforme reste inchangé. Marqueur stocké : cred = "native". */
 const NATIVE_CRED = "native"
 const isNativeApp = () => typeof window !== "undefined" && !!(window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
-const nativeBio = async () => (await import("@capgo/capacitor-native-biometric")).NativeBiometric
+const nativeBio = async () =>
+  (await import(/* @vite-ignore */ "@capgo/capacitor-native-biometric")).NativeBiometric
 async function nativeVerify(reason: string) {
   const NB = await nativeBio()
   try { await NB.verifyIdentity({ reason, title: "Akno", subtitle: reason, description: "", negativeButtonText: "Annuler", useFallback: true, maxAttempts: 3 }); return true } catch { return false }
@@ -37,9 +45,16 @@ export const bioAvailable = async () => {
 const rpId = () => location.hostname
 
 export async function enableBio(uid: string, email: string) {
-  if (isNativeApp()) { if (!await nativeVerify("Activer le déverrouillage d'Akno")) throw new Error("annulé"); const r = getLock(uid); if (r) save(uid, { ...r, cred: NATIVE_CRED }); return }
+  if (isNativeApp()) {
+    if (!await nativeVerify("Activer le déverrouillage d'Akno")) throw new Error("annulé")
+    const r = shellLock(uid)
+    save(uid, { ...r, cred: NATIVE_CRED })
+    return
+  }
   const c = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: "Akno", id: rpId() }, user: { id: new TextEncoder().encode(uid), name: email || "akno", displayName: email || "Akno" }, pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }], authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred" }, timeout: 60000, attestation: "none" } }) as PublicKeyCredential | null
-  if (!c) throw new Error("annulé"); const r = getLock(uid); if (r) save(uid, { ...r, cred: b64(c.rawId) })
+  if (!c) throw new Error("annulé")
+  const r = shellLock(uid)
+  save(uid, { ...r, cred: b64(c.rawId) })
 }
 export const disableBio = (uid: string) => { const r = getLock(uid); if (r) save(uid, { ...r, cred: undefined }) }
 
