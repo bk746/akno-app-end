@@ -18,6 +18,25 @@ export type AgendaAppointment = {
 
 export type AgendaAppointmentDraft = Omit<AgendaAppointment, "id" | "callId">;
 
+export type CreateAppointmentInput = {
+  client: string;
+  subject?: string;
+  date: string;
+  start: string;
+  end: string;
+  address?: string;
+  notes?: string;
+  kind: AppointmentType;
+  telephone_client?: string | null;
+  client_id?: string | null;
+  chantier_id?: string | null;
+  employe_id?: string | null;
+};
+
+export type UpdateAppointmentPatch = Partial<CreateAppointmentInput>;
+
+const TZ = "Europe/Paris";
+
 const APPOINTMENT_SELECT =
   "id, title, client, telephone_client, start, end, adresse, ville, notes, kind, status, call_id, devis_id, chantier_id, employe_id";
 
@@ -81,6 +100,66 @@ function mapClientName(client: string | null | undefined): string {
   return c || "Client";
 }
 
+function parisParts(d: Date) {
+  const fmt = new Intl.DateTimeFormat("en-GB", {
+    timeZone: TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const p = Object.fromEntries(
+    fmt
+      .formatToParts(d)
+      .filter((x) => x.type !== "literal")
+      .map((x) => [x.type, x.value]),
+  );
+  return {
+    year: Number(p.year),
+    month: Number(p.month),
+    day: Number(p.day),
+    hour: Number(p.hour),
+    minute: Number(p.minute),
+  };
+}
+
+/** Date + heure interprétées en Europe/Paris → ISO UTC. */
+export function parisDateTimeToIso(date: string, time: string): Date {
+  const [y, m, d] = date.split("-").map(Number);
+  const [h, min] = time.split(":").map(Number);
+  const utcGuess = Date.UTC(y, m - 1, d, h, min, 0);
+  const p = parisParts(new Date(utcGuess));
+  const asIf = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+  return new Date(utcGuess + (Date.UTC(y, m - 1, d, h, min) - asIf));
+}
+
+function splitAddress(address: string): { adresse: string; ville: string | null } {
+  const raw = address.trim();
+  if (!raw) return { adresse: "", ville: null };
+  const comma = raw.lastIndexOf(",");
+  if (comma <= 0) return { adresse: raw, ville: null };
+  return {
+    adresse: raw.slice(0, comma).trim(),
+    ville: raw.slice(comma + 1).trim() || null,
+  };
+}
+
+function draftToCreateInput(draft: AgendaAppointmentDraft): CreateAppointmentInput {
+  return {
+    client: draft.client,
+    subject: draft.subject,
+    date: draft.date,
+    start: draft.start,
+    end: draft.end,
+    address: draft.address,
+    notes: draft.notes,
+    kind: draft.type,
+    employe_id: draft.employeeId,
+  };
+}
+
 export function mapAppointmentRow(row: AppointmentDbRow): AgendaAppointment | null {
   if ((row.status ?? "").toLowerCase() === "annule") return null;
   const startIso = row.start;
@@ -126,6 +205,145 @@ export async function fetchAppointments(
   return (data as AppointmentDbRow[] | null)
     ?.map(mapAppointmentRow)
     .filter((a): a is AgendaAppointment => a != null) ?? [];
+}
+
+export async function createAppointment(
+  input: CreateAppointmentInput,
+): Promise<
+  { ok: true; appointment: AgendaAppointment } | { ok: false; error: string }
+> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const artisanId = session?.user?.id;
+  if (!artisanId) return { ok: false, error: "Non authentifié." };
+
+  const startAt = parisDateTimeToIso(input.date, input.start);
+  const endAt = parisDateTimeToIso(input.date, input.end);
+  if (endAt.getTime() <= startAt.getTime()) {
+    return { ok: false, error: "L'heure de fin doit être après le début." };
+  }
+
+  const { adresse, ville } = splitAddress(input.address ?? "");
+  const title = (input.subject ?? "").trim() || "Rendez-vous";
+
+  const row: Record<string, unknown> = {
+    artisan_id: artisanId,
+    title,
+    client: input.client.trim(),
+    telephone_client: input.telephone_client ?? null,
+    start: startAt.toISOString(),
+    end: endAt.toISOString(),
+    adresse: adresse || null,
+    ville: ville || null,
+    notes: (input.notes ?? "").trim() || null,
+    kind: input.kind,
+    status: "prevu",
+    client_id: input.client_id ?? null,
+    chantier_id: input.chantier_id ?? null,
+    employe_id: input.employe_id ?? null,
+  };
+
+  const { data, error } = await supabase
+    .from("appointments")
+    .insert(row)
+    .select(APPOINTMENT_SELECT)
+    .maybeSingle();
+
+  if (error || !data) {
+    console.error("[appointments] createAppointment", error?.message);
+    return { ok: false, error: error?.message || "insert_failed" };
+  }
+
+  const mapped = mapAppointmentRow(data as AppointmentDbRow);
+  if (!mapped) return { ok: false, error: "invalid_row" };
+  return { ok: true, appointment: mapped };
+}
+
+export async function createAppointmentFromDraft(
+  draft: AgendaAppointmentDraft,
+): Promise<
+  { ok: true; appointment: AgendaAppointment } | { ok: false; error: string }
+> {
+  return createAppointment(draftToCreateInput(draft));
+}
+
+export async function updateAppointment(
+  id: string,
+  patch: UpdateAppointmentPatch,
+): Promise<
+  { ok: true; appointment: AgendaAppointment } | { ok: false; error: string }
+> {
+  const existing = { ...patch };
+  const body: Record<string, unknown> = {};
+
+  if (existing.client != null) body.client = existing.client.trim();
+  if (existing.subject != null) {
+    body.title = existing.subject.trim() || "Rendez-vous";
+  }
+  if (existing.notes != null) body.notes = existing.notes.trim() || null;
+  if (existing.kind != null) body.kind = existing.kind;
+  if (existing.telephone_client !== undefined) {
+    body.telephone_client = existing.telephone_client;
+  }
+  if (existing.client_id !== undefined) body.client_id = existing.client_id;
+  if (existing.chantier_id !== undefined) {
+    body.chantier_id = existing.chantier_id;
+  }
+  if (existing.employe_id !== undefined) body.employe_id = existing.employe_id;
+
+  if (existing.address != null) {
+    const { adresse, ville } = splitAddress(existing.address);
+    body.adresse = adresse || null;
+    body.ville = ville || null;
+  }
+
+  if (existing.date && existing.start) {
+    body.start = parisDateTimeToIso(existing.date, existing.start).toISOString();
+  }
+  if (existing.date && existing.end) {
+    body.end = parisDateTimeToIso(existing.date, existing.end).toISOString();
+  }
+
+  const { data, error } = await supabase
+    .from("appointments")
+    .update(body)
+    .eq("id", id)
+    .select(APPOINTMENT_SELECT)
+    .maybeSingle();
+
+  if (error || !data) {
+    console.error("[appointments] updateAppointment", error?.message);
+    return { ok: false, error: error?.message || "update_failed" };
+  }
+
+  const mapped = mapAppointmentRow(data as AppointmentDbRow);
+  if (!mapped) return { ok: false, error: "invalid_row" };
+  return { ok: true, appointment: mapped };
+}
+
+export async function updateAppointmentFromDraft(
+  id: string,
+  draft: AgendaAppointmentDraft,
+): Promise<
+  { ok: true; appointment: AgendaAppointment } | { ok: false; error: string }
+> {
+  return updateAppointment(id, draftToCreateInput(draft));
+}
+
+export async function deleteAppointment(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { error } = await supabase
+    .from("appointments")
+    .update({ status: "annule" })
+    .eq("id", id);
+
+  if (error) {
+    console.error("[appointments] deleteAppointment", error.message);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
 }
 
 export function subscribeAppointmentsChanges(

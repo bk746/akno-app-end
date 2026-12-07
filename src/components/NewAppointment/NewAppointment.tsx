@@ -36,7 +36,8 @@ export type NewAppointmentProps = {
 };
 
 export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) {
-  const { appointments, addAppointment, updateAppointment } = useAgenda();
+  const { appointments, addAppointment, updateAppointment, persistError } =
+    useAgenda();
   const existing = appointmentId
     ? appointments.find((a) => a.id === appointmentId)
     : undefined;
@@ -79,7 +80,7 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
     el.style.height = `${el.scrollHeight}px`;
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!canSave) return;
     const draft = {
       client: client.trim(),
@@ -92,11 +93,11 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
       employeeId,
       notes: notes.trim(),
     };
-    if (isEdit && appointmentId) {
-      updateAppointment(appointmentId, draft);
-    } else {
-      addAppointment(draft);
-    }
+    const result =
+      isEdit && appointmentId
+        ? await updateAppointment(appointmentId, draft)
+        : await addAppointment(draft);
+    if (!result.ok) return;
     onClose();
   };
 
@@ -317,11 +318,16 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
       </div>
 
       <footer className="new-appointment__footer">
+        {persistError ? (
+          <p role="alert" style={{ margin: "0 0 8px", color: "#ff3b30", fontSize: 15, textAlign: "center" }}>
+            {persistError}
+          </p>
+        ) : null}
         <button
           type="button"
           className="new-appointment__save"
           disabled={!canSave}
-          onClick={handleSave}
+          onClick={() => void handleSave()}
         >
           Enregistrer
         </button>

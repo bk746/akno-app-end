@@ -9,13 +9,20 @@ import {
 } from "react";
 import { supabase } from "../lib/supabase";
 import {
+  createAppointmentFromDraft,
+  deleteAppointment,
   fetchAppointments,
   mapAppointmentRow,
   subscribeAppointmentsChanges,
+  updateAppointmentFromDraft,
   type AgendaAppointment,
   type AgendaAppointmentDraft,
   type AppointmentDbRow,
 } from "./appointments";
+
+export const AGENDA_PERSIST_ERROR = "Enregistrement impossible, réessaie.";
+
+const pendingOptimisticIds = new Set<string>();
 
 export type {
   AppointmentType,
@@ -120,15 +127,20 @@ export function reloadAgendaAppointments(): Promise<void> {
   return reloadAppointmentsFromServer();
 }
 
+export type AgendaPersistResult = { ok: true } | { ok: false };
+
 type AgendaContextValue = {
   appointments: AgendaAppointment[];
   tasks: AgendaTask[];
-  addAppointment: (draft: AgendaAppointmentDraft) => AgendaAppointment;
+  persistError: string | null;
+  addAppointment: (
+    draft: AgendaAppointmentDraft,
+  ) => Promise<AgendaPersistResult>;
   updateAppointment: (
     id: string,
     draft: AgendaAppointmentDraft,
-  ) => AgendaAppointment | null;
-  removeAppointment: (id: string) => void;
+  ) => Promise<AgendaPersistResult>;
+  removeAppointment: (id: string) => Promise<AgendaPersistResult>;
   addTask: (draft: AgendaTaskDraft) => AgendaTask;
   toggleTaskDone: (id: string) => void;
 };
@@ -147,6 +159,7 @@ function mergeAppointment(
 
 function useAgendaState(): AgendaContextValue {
   const [appointments, setAppointments] = useState<AgendaAppointment[]>([]);
+  const [persistError, setPersistError] = useState<string | null>(null);
   const [tasks, setTasks] = useState<AgendaTask[]>(() =>
     readList<AgendaTask>(TASKS_KEY),
   );
@@ -172,9 +185,11 @@ function useAgendaState(): AgendaContextValue {
         return;
       }
       if (!row) return;
+      const serverId = String(row.id);
+      if (pendingOptimisticIds.has(serverId)) return;
       const mapped = mapAppointmentRow(row);
       if (!mapped) {
-        setAppointments((prev) => prev.filter((a) => a.id !== String(row.id)));
+        setAppointments((prev) => prev.filter((a) => a.id !== serverId));
         return;
       }
       const startMs = new Date(row.start).getTime();
@@ -228,29 +243,91 @@ function useAgendaState(): AgendaContextValue {
     };
   }, [applyRealtimeRow]);
 
-  const addAppointment = useCallback((draft: AgendaAppointmentDraft) => {
-    const next: AgendaAppointment = { ...draft, id: newId("rdv") };
-    setAppointments((prev) => mergeAppointment(prev, next));
-    return next;
+  const addAppointment = useCallback(async (draft: AgendaAppointmentDraft) => {
+    setPersistError(null);
+    const tempId = newId("rdv-pending");
+    const optimistic: AgendaAppointment = { ...draft, id: tempId };
+    setAppointments((prev) => mergeAppointment(prev, optimistic));
+
+    const res = await createAppointmentFromDraft(draft);
+    if (!res.ok) {
+      setAppointments((prev) => prev.filter((a) => a.id !== tempId));
+      setPersistError(AGENDA_PERSIST_ERROR);
+      return { ok: false as const };
+    }
+
+    pendingOptimisticIds.add(res.appointment.id);
+    setAppointments((prev) => {
+      const without = prev.filter(
+        (a) => a.id !== tempId && a.id !== res.appointment.id,
+      );
+      return mergeAppointment(without, res.appointment);
+    });
+    window.setTimeout(
+      () => pendingOptimisticIds.delete(res.appointment.id),
+      3000,
+    );
+    return { ok: true as const };
   }, []);
 
   const updateAppointment = useCallback(
-    (id: string, draft: AgendaAppointmentDraft) => {
-      let updated: AgendaAppointment | null = null;
-      setAppointments((prev) =>
-        prev.map((a) => {
-          if (a.id !== id) return a;
-          updated = { ...draft, id, callId: a.callId ?? null };
-          return updated;
-        }),
+    async (id: string, draft: AgendaAppointmentDraft) => {
+      setPersistError(null);
+      let previous: AgendaAppointment | null = null;
+      setAppointments((prev) => {
+        previous = prev.find((a) => a.id === id) ?? null;
+        const callId = previous?.callId ?? null;
+        return mergeAppointment(prev, { ...draft, id, callId });
+      });
+
+      pendingOptimisticIds.add(id);
+      const res = await updateAppointmentFromDraft(id, draft);
+      pendingOptimisticIds.delete(id);
+
+      if (!res.ok) {
+        setAppointments((prev) => {
+          const without = prev.filter((a) => a.id !== id);
+          return previous ? mergeAppointment(without, previous) : without;
+        });
+        setPersistError(AGENDA_PERSIST_ERROR);
+        return { ok: false as const };
+      }
+
+      pendingOptimisticIds.add(res.appointment.id);
+      setAppointments((prev) => mergeAppointment(prev, res.appointment));
+      window.setTimeout(
+        () => pendingOptimisticIds.delete(res.appointment.id),
+        3000,
       );
-      return updated;
+      return { ok: true as const };
     },
     [],
   );
 
-  const removeAppointment = useCallback((id: string) => {
-    setAppointments((prev) => prev.filter((a) => a.id !== id));
+  const removeAppointment = useCallback(async (id: string) => {
+    setPersistError(null);
+    let previous: AgendaAppointment | null = null;
+    setAppointments((prev) => {
+      previous = prev.find((a) => a.id === id) ?? null;
+      return prev.filter((a) => a.id !== id);
+    });
+
+    pendingOptimisticIds.add(id);
+    const res = await deleteAppointment(id);
+    pendingOptimisticIds.delete(id);
+
+    if (!res.ok) {
+      const snap = previous;
+      if (snap) {
+        setAppointments((prev) => mergeAppointment(prev, snap));
+      }
+      setPersistError(AGENDA_PERSIST_ERROR);
+      if (typeof window !== "undefined") {
+        window.alert(AGENDA_PERSIST_ERROR);
+      }
+      return { ok: false as const };
+    }
+    return { ok: true as const };
   }, []);
 
   const addTask = useCallback((draft: AgendaTaskDraft) => {
@@ -268,6 +345,7 @@ function useAgendaState(): AgendaContextValue {
   return {
     appointments,
     tasks,
+    persistError,
     addAppointment,
     updateAppointment,
     removeAppointment,
