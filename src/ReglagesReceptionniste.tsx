@@ -43,6 +43,7 @@ import {
   type ReceptionLoaded,
 } from "./store/reception";
 import { motionPopoverPhase, motionTransitionStandard } from "./lib/motion";
+import { disablePush, enablePush } from "./lib/push";
 
 const RECEPTION_VOICE_FEMININE = "celeste";
 const RECEPTION_VOICE_MASCULINE = "3ixfadarbuwy";
@@ -995,11 +996,19 @@ function ReglagesHome({
           <ReceptionSwitchRow
             label="Nouvel appel"
             checked={settings.notifications.nouvelAppel}
-            onChange={(nouvelAppel) =>
-              patch({
-                notifications: { ...settings.notifications, nouvelAppel },
-              })
-            }
+            onChange={(nouvelAppel) => {
+              void (async () => {
+                if (nouvelAppel) {
+                  const res = await enablePush();
+                  if (!res.ok) return;
+                } else {
+                  await disablePush();
+                }
+                patch({
+                  notifications: { ...settings.notifications, nouvelAppel },
+                });
+              })();
+            }}
           />
           <ReceptionSwitchRow
             label="Nouveau RDV"
