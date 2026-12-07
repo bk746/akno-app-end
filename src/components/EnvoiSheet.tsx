@@ -230,6 +230,7 @@ function EnvoiPrimaryButton({
     <button
       type="button"
       className="envoi-sheet__primary"
+      data-tour="mission-envoi-send"
       disabled={disabled}
       onClick={onClick}
     >

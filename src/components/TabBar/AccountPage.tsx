@@ -2,7 +2,8 @@ import { forwardRef, useCallback, useEffect, useState, type RefObject } from "re
 import { ChevronRight } from "lucide-react";
 import pkg from "../../../package.json";
 import { ReglagesReceptionniste } from "../../ReglagesReceptionniste";
-import { requestGuidedTour, requestPremierDevisMission } from "../tour/GuidedTour";
+import { requestGuidedTour } from "../tour/GuidedTour";
+import { ApprendreAknoScreen } from "../tour/ApprendreAknoScreen";
 import { api } from "../../lib/accountApi";
 import { EDITOR, LEGAL_PATH_BY_DOC } from "../../lib/legal";
 import { normalizePlanId } from "../../onboarding/plans";
@@ -71,7 +72,8 @@ type AccountSheet =
   | "equipe"
   | "notifications"
   | "legal"
-  | "securite";
+  | "securite"
+  | "apprendre";
 
 export type AccountPageProps = {
   headerRef?: RefObject<HTMLElement | null>;
@@ -206,10 +208,6 @@ export function AccountPage(_props: AccountPageProps) {
 
   const replayTour = useCallback(() => {
     requestGuidedTour(true);
-  }, []);
-
-  const learnDevisMission = useCallback(() => {
-    requestPremierDevisMission();
   }, []);
 
   useEffect(() => {
@@ -379,8 +377,8 @@ export function AccountPage(_props: AccountPageProps) {
                   onClick={replayTour}
                 />
                 <SettingsRow
-                  label="Apprendre à faire un devis"
-                  onClick={learnDevisMission}
+                  label="Apprendre Akno"
+                  onClick={() => setSheet("apprendre")}
                 />
                 {LEGAL_ROWS.map((label) => (
                   <SettingsRow
@@ -464,6 +462,13 @@ export function AccountPage(_props: AccountPageProps) {
         {sheet === "securite" && authUserId ? (
           <AccountSecurityScreen userId={authUserId} email={authEmail} />
         ) : null}
+      </PushPage>
+      <PushPage
+        open={sheet === "apprendre"}
+        onClose={() => setSheet(null)}
+        title="Apprendre Akno"
+      >
+        {sheet === "apprendre" ? <ApprendreAknoScreen /> : null}
       </PushPage>
     </div>
   );

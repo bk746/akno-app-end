@@ -11,14 +11,20 @@ import { hapticTap } from "../ClientFiche/haptics";
 import { isOnboardingPending } from "../../onboarding/onboardingPending";
 import { supabase } from "../../lib/supabase";
 import {
+  buildCreerFactureSteps,
   buildPremierDevisSteps,
   isClientPickerEmpty,
-  MISSION_STALL_MESSAGE,
   MISSIONS,
   type MissionDef,
   type MissionId,
   type MissionStepDef,
 } from "./tourMissions";
+import { MISSION_STALL_MESSAGE } from "./missionTypes";
+import {
+  markMissionDone,
+  MISSION_CATALOG,
+  type MissionCatalogEntry,
+} from "./missionsCatalog";
 import {
   TOUR_PAGE_ORDER,
   TOUR_STEPS_BY_PAGE,
@@ -37,6 +43,21 @@ import "./tour.css";
 
 const TOUR_START_EVENT = "akno-tour-start";
 const MISSION_START_EVENT = "akno-mission-start";
+const MISSION_DONE_EVENT = "akno-mission-done";
+
+function missionStepsFor(
+  missionId: MissionId,
+  mission: MissionDef,
+  newClientBranch: boolean,
+): MissionStepDef[] {
+  if (missionId === "premier-devis") {
+    return buildPremierDevisSteps(newClientBranch);
+  }
+  if (missionId === "creer-facture") {
+    return buildCreerFactureSteps(newClientBranch);
+  }
+  return mission.steps;
+}
 const PAD = 6;
 const GAP = 12;
 const SAFE = 12;
@@ -833,6 +854,14 @@ function GuidedMission({
 
   useEffect(() => {
     if (!open || phase !== "steps" || !targetEl || !step) return;
+    if (step.advance.kind === "terminer") {
+      const blockSend = (e: Event) => {
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      targetEl.addEventListener("click", blockSend, true);
+      return () => targetEl.removeEventListener("click", blockSend, true);
+    }
     if (step.advance.kind === "click") {
       const onClick = () => advance();
       targetEl.addEventListener("click", onClick, false);
@@ -1024,6 +1053,16 @@ function GuidedMission({
         <p id="guided-mission-body" className="guided-tour__bubble-body">
           {step.body}
         </p>
+        {step.advance.kind === "terminer" ? (
+          <button
+            type="button"
+            className="guided-tour__next"
+            onClick={() => advance()}
+            aria-label="Terminer cette étape sans envoyer"
+          >
+            Terminer
+          </button>
+        ) : null}
       </div>
     </div>,
     document.body,
@@ -1038,10 +1077,7 @@ export function GuidedMissionHost() {
   const [newClientBranch, setNewClientBranch] = useState(false);
 
   const mission = MISSIONS[missionId];
-  const steps =
-    missionId === "premier-devis"
-      ? buildPremierDevisSteps(newClientBranch)
-      : mission.steps;
+  const steps = missionStepsFor(missionId, mission, newClientBranch);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -1079,7 +1115,14 @@ export function GuidedMissionHost() {
   const onDone = useCallback(() => {
     setPhase("done");
     void hapticTap("select");
-  }, []);
+    void supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!user) return;
+      markMissionDone(missionId, user.id);
+      window.dispatchEvent(
+        new CustomEvent(MISSION_DONE_EVENT, { detail: { id: missionId } }),
+      );
+    });
+  }, [missionId]);
 
   if (!open) return null;
 
@@ -1102,16 +1145,35 @@ export function isGuidedMissionOpen(): boolean {
   return document.body.dataset.aknoGuidedMission === "1";
 }
 
-export function requestPremierDevisMission() {
+export function requestMission(id: MissionId) {
+  const entry = MISSION_CATALOG.find((m) => m.id === id);
+  const tab = entry?.page ?? "devis";
   leaveCompteTab();
   window.setTimeout(() => {
-    clickTourTarget("devis");
+    if (tab !== "compte") clickTourTarget(tab);
     window.setTimeout(() => {
       window.dispatchEvent(
-        new CustomEvent(MISSION_START_EVENT, {
-          detail: { id: "premier-devis" satisfies MissionId },
-        }),
+        new CustomEvent(MISSION_START_EVENT, { detail: { id } }),
       );
     }, 360);
   }, 120);
 }
+
+export function requestPremierDevisMission() {
+  requestMission("premier-devis");
+}
+
+export function requestPageTour(page: TourPageId, force = true) {
+  leaveCompteTab();
+  window.setTimeout(() => {
+    if (page !== "compte") clickTourTarget(page);
+    window.setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent(TOUR_START_EVENT, { detail: { force, page } }),
+      );
+    }, 360);
+  }, 160);
+}
+
+export { MISSION_DONE_EVENT };
+export type { MissionCatalogEntry };

@@ -1,7 +1,7 @@
 import {
   MISSION_TARGET_WAIT_MS,
   type MissionStepDef,
-} from "./tourMissions";
+} from "./missionTypes";
 import type { TourPageId, TourSelector, TourStepDef } from "./tourSteps";
 
 const WAIT_POLL_MS = 40;

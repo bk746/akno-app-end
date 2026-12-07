@@ -1,37 +1,24 @@
-import type { TourSelector } from "./tourSteps";
+import type { MissionId } from "./missionsCatalog";
+import {
+  buildCreerFactureSteps,
+  CREER_FACTURE_MISSION,
+  CREER_RELANCE_MISSION,
+  DEVIS_EN_FACTURE_MISSION,
+  FAIRE_SIGNER_DEVIS_MISSION,
+} from "./facturationMissions";
+import { NEW_CLIENT_BRANCH_STEPS } from "./missionShared";
+import {
+  MISSION_TARGET_WAIT_MS,
+  type MissionDef,
+  type MissionStepDef,
+} from "./missionTypes";
 
-export type MissionId = "premier-devis";
-
-export type MissionAdvanceKind =
-  | { kind: "click" }
-  | { kind: "field" }
-  | { kind: "field-price" };
-
-export type MissionStepDef = {
-  target: TourSelector;
-  /** Si la cible principale est absente, essaie celle-ci (même délai). */
-  fallbackTarget?: TourSelector;
-  title: string;
-  body: string;
-  advance: MissionAdvanceKind;
-  waitMs?: number;
-  /** À l’étape « Choisir », bascule création client si la liste est vide. */
-  branchIfEmptyClientPicker?: boolean;
-};
-
-export type MissionDef = {
-  id: MissionId;
-  title: string;
-  intro: string;
-  doneTitle: string;
-  doneBody: string;
-  steps: MissionStepDef[];
-};
-
-export const MISSION_TARGET_WAIT_MS = 3000;
-
-export const MISSION_STALL_MESSAGE =
-  "Touche Quitter puis relance la mission";
+export type {
+  MissionAdvanceKind,
+  MissionDef,
+  MissionStepDef,
+} from "./missionTypes";
+export { MISSION_STALL_MESSAGE, MISSION_TARGET_WAIT_MS } from "./missionTypes";
 
 const MISSION_HEAD_STEPS: MissionStepDef[] = [
   {
@@ -70,38 +57,6 @@ const CHOOSE_CLIENT_ROW_STEP: MissionStepDef = {
   waitMs: MISSION_TARGET_WAIT_MS,
   branchIfEmptyClientPicker: true,
 };
-
-export const NEW_CLIENT_BRANCH_STEPS: MissionStepDef[] = [
-  {
-    target: { type: "data-tour", value: "mission-devis-new-client-picker" },
-    fallbackTarget: { type: "data-tour", value: "mission-devis-new-client" },
-    title: "Nouveau client",
-    body: "Crée un client puisque ta liste est encore vide.",
-    advance: { kind: "click" },
-    waitMs: MISSION_TARGET_WAIT_MS,
-  },
-  {
-    target: {
-      type: "css",
-      value:
-        ".nouveau-doc__push-panel--new-client input[autocomplete='family-name']",
-    },
-    title: "Nom",
-    body: "Saisis le nom de famille du client.",
-    advance: { kind: "field" },
-    waitMs: MISSION_TARGET_WAIT_MS,
-  },
-  {
-    target: {
-      type: "css",
-      value: ".nouveau-doc__push-panel--new-client .new-client__save",
-    },
-    title: "Enregistrer",
-    body: "Valide la fiche client pour revenir au devis.",
-    advance: { kind: "click" },
-    waitMs: MISSION_TARGET_WAIT_MS,
-  },
-];
 
 const MISSION_TAIL_STEPS: MissionStepDef[] = [
   {
@@ -160,7 +115,6 @@ export function buildPremierDevisSteps(newClientBranch: boolean): MissionStepDef
   return [...MISSION_HEAD_STEPS, CHOOSE_CLIENT_ROW_STEP, ...MISSION_TAIL_STEPS];
 }
 
-/** Liste clients vide dans le sélecteur (écran « Choisir »). */
 export function isClientPickerEmpty(): boolean {
   const empty = document.querySelector(".nouveau-doc__clients-empty");
   if (!empty || !isVisibleEl(empty as HTMLElement)) return false;
@@ -201,4 +155,11 @@ export const PREMIER_DEVIS_MISSION: MissionDef = {
 
 export const MISSIONS: Record<MissionId, MissionDef> = {
   "premier-devis": PREMIER_DEVIS_MISSION,
+  "creer-facture": CREER_FACTURE_MISSION,
+  "devis-en-facture": DEVIS_EN_FACTURE_MISSION,
+  "faire-signer-devis": FAIRE_SIGNER_DEVIS_MISSION,
+  "creer-relance": CREER_RELANCE_MISSION,
 };
+
+export type { MissionId } from "./missionsCatalog";
+export { buildCreerFactureSteps } from "./facturationMissions";

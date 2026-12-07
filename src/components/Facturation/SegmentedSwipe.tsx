@@ -182,7 +182,13 @@ export function SegmentedSwipe({ active, onChange }: SegmentedSwipeProps) {
             type="button"
             role="tab"
             data-segment-index={index}
-            data-tour={index === 2 ? "relances" : undefined}
+            data-tour={
+              index === 0
+                ? "mission-facturation-devis"
+                : index === 2
+                  ? "relances"
+                  : undefined
+            }
             aria-selected={index === active}
             className="facturation-seg__btn"
           >

@@ -465,11 +465,13 @@ function ActionChip({
   label,
   onPress,
   disabled = false,
+  dataTour,
 }: {
   icon: typeof Send;
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  dataTour?: string;
 }) {
   const [pressed, setPressed] = useState(false);
 
@@ -477,6 +479,7 @@ function ActionChip({
     <button
       type="button"
       aria-label={label}
+      data-tour={dataTour}
       disabled={disabled}
       onClick={() => {
         if (!disabled) onPress();
@@ -1199,6 +1202,13 @@ function FixedPrimaryAction({
     >
       <button
         type="button"
+        data-tour={
+          primary.action === "sign"
+            ? "mission-devis-faire-signer"
+            : primary.action === "facture"
+              ? "mission-devis-facturer"
+              : undefined
+        }
         onClick={() => {
           if (primary.action === "sign") onSign();
           else if (primary.action === "facture") onFacturer();

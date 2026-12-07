@@ -361,6 +361,7 @@ function FixedPrimaryAction({ relance }: { relance: RelanceDetail }) {
       >
         <button
           type="button"
+          data-tour="mission-relance-envoyer"
           onClick={() => logAction(label, relance)}
           style={{
             display: "flex",

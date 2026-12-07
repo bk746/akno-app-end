@@ -290,6 +290,7 @@ export function SignatureSheet({
         </h1>
         <button
           type="button"
+          data-tour="mission-signature-valider"
           disabled={!canValidate}
           onClick={() => {
             if (!canValidate) return;

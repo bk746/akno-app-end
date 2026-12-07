@@ -2461,11 +2461,13 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
             label: "Nouvelle facture",
             icon: <FileText size={20} strokeWidth={2} />,
             onSelect: startNewFacture,
+            dataTour: "mission-facture-nouveau",
           },
           {
             label: "Nouvelle relance",
             icon: <Bell size={20} strokeWidth={2} />,
             onSelect: startNewRelance,
+            dataTour: "mission-relance-nouveau",
           },
         ]}
       />
