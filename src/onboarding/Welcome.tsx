@@ -262,7 +262,13 @@ export function Welcome() {
             </div>
             <p className="welcome__legal">
               En continuant, vous acceptez les{" "}
-              <button type="button" className="welcome__legal-link">
+              <button
+                type="button"
+                className="welcome__legal-link"
+                onClick={() => {
+                  window.location.href = "/cgv";
+                }}
+              >
                 Conditions d&apos;utilisation
               </button>
               .

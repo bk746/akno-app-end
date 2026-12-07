@@ -1,13 +1,24 @@
 import { forwardRef, useCallback, useEffect, useState, type RefObject } from "react";
 import { ChevronRight } from "lucide-react";
 import pkg from "../../../package.json";
+import { ReglagesReceptionniste } from "../../ReglagesReceptionniste";
 import { api } from "../../lib/accountApi";
+import { EDITOR, LEGAL_PATH_BY_DOC } from "../../lib/legal";
 import { normalizePlanId } from "../../onboarding/plans";
 import { supabase } from "../../lib/supabase";
+import {
+  applyFacturationSettings,
+  readFacturationSettingsFromStorage,
+  type FacturationSettings,
+} from "../../store/facturationSettings";
+import { AgendaTeam } from "../AgendaTeam/AgendaTeam";
 import {
   FacturationSheetEmpty,
   sheetEmptyPresets,
 } from "../Facturation/FacturationSheetEmpty";
+import { ReglagesEntreprise } from "../Facturation/ReglagesEntreprise";
+import { ReglagesInternalNavHost } from "../Facturation/ReglagesInternalNav";
+import { PushPage } from "../PushPage/PushPage";
 import "./AccountPage.css";
 
 const APP_VERSION = pkg.version;
@@ -44,6 +55,21 @@ const LEGAL_ROWS = [
   "Conditions et confidentialité",
 ] as const;
 
+const LEGAL_MENU: { href: string; label: string }[] = [
+  { href: LEGAL_PATH_BY_DOC.cgv, label: "Conditions générales de vente" },
+  { href: LEGAL_PATH_BY_DOC["mentions-legales"], label: "Mentions légales" },
+  { href: LEGAL_PATH_BY_DOC.confidentialite, label: "Politique de confidentialité" },
+  { href: LEGAL_PATH_BY_DOC.dpa, label: "Accord de sous-traitance (DPA)" },
+];
+
+type AccountSheet =
+  | null
+  | "entreprise"
+  | "receptionniste"
+  | "equipe"
+  | "notifications"
+  | "legal";
+
 export type AccountPageProps = {
   headerRef?: RefObject<HTMLElement | null>;
 };
@@ -67,9 +93,15 @@ function subscriptionDetail(
   return `${name} · inactif`;
 }
 
-function SettingsRow({ label }: { label: string }) {
+function SettingsRow({
+  label,
+  onClick,
+}: {
+  label: string;
+  onClick?: () => void;
+}) {
   return (
-    <button type="button" className="account-page__row">
+    <button type="button" className="account-page__row" onClick={onClick}>
       <span className="account-page__row-label">{label}</span>
       <ChevronRight
         className="account-page__chevron"
@@ -135,6 +167,36 @@ export function AccountPage(_props: AccountPageProps) {
   const [profileCompany, setProfileCompany] = useState("");
   const [profileInitialsLabel, setProfileInitialsLabel] = useState("?");
   const [profileReady, setProfileReady] = useState(false);
+  const [sheet, setSheet] = useState<AccountSheet>(null);
+  const [facturationSettings, setFacturationSettings] = useState(
+    () => readFacturationSettingsFromStorage(),
+  );
+
+  const onFacturationSettingsChange = useCallback((next: FacturationSettings) => {
+    setFacturationSettings(applyFacturationSettings(next));
+  }, []);
+
+  const openLegalPage = useCallback((href: string) => {
+    window.location.href = href;
+  }, []);
+
+  const openContactMail = useCallback(() => {
+    if (EDITOR.email) {
+      window.location.href = `mailto:${EDITOR.email}`;
+    }
+  }, []);
+
+  const organisationAction = useCallback((label: (typeof ORGANISATION_ROWS)[number]) => {
+    if (label === "Entreprise") setSheet("entreprise");
+    else if (label === "Réceptionniste") setSheet("receptionniste");
+    else if (label === "Équipe") setSheet("equipe");
+    else if (label === "Notifications") setSheet("notifications");
+  }, []);
+
+  const assistanceAction = useCallback((label: (typeof LEGAL_ROWS)[number]) => {
+    if (label === "Aide et contact") openContactMail();
+    else if (label === "Conditions et confidentialité") setSheet("legal");
+  }, [openContactMail]);
 
   useEffect(() => {
     const apply = (meta: Record<string, unknown> | undefined) => {
@@ -249,7 +311,11 @@ export function AccountPage(_props: AccountPageProps) {
             <div className="account-page__group">
               <section className="account-page__card" aria-label="Organisation">
                 {ORGANISATION_ROWS.map((label) => (
-                  <SettingsRow key={label} label={label} />
+                  <SettingsRow
+                    key={label}
+                    label={label}
+                    onClick={() => organisationAction(label)}
+                  />
                 ))}
               </section>
               <p className="account-page__footnote">
@@ -261,7 +327,11 @@ export function AccountPage(_props: AccountPageProps) {
             <div className="account-page__group">
               <section className="account-page__card" aria-label="Assistance">
                 {LEGAL_ROWS.map((label) => (
-                  <SettingsRow key={label} label={label} />
+                  <SettingsRow
+                    key={label}
+                    label={label}
+                    onClick={() => assistanceAction(label)}
+                  />
                 ))}
               </section>
               <p className="account-page__footnote">Version {APP_VERSION}</p>
@@ -274,6 +344,55 @@ export function AccountPage(_props: AccountPageProps) {
           )}
         </div>
       </div>
+
+      <PushPage
+        open={sheet === "entreprise"}
+        onClose={() => setSheet(null)}
+        title=""
+        transparentHeader
+      >
+        {sheet === "entreprise" ? (
+          <ReglagesInternalNavHost>
+            <ReglagesEntreprise
+              settings={facturationSettings}
+              onSettingsChange={onFacturationSettingsChange}
+            />
+          </ReglagesInternalNavHost>
+        ) : null}
+      </PushPage>
+      <PushPage
+        open={sheet === "receptionniste" || sheet === "notifications"}
+        onClose={() => setSheet(null)}
+        title=""
+        transparentHeader
+      >
+        {sheet === "receptionniste" || sheet === "notifications" ? (
+          <ReglagesReceptionniste />
+        ) : null}
+      </PushPage>
+      <PushPage
+        open={sheet === "equipe"}
+        onClose={() => setSheet(null)}
+        title=""
+        transparentHeader
+      >
+        {sheet === "equipe" ? <AgendaTeam /> : null}
+      </PushPage>
+      <PushPage
+        open={sheet === "legal"}
+        onClose={() => setSheet(null)}
+        title="Conditions et confidentialité"
+      >
+        <section className="account-page__card" aria-label="Pages légales">
+          {LEGAL_MENU.map((item) => (
+            <SettingsRow
+              key={item.href}
+              label={item.label}
+              onClick={() => openLegalPage(item.href)}
+            />
+          ))}
+        </section>
+      </PushPage>
     </div>
   );
 }
