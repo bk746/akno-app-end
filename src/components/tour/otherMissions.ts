@@ -34,6 +34,45 @@ const TAB = {
   },
 };
 
+export const AJOUTER_NOTE_RAPIDE_STEPS: MissionStepDef[] = [
+  TAB.reception,
+  {
+    target: { type: "aria", value: "Ajouter", inHeader: true },
+    title: "Ajouter",
+    body: "Ouvre le formulaire de note rapide depuis le +.",
+    advance: { kind: "click" },
+    waitMs: W,
+  },
+  {
+    target: { type: "css", value: ".new-note__field--name" },
+    title: "Client",
+    body: "Indique le nom du client concerné.",
+    advance: { kind: "field" },
+    waitMs: W,
+  },
+  {
+    target: { type: "css", value: ".new-note__field--subject" },
+    title: "Objet",
+    body: "Résume en une ligne le motif de ta note.",
+    advance: { kind: "field" },
+    waitMs: W,
+  },
+  {
+    target: { type: "css", value: ".new-note__field--description" },
+    title: "Description",
+    body: "Précise l’adresse, l’urgence ou ce qu’il faut rappeler au client.",
+    advance: { kind: "field" },
+    waitMs: W,
+  },
+  {
+    target: { type: "data-tour", value: "mission-note-save" },
+    title: "Enregistrer",
+    body: "Valide la note : elle apparaît dans ta liste Réception.",
+    advance: { kind: "click" },
+    waitMs: W,
+  },
+];
+
 export const ECOUTER_APPEL_STEPS: MissionStepDef[] = [
   TAB.reception,
   {
@@ -257,6 +296,15 @@ export const GERER_ABONNEMENT_STEPS: MissionStepDef[] = [
     waitMs: W,
   },
 ];
+
+export const AJOUTER_NOTE_RAPIDE_MISSION: MissionDef = {
+  id: "ajouter-note-rapide",
+  title: "Ajouter une note rapide",
+  intro: "Crée une fiche depuis le + quand tu n’as pas encore d’appel en liste.",
+  doneTitle: "Note enregistrée",
+  doneBody: "Tu la retrouves dans Récents et, si marquée, dans À rappeler.",
+  steps: AJOUTER_NOTE_RAPIDE_STEPS,
+};
 
 export const ECOUTER_APPEL_MISSION: MissionDef = {
   id: "ecouter-appel",

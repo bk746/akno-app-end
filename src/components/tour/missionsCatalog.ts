@@ -6,6 +6,7 @@ export type MissionId =
   | "devis-en-facture"
   | "faire-signer-devis"
   | "creer-relance"
+  | "ajouter-note-rapide"
   | "ecouter-appel"
   | "marquer-a-rappeler"
   | "regler-receptionniste"
@@ -66,6 +67,12 @@ export function pageLabel(page: TourPageId): string {
 }
 
 export const MISSION_CATALOG: MissionCatalogEntry[] = [
+  {
+    id: "ajouter-note-rapide",
+    page: "reception",
+    title: "Ajouter une note rapide",
+    summary: "Saisir une note depuis le + sans passer par un appel.",
+  },
   {
     id: "ecouter-appel",
     page: "reception",

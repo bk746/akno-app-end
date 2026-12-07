@@ -8,6 +8,7 @@ import {
 } from "./facturationMissions";
 import {
   AJOUTER_EQUIPE_MISSION,
+  AJOUTER_NOTE_RAPIDE_MISSION,
   CHANTIER_NOTE_PHOTO_MISSION,
   CREER_CHANTIER_MISSION,
   CREER_RDV_MISSION,
@@ -165,6 +166,7 @@ export const PREMIER_DEVIS_MISSION: MissionDef = {
 };
 
 export const MISSIONS: Record<MissionId, MissionDef> = {
+  "ajouter-note-rapide": AJOUTER_NOTE_RAPIDE_MISSION,
   "ecouter-appel": ECOUTER_APPEL_MISSION,
   "marquer-a-rappeler": MARQUER_A_RAPPELER_MISSION,
   "regler-receptionniste": REGLER_RECEPTIONNISTE_MISSION,
