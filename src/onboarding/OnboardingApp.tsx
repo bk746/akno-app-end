@@ -68,7 +68,7 @@ import { VerifEntrepriseScreen } from "./VerifEntreprise";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import { ForfaitsScreen } from "./Forfaits";
 import type { PlanId, PlanPeriode } from "./plans";
-import { planStatutFor } from "./plans";
+import { normalizePlanId, planStatutFor } from "./plans";
 import "./OnboardingLayout.css";
 import "./OnboardingScreen.css";
 import "./Questionnaire.css";
@@ -204,8 +204,8 @@ async function postStripeCheckoutConfirm(sessionId: string): Promise<boolean> {
 function forfaitsPrefsFromMeta(
   meta: Record<string, unknown>,
 ): { plan: PlanId; billing: PlanPeriode } | null {
-  const plan = meta.plan;
-  if (plan !== "lite" && plan !== "standard" && plan !== "pro") return null;
+  const plan = normalizePlanId(meta.plan);
+  if (!plan) return null;
   const billing: PlanPeriode =
     meta.plan_periode === "annuel" ? "annuel" : "mensuel";
   return { plan, billing };

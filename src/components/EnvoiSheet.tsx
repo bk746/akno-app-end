@@ -4,7 +4,7 @@ import { hapticTap } from "./ClientFiche/haptics";
 import { supabase } from "../lib/supabase";
 import { refreshFactureFromSupabase } from "../store/factures";
 import { ensureDocumentCoFromArtisans } from "../store/facturationSettings";
-import { PLAN_LIMITS, type PlanId } from "../onboarding/plans";
+import { PLAN_LIMITS, normalizePlanId, type PlanId } from "../onboarding/plans";
 import "./EnvoiSheet.css";
 
 export type EnvoisQuota = {
@@ -117,10 +117,7 @@ async function fetchEnvoisQuota(): Promise<EnvoisQuota | null> {
       body.limit === null || typeof body.limit === "number"
         ? (body.limit ?? null)
         : null;
-    const plan =
-      body.plan === "lite" || body.plan === "standard" || body.plan === "pro"
-        ? body.plan
-        : null;
+    const plan = normalizePlanId(body.plan);
     return { used, limit, plan };
   } catch {
     return null;

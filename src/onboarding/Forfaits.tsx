@@ -13,6 +13,7 @@ import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import {
   DEFAULT_PLAN_ID,
   PLANS,
+  normalizePlanId,
   ctaLabelForPlan,
   FORFAITS_LEGAL_NOTICE,
   planPeriodeForSelection,
@@ -36,8 +37,7 @@ const PRICE_ENTER = { duration: 0.14, ease: "easeOut" as const };
 const BILLING_SEG_SPRING = { stiffness: 400, damping: 32 };
 
 function resolveInitialPlan(plan?: PlanId): PlanId {
-  if (plan === "lite" || plan === "standard" || plan === "pro") return plan;
-  return DEFAULT_PLAN_ID;
+  return normalizePlanId(plan) ?? DEFAULT_PLAN_ID;
 }
 
 type ForfaitsScreenProps = {

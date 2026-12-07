@@ -42,7 +42,7 @@ import {
 } from "./ChantierMapMarkers";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
-import { PLAN_LIMITS, type PlanId } from "../onboarding/plans";
+import { PLAN_LIMITS, normalizePlanId, type PlanId } from "../onboarding/plans";
 import { supabase } from "../lib/supabase";
 import "../components/ChantierMap/ChantierMap.css";
 import "./ChantierPage.css";
@@ -56,9 +56,7 @@ function isChantierActif(c: Chantier): boolean {
 function planFromUserMetadata(
   meta: Record<string, unknown> | undefined,
 ): PlanId | null {
-  const plan = meta?.plan;
-  if (plan === "lite" || plan === "standard" || plan === "pro") return plan;
-  return null;
+  return normalizePlanId(meta?.plan);
 }
 
 async function openAknoForfaits() {

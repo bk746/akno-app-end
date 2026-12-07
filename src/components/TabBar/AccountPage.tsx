@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useEffect, useState, type RefObject } from "re
 import { ChevronRight } from "lucide-react";
 import pkg from "../../../package.json";
 import { api } from "../../lib/accountApi";
+import { normalizePlanId } from "../../onboarding/plans";
 import { supabase } from "../../lib/supabase";
 import {
   FacturationSheetEmpty,
@@ -50,7 +51,7 @@ export type AccountPageProps = {
 function subscriptionDetail(
   meta: Record<string, unknown> | undefined,
 ): string {
-  const plan = meta?.plan;
+  const plan = normalizePlanId(meta?.plan);
   const statut = meta?.plan_statut;
   const name =
     plan === "lite"

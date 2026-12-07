@@ -55,22 +55,36 @@ type SubRow = {
   override_reception?: boolean | null; stripe_customer_id?: string | null
 }
 
-function asPlan(x?: string | null): PlanId | null {
-  return x === "bureau" || x === "clients" ? x : null
-}
-
 /** Forfaits Lite / Standard / Pro (onboarding Akno). */
 export type AknoPlanId = "lite" | "standard" | "pro"
 
-function asAknoPlan(x?: string | null): AknoPlanId | null {
-  return x === "lite" || x === "standard" || x === "pro" ? x : null
+/** Anciens noms Stripe / base → lite | standard | pro (valeur inconnue non vide → standard). */
+export function normalizeAknoPlanField(x?: string | null): AknoPlanId | null {
+  const s = String(x ?? "").trim()
+  if (!s) return null
+  const k = s.toLowerCase()
+  if (k === "lite") return "lite"
+  if (k === "standard" || k === "bureau") return "standard"
+  if (k === "pro" || k === "clients") return "pro"
+  return "standard"
+}
+
+function legacyPlanFromField(x?: string | null): PlanId | null {
+  const n = normalizeAknoPlanField(x)
+  if (n === "standard") return "bureau"
+  if (n === "pro") return "clients"
+  return null
+}
+
+function asPlan(x?: string | null): PlanId | null {
+  return legacyPlanFromField(x)
 }
 
 /** Plan effectif : plan_override, sinon plan si abonnement actif ou en essai, sinon lite. */
 export function effectiveAknoPlan(sub: Pick<SubRow, "plan" | "plan_override" | "status"> | null): AknoPlanId {
-  const override = asAknoPlan(sub?.plan_override)
+  const override = normalizeAknoPlanField(sub?.plan_override)
   if (override) return override
-  const plan = asAknoPlan(sub?.plan)
+  const plan = normalizeAknoPlanField(sub?.plan)
   const st = String(sub?.status || "")
   if (plan && (st === "active" || st === "trialing")) return plan
   return "lite"
@@ -84,8 +98,8 @@ export async function loadEffectiveAknoPlan(sb: SupabaseClient, artisanId: strin
 /** Droits d'un artisan. Tant que Stripe n'est pas configuré, tout est ouvert (comportement d'avant l'update44). */
 export function computeEntitlements(sub: SubRow | null, artisanCreatedAt?: string | null, now = new Date()): Entitlements {
   const enabled = billingEnabled()
-  const base = { billingEnabled: enabled, override: !!asPlan(sub?.plan_override), hasStripeCustomer: !!sub?.stripe_customer_id, trialEligible: !sub?.status, cancelAtPeriodEnd: !!sub?.cancel_at_period_end, periodEnd: sub?.current_period_end || null }
-  const override = asPlan(sub?.plan_override)
+  const base = { billingEnabled: enabled, override: !!normalizeAknoPlanField(sub?.plan_override), hasStripeCustomer: !!sub?.stripe_customer_id, trialEligible: !sub?.status, cancelAtPeriodEnd: !!sub?.cancel_at_period_end, periodEnd: sub?.current_period_end || null }
+  const override = legacyPlanFromField(sub?.plan_override)
   if (!enabled) {
     return { ...base, access: true, status: "free", plan: override || "clients", reception: true, features: ALL, trialEndsAt: null, quotas: { ...QUOTAS.clients, voice_minutes: QUOTAS.reception.voice_minutes, voice_sessions_day: QUOTAS.reception.voice_sessions_day } }
   }

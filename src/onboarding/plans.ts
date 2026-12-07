@@ -3,6 +3,18 @@ export const FORFAITS_LEGAL_NOTICE =
 
 export type PlanId = "lite" | "standard" | "pro";
 
+/** Même correspondance que api/_lib/plans (anciens noms bureau / clients). */
+export function normalizePlanId(raw: unknown): PlanId | null {
+  if (raw == null) return null;
+  const s = String(raw).trim();
+  if (!s) return null;
+  const k = s.toLowerCase();
+  if (k === "lite") return "lite";
+  if (k === "standard" || k === "bureau") return "standard";
+  if (k === "pro" || k === "clients") return "pro";
+  return "standard";
+}
+
 export type PlanPeriode = "mensuel" | "annuel";
 
 export type PlanAnnualPricing = {
