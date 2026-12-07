@@ -75,10 +75,29 @@ function defaultFetchWindow(): { from: string; to: string } {
 
 let loadedRange = defaultFetchWindow();
 
-/** Étend la fenêtre de chargement (ex. navigation mois hors plage) et recharge si besoin. */
-export function setAgendaFetchRange(from: string, to: string): void {
+/** Étend la fenêtre de chargement et recharge les RDV. */
+export function setAgendaFetchRange(from: string, to: string): Promise<void> {
   loadedRange = { from, to };
-  void reloadAppointmentsFromServer();
+  return reloadAppointmentsFromServer();
+}
+
+/** Fenêtre alignée sur un mois calendaire (navigation vue Mois). */
+export function setAgendaFetchRangeForMonth(
+  year: number,
+  month: number,
+): Promise<void> {
+  const from = new Date(year, month, 1, 0, 0, 0, 0);
+  const to = new Date(year, month + 1, 1, 0, 0, 0, 0);
+  return setAgendaFetchRange(from.toISOString(), to.toISOString());
+}
+
+/** Fenêtre alignée sur la semaine du lundi donné (navigation vue Semaine / Jour). */
+export function setAgendaFetchRangeForWeek(weekStartMonday: Date): Promise<void> {
+  const from = new Date(weekStartMonday);
+  from.setHours(0, 0, 0, 0);
+  const to = new Date(from);
+  to.setDate(to.getDate() + 7);
+  return setAgendaFetchRange(from.toISOString(), to.toISOString());
 }
 
 let reloadPromise: Promise<void> | null = null;
