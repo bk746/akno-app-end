@@ -1,6 +1,6 @@
 import { nativeCors } from "./_lib/http.js"
 import { createClient } from "@supabase/supabase-js"
-import { env } from "./_lib/mail.js"
+import { adminClient, env } from "./_lib/mail.js"
 import { sendPushToArtisan, type PushPayload } from "./_lib/push.js"
 import { bridgeArtisan } from "./_lib/twilioVoice.js"
 
@@ -21,17 +21,79 @@ async function authed(authorization?: string): Promise<{ userId: string } | { st
   return { userId: user.id }
 }
 
-function shortDebrief(body: Json) {
-  const raw = [body.resume, body.besoin_detail, body.motif, body.body]
-    .map(v => typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "")
-    .find(Boolean) || ""
-  if (raw.length <= 120) return raw
-  const cut = raw.slice(0, 117)
-  const sp = cut.lastIndexOf(" ")
-  return `${(sp > 80 ? cut.slice(0, sp) : cut).trim()}…`
+const GENERIC_CLIENT = /^$|^client$|^appel inconnu$|^l['\u2019]entreprise$/i
+
+function isGenericClient(name: string): boolean {
+  return GENERIC_CLIENT.test(name.trim())
 }
 
-function payloadFrom(body: Json): PushPayload | null {
+function callPartyLabel(body: Json): string {
+  const client = String(body.client ?? body.nom_client ?? "").trim()
+  const phone = String(body.telephone ?? body.telephone_client ?? "").trim()
+  if (!isGenericClient(client)) return client
+  if (phone) return phone
+  return "numéro inconnu"
+}
+
+function formatRdvFrench(value: string): string {
+  const t = value.trim()
+  if (!t) return ""
+  const d = new Date(t)
+  if (Number.isNaN(d.getTime())) return t
+  return d.toLocaleString("fr-FR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Paris",
+  })
+}
+
+async function rdvTextForCall(body: Json, artisanId: string): Promise<string | null> {
+  const fromPayload = String(body.rdv ?? body.rdv_date ?? "").trim()
+  if (fromPayload) return formatRdvFrench(fromPayload)
+
+  const callId = body.call_id
+  if (callId == null || callId === "") return null
+
+  try {
+    const sb = adminClient()
+    const { data } = await sb
+      .from("appointments")
+      .select("start")
+      .eq("artisan_id", artisanId)
+      .eq("call_id", callId)
+      .order("start", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (data?.start) return formatRdvFrench(String(data.start))
+  } catch {
+    /* ignore */
+  }
+  return null
+}
+
+async function callPushPayload(body: Json, artisanId: string): Promise<PushPayload> {
+  const parts: string[] = [`De ${callPartyLabel(body)}`]
+
+  const motif = String(body.motif ?? "").trim()
+  if (motif) parts.push(`Objet : ${motif}`)
+
+  const rdv = await rdvTextForCall(body, artisanId)
+  if (rdv) parts.push(`RDV pris pour ${rdv}`)
+
+  if (body.rappel_souhaite === true) parts.push("À rappeler")
+
+  return {
+    title: "Nouvel appel reçu",
+    body: parts.join(" · "),
+    url: "/reception",
+    tag: `call-${body.call_id || Date.now()}`,
+  }
+}
+
+async function payloadFrom(body: Json, artisanId: string): Promise<PushPayload | null> {
   const type = String(body.type || "")
   if (type === "test") {
     return {
@@ -42,23 +104,17 @@ function payloadFrom(body: Json): PushPayload | null {
     }
   }
   if (type === "call") {
-    const client = String(body.client || "Client").trim() || "Client"
-    const urgent = body.urgent === true || body.urgence === "urgent" || body.type_demande === "urgence"
-    const rappel = body.rappel_souhaite === true
-    const creneau = String(body.rappel_creneau || "").trim()
-    const debrief = shortDebrief(body) || "Nouvel appel"
-    const extra = rappel ? (creneau ? `À rappeler (${creneau})` : "À rappeler") : ""
-    return {
-      title: urgent ? `URGENT · ${client}` : `Nouvel appel · ${client}`,
-      body: extra ? `${debrief} · ${extra}` : debrief,
-      url: "/reception",
-      tag: `call-${body.call_id || Date.now()}`,
-    }
+    return callPushPayload(body, artisanId)
   }
   if (type === "appointment") {
-    const client = String(body.client || "Client")
-    const when = String(body.when || "Nouveau rendez-vous")
-    return { title: "Nouveau rendez-vous", body: `${client} · ${when}`, url: "/agenda", tag: `rdv-${body.appointment_id || Date.now()}` }
+    const client = String(body.client || "Client").trim() || "Client"
+    const when = String(body.when || "Nouveau rendez-vous").trim() || "Nouveau rendez-vous"
+    return {
+      title: "Nouveau RDV",
+      body: `${client} · ${when}`,
+      url: "/agenda",
+      tag: `rdv-${body.appointment_id || Date.now()}`,
+    }
   }
   return null
 }
@@ -68,7 +124,7 @@ export async function handleNotify(authorization?: string, body?: unknown, bridg
   const session = bridgeId ? { userId: bridgeId } : await authed(authorization)
   if ("status" in session) return session
   const input = (body && typeof body === "object" ? body : {}) as Json
-  const payload = payloadFrom(input)
+  const payload = await payloadFrom(input, session.userId)
   if (!payload) return { status: 400, body: { error: "Type de notification inconnu." } }
   const result = await sendPushToArtisan(session.userId, payload)
   if (result.skipped) return { status: 503, body: { ok: false, error: result.error || "Notifications non configurées." } }
