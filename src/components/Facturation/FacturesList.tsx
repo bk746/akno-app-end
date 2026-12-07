@@ -13,7 +13,7 @@ import {
 import { DocList, type DocListItem, type DocListSection } from "./DocList";
 
 function factureRecencyRank(facture: Facture): number {
-  const match = facture.number.match(/(\d+)\s*$/);
+  const match = String(facture.number ?? "").match(/(\d+)\s*$/);
   return match ? Number.parseInt(match[1]!, 10) : 0;
 }
 
@@ -80,16 +80,17 @@ function rightTextForFacture(facture: Facture): {
   text: string;
   accentColor?: string;
 } {
+  const dateLine = String(facture.dateLine ?? "—");
   if (facture.status === "payee") {
     return {
-      text: facture.dateLine.replace(/^payée le\s+/i, "").trim(),
+      text: dateLine.replace(/^payée le\s+/i, "").trim() || "—",
     };
   }
   if (facture.status === "en_retard") {
-    const days = overdueDaysFromDueLine(facture.dateLine);
+    const days = overdueDaysFromDueLine(dateLine);
     return { text: `+${days} j`, accentColor: OVERDUE_RED };
   }
-  return { text: facture.dateLine };
+  return { text: dateLine };
 }
 
 function factureToListItem(facture: Facture): DocListItem {

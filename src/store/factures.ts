@@ -496,7 +496,8 @@ export function getFactureDetail(id: string): FactureDetail | undefined {
   if (!base || !extra) return undefined;
   const patch = FACTURE_ORIGIN_PATCHES[id];
   const runtime = FACTURE_RUNTIME[id];
-  const totalHt = sumLinesHt(extra.lines);
+  const safeLines = Array.isArray(extra.lines) ? extra.lines : [];
+  const totalHt = sumLinesHt(safeLines);
   const tva = base.amountTtc - totalHt;
   const client =
     extra.client ??
@@ -508,6 +509,7 @@ export function getFactureDetail(id: string): FactureDetail | undefined {
   return {
     ...base,
     ...extra,
+    lines: safeLines,
     statusHeader: patch?.statusHeader ?? extra.statusHeader,
     remainingToPay: patch?.remainingToPay ?? extra.remainingToPay,
     linkedAvoirId:
@@ -533,18 +535,19 @@ export function factureEmissionSortMs(id: string): number {
 
 export function factureEmissionShortLabel(id: string): string {
   const detail = getFactureDetail(id);
-  const base = getAllFactures().find((f) => f.id === id);
+  const base = USER_FACTURES.find((f) => f.id === id);
   if (detail?.issuedAt) {
-    return detail.issuedAt
+    return String(detail.issuedAt)
       .replace(/\s+\d{4}$/, ".")
       .replace(/\s*\.\s*$/, ".")
       .trim();
   }
   if (!base) return "";
+  const dateLine = dbText(base.dateLine, "—");
   if (base.status === "payee") {
-    return base.dateLine.replace(/^payée le\s+/i, "").trim();
+    return dateLine.replace(/^payée le\s+/i, "").trim();
   }
-  return base.dateLine.trim();
+  return dateLine;
 }
 
 export function getRecentFacturesAndAvoirs(limit = 5): readonly Facture[] {
@@ -1041,14 +1044,58 @@ function dbStatutFromDetail(detail: FactureDetail): string {
   return "emise";
 }
 
+function isoDateOnlyFromDb(raw: unknown): string | null {
+  if (raw == null || raw === "") return null;
+  if (typeof raw === "string") {
+    const s = raw.trim();
+    return s.length >= 10 ? s.slice(0, 10) : s || null;
+  }
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+  }
+  return null;
+}
+
 function parseIsoDateOnly(raw: string | null | undefined): Date | null {
-  if (!raw) return null;
-  const d = new Date(`${raw.slice(0, 10)}T12:00:00`);
+  const iso = isoDateOnlyFromDb(raw);
+  if (!iso) return null;
+  const d = new Date(`${iso}T12:00:00`);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-function overdueDays(isoDue: string | null): number {
-  const due = parseIsoDateOnly(isoDue);
+function dbText(raw: unknown, fallback = ""): string {
+  if (raw == null) return fallback;
+  const s = String(raw).trim();
+  return s || fallback;
+}
+
+function normalizeFactureStatus(status: unknown): FactureStatus {
+  if (status === "en_retard" || status === "payee" || status === "a_encaisser") {
+    return status;
+  }
+  return "a_encaisser";
+}
+
+export function sanitizeFactureListItem(f: Facture): Facture {
+  const clientName = dbText(f.clientName, "Client");
+  return {
+    ...f,
+    number: factureHasOfficialNumero(f.number) ? dbText(f.number) : "",
+    clientName,
+    initials: initialsFromClientName(clientName),
+    amountTtc: Math.round(Number(f.amountTtc) || 0),
+    status: normalizeFactureStatus(f.status),
+    typeLabel: dbText(f.typeLabel, "Facture"),
+    devisNumber: dbText(f.devisNumber, "—"),
+    dateLine: dbText(f.dateLine, "—"),
+  };
+}
+
+function overdueDays(isoDue: unknown): number {
+  const due = parseIsoDateOnly(
+    typeof isoDue === "string" ? isoDue : isoDateOnlyFromDb(isoDue),
+  );
   if (!due) return 0;
   const today = new Date();
   today.setHours(12, 0, 0, 0);
@@ -1157,40 +1204,50 @@ function clientFromDbRow(row: FactureDbRow): DevisClientSnapshot {
 }
 
 function applyDbRowToLocal(row: FactureDbRow): void {
+  const id = dbText(row.id);
+  if (!id) {
+    console.warn("[factures] ligne ignorée : id manquant");
+    return;
+  }
   const { status, statusHeader, dateLine, paidAt } = uiStatusFromDbRow(row);
   const devisNumber =
-    (row.devis_id ? getDevisDetail(row.devis_id)?.number : undefined) ?? "—";
-  const typeBits = localTypeFromDb(String(row.type || "facture"));
+    (row.devis_id ? getDevisDetail(String(row.devis_id))?.number : undefined) ??
+    "—";
+  const typeBits = localTypeFromDb(dbText(row.type, "facture"));
   const amountTtc = Math.round(Number(row.total_ttc) || 0);
-  const clientName = row.client_nom?.trim() || "Client";
+  const clientName = dbText(row.client_nom, "Client");
   const lines = lignesToStoreLines(row.lignes);
   const issued =
-    parseIsoDateOnly(row.date_emission) ?? parseIsoDateOnly(row.created_at);
-  const due = parseIsoDateOnly(row.date_echeance);
-  const id = row.id;
+    parseIsoDateOnly(isoDateOnlyFromDb(row.date_emission)) ??
+    parseIsoDateOnly(isoDateOnlyFromDb(row.created_at));
+  const dueIso = isoDateOnlyFromDb(row.date_echeance);
+  const due = parseIsoDateOnly(dueIso);
 
   const listIdx = USER_FACTURES.findIndex((f) => f.id === id);
-  const listItem: Facture = {
+  const listItem: Facture = sanitizeFactureListItem({
     id,
-    number: row.numero?.trim() || "",
+    number: typeof row.numero === "string" ? row.numero.trim() : "",
     clientName,
     initials: initialsFromClientName(clientName),
     amountTtc,
     status,
     factureType: typeBits.factureType,
     typeLabel: typeBits.typeLabel,
-    devisNumber,
-    dateLine,
-  };
+    devisNumber: dbText(devisNumber, "—"),
+    dateLine: dbText(dateLine, "—"),
+  });
   if (listIdx >= 0) USER_FACTURES[listIdx] = listItem;
   else USER_FACTURES.push(listItem);
 
   const history: FactureHistoryEntry[] = [];
-  if (row.envoyee_le) {
+  const envoyeeIso = isoDateOnlyFromDb(row.envoyee_le);
+  if (envoyeeIso) {
     history.push({
       kind: "envoyee",
       label: "Envoyée",
-      date: formatFactureHistoryStamp(new Date(row.envoyee_le)),
+      date: formatFactureHistoryStamp(
+        parseIsoDateOnly(envoyeeIso) ?? new Date(),
+      ),
     });
   }
   if (statusHeader === "Émise" || statusHeader === "Envoyée") {
@@ -1205,7 +1262,7 @@ function applyDbRowToLocal(row: FactureDbRow): void {
     statusHeader,
     issuedAt: issued ? formatFactureDateLong(issued) : formatFactureDateLong(new Date()),
     createdAt: row.created_at ?? new Date().toISOString(),
-    dueAt: due ? formatDueFromIso(due.toISOString().slice(0, 10)) : "—",
+    dueAt: dueIso ? formatDueFromIso(dueIso) : "—",
     paidAt,
     chantierName: null,
     paymentMode: "—",
@@ -1227,7 +1284,7 @@ function applyDbRowToLocal(row: FactureDbRow): void {
       },
       mentions: { paymentConditions: "", latePenalties: "", clientNote: "" },
       docKind: typeBits.docKind,
-      dueAt: row.date_echeance?.slice(0, 10),
+      dueAt: dueIso ?? undefined,
       editorLines: lines.map((l, index) => ({
         id: `line-db-${id}-${index}`,
         sectionId: "sec-default",
@@ -1272,7 +1329,15 @@ async function loadFacturesFromSupabase(): Promise<void> {
     delete USER_FACTURE_EXTRA[key];
   }
   for (const row of (data || []) as FactureDbRow[]) {
-    applyDbRowToLocal(row);
+    try {
+      applyDbRowToLocal(row);
+    } catch (err) {
+      console.error(
+        "[factures] mapping ignoré",
+        (row as { id?: string }).id ?? "?",
+        err,
+      );
+    }
   }
   seedNumerotationFromExisting(USER_FACTURES.map((f) => f.number));
   notifyFactureStore();
@@ -2467,7 +2532,7 @@ export function deleteFacture(id: string): boolean {
 }
 
 export function getAllFactures(): Facture[] {
-  return [...USER_FACTURES];
+  return USER_FACTURES.map(sanitizeFactureListItem);
 }
 
 export function resolveFactureClientContactId(
@@ -2507,7 +2572,12 @@ export function listFacturesForClientContact(
       amountTtc: base.amountTtc,
       status: base.status,
     }))
-    .sort((a, b) => b.number.localeCompare(a.number, "fr"));
+    .sort((a, b) =>
+      formatFactureDisplayNumber(b.number).localeCompare(
+        formatFactureDisplayNumber(a.number),
+        "fr",
+      ),
+    );
 }
 
 export function sumClientUnpaidTtc(contactId: string): number {

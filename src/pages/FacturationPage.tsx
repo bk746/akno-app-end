@@ -1,4 +1,5 @@
 import {
+  Component,
   forwardRef,
   memo,
   useCallback,
@@ -8,6 +9,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ErrorInfo,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -71,11 +73,14 @@ import {
   FACTURE_AVOIR_STATUS_LABEL,
   FACTURE_STATUS_COLOR,
   FACTURE_STATUS_LABEL,
+  ensureFacturesLoaded,
   factureEmissionShortLabel,
   formatFactureAmountTtc,
+  formatFactureDisplayNumber,
   getAllFactures,
   getFactureDetail,
   getRecentFacturesAndAvoirs,
+  subscribeUserFactures,
   type Facture,
   type FactureStatus,
 } from "../store/factures";
@@ -1103,7 +1108,7 @@ function overdueDaysFromDueLine(dueLine: string): number {
 }
 
 function factureRecencyRank(facture: Facture): number {
-  const match = facture.number.match(/(\d+)\s*$/);
+  const match = String(facture.number ?? "").match(/(\d+)\s*$/);
   return match ? Number.parseInt(match[1]!, 10) : 0;
 }
 
@@ -1117,16 +1122,17 @@ function rightTextForFacture(facture: Facture): {
   text: string;
   accentColor?: string;
 } {
+  const dateLine = String(facture.dateLine ?? "—");
   if (facture.status === "payee") {
     return {
-      text: facture.dateLine.replace(/^payée le\s+/i, "").trim(),
+      text: dateLine.replace(/^payée le\s+/i, "").trim() || "—",
     };
   }
   if (facture.status === "en_retard") {
-    const days = overdueDaysFromDueLine(facture.dateLine);
+    const days = overdueDaysFromDueLine(dateLine);
     return { text: `+${days} j`, accentColor: OVERDUE_RED };
   }
-  return { text: facture.dateLine };
+  return { text: dateLine };
 }
 
 function factureToListItem(facture: Facture): DocListItem {
@@ -1150,7 +1156,7 @@ function factureToListItem(facture: Facture): DocListItem {
 function factureToRecentHomeItem(facture: Facture): DevisHomeListItem {
   const isAvoir = facture.factureType === "avoir";
   const emission = factureEmissionShortLabel(facture.id);
-  const subtitle = `${facture.number} · ${emission}`;
+  const subtitle = `${formatFactureDisplayNumber(facture.number)} · ${emission || "—"}`;
   const statusLabel = isAvoir
     ? FACTURE_AVOIR_STATUS_LABEL
     : FACTURE_STATUS_LABEL[facture.status];
@@ -1806,6 +1812,73 @@ type FacturationPageProps = {
   headerRef: RefObject<HTMLElement | null>;
 };
 
+type FacturationCardBoundaryState = { error: Error | null };
+
+class FacturationCardErrorBoundary extends Component<
+  { children: ReactNode },
+  FacturationCardBoundaryState
+> {
+  state: FacturationCardBoundaryState = { error: null };
+
+  static getDerivedStateFromError(error: Error): FacturationCardBoundaryState {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("[Facturation]", error, info.componentStack);
+  }
+
+  private handleRetry = () => {
+    this.setState({ error: null });
+  };
+
+  render() {
+    if (this.state.error) {
+      return (
+        <motion.div
+          role="alert"
+          style={{
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 12,
+            padding: 24,
+            textAlign: "center",
+            color: "#3c3c43",
+          }}
+        >
+          <p style={{ margin: 0, fontSize: 17, fontWeight: 600, color: "#000" }}>
+            Affichage Facturation indisponible
+          </p>
+          <p style={{ margin: 0, fontSize: 15, lineHeight: 1.4 }}>
+            Une erreur a bloqué l’affichage. Réessayez ou revenez plus tard.
+          </p>
+          <button
+            type="button"
+            onClick={this.handleRetry}
+            style={{
+              marginTop: 8,
+              padding: "10px 18px",
+              border: "none",
+              borderRadius: 10,
+              background: "#007aff",
+              color: "#fff",
+              fontSize: 17,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Réessayer
+          </button>
+        </motion.div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function FacturationPage({ headerRef }: FacturationPageProps) {
   const [segment, setSegment] = useState(1);
   const [navStack, setNavStack] = useState<FacturationNavFrame[]>([]);
@@ -1834,6 +1907,11 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const facturationSettings = useFacturationSettings();
 
   const refreshLists = () => setListTick((t) => t + 1);
+
+  useEffect(() => {
+    void ensureFacturesLoaded().then(() => refreshLists());
+    return subscribeUserFactures(() => refreshLists());
+  }, []);
 
   const revealHud = useCallback(
     (title: string, subtitle: string, delayMs = DOC_SHEET_DISMISS_MS) => {
@@ -2194,35 +2272,37 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
     <>
       <style>{FACTURATION_PAGE_CSS}</style>
       <div className="facturation-page-root">
-        <FacturationBotHeader
-          value={value}
-          caption={caption}
-          relanceActive={facturationSettings.relances.automaticEnabled}
-        />
-        <SegmentedSwipe active={segment} onChange={setSegment} />
-        <AppleSheet title={sheetTitle} headerRef={headerRef}>
-          <div className="facturation-sheet-list">
-            {segment === 0 ? (
-              <FacturationDevisList
-                listTick={listTick}
-                exitingDevisId={exitingDevisId}
-                enteringDevisId={enteringDevisId}
-                onEnteringAnimationDone={handleDevisEnteringAnimationDone}
-                onOpenDevis={openDevisFiche}
-              />
-            ) : segment === 1 ? (
-              <FacturationFacturesList
-                listTick={listTick}
-                enteringFactureId={enteringFactureId}
-                onEnteringAnimationDone={handleFactureEnteringAnimationDone}
-                onOpenFacture={openFactureFiche}
-                onSeeAllHistorique={openHistoriqueFactures}
-              />
-            ) : (
-              <RelancesList onOpenRelance={openRelanceFiche} />
-            )}
-          </div>
-        </AppleSheet>
+        <FacturationCardErrorBoundary>
+          <FacturationBotHeader
+            value={value}
+            caption={caption}
+            relanceActive={facturationSettings.relances.automaticEnabled}
+          />
+          <SegmentedSwipe active={segment} onChange={setSegment} />
+          <AppleSheet title={sheetTitle} headerRef={headerRef}>
+            <div className="facturation-sheet-list">
+              {segment === 0 ? (
+                <FacturationDevisList
+                  listTick={listTick}
+                  exitingDevisId={exitingDevisId}
+                  enteringDevisId={enteringDevisId}
+                  onEnteringAnimationDone={handleDevisEnteringAnimationDone}
+                  onOpenDevis={openDevisFiche}
+                />
+              ) : segment === 1 ? (
+                <FacturationFacturesList
+                  listTick={listTick}
+                  enteringFactureId={enteringFactureId}
+                  onEnteringAnimationDone={handleFactureEnteringAnimationDone}
+                  onOpenFacture={openFactureFiche}
+                  onSeeAllHistorique={openHistoriqueFactures}
+                />
+              ) : (
+                <RelancesList onOpenRelance={openRelanceFiche} />
+              )}
+            </div>
+          </AppleSheet>
+        </FacturationCardErrorBoundary>
       </div>
       <FacturationNavStack
         stack={navStack}
