@@ -1,5 +1,5 @@
 import { formatPhonePairs } from "../components/ClientFiche/phone";
-import { supabase } from "../lib/supabase";
+import { getAuthUser, supabase } from "../lib/supabase";
 
 export type CallListRow = {
   id: string;
@@ -338,6 +338,125 @@ export async function fetchCallsForClientName(
     }));
 }
 
+export async function hasAnyCallInList(): Promise<boolean> {
+  const rows = cachedCalls.length > 0 ? cachedCalls : await fetchCalls();
+  return rows.length > 0;
+}
+
+export type InsertCallNoteInput = {
+  nomClient: string;
+  telephoneClient?: string;
+  notes: string;
+  rappelSouhaite: boolean;
+  motif?: string;
+  urgent?: boolean;
+};
+
+export type InsertCallNoteResult =
+  | { ok: true; call: CallListRow }
+  | { ok: false; error: string };
+
+function callNoteInsertError(message: string): string {
+  const m = message.toLowerCase();
+  if (m.includes("row-level security") || m.includes("permission")) {
+    return "Vous n’avez pas l’autorisation d’enregistrer cette note. Reconnectez-vous puis réessayez.";
+  }
+  if (m.includes("network") || m.includes("fetch")) {
+    return "Connexion impossible. Vérifiez le réseau et réessayez.";
+  }
+  return "Impossible d’enregistrer la note pour le moment. Réessayez dans quelques instants.";
+}
+
+export async function insertCallFromNote(
+  input: InsertCallNoteInput,
+): Promise<InsertCallNoteResult> {
+  const user = await getAuthUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "Connectez-vous à votre compte Akno pour enregistrer une note.",
+    };
+  }
+
+  const nomClient = input.nomClient.trim();
+  if (!nomClient) {
+    return { ok: false, error: "Indiquez le nom du client." };
+  }
+
+  const notes = input.notes.trim();
+  const motifRaw = (input.motif ?? "").trim();
+  const motif = motifRaw || (notes ? notes.slice(0, 120) : "Note rapide");
+
+  const { data, error } = await supabase
+    .from("calls")
+    .insert({
+      artisan_id: user.id,
+      nom_client: nomClient,
+      telephone_client: input.telephoneClient?.trim() || null,
+      notes: notes || null,
+      motif,
+      rappel_souhaite: input.rappelSouhaite,
+      statut: input.rappelSouhaite ? "a_rappeler" : null,
+      source: "note",
+      urgence: input.urgent ? "urgent" : "normal",
+    })
+    .select(CALLS_SELECT)
+    .single();
+
+  if (error || !data) {
+    return {
+      ok: false,
+      error: callNoteInsertError(error?.message ?? "Erreur inconnue"),
+    };
+  }
+
+  const mapped = mapCallRow(data as CallDbRow);
+  cachedCalls = [mapped, ...cachedCalls.filter((c) => c.id !== mapped.id)].slice(
+    0,
+    100,
+  );
+  return { ok: true, call: mapped };
+}
+
+export type UpdateCallRecallResult =
+  | { ok: true; recall: boolean }
+  | { ok: false; error: string };
+
+export async function updateCallRappelSouhaite(
+  callId: string,
+  rappelSouhaite: boolean,
+): Promise<UpdateCallRecallResult> {
+  const user = await getAuthUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "Connectez-vous pour modifier le rappel.",
+    };
+  }
+
+  const { data, error } = await supabase
+    .from("calls")
+    .update({
+      rappel_souhaite: rappelSouhaite,
+      statut: rappelSouhaite ? "a_rappeler" : "traite",
+    })
+    .eq("id", callId)
+    .eq("artisan_id", user.id)
+    .select(CALLS_SELECT)
+    .maybeSingle();
+
+  if (error || !data) {
+    return {
+      ok: false,
+      error: callNoteInsertError(error?.message ?? "Mise à jour impossible"),
+    };
+  }
+
+  const mapped = mapCallRow(data as CallDbRow);
+  cachedCalls = cachedCalls.map((c) => (c.id === mapped.id ? mapped : c));
+  return { ok: true, recall: mapped.recall };
+}
+
 export async function fetchCalls(): Promise<CallListRow[]> {
   const { data, error } = await supabase
     .from("calls")
@@ -354,23 +473,37 @@ export async function fetchCalls(): Promise<CallListRow[]> {
   return rows;
 }
 
+function applyCallListRow(mapped: CallListRow): void {
+  cachedCalls = [mapped, ...cachedCalls.filter((c) => c.id !== mapped.id)].slice(
+    0,
+    100,
+  );
+}
+
 export function subscribeCallsInserts(
   onInsert: (call: CallListRow) => void,
 ): () => void {
+  const onRow = (row: CallDbRow) => {
+    if (!row?.id) return;
+    const mapped = mapCallRow(row);
+    applyCallListRow(mapped);
+    onInsert(mapped);
+  };
+
   const channel = supabase
     .channel("reception-calls-insert")
     .on(
       "postgres_changes",
       { event: "INSERT", schema: "public", table: "calls" },
       (payload) => {
-        const row = payload.new as CallDbRow;
-        if (!row?.id) return;
-        const mapped = mapCallRow(row);
-        cachedCalls = [mapped, ...cachedCalls.filter((c) => c.id !== mapped.id)].slice(
-          0,
-          100,
-        );
-        onInsert(mapped);
+        onRow(payload.new as CallDbRow);
+      },
+    )
+    .on(
+      "postgres_changes",
+      { event: "UPDATE", schema: "public", table: "calls" },
+      (payload) => {
+        onRow(payload.new as CallDbRow);
       },
     )
     .subscribe();

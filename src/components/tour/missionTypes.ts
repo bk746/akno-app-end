@@ -17,6 +17,13 @@ export type MissionStepDef = {
   branchIfEmptyClientPicker?: boolean;
 };
 
+export type MissionPrerequisite = {
+  message: string;
+  launchMissionId?: MissionId;
+  launchLabel?: string;
+  check: () => boolean | Promise<boolean>;
+};
+
 export type MissionDef = {
   id: MissionId;
   title: string;
@@ -24,6 +31,7 @@ export type MissionDef = {
   doneTitle: string;
   doneBody: string;
   steps: MissionStepDef[];
+  prerequisite?: MissionPrerequisite;
 };
 
 export const MISSION_TARGET_WAIT_MS = 3000;

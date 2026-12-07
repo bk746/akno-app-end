@@ -88,7 +88,11 @@ import {
   type FactureStatus,
 } from "../store/factures";
 import { SuccessHud } from "../components/SuccessHud";
-import { fetchRelancesForArtisan, getRelanceDetail } from "../store/relances";
+import {
+  ensureNewRelanceDraft,
+  fetchRelancesForArtisan,
+  getRelanceDetail,
+} from "../store/relances";
 import {
   cloneFacturationSettings,
   loadRelancesSettingsFromArtisans,
@@ -2157,7 +2161,8 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   const startNewRelance = () => {
     setSegment(2);
     setPlusOpen(false);
-    if (getRelanceDetail(NEW_ENTITY_ID)) openRelanceFiche(NEW_ENTITY_ID);
+    ensureNewRelanceDraft();
+    openRelanceFiche(NEW_ENTITY_ID);
   };
 
   const finishDocumentCreation = useCallback(

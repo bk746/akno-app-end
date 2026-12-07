@@ -633,6 +633,20 @@ export function useChantiers() {
   return ctx;
 }
 
+export async function hasAnyChantier(): Promise<boolean> {
+  const user = await getAuthUser();
+  if (!user) return false;
+  const { count, error } = await supabase
+    .from("chantiers")
+    .select("id", { count: "exact", head: true })
+    .eq("artisan_id", user.id);
+  if (error) {
+    console.warn("[chantiers] hasAnyChantier", error.message);
+    return false;
+  }
+  return (count ?? 0) > 0;
+}
+
 export const CHANTIER_STATUS_COLOR = {
   "En cours": "#FF9500",
   "À venir": "#007AFF",

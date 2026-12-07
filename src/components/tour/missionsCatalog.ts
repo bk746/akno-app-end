@@ -76,10 +76,7 @@ export const MISSION_CATALOG: MissionCatalogEntry[] = [
     id: "marquer-a-rappeler",
     page: "reception",
     title: "Marquer un appel à rappeler",
-    summary: "Note rapide avec le drapeau « À rappeler ».",
-    partialFlow: true,
-    partialNote:
-      "Enregistrer la note ne persiste pas encore en base ; il n’y a pas d’action pour marquer un appel déjà listé comme « à rappeler ».",
+    summary: "Basculer « À rappeler » sur la fiche d’un appel.",
   },
   {
     id: "regler-receptionniste",
@@ -140,9 +137,6 @@ export const MISSION_CATALOG: MissionCatalogEntry[] = [
     page: "devis",
     title: "Créer une relance",
     summary: "Découvrir l’onglet Relances et le menu +.",
-    partialFlow: true,
-    partialNote:
-      "Le menu « Nouvelle relance » n’ouvre une fiche que si une relance brouillon « new » existe déjà dans le cache.",
   },
   {
     id: "infos-entreprise",

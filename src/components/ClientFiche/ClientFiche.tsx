@@ -27,6 +27,7 @@ import {
   findCallIdByListRow,
   resolveCallIdByListRow,
   type CallDetail,
+  updateCallRappelSouhaite,
 } from "../../store/calls"
 import "./ClientFiche.css"
 
@@ -484,6 +485,9 @@ export function ClientFiche(props: ClientFicheProps) {
   const [devisFicheId, setDevisFicheId] = useState<string | null>(null)
   const [draftLoading, setDraftLoading] = useState(false)
   const [draftError, setDraftError] = useState("")
+  const [recallOverride, setRecallOverride] = useState<boolean | null>(null)
+  const [recallError, setRecallError] = useState("")
+  const [recallSaving, setRecallSaving] = useState(false)
 
   useEffect(() => {
     if (!resolvedCallId) {
@@ -497,6 +501,11 @@ export function ClientFiche(props: ClientFicheProps) {
     return () => {
       active = false
     }
+  }, [resolvedCallId])
+
+  useEffect(() => {
+    setRecallOverride(null)
+    setRecallError("")
   }, [resolvedCallId])
 
   useEffect(() => {
@@ -571,6 +580,31 @@ export function ClientFiche(props: ClientFicheProps) {
   const notes = c.notes || ""
   const hist = c.history || []
   const noop = () => {}
+
+  const wantsRecall =
+    recallOverride ??
+    callDetail?.recall ??
+    props.callback ??
+    props.recall ??
+    false
+
+  const toggleRecall = () => {
+    if (!resolvedCallId || recallSaving) return
+    const next = !wantsRecall
+    setRecallError("")
+    setRecallSaving(true)
+    void updateCallRappelSouhaite(resolvedCallId, next).then((res) => {
+      setRecallSaving(false)
+      if (!res.ok) {
+        setRecallError(res.error)
+        return
+      }
+      setRecallOverride(res.recall)
+      void fetchCallDetail(resolvedCallId).then((row) => {
+        if (row) setCallDetail(row)
+      })
+    })
+  }
 
   const dial = raw
     ? () => {
@@ -660,6 +694,26 @@ export function ClientFiche(props: ClientFicheProps) {
                 </div>
               </DBlk>
             )}
+            {resolvedCallId ? (
+              <DBlk>
+                <DRow
+                  first
+                  l="Rappel"
+                  v={wantsRecall ? "À rappeler" : "Rappelé"}
+                  dataTour="mission-call-recall-toggle"
+                  on={toggleRecall}
+                />
+                {recallError ? (
+                  <p
+                    className="cf-status-urgent"
+                    role="alert"
+                    style={{ padding: "0 16px 12px", margin: 0 }}
+                  >
+                    {recallError}
+                  </p>
+                ) : null}
+              </DBlk>
+            ) : null}
             {callDetail?.besoinDetail ? (
               <DBlk>
                 <div className="cf-notes">
@@ -749,7 +803,7 @@ export function ClientFiche(props: ClientFicheProps) {
       <div className="client-fiche client-fiche--immersive">
         <FicheShell
           name={c.name}
-          status={statusOf(c)}
+          status={statusOf({ ...c, callback: wantsRecall })}
           avatar={<DarkAvatar name={c.name} size={120} />}
           acts={acts}
           tab={tab}

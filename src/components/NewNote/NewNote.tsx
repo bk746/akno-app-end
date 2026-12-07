@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CircleAlert, Phone } from "lucide-react";
+import { insertCallFromNote } from "../../store/calls";
 import "./NewNote.css";
 
 export type NewNoteProps = {
@@ -23,8 +24,10 @@ export function NewNote({ onClose }: NewNoteProps) {
   const [description, setDescription] = useState("");
   const [urgent, setUrgent] = useState(false);
   const [toRecall, setToRecall] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  const canSave = clientName.trim().length > 0;
+  const canSave = clientName.trim().length > 0 && !saving;
 
   useEffect(() => {
     const id = requestAnimationFrame(() => nameRef.current?.focus());
@@ -47,8 +50,23 @@ export function NewNote({ onClose }: NewNoteProps) {
       urgent,
       toRecall,
     };
-    console.log(note);
-    onClose();
+    const notes = [note.subject, note.description].filter(Boolean).join("\n\n");
+    setSaveError("");
+    setSaving(true);
+    void insertCallFromNote({
+      nomClient: note.clientName,
+      notes,
+      motif: note.subject || undefined,
+      rappelSouhaite: note.toRecall,
+      urgent: note.urgent,
+    }).then((result) => {
+      setSaving(false);
+      if (!result.ok) {
+        setSaveError(result.error);
+        return;
+      }
+      onClose();
+    });
   };
 
   return (
@@ -123,6 +141,11 @@ export function NewNote({ onClose }: NewNoteProps) {
         </div>
 
         <p className="new-note__hint">La note apparaîtra dans Réception.</p>
+        {saveError ? (
+          <p className="new-note__hint" role="alert">
+            {saveError}
+          </p>
+        ) : null}
       </div>
 
       <div className="new-note__footer">
@@ -133,7 +156,7 @@ export function NewNote({ onClose }: NewNoteProps) {
           disabled={!canSave}
           onClick={handleSave}
         >
-          Enregistrer
+          {saving ? "Enregistrement…" : "Enregistrer"}
         </button>
       </div>
     </div>

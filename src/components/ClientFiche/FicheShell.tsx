@@ -139,12 +139,14 @@ export function DRow({
   v,
   on,
   first,
+  dataTour,
 }: {
   l: string
   v: ReactNode
   on?: () => void
   first?: boolean
   link?: boolean
+  dataTour?: string
 }) {
   return (
     <motion.button
@@ -152,6 +154,7 @@ export function DRow({
       whileTap={PRESS_TAP}
       transition={PRESS_SPRING}
       onClick={on}
+      data-tour={dataTour}
       className={`cf-drow${first ? " cf-drow--first" : ""}`}
     >
       <span className="cf-drow-text">

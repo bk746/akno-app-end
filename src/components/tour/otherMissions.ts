@@ -3,6 +3,7 @@ import {
   type MissionDef,
   type MissionStepDef,
 } from "./missionTypes";
+import { MISSION_PREREQUISITES } from "./missionPrerequisites";
 
 const W = MISSION_TARGET_WAIT_MS;
 
@@ -54,24 +55,17 @@ export const ECOUTER_APPEL_STEPS: MissionStepDef[] = [
 export const MARQUER_A_RAPPELER_STEPS: MissionStepDef[] = [
   TAB.reception,
   {
-    target: { type: "aria", value: "Ajouter", inHeader: true },
-    title: "Nouvelle note",
-    body: "Crée une note liée à un contact depuis le +.",
+    target: { type: "css", value: ".recall-info" },
+    title: "Fiche appel",
+    body: "Ouvre la fiche d’un appel depuis la liste.",
     advance: { kind: "click" },
     waitMs: W,
   },
   {
-    target: { type: "data-tour", value: "mission-note-recall" },
+    target: { type: "data-tour", value: "mission-call-recall-toggle" },
     title: "À rappeler",
-    body: "Active le marquage « À rappeler » sur cette note.",
+    body: "Bascule entre « À rappeler » et « Rappelé » pour ce client.",
     advance: { kind: "click" },
-    waitMs: W,
-  },
-  {
-    target: { type: "data-tour", value: "mission-note-save" },
-    title: "Enregistrer",
-    body: "Dans l’app actuelle, Enregistrer ne sauvegarde pas encore en base : touche Terminer pour finir la démo.",
-    advance: { kind: "terminer" },
     waitMs: W,
   },
 ];
@@ -271,16 +265,17 @@ export const ECOUTER_APPEL_MISSION: MissionDef = {
   doneTitle: "Bravo",
   doneBody: "Tu peux réécouter les appels depuis la fiche client.",
   steps: ECOUTER_APPEL_STEPS,
+  prerequisite: MISSION_PREREQUISITES["ecouter-appel"],
 };
 
 export const MARQUER_A_RAPPELER_MISSION: MissionDef = {
   id: "marquer-a-rappeler",
   title: "Marquer un appel à rappeler",
-  intro: "Création d’une note avec le drapeau « À rappeler ».",
-  doneTitle: "Démo terminée",
-  doneBody:
-    "La persistance des notes Réception n’est pas encore branchée : l’interrupteur « À rappeler » sur un appel existant n’existe pas dans l’UI.",
+  intro: "Depuis la fiche d’un appel, mets le client en « À rappeler ».",
+  doneTitle: "Rappel mis à jour",
+  doneBody: "Retrouve-le dans l’onglet « À rappeler » de Réception.",
   steps: MARQUER_A_RAPPELER_STEPS,
+  prerequisite: MISSION_PREREQUISITES["marquer-a-rappeler"],
 };
 
 export const REGLER_RECEPTIONNISTE_MISSION: MissionDef = {
@@ -326,6 +321,7 @@ export const CHANTIER_NOTE_PHOTO_MISSION: MissionDef = {
   doneTitle: "Entrée ajoutée",
   doneBody: "Le journal garde l’historique du chantier.",
   steps: CHANTIER_NOTE_PHOTO_STEPS,
+  prerequisite: MISSION_PREREQUISITES["chantier-note-photo"],
 };
 
 export const INFOS_ENTREPRISE_MISSION: MissionDef = {

@@ -66,7 +66,33 @@ type RelanceDbRow = {
   date_label: string | null;
 };
 
+export const NEW_RELANCE_DRAFT_ID = "new";
+
 let relanceCache: Relance[] = [];
+
+function emptyRelanceDraft(): Relance {
+  return {
+    id: NEW_RELANCE_DRAFT_ID,
+    clientName: "Nouvelle relance",
+    initials: "?",
+    amountTtc: 0,
+    bucket: "programmee",
+    docKind: "impaye",
+    documentNumber: "—",
+    relanceIndex: 1,
+    relanceTotal: 1,
+    rightLine: "—",
+  };
+}
+
+/** Brouillon local pour le formulaire « Nouvelle relance » (id fixe `new`). */
+export function ensureNewRelanceDraft(): RelanceDetail {
+  const existing = relanceCache.find((r) => r.id === NEW_RELANCE_DRAFT_ID);
+  if (existing) return buildDetail(existing);
+  const draft = emptyRelanceDraft();
+  relanceCache = [draft, ...relanceCache];
+  return buildDetail(draft);
+}
 
 function parisYmd(d = new Date()): string {
   return d.toLocaleDateString("en-CA", { timeZone: "Europe/Paris" });
@@ -160,6 +186,9 @@ export function getRelanceById(id: string): Relance | undefined {
 }
 
 export function getRelanceDetail(id: string): RelanceDetail | undefined {
+  if (id === NEW_RELANCE_DRAFT_ID) {
+    return ensureNewRelanceDraft();
+  }
   const base = getRelanceById(id);
   if (!base) return undefined;
   return buildDetail(base);

@@ -19,7 +19,10 @@ import {
   type MissionId,
   type MissionStepDef,
 } from "./tourMissions";
-import { MISSION_STALL_MESSAGE } from "./missionTypes";
+import {
+  MISSION_STALL_MESSAGE,
+  type MissionPrerequisite,
+} from "./missionTypes";
 import {
   markMissionDone,
   MISSION_CATALOG,
@@ -1069,12 +1072,89 @@ function GuidedMission({
   );
 }
 
+function MissionPrerequisiteGate({
+  mission,
+  prerequisite,
+  onClose,
+  onLaunch,
+}: {
+  mission: MissionDef;
+  prerequisite: MissionPrerequisite;
+  onClose: () => void;
+  onLaunch: (id: MissionId) => void;
+}) {
+  const reduceMotion = useReducedMotion() ?? false;
+  const label =
+    prerequisite.launchLabel ??
+    (prerequisite.launchMissionId ? "Lancer la mission" : undefined);
+
+  return createPortal(
+    <div
+      className={`guided-tour guided-tour--active${reduceMotion ? " guided-tour--reduce-motion" : ""}`}
+    >
+      <div
+        className="guided-tour__scrim-fill"
+        style={{
+          position: "fixed",
+          inset: 0,
+          background: "rgba(0, 0, 0, 0.6)",
+          pointerEvents: "auto",
+        }}
+        aria-hidden
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="guided-tour__bubble guided-tour__bubble--below"
+        style={{
+          top: Math.max(
+            safeInsets().top,
+            (window.innerHeight - 200) / 2,
+          ),
+          left: Math.max(
+            safeInsets().left,
+            (window.innerWidth - Math.min(340, window.innerWidth - 24)) / 2,
+          ),
+          pointerEvents: "auto",
+        }}
+      >
+        <button
+          type="button"
+          className="guided-tour__skip"
+          onClick={onClose}
+          aria-label="Quitter la mission"
+        >
+          Quitter
+        </button>
+        <h2 className="guided-tour__bubble-title">{mission.title}</h2>
+        <p className="guided-tour__bubble-body">{prerequisite.message}</p>
+        {prerequisite.launchMissionId && label ? (
+          <button
+            type="button"
+            className="guided-tour__next"
+            onClick={() => {
+              onClose();
+              onLaunch(prerequisite.launchMissionId!);
+            }}
+          >
+            {label}
+          </button>
+        ) : null}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 export function GuidedMissionHost() {
   const [open, setOpen] = useState(false);
   const [missionId, setMissionId] = useState<MissionId>("premier-devis");
   const [stepIndex, setStepIndex] = useState(0);
   const [phase, setPhase] = useState<MissionPhase>("steps");
   const [newClientBranch, setNewClientBranch] = useState(false);
+  const [prerequisiteBlock, setPrerequisiteBlock] =
+    useState<MissionPrerequisite | null>(null);
+  const [prerequisiteChecking, setPrerequisiteChecking] = useState(false);
 
   const mission = MISSIONS[missionId];
   const steps = missionStepsFor(missionId, mission, newClientBranch);
@@ -1112,6 +1192,30 @@ export function GuidedMissionHost() {
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open) {
+      setPrerequisiteBlock(null);
+      setPrerequisiteChecking(false);
+      return;
+    }
+    const pre = mission.prerequisite;
+    if (!pre) {
+      setPrerequisiteBlock(null);
+      setPrerequisiteChecking(false);
+      return;
+    }
+    let cancelled = false;
+    setPrerequisiteChecking(true);
+    void Promise.resolve(pre.check()).then((ok) => {
+      if (cancelled) return;
+      setPrerequisiteChecking(false);
+      setPrerequisiteBlock(ok ? null : pre);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, missionId, mission.prerequisite]);
+
   const onDone = useCallback(() => {
     setPhase("done");
     void hapticTap("select");
@@ -1125,6 +1229,19 @@ export function GuidedMissionHost() {
   }, [missionId]);
 
   if (!open) return null;
+
+  if (prerequisiteChecking) return null;
+
+  if (prerequisiteBlock) {
+    return (
+      <MissionPrerequisiteGate
+        mission={mission}
+        prerequisite={prerequisiteBlock}
+        onClose={close}
+        onLaunch={(id) => requestMission(id)}
+      />
+    );
+  }
 
   return (
     <GuidedMission
