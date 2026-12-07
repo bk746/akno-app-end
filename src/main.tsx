@@ -8,6 +8,7 @@ import { LEGAL_DOC_BY_PATH } from "./lib/legal";
 import { syncPushIfGranted } from "./lib/push";
 import { supabase } from "./lib/supabase";
 import "./index.css";
+import "./styles/large-screen.css";
 
 function legalDocFromPathname(pathname: string): string | null {
   const path = pathname.replace(/\/$/, "") || "/";
