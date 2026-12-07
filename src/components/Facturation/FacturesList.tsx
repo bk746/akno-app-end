@@ -4,13 +4,14 @@ import {
   FACTURE_STATUS_COLOR,
   formatFactureAmountTtc,
   formatFactureDisplayNumber,
-  getUserFactures,
+  getAllFactures,
   subscribeFacturePersistErrors,
   subscribeUserFactures,
   type Facture,
   type FactureStatus,
 } from "../../store/factures";
 import { DocList, type DocListItem, type DocListSection } from "./DocList";
+import { FacturationSheetEmpty } from "./FacturationSheetEmpty";
 
 function factureRecencyRank(facture: Facture): number {
   const match = String(facture.number ?? "").match(/(\d+)\s*$/);
@@ -130,7 +131,7 @@ export function FacturesList({ onOpenFacture }: FacturesListProps) {
   );
 
   const sections = useMemo((): DocListSection[] => {
-    const source = getUserFactures();
+    const source = getAllFactures();
     const enRetard = sortNewestFirst(
       source.filter((f) => f.status === "en_retard"),
     );
@@ -164,6 +165,32 @@ export function FacturesList({ onOpenFacture }: FacturesListProps) {
     }
     return out;
   }, [tick]);
+
+  const isEmpty = sections.every((section) => section.items.length === 0);
+
+  if (isEmpty) {
+    return (
+      <>
+        {persistError ? (
+          <p
+            role="alert"
+            style={{
+              margin: "0 16px 10px",
+              padding: "10px 12px",
+              borderRadius: 10,
+              background: "#ffebee",
+              color: "#c62828",
+              fontSize: 14,
+              lineHeight: 1.35,
+            }}
+          >
+            {persistError}
+          </p>
+        ) : null}
+        <FacturationSheetEmpty segment={1} />
+      </>
+    );
+  }
 
   return (
     <>

@@ -39,6 +39,7 @@ import { MorphMenu } from "../components/MorphMenu/MorphMenu";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { AnimatedNumber } from "../components/Facturation/AnimatedNumber";
 import { SegmentedSwipe } from "../components/Facturation/SegmentedSwipe";
+import { FacturationSheetEmpty } from "../components/Facturation/FacturationSheetEmpty";
 import { DevisFiche } from "../components/Facturation/DevisFiche";
 import { FactureFiche } from "../components/Facturation/FactureFiche";
 import {
@@ -61,6 +62,7 @@ import {
   DEVIS_STATUS_LABEL,
   deleteDevis,
   duplicateDevisDirect,
+  countDevisEnAttente,
   formatDevisAmountTtc,
   getAllDevis,
   getDevisDetail,
@@ -81,6 +83,7 @@ import {
   getFactureDetail,
   getRecentFacturesAndAvoirs,
   subscribeUserFactures,
+  sumFacturesEmisesNonPayeesTtc,
   type Facture,
   type FactureStatus,
 } from "../store/factures";
@@ -102,13 +105,24 @@ type EyeG = { l: number; r: number; y: number; rx: number; ry: number };
 const EYES: EyeG = { l: 109, r: 165, y: 117, rx: 14.5, ry: 31 };
 const P = ["#E8F8EE", "#FFFFFF", "#B8F0C8", "#34C759", "#D4F5DC"];
 
-const DEMO_METRICS = [
-  { value: "5", caption: "devis en attente de signature" },
-  { value: "3 240 €", caption: "à encaisser" },
-  { value: "4", caption: "relances actives" },
+const FACTURATION_METRIC_CAPTIONS = [
+  "devis en attente de signature",
+  "à encaisser",
+  "relances actives",
 ] as const;
 
-const METRIC_VALUE_STRINGS = DEMO_METRICS.map((m) => m.value);
+/** Échantillons pour la largeur fixe du montant animé (évite le décalage horizontal). */
+const METRIC_VALUE_WIDTH_SAMPLES = [
+  "0",
+  "5",
+  "12",
+  "4",
+  "0 €",
+  "3 240 €",
+  "15 000 €",
+] as const;
+
+const RELANCES_ACTIVES_METRIC_VALUE = "4";
 
 let openFacturationReglagesHandler: (() => void) | null = null;
 
@@ -544,7 +558,7 @@ function FacturationBotHeader({
       <AnimatedNumber
         value={value}
         caption={caption}
-        valueStrings={METRIC_VALUE_STRINGS}
+        valueStrings={METRIC_VALUE_WIDTH_SAMPLES}
       />
     </section>
   );
@@ -1460,6 +1474,12 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
   );
 
   const showRecent = recent.length > 0;
+  const isListEmpty =
+    sections.every((s) => s.items.length === 0) && recent.length === 0;
+
+  if (isListEmpty) {
+    return <FacturationSheetEmpty segment={1} />;
+  }
 
   if (!showRecent) {
     return <DocList sections={sections} onOpenItem={handleOpen} />;
@@ -1927,7 +1947,25 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
     setNouveauDocType(launch.type);
     setNouveauDocOpen(true);
   };
-  const { value, caption } = DEMO_METRICS[segment];
+  const botMetric = useMemo(() => {
+    void listTick;
+    if (segment === 0) {
+      return {
+        value: String(countDevisEnAttente()),
+        caption: FACTURATION_METRIC_CAPTIONS[0],
+      };
+    }
+    if (segment === 1) {
+      return {
+        value: formatFactureAmountTtc(sumFacturesEmisesNonPayeesTtc()),
+        caption: FACTURATION_METRIC_CAPTIONS[1],
+      };
+    }
+    return {
+      value: RELANCES_ACTIVES_METRIC_VALUE,
+      caption: FACTURATION_METRIC_CAPTIONS[2],
+    };
+  }, [listTick, segment]);
 
   useEffect(
     () => registerFacturationPlusOpenHandler(() => setPlusOpen(true)),
@@ -2274,8 +2312,8 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       <div className="facturation-page-root">
         <FacturationCardErrorBoundary>
           <FacturationBotHeader
-            value={value}
-            caption={caption}
+            value={botMetric.value}
+            caption={botMetric.caption}
             relanceActive={facturationSettings.relances.automaticEnabled}
           />
           <SegmentedSwipe active={segment} onChange={setSegment} />

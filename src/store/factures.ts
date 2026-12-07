@@ -2535,6 +2535,23 @@ export function getAllFactures(): Facture[] {
   return USER_FACTURES.map(sanitizeFactureListItem);
 }
 
+function isFactureEmiseNonPayeeForEncaissement(facture: Facture): boolean {
+  if (facture.status === "payee") return false;
+  if (!String(facture.number ?? "").trim()) return false;
+  const header = USER_FACTURE_EXTRA[facture.id]?.statusHeader;
+  if (header === "Brouillon" || header === "Annulée") return false;
+  return true;
+}
+
+/** Somme des total_ttc des factures émises non payées (bandeau Facturation). */
+export function sumFacturesEmisesNonPayeesTtc(): number {
+  return getAllFactures().reduce((acc, facture) => {
+    if (!isFactureEmiseNonPayeeForEncaissement(facture)) return acc;
+    const ttc = Math.round(Number(facture.amountTtc) || 0);
+    return acc + ttc;
+  }, 0);
+}
+
 export function resolveFactureClientContactId(
   detail: FactureDetail,
 ): string | undefined {
