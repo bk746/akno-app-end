@@ -965,7 +965,9 @@ export function ChantierFiche({
   const notes = c.notes.trim();
   const rawPhone = c.phone.replace(/\s/g, "");
   const pct = Math.min(100, Math.max(0, c.progress));
-  const team = c.employeeIds
+  const teamIds =
+    c.equipe?.length > 0 ? c.equipe : (c.employeeIds ?? []);
+  const team = teamIds
     .map((id) => members.find((m) => m.id === id))
     .filter((m): m is TeamMember => !!m);
 

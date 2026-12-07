@@ -273,7 +273,58 @@ function dbStatusToUi(s: string | null | undefined): ChantierStatus {
   return "En cours";
 }
 
-function mapChantierFromDb(row: Record<string, unknown>): Chantier {
+async function fetchChantierEquipeMap(
+  artisanId: string,
+): Promise<Map<string, string[]>> {
+  const map = new Map<string, string[]>();
+  const { data, error } = await supabase
+    .from("chantier_employes")
+    .select("chantier_id, employe_id")
+    .eq("artisan_id", artisanId);
+  if (error) {
+    console.warn("[chantiers] chantier_employes", error.message);
+    return map;
+  }
+  for (const row of data ?? []) {
+    const cid = String((row as { chantier_id: string }).chantier_id);
+    const eid = String((row as { employe_id: string }).employe_id);
+    const list = map.get(cid) ?? [];
+    list.push(eid);
+    map.set(cid, list);
+  }
+  return map;
+}
+
+async function syncChantierEmployes(
+  artisanId: string,
+  chantierId: string,
+  employeIds: string[],
+): Promise<void> {
+  const { error: delErr } = await supabase
+    .from("chantier_employes")
+    .delete()
+    .eq("chantier_id", chantierId)
+    .eq("artisan_id", artisanId);
+  if (delErr) {
+    console.warn("[chantiers] sync delete", delErr.message);
+    return;
+  }
+  if (employeIds.length === 0) return;
+  const rows = employeIds.map((employe_id) => ({
+    chantier_id: chantierId,
+    employe_id,
+    artisan_id: artisanId,
+  }));
+  const { error: insErr } = await supabase
+    .from("chantier_employes")
+    .insert(rows);
+  if (insErr) console.warn("[chantiers] sync insert", insErr.message);
+}
+
+function mapChantierFromDb(
+  row: Record<string, unknown>,
+  equipe: string[] = [],
+): Chantier {
   const today = new Date().toISOString().slice(0, 10);
   const client = String(row.client_nom ?? row.client ?? "").trim() || "Client";
   const adresse = String(row.address ?? row.adresse ?? "").trim();
@@ -282,7 +333,7 @@ function mapChantierFromDb(row: Record<string, unknown>): Chantier {
     client,
     title: String(row.title ?? "Chantier").trim() || "Chantier",
     adresse,
-    equipe: [],
+    equipe: [...equipe],
     lat: Number(row.lat) || 0,
     lng: Number(row.lng) || 0,
     status: dbStatusToUi(String(row.status ?? "")),
@@ -297,20 +348,28 @@ function mapChantierFromDb(row: Record<string, unknown>): Chantier {
 async function fetchChantiersFromSupabase(): Promise<Chantier[]> {
   const user = await getAuthUser();
   if (!user) return [];
-  const { data, error } = await supabase
-    .from("chantiers")
-    .select(
-      "id, title, client_nom, client_telephone, address, lat, lng, status, notes, start_date, end_date",
-    )
-    .eq("artisan_id", user.id)
-    .order("created_at", { ascending: false });
+  const [chantierRes, equipeMap] = await Promise.all([
+    supabase
+      .from("chantiers")
+      .select(
+        "id, title, client_nom, client_telephone, address, lat, lng, status, notes, start_date, end_date",
+      )
+      .eq("artisan_id", user.id)
+      .order("created_at", { ascending: false }),
+    fetchChantierEquipeMap(user.id),
+  ]);
+  const { data, error } = chantierRes;
   if (error) {
     console.warn("[chantiers] fetch", error.message);
     return [];
   }
-  return (data ?? []).map((r) =>
-    mapChantierFromDb(r as Record<string, unknown>),
-  );
+  return (data ?? []).map((r) => {
+    const id = String((r as { id: string }).id);
+    return mapChantierFromDb(
+      r as Record<string, unknown>,
+      equipeMap.get(id) ?? [],
+    );
+  });
 }
 
 function readStorage(): Chantier[] {
@@ -408,6 +467,11 @@ function useChantiersState(): ChantiersContextValue {
       progress: 0,
     });
     setChantiers((prev) => [...prev, created]);
+    void getAuthUser().then((user) => {
+      if (user && input.equipe.length > 0) {
+        void syncChantierEmployes(user.id, created.id, input.equipe);
+      }
+    });
     return created;
   }, []);
 
@@ -457,6 +521,11 @@ function useChantiersState(): ChantiersContextValue {
             : c,
         ),
       );
+      if (patch.equipe) {
+        void getAuthUser().then((user) => {
+          if (user) void syncChantierEmployes(user.id, chantierId, patch.equipe);
+        });
+      }
     },
     [],
   );

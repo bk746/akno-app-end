@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getAuthUser, supabase } from "../lib/supabase";
 
-const STORAGE_KEY = "akno-team-members";
-
 export type ContractType = "CDI" | "CDD" | "Apprenti" | "Intérim";
 
 export type TeamMember = {
@@ -22,41 +20,20 @@ export type TeamMember = {
 
 export type TeamMemberDraft = Omit<TeamMember, "id">;
 
-function isLegacyDemoMember(id: string): boolean {
-  return id.startsWith("demo-");
-}
-
-function readLocalMembers(): TeamMember[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as TeamMember[];
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((m) => !isLegacyDemoMember(m.id));
-  } catch {
-    return [];
-  }
-}
-
-function writeStorage(members: TeamMember[]) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(members));
-  } catch {
-    /* quota / private mode */
-  }
-}
+const ACCESS_ROLE_DEFAULT = "employe";
 
 function mapEmployeRow(row: Record<string, unknown>): TeamMember {
   const first = String(row.first_name ?? "").trim();
   const last = String(row.last_name ?? "").trim();
+  const poste = String(row.role ?? "").trim();
   return {
     id: String(row.id),
     firstName: first || "—",
     lastName: last,
-    role: String(row.access_role ?? row.role ?? "Employé"),
+    role: poste || String(row.access_role ?? "Employé").trim(),
     phone: String(row.phone ?? "").trim(),
     email: String(row.email ?? "").trim(),
-    hireDate: "",
+    hireDate: String(row.hired_on ?? "").trim().slice(0, 10),
     contractType: "CDI",
     hourlyRate: "",
     skills: [],
@@ -65,13 +42,33 @@ function mapEmployeRow(row: Record<string, unknown>): TeamMember {
   };
 }
 
-async function fetchTeamFromSupabase(): Promise<TeamMember[]> {
+function employePayload(draft: TeamMemberDraft) {
+  const poste = draft.role.trim();
+  return {
+    first_name: draft.firstName.trim(),
+    last_name: draft.lastName.trim(),
+    role: poste || null,
+    phone: draft.phone.trim() || null,
+    email: draft.email.trim() || null,
+    access_role: poste || ACCESS_ROLE_DEFAULT,
+    hired_on: draft.hireDate.trim() || null,
+  };
+}
+
+async function artisanId(): Promise<string | null> {
   const user = await getAuthUser();
-  if (!user) return [];
+  return user?.id ?? null;
+}
+
+export async function fetchTeamFromSupabase(): Promise<TeamMember[]> {
+  const aid = await artisanId();
+  if (!aid) return [];
   const { data, error } = await supabase
     .from("employes")
-    .select("id, first_name, last_name, phone, email, access_role")
-    .eq("artisan_id", user.id)
+    .select(
+      "id, first_name, last_name, role, phone, email, access_role, hired_on",
+    )
+    .eq("artisan_id", aid)
     .order("first_name", { ascending: true });
   if (error) {
     console.warn("[team] fetch", error.message);
@@ -80,41 +77,126 @@ async function fetchTeamFromSupabase(): Promise<TeamMember[]> {
   return (data ?? []).map((r) => mapEmployeRow(r as Record<string, unknown>));
 }
 
+export type EmployeMutationResult =
+  | { ok: true; member: TeamMember }
+  | { ok: false; error: string };
+
+export async function createEmploye(
+  draft: TeamMemberDraft,
+): Promise<EmployeMutationResult> {
+  const aid = await artisanId();
+  if (!aid) return { ok: false, error: "Non connecté." };
+  const { data, error } = await supabase
+    .from("employes")
+    .insert({ artisan_id: aid, ...employePayload(draft) })
+    .select(
+      "id, first_name, last_name, role, phone, email, access_role, hired_on",
+    )
+    .maybeSingle();
+  if (error || !data) {
+    return {
+      ok: false,
+      error: error?.message || "Création impossible.",
+    };
+  }
+  return { ok: true, member: mapEmployeRow(data as Record<string, unknown>) };
+}
+
+export async function updateEmploye(
+  id: string,
+  draft: TeamMemberDraft,
+): Promise<EmployeMutationResult> {
+  const aid = await artisanId();
+  if (!aid) return { ok: false, error: "Non connecté." };
+  const { data, error } = await supabase
+    .from("employes")
+    .update(employePayload(draft))
+    .eq("id", id)
+    .eq("artisan_id", aid)
+    .select(
+      "id, first_name, last_name, role, phone, email, access_role, hired_on",
+    )
+    .maybeSingle();
+  if (error || !data) {
+    return {
+      ok: false,
+      error: error?.message || "Mise à jour impossible.",
+    };
+  }
+  return { ok: true, member: mapEmployeRow(data as Record<string, unknown>) };
+}
+
+export async function deleteEmploye(id: string): Promise<{ ok: boolean; error?: string }> {
+  const aid = await artisanId();
+  if (!aid) return { ok: false, error: "Non connecté." };
+  const { error } = await supabase
+    .from("employes")
+    .delete()
+    .eq("id", id)
+    .eq("artisan_id", aid);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
 export function useTeam() {
   const [members, setMembers] = useState<TeamMember[]>([]);
+  const [ready, setReady] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    void fetchTeamFromSupabase().then((remote) => {
-      if (!active) return;
-      if (remote.length > 0) {
-        setMembers(remote);
-        return;
-      }
-      setMembers(readLocalMembers());
-    });
-    return () => {
-      active = false;
-    };
+  const reloadMembers = useCallback(async () => {
+    const remote = await fetchTeamFromSupabase();
+    setMembers(remote);
+    setReady(true);
+    return remote;
   }, []);
 
   useEffect(() => {
-    if (members.length > 0) writeStorage(members);
-  }, [members]);
+    void reloadMembers();
+  }, [reloadMembers]);
 
-  const addMember = useCallback((draft: TeamMemberDraft) => {
-    const next: TeamMember = {
-      ...draft,
-      id:
-        typeof crypto !== "undefined" && crypto.randomUUID
-          ? crypto.randomUUID()
-          : `team-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-    };
-    setMembers((prev) => [...prev, next]);
-    return next;
+  const createMember = useCallback(async (draft: TeamMemberDraft) => {
+    const r = await createEmploye(draft);
+    if (r.ok) {
+      setMembers((prev) =>
+        [...prev, r.member].sort((a, b) =>
+          memberFullName(a).localeCompare(memberFullName(b), "fr", {
+            sensitivity: "base",
+          }),
+        ),
+      );
+    }
+    return r;
   }, []);
 
-  return { members, addMember, setMembers };
+  const updateMember = useCallback(async (id: string, draft: TeamMemberDraft) => {
+    const r = await updateEmploye(id, draft);
+    if (r.ok) {
+      setMembers((prev) =>
+        prev
+          .map((m) => (m.id === id ? r.member : m))
+          .sort((a, b) =>
+            memberFullName(a).localeCompare(memberFullName(b), "fr", {
+              sensitivity: "base",
+            }),
+          ),
+      );
+    }
+    return r;
+  }, []);
+
+  const removeMember = useCallback(async (id: string) => {
+    const r = await deleteEmploye(id);
+    if (r.ok) setMembers((prev) => prev.filter((m) => m.id !== id));
+    return r;
+  }, []);
+
+  return {
+    members,
+    ready,
+    reloadMembers,
+    createMember,
+    updateMember,
+    removeMember,
+  };
 }
 
 export function memberFullName(m: Pick<TeamMember, "firstName" | "lastName">) {

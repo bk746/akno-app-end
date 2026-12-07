@@ -10,6 +10,8 @@ import "./EmployeeFiche.css";
 export type EmployeeFicheProps = {
   member: TeamMember;
   onClose: () => void;
+  onRequestEdit?: () => void;
+  onRequestDelete?: () => void;
 };
 
 function formatHireDate(iso: string): string {
@@ -23,7 +25,12 @@ function formatHireDate(iso: string): string {
   });
 }
 
-export function EmployeeFiche({ member, onClose }: EmployeeFicheProps) {
+export function EmployeeFiche({
+  member,
+  onClose,
+  onRequestEdit,
+  onRequestDelete,
+}: EmployeeFicheProps) {
   void onClose;
 
   const name = memberFullName(member);
@@ -142,6 +149,25 @@ export function EmployeeFiche({ member, onClose }: EmployeeFicheProps) {
         </div>
 
         <EmployeeSchedule employeeId={member.id} />
+
+        {onRequestEdit ? (
+          <button
+            type="button"
+            className="employee-fiche__schedule-summary"
+            onClick={onRequestEdit}
+          >
+            Modifier le salarié
+          </button>
+        ) : null}
+        {onRequestDelete ? (
+          <button
+            type="button"
+            className="employee-fiche__schedule-summary"
+            onClick={onRequestDelete}
+          >
+            Supprimer le salarié
+          </button>
+        ) : null}
       </div>
     </div>
   );

@@ -1,26 +1,37 @@
 import { useState } from "react";
-import type { ContractType, TeamMemberDraft } from "../../store/team";
+import type { ContractType, TeamMember, TeamMemberDraft } from "../../store/team";
 import { CONTRACT_TYPES, TEAM_COLOR_OPTIONS } from "./teamColors";
 import "./NewEmployee.css";
 
 export type NewEmployeeProps = {
   onClose: () => void;
-  onSave: (draft: TeamMemberDraft) => void;
+  onSave: (draft: TeamMemberDraft) => void | Promise<void>;
+  member?: TeamMember;
+  onDeleteRequest?: () => void;
 };
 
-export function NewEmployee({ onClose, onSave }: NewEmployeeProps) {
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
-  const [role, setRole] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  const [hireDate, setHireDate] = useState("");
-  const [contractType, setContractType] = useState<ContractType>("CDI");
-  const [hourlyRate, setHourlyRate] = useState("");
-  const [skills, setSkills] = useState<string[]>([]);
+export function NewEmployee({
+  onClose,
+  onSave,
+  member,
+  onDeleteRequest,
+}: NewEmployeeProps) {
+  const [firstName, setFirstName] = useState(member?.firstName ?? "");
+  const [lastName, setLastName] = useState(member?.lastName ?? "");
+  const [role, setRole] = useState(member?.role ?? "");
+  const [phone, setPhone] = useState(member?.phone ?? "");
+  const [email, setEmail] = useState(member?.email ?? "");
+  const [hireDate, setHireDate] = useState(member?.hireDate ?? "");
+  const [contractType, setContractType] = useState<ContractType>(
+    member?.contractType ?? "CDI",
+  );
+  const [hourlyRate, setHourlyRate] = useState(member?.hourlyRate ?? "");
+  const [skills, setSkills] = useState<string[]>(member?.skills ?? []);
   const [skillInput, setSkillInput] = useState("");
-  const [color, setColor] = useState<string>(TEAM_COLOR_OPTIONS[0]);
-  const [notes, setNotes] = useState("");
+  const [color, setColor] = useState<string>(
+    member?.color ?? TEAM_COLOR_OPTIONS[0],
+  );
+  const [notes, setNotes] = useState(member?.notes ?? "");
 
   const canSave =
     firstName.trim().length > 0 && lastName.trim().length > 0;
@@ -52,7 +63,9 @@ export function NewEmployee({ onClose, onSave }: NewEmployeeProps) {
 
   return (
     <div className="new-employee">
-      <h1 className="new-employee__title">Nouveau salarié</h1>
+      <h1 className="new-employee__title">
+        {member ? "Modifier le salarié" : "Nouveau salarié"}
+      </h1>
 
       <div className="new-employee__scroll">
         <div className="new-employee__card">
@@ -209,6 +222,15 @@ export function NewEmployee({ onClose, onSave }: NewEmployeeProps) {
       </div>
 
       <div className="new-employee__footer">
+        {onDeleteRequest ? (
+          <button
+            type="button"
+            className="new-employee__save"
+            onClick={onDeleteRequest}
+          >
+            Supprimer le salarié
+          </button>
+        ) : null}
         <button
           type="button"
           className="new-employee__save"
