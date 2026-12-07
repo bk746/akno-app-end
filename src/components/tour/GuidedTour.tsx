@@ -2,7 +2,6 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -21,8 +20,8 @@ import {
 import "./tour.css";
 
 const TOUR_START_EVENT = "akno-tour-start";
-const PAD = 8;
-const HOLE_RADIUS = 14;
+const PAD = 6;
+const GAP = 12;
 const SAFE = 12;
 
 export function tourDoneKey(userId: string) {
@@ -63,74 +62,141 @@ type HoleRect = {
   left: number;
   width: number;
   height: number;
+  borderRadius: number;
 };
+
+function pxRadius(raw: string, ref: number): number {
+  const v = raw.trim().split(/\s+/)[0] ?? "0";
+  if (!v || v === "0") return 0;
+  if (v.endsWith("%")) return (ref * parseFloat(v)) / 100;
+  return parseFloat(v) || 0;
+}
+
+function borderRadiusPx(el: HTMLElement, width: number, height: number): number {
+  const cs = getComputedStyle(el);
+  const corners = [
+    pxRadius(cs.borderTopLeftRadius, height),
+    pxRadius(cs.borderTopRightRadius, height),
+    pxRadius(cs.borderBottomRightRadius, height),
+    pxRadius(cs.borderBottomLeftRadius, height),
+  ];
+  const r = Math.max(...corners, 0);
+  const expanded = r + PAD;
+  return Math.min(expanded, width / 2, height / 2);
+}
 
 function holeFromElement(el: HTMLElement): HoleRect {
   const rect = el.getBoundingClientRect();
+  const width = rect.width + PAD * 2;
+  const height = rect.height + PAD * 2;
   return {
     top: Math.max(0, rect.top - PAD),
     left: Math.max(0, rect.left - PAD),
-    width: rect.width + PAD * 2,
-    height: rect.height + PAD * 2,
+    width,
+    height,
+    borderRadius: borderRadiusPx(el, width, height),
   };
 }
 
-type ShadeBlocks = {
-  top: { top: number; left: number; width: number; height: number };
-  left: { top: number; left: number; width: number; height: number };
-  right: { top: number; left: number; width: number; height: number };
-  bottom: { top: number; left: number; width: number; height: number };
+const TOUR_MASK_ID = "guided-tour-cutout-mask";
+
+type BubbleLayout = {
+  top: number;
+  left: number;
+  placement: "above" | "below";
+  arrowX: number;
 };
 
-function shadeFromHole(hole: HoleRect): ShadeBlocks {
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const t = hole.top;
-  const l = hole.left;
-  const r = l + hole.width;
-  const b = t + hole.height;
+function safeInsets() {
+  const root = getComputedStyle(document.documentElement);
+  const n = (v: string) => parseFloat(v) || 0;
   return {
-    top: { top: 0, left: 0, width: vw, height: Math.max(0, t) },
-    left: { top: t, left: 0, width: Math.max(0, l), height: hole.height },
-    right: {
-      top: t,
-      left: r,
-      width: Math.max(0, vw - r),
-      height: hole.height,
-    },
-    bottom: {
-      top: b,
-      left: 0,
-      width: vw,
-      height: Math.max(0, vh - b),
-    },
+    top: SAFE + n(root.getPropertyValue("env(safe-area-inset-top)")),
+    bottom: SAFE + n(root.getPropertyValue("env(safe-area-inset-bottom)")),
+    left: SAFE + n(root.getPropertyValue("env(safe-area-inset-left)")),
+    right: SAFE + n(root.getPropertyValue("env(safe-area-inset-right)")),
   };
 }
 
-function bubblePosition(hole: HoleRect, bubbleH: number): { top: number; left: number } {
+function intersects(
+  a: { top: number; left: number; width: number; height: number },
+  b: { top: number; left: number; width: number; height: number },
+): boolean {
+  return !(
+    a.left + a.width <= b.left ||
+    b.left + b.width <= a.left ||
+    a.top + a.height <= b.top ||
+    b.top + b.height <= a.top
+  );
+}
+
+function bubblePosition(hole: HoleRect, bubbleW: number, bubbleH: number): BubbleLayout {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const safeTop = SAFE + parseFloat(getComputedStyle(document.documentElement).getPropertyValue("env(safe-area-inset-top)") || "0");
-  const safeBottom =
-    SAFE +
-    parseFloat(
-      getComputedStyle(document.documentElement).getPropertyValue(
-        "env(safe-area-inset-bottom)",
-      ) || "0",
-    );
+  const safe = safeInsets();
 
-  const width = Math.min(340, vw - 32);
-  const left = Math.max(SAFE, (vw - width) / 2);
+  const width = Math.min(340, vw - safe.left - safe.right);
+  const left = Math.max(
+    safe.left,
+    Math.min((vw - width) / 2, vw - safe.right - width),
+  );
 
-  const belowTop = hole.top + hole.height + 12;
-  const aboveTop = hole.top - bubbleH - 12;
+  const holeCenterX = hole.left + hole.width / 2;
+  const belowTop = hole.top + hole.height + GAP;
+  const aboveTop = hole.top - bubbleH - GAP;
 
+  const fitsBelow = belowTop + bubbleH <= vh - safe.bottom;
+  const fitsAbove = aboveTop >= safe.top;
+
+  let placement: "above" | "below" = "below";
   let top = belowTop;
-  if (belowTop + bubbleH > vh - safeBottom && aboveTop >= safeTop) {
+
+  if (fitsBelow) {
+    placement = "below";
+    top = belowTop;
+  } else if (fitsAbove) {
+    placement = "above";
     top = aboveTop;
+  } else {
+    const roomBelow = vh - safe.bottom - belowTop;
+    const roomAbove = aboveTop - safe.top;
+    if (roomAbove > roomBelow && roomAbove > 0) {
+      placement = "above";
+      top = aboveTop;
+    } else {
+      placement = "below";
+      top = belowTop;
+    }
   }
-  top = Math.max(safeTop, Math.min(top, vh - safeBottom - bubbleH));
-  return { top, left };
+
+  top = Math.max(safe.top, Math.min(top, vh - safe.bottom - bubbleH));
+
+  const bubbleRect = { top, left, width, height: bubbleH };
+  const holeRect = {
+    top: hole.top,
+    left: hole.left,
+    width: hole.width,
+    height: hole.height,
+  };
+
+  if (intersects(bubbleRect, holeRect)) {
+    if (placement === "below" && fitsAbove) {
+      placement = "above";
+      top = Math.max(safe.top, hole.top - bubbleH - GAP);
+    } else if (placement === "above" && fitsBelow) {
+      placement = "below";
+      top = Math.min(vh - safe.bottom - bubbleH, hole.top + hole.height + GAP);
+    } else {
+      top =
+        placement === "below"
+          ? Math.min(vh - safe.bottom - bubbleH, hole.top + hole.height + GAP)
+          : Math.max(safe.top, hole.top - bubbleH - GAP);
+    }
+  }
+
+  const arrowX = Math.max(28, Math.min(width - 28, holeCenterX - left));
+
+  return { top, left, placement, arrowX };
 }
 
 type GuidedTourProps = {
@@ -144,7 +210,12 @@ function GuidedTour({ open, stepIndex, onStepIndex, onClose }: GuidedTourProps) 
   const reduceMotion = useReducedMotion() ?? false;
   const bubbleRef = useRef<HTMLDivElement>(null);
   const [hole, setHole] = useState<HoleRect | null>(null);
-  const [bubblePos, setBubblePos] = useState({ top: 0, left: 0 });
+  const [bubbleLayout, setBubbleLayout] = useState<BubbleLayout>({
+    top: 0,
+    left: 0,
+    placement: "below",
+    arrowX: 170,
+  });
   const [targetEl, setTargetEl] = useState<HTMLElement | null>(null);
   const [bubbleH, setBubbleH] = useState(160);
   const advancingRef = useRef(false);
@@ -161,8 +232,9 @@ function GuidedTour({ open, stepIndex, onStepIndex, onClose }: GuidedTourProps) 
     const h = holeFromElement(el);
     setHole(h);
     const bh = bubbleRef.current?.offsetHeight ?? bubbleH;
+    const bw = bubbleRef.current?.offsetWidth ?? Math.min(340, window.innerWidth - 24);
     setBubbleH(bh);
-    setBubblePos(bubblePosition(h, bh));
+    setBubbleLayout(bubblePosition(h, bw, bh));
   }, [open, step, bubbleH]);
 
   useLayoutEffect(() => {
@@ -180,8 +252,9 @@ function GuidedTour({ open, stepIndex, onStepIndex, onClose }: GuidedTourProps) 
       const h = holeFromElement(el);
       setHole(h);
       const bh = bubbleRef.current?.offsetHeight ?? bubbleH;
+      const bw = bubbleRef.current?.offsetWidth ?? Math.min(340, window.innerWidth - 24);
       setBubbleH(bh);
-      setBubblePos(bubblePosition(h, bh));
+      setBubbleLayout(bubblePosition(h, bw, bh));
     })();
     return () => {
       cancelled = true;
@@ -232,89 +305,110 @@ function GuidedTour({ open, stepIndex, onStepIndex, onClose }: GuidedTourProps) 
   useLayoutEffect(() => {
     if (!open || !hole) return;
     const bh = bubbleRef.current?.offsetHeight ?? bubbleH;
-    setBubblePos(bubblePosition(hole, bh));
+    const bw = bubbleRef.current?.offsetWidth ?? Math.min(340, window.innerWidth - 24);
+    setBubbleLayout(bubblePosition(hole, bw, bh));
   }, [open, hole, stepIndex, bubbleH]);
 
-  const shades = useMemo(
-    () => (hole ? shadeFromHole(hole) : null),
-    [hole],
-  );
+  const scrimW = window.innerWidth;
+  const scrimH = window.innerHeight;
 
-  if (!open || !step || !hole || !shades) return null;
-
-  const blockStyle = (r: { top: number; left: number; width: number; height: number }) => ({
-    top: r.top,
-    left: r.left,
-    width: r.width,
-    height: r.height,
-  });
+  if (!open || !step || !hole) return null;
 
   return createPortal(
     <div
       className={`guided-tour guided-tour--active${reduceMotion ? " guided-tour--reduce-motion" : ""}`}
       aria-hidden={false}
     >
-      {(["top", "left", "right", "bottom"] as const).map((key) => (
-        <div
-          key={key}
-          className="guided-tour__block"
-          style={blockStyle(shades[key])}
+      <svg
+        className="guided-tour__scrim"
+        aria-hidden
+        width={scrimW}
+        height={scrimH}
+        viewBox={`0 0 ${scrimW} ${scrimH}`}
+      >
+        <defs>
+          <mask id={TOUR_MASK_ID}>
+            <rect width="100%" height="100%" fill="white" />
+            <rect
+              className="guided-tour__scrim-hole"
+              x={hole.left}
+              y={hole.top}
+              width={hole.width}
+              height={hole.height}
+              rx={hole.borderRadius}
+              ry={hole.borderRadius}
+              fill="black"
+            />
+          </mask>
+        </defs>
+        <rect
+          className="guided-tour__scrim-fill"
+          width="100%"
+          height="100%"
+          fill="rgba(0, 0, 0, 0.6)"
+          mask={`url(#${TOUR_MASK_ID})`}
         />
-      ))}
+      </svg>
       <div
         aria-hidden
-        className="guided-tour__hole"
+        className="guided-tour__ring"
         style={{
           top: hole.top,
           left: hole.left,
           width: hole.width,
           height: hole.height,
-          borderRadius: HOLE_RADIUS,
-          boxShadow: "none",
-          border: "2px solid rgba(255,255,255,0.85)",
-          pointerEvents: "none",
+          borderRadius: hole.borderRadius,
         }}
       />
       <div
+        key={stepIndex}
         ref={bubbleRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="guided-tour-title"
         aria-describedby="guided-tour-body"
-        className="guided-tour__bubble"
-        style={{ top: bubblePos.top, left: bubblePos.left }}
+        className={`guided-tour__bubble guided-tour__bubble--${bubbleLayout.placement}`}
+        style={{
+          top: bubbleLayout.top,
+          left: bubbleLayout.left,
+          ["--guided-tour-arrow-x" as string]: `${bubbleLayout.arrowX}px`,
+        }}
       >
+        <button
+          type="button"
+          className="guided-tour__skip"
+          onClick={() => onClose(false)}
+          aria-label="Passer le tutoriel"
+        >
+          Passer
+        </button>
         <h2 id="guided-tour-title" className="guided-tour__bubble-title">
           {step.title}
         </h2>
         <p id="guided-tour-body" className="guided-tour__bubble-body">
           {step.body}
         </p>
-        <div className="guided-tour__bubble-footer">
-          <span
-            className="guided-tour__counter"
-            aria-live="polite"
-            aria-label={`Étape ${stepIndex + 1} sur ${total}`}
-          >
-            {stepIndex + 1}/{total}
-          </span>
-          <button
-            type="button"
-            className="guided-tour__btn"
-            onClick={() => onClose(false)}
-            aria-label="Passer le tutoriel"
-          >
-            Passer
-          </button>
-          <button
-            type="button"
-            className="guided-tour__btn guided-tour__btn--primary"
-            onClick={goNext}
-            aria-label={isLast ? "Terminer le tutoriel" : "Étape suivante"}
-          >
-            {isLast ? "C'est parti" : "Suivant"}
-          </button>
+        <div
+          className="guided-tour__dots"
+          aria-label={`Étape ${stepIndex + 1} sur ${total}`}
+          role="group"
+        >
+          {Array.from({ length: total }, (_, i) => (
+            <span
+              key={i}
+              className={`guided-tour__dot${i === stepIndex ? " guided-tour__dot--active" : ""}`}
+              aria-hidden
+            />
+          ))}
         </div>
+        <button
+          type="button"
+          className="guided-tour__next"
+          onClick={goNext}
+          aria-label={isLast ? "Terminer le tutoriel, c'est parti" : "Étape suivante"}
+        >
+          {isLast ? "C'est parti" : "Suivant"}
+        </button>
       </div>
     </div>,
     document.body,
