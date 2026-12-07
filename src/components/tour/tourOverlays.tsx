@@ -14,33 +14,32 @@ import {
   type MissionId,
 } from "./tourMissions";
 import type { TourPageId, TourStepDef } from "./tourSteps";
+import { FIELD_IDLE_MS } from "./tourConstants";
 import {
   isMissionTabStepSatisfied,
   isTargetUsable,
-  isTourChromeBusy,
   missionFieldSatisfied,
   prepareMissionStep,
   prepareTourStep,
   resolveMissionStepTarget,
 } from "./tourNav";
-import { getReportedBubbleBodyHeight } from "./tourGeometry";
 import { missionStepIcon, tourStepIcon } from "./tourIcons";
 import {
   MissionDoneCelebration,
-  TourBubbleFrame,
   TourScrimOnly,
+  TourSession,
   TourTipClose,
-  TourVisualChrome,
-} from "./TourVisualChrome";
-import {
-  useTourVisualEngine,
-  type TourVisualChromeHandle,
-} from "./tourVisualEngine";
-
-const MISSION_FIELD_IDLE_MS = 1200;
-const FALLBACK_BODY_H = 160;
+  TourTipContent,
+} from "./TourChrome";
 
 type TourCloseReason = "complete" | "skip" | "abort";
+
+function missionHint(step: MissionStepDef): string {
+  if (step.advance.kind === "field" || step.advance.kind === "field-price") {
+    return "Remplis le champ";
+  }
+  return "Touche l'élément en surbrillance";
+}
 
 export function PageTourOverlay({
   open,
@@ -59,39 +58,11 @@ export function PageTourOverlay({
   onClose: (reason: TourCloseReason) => void;
   reduceMotion: boolean;
 }) {
-  const chromeRef = useRef<TourVisualChromeHandle>(null);
   const [targetEl, setTargetEl] = useState<HTMLElement | null>(null);
-  const [chromeVisible, setChromeVisible] = useState(false);
   const advancingRef = useRef(false);
-
   const step = steps[stepIndex];
   const total = steps.length;
   const isLast = stepIndex >= total - 1;
-
-  const measureBubbleBodyHeight = useCallback(
-    () => getReportedBubbleBodyHeight() || FALLBACK_BODY_H,
-    [],
-  );
-
-  const chromeSettled = useCallback(() => !isTourChromeBusy(), []);
-
-  const { hasHole, waiting, bubbleLayout } = useTourVisualEngine({
-    active: open && !!step && !!targetEl,
-    targetEl,
-    reduceMotion,
-    chromeRef,
-    measureBubbleBodyHeight,
-    chromeSettled,
-  });
-
-  useEffect(() => {
-    if (!open) {
-      setChromeVisible(false);
-      setTargetEl(null);
-      return;
-    }
-    if (hasHole) setChromeVisible(true);
-  }, [open, hasHole]);
 
   useLayoutEffect(() => {
     if (!open || !step) return;
@@ -111,6 +82,10 @@ export function PageTourOverlay({
     };
   }, [open, stepIndex, step, total, onStepIndex, onClose, page]);
 
+  useEffect(() => {
+    if (!open) setTargetEl(null);
+  }, [open]);
+
   const goNext = useCallback(() => {
     if (advancingRef.current) return;
     advancingRef.current = true;
@@ -122,30 +97,18 @@ export function PageTourOverlay({
     else onStepIndex(stepIndex + 1);
   }, [isLast, onClose, onStepIndex, stepIndex]);
 
-  useEffect(() => {
-    if (!open || !targetEl) return;
-    const onTargetClick = () => goNext();
-    targetEl.addEventListener("click", onTargetClick);
-    return () => targetEl.removeEventListener("click", onTargetClick);
-  }, [open, targetEl, goNext]);
-
-  if (!open || !step || !chromeVisible || !bubbleLayout) return null;
+  if (!open || !step) return null;
 
   return createPortal(
-    <TourVisualChrome
-      ref={chromeRef}
-      visible
+    <TourSession
+      active
       reduceMotion={reduceMotion}
-      bubble={
-        <TourBubbleFrame
-          layout={bubbleLayout}
-          placement={bubbleLayout.placement}
-          arrowX={bubbleLayout.arrowX}
-          width={bubbleLayout.width}
-          bodyHeight={bubbleLayout.bodyHeight}
-          waiting={waiting}
-          reduceMotion={reduceMotion}
-          stepKey={stepIndex}
+      stepKey={stepIndex}
+      targetEl={targetEl}
+      showHole
+    >
+      {(ctx) => (
+        <TourTipContent
           mode="page"
           title={step.title}
           body={step.body}
@@ -156,9 +119,14 @@ export function PageTourOverlay({
           onClose={() => onClose("skip")}
           closeAriaLabel="Fermer le tutoriel de cette page"
           onNext={goNext}
+          contentRef={ctx.contentRef}
+          waiting={ctx.waiting}
+          fallback={ctx.fallback}
+          stepKey={stepIndex}
+          reduceMotion={reduceMotion}
         />
-      }
-    />,
+      )}
+    </TourSession>,
     document.body,
   );
 }
@@ -188,42 +156,13 @@ export function MissionTourOverlay({
   onActivateNewClientBranch: () => void;
   reduceMotion: boolean;
 }) {
-  const chromeRef = useRef<TourVisualChromeHandle>(null);
   const [targetEl, setTargetEl] = useState<HTMLElement | null>(null);
   const [stalled, setStalled] = useState(false);
-  const [chromeVisible, setChromeVisible] = useState(false);
   const advancingRef = useRef(false);
-
   const step = phase === "steps" ? steps[stepIndex] : null;
   const total = steps.length;
   const isFirst = stepIndex === 0;
   const isLast = stepIndex >= total - 1;
-
-  const measureBubbleBodyHeight = useCallback(
-    () => getReportedBubbleBodyHeight() || FALLBACK_BODY_H,
-    [],
-  );
-
-  const chromeSettled = useCallback(() => !isTourChromeBusy(), []);
-
-  const { hasHole, waiting, bubbleLayout } = useTourVisualEngine({
-    active: open && phase === "steps" && !stalled && !!targetEl,
-    targetEl,
-    reduceMotion,
-    chromeRef,
-    measureBubbleBodyHeight,
-    chromeSettled,
-  });
-
-  useEffect(() => {
-    if (!open) {
-      setChromeVisible(false);
-      setTargetEl(null);
-      setStalled(false);
-      return;
-    }
-    if (hasHole) setChromeVisible(true);
-  }, [open, hasHole]);
 
   const advance = useCallback(() => {
     if (advancingRef.current || phase !== "steps") return;
@@ -297,10 +236,7 @@ export function MissionTourOverlay({
     };
     const scheduleIdleAdvance = () => {
       clearIdleTimer();
-      idleTimer = window.setTimeout(
-        tryAdvanceIfFieldComplete,
-        MISSION_FIELD_IDLE_MS,
-      );
+      idleTimer = window.setTimeout(tryAdvanceIfFieldComplete, FIELD_IDLE_MS);
     };
     const onInput = () => {
       if (!missionFieldSatisfied(targetEl, step.advance)) {
@@ -316,9 +252,7 @@ export function MissionTourOverlay({
     input.addEventListener("input", onInput);
     input.addEventListener("change", onInput);
     input.addEventListener("blur", onBlur);
-    if (missionFieldSatisfied(targetEl, step.advance)) {
-      scheduleIdleAdvance();
-    }
+    if (missionFieldSatisfied(targetEl, step.advance)) scheduleIdleAdvance();
     return () => {
       clearIdleTimer();
       input.removeEventListener("input", onInput);
@@ -344,6 +278,10 @@ export function MissionTourOverlay({
       vv.removeEventListener("scroll", refreshTarget);
     };
   }, [open, phase, step]);
+
+  useEffect(() => {
+    if (!open) setTargetEl(null);
+  }, [open]);
 
   if (!open) return null;
 
@@ -374,23 +312,16 @@ export function MissionTourOverlay({
     );
   }
 
-  if (!chromeVisible || !bubbleLayout) return null;
-
   return createPortal(
-    <TourVisualChrome
-      ref={chromeRef}
-      visible
+    <TourSession
+      active
       reduceMotion={reduceMotion}
-      bubble={
-        <TourBubbleFrame
-          layout={bubbleLayout}
-          placement={bubbleLayout.placement}
-          arrowX={bubbleLayout.arrowX}
-          width={bubbleLayout.width}
-          bodyHeight={bubbleLayout.bodyHeight}
-          waiting={waiting}
-          reduceMotion={reduceMotion}
-          stepKey={stepIndex}
+      stepKey={stepIndex}
+      targetEl={targetEl}
+      showHole
+    >
+      {(ctx) => (
+        <TourTipContent
           mode="mission"
           title={step.title}
           body={step.body}
@@ -404,14 +335,20 @@ export function MissionTourOverlay({
               ? `${total} étapes · touche les zones en surbrillance`
               : null
           }
+          missionHint={missionHint(step)}
           missionTerminer={
             step.advance.kind === "terminer" ? () => advance() : null
           }
+          contentRef={ctx.contentRef}
+          waiting={ctx.waiting}
+          fallback={ctx.fallback}
+          stepKey={stepIndex}
+          reduceMotion={reduceMotion}
           titleId="guided-mission-title"
           bodyId="guided-mission-body"
         />
-      }
-    />,
+      )}
+    </TourSession>,
     document.body,
   );
 }
