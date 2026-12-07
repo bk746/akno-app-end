@@ -2455,6 +2455,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
             label: "Nouveau devis",
             icon: <File size={20} strokeWidth={2} />,
             onSelect: startNewDevis,
+            dataTour: "mission-devis-nouveau",
           },
           {
             label: "Nouvelle facture",

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useReducedMotion } from "motion/react";
 import { hapticTap } from "../ClientFiche/haptics";
 import { clickTourTarget } from "../tour/tourNav";
-import { isGuidedTourOpen } from "../tour/GuidedTour";
+import { isGuidedTourOpen, requestPremierDevisMission } from "../tour/GuidedTour";
 import { isOnboardingPending } from "../../onboarding/onboardingPending";
 import { supabase } from "../../lib/supabase";
 import {
@@ -68,8 +68,7 @@ function openStepScreen(id: PremiersPasStepId) {
       }, 400);
       break;
     case "devisCree":
-      clickTourTarget("devis");
-      window.setTimeout(() => clickTourTarget("devis-create"), 400);
+      requestPremierDevisMission();
       break;
     case "devisEnvoye":
       clickTourTarget("devis");

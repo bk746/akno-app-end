@@ -1,3 +1,4 @@
+import type { MissionStepDef } from "./tourMissions";
 import type { TourPageId, TourSelector, TourStepDef } from "./tourSteps";
 
 const WAIT_POLL_MS = 40;
@@ -188,4 +189,94 @@ export function leaveCompteTab() {
       ".push-page-portal--active .push-page-back",
     )
     ?.click();
+}
+
+function resolveSelectorGlobal(selector: TourSelector): HTMLElement | null {
+  let el: HTMLElement | null = null;
+  const header = pageHeader();
+
+  switch (selector.type) {
+    case "data-tour":
+      el = document.querySelector(
+        `[data-tour="${selector.value}"]`,
+      ) as HTMLElement | null;
+      break;
+    case "aria":
+      if (selector.inHeader && header) {
+        for (const btn of header.querySelectorAll<HTMLElement>(
+          `button[aria-label="${selector.value}"]`,
+        )) {
+          if (isVisible(btn)) {
+            el = btn;
+            break;
+          }
+        }
+      } else {
+        el = document.querySelector(
+          `[aria-label="${selector.value}"]`,
+        ) as HTMLElement | null;
+      }
+      break;
+    case "css":
+      el = document.querySelector(selector.value) as HTMLElement | null;
+      break;
+    case "tab":
+      el = findTab(selector.tablistAria, selector.name);
+      break;
+    case "account-row":
+      el = findAccountRow(selector.label);
+      break;
+    default:
+      el = null;
+  }
+
+  if (!el || !isVisible(el)) return null;
+  return el;
+}
+
+export function resolveMissionTarget(
+  selector: TourSelector,
+): HTMLElement | null {
+  return resolveSelectorGlobal(selector);
+}
+
+export async function waitForMissionTarget(
+  selector: TourSelector,
+  maxMs = TARGET_WAIT_MS,
+): Promise<HTMLElement | null> {
+  const deadline = Date.now() + maxMs;
+  while (Date.now() < deadline) {
+    const el = resolveSelectorGlobal(selector);
+    if (el) return el;
+    await new Promise((r) => window.setTimeout(r, WAIT_POLL_MS));
+  }
+  return resolveSelectorGlobal(selector);
+}
+
+export async function prepareMissionStep(
+  step: MissionStepDef,
+): Promise<HTMLElement | null> {
+  const wait = step.waitMs ?? TARGET_WAIT_MS;
+  return waitForMissionTarget(step.target, wait);
+}
+
+export function missionFieldSatisfied(
+  el: HTMLElement,
+  advance: MissionStepDef["advance"],
+): boolean {
+  if (advance.kind === "click") return false;
+  const input =
+    el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+      ? el
+      : el.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+          "input, textarea",
+        );
+  if (!input) return false;
+  const raw = input.value.trim();
+  if (!raw) return false;
+  if (advance.kind === "field-price") {
+    const n = Number.parseFloat(raw.replace(",", "."));
+    return Number.isFinite(n) && n > 0;
+  }
+  return true;
 }

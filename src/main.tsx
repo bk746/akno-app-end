@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import Legal from "./components/Legal";
 import { PremiersPasHost } from "./components/onboarding/PremiersPas";
-import { GuidedTourHost } from "./components/tour/GuidedTour";
+import { GuidedMissionHost, GuidedTourHost } from "./components/tour/GuidedTour";
 import { LEGAL_DOC_BY_PATH } from "./lib/legal";
 import { syncPushIfGranted } from "./lib/push";
 import { supabase } from "./lib/supabase";
@@ -21,6 +21,7 @@ function Root() {
     <>
       <App />
       <GuidedTourHost />
+      <GuidedMissionHost />
       <PremiersPasHost />
     </>
   );

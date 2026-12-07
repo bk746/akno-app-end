@@ -11,6 +11,11 @@ import { hapticTap } from "../ClientFiche/haptics";
 import { isOnboardingPending } from "../../onboarding/onboardingPending";
 import { supabase } from "../../lib/supabase";
 import {
+  MISSIONS,
+  type MissionDef,
+  type MissionId,
+} from "./tourMissions";
+import {
   TOUR_PAGE_ORDER,
   TOUR_STEPS_BY_PAGE,
   type TourPageId,
@@ -18,13 +23,19 @@ import {
 } from "./tourSteps";
 import {
   activePageId,
+  clickTourTarget,
   leaveCompteTab,
+  missionFieldSatisfied,
+  prepareMissionStep,
   prepareTourStep,
+  resolveMissionTarget,
   targetElement,
 } from "./tourNav";
 import "./tour.css";
 
 const TOUR_START_EVENT = "akno-tour-start";
+const MISSION_START_EVENT = "akno-mission-start";
+const MISSION_MASK_ID = "guided-tour-mission-cutout-mask";
 const PAD = 6;
 const GAP = 12;
 const SAFE = 12;
@@ -489,6 +500,7 @@ export function GuidedTourHost() {
   tryStartPageRef.current = tryStartPage;
 
   const startActivePageTour = useCallback(() => {
+    if (isGuidedMissionOpen()) return;
     const current = activePageId();
     if (!current || openRef.current || isBlockingOverlayOpen()) return;
     if (!mainAppVisible()) return;
@@ -592,4 +604,379 @@ export function requestGuidedTour(force = true) {
       new CustomEvent(TOUR_START_EVENT, { detail: { force, page } }),
     );
   }, 160);
+}
+
+type MissionPhase = "steps" | "done";
+
+function GuidedMission({
+  open,
+  mission,
+  stepIndex,
+  onStepIndex,
+  phase,
+  onClose,
+  onDone,
+}: {
+  open: boolean;
+  mission: MissionDef;
+  stepIndex: number;
+  onStepIndex: (i: number) => void;
+  phase: MissionPhase;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const reduceMotion = useReducedMotion() ?? false;
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const [hole, setHole] = useState<HoleRect | null>(null);
+  const [bubbleLayout, setBubbleLayout] = useState<BubbleLayout>({
+    top: 0,
+    left: 0,
+    placement: "below",
+    arrowX: 170,
+  });
+  const [targetEl, setTargetEl] = useState<HTMLElement | null>(null);
+  const [bubbleH, setBubbleH] = useState(160);
+  const advancingRef = useRef(false);
+
+  const steps = mission.steps;
+  const step = phase === "steps" ? steps[stepIndex] : null;
+  const total = steps.length;
+  const isFirst = stepIndex === 0;
+  const isLast = stepIndex >= total - 1;
+
+  const relayout = useCallback(() => {
+    if (!open || phase !== "steps" || !step) return;
+    const el = resolveMissionTarget(step.target);
+    setTargetEl(el);
+    if (!el) return;
+    const h = holeFromElement(el);
+    setHole(h);
+    const bh = bubbleRef.current?.offsetHeight ?? bubbleH;
+    const bw = bubbleRef.current?.offsetWidth ?? Math.min(340, window.innerWidth - 24);
+    setBubbleH(bh);
+    setBubbleLayout(bubblePosition(h, bw, bh));
+  }, [open, phase, step, bubbleH]);
+
+  const advance = useCallback(() => {
+    if (advancingRef.current || phase !== "steps") return;
+    advancingRef.current = true;
+    void hapticTap("light");
+    window.setTimeout(() => {
+      advancingRef.current = false;
+    }, 280);
+    if (isLast) onDone();
+    else onStepIndex(stepIndex + 1);
+  }, [isLast, onDone, onStepIndex, phase, stepIndex]);
+
+  useLayoutEffect(() => {
+    if (!open || phase !== "steps" || !step) return;
+    let cancelled = false;
+    void (async () => {
+      const el = await prepareMissionStep(step);
+      if (cancelled) return;
+      if (!el) {
+        if (stepIndex < total - 1) onStepIndex(stepIndex + 1);
+        else onClose();
+        return;
+      }
+      setTargetEl(el);
+      const h = holeFromElement(el);
+      setHole(h);
+      const bh = bubbleRef.current?.offsetHeight ?? bubbleH;
+      const bw = bubbleRef.current?.offsetWidth ?? Math.min(340, window.innerWidth - 24);
+      setBubbleH(bh);
+      setBubbleLayout(bubblePosition(h, bw, bh));
+      if (
+        step.advance.kind === "field" ||
+        step.advance.kind === "field-price"
+      ) {
+        if (missionFieldSatisfied(el, step.advance)) advance();
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, phase, stepIndex, step, total, onStepIndex, onClose, bubbleH, advance]);
+
+  useEffect(() => {
+    if (!open || phase !== "steps") return;
+    const onResize = () => relayout();
+    window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onResize);
+    const scrollOpts = { capture: true, passive: true } as const;
+    window.addEventListener("scroll", onResize, scrollOpts);
+    document.addEventListener("scroll", onResize, scrollOpts);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("orientationchange", onResize);
+      window.removeEventListener("scroll", onResize, scrollOpts);
+      document.removeEventListener("scroll", onResize, scrollOpts);
+    };
+  }, [open, phase, relayout]);
+
+  useEffect(() => {
+    if (!open || phase !== "steps" || !targetEl || !step) return;
+    const ro = new ResizeObserver(() => relayout());
+    ro.observe(targetEl);
+    return () => ro.disconnect();
+  }, [open, phase, targetEl, step, relayout]);
+
+  useEffect(() => {
+    if (!open || phase !== "steps" || !targetEl || !step) return;
+    if (step.advance.kind === "click") {
+      const onClick = () => advance();
+      targetEl.addEventListener("click", onClick);
+      return () => targetEl.removeEventListener("click", onClick);
+    }
+    const input =
+      targetEl instanceof HTMLInputElement ||
+      targetEl instanceof HTMLTextAreaElement
+        ? targetEl
+        : targetEl.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+            "input, textarea",
+          );
+    if (!input) return;
+    const onInput = () => {
+      if (missionFieldSatisfied(targetEl, step.advance)) advance();
+    };
+    input.addEventListener("input", onInput);
+    input.addEventListener("change", onInput);
+    return () => {
+      input.removeEventListener("input", onInput);
+      input.removeEventListener("change", onInput);
+    };
+  }, [open, phase, targetEl, step, advance]);
+
+  useLayoutEffect(() => {
+    if (!open || phase !== "steps" || !hole) return;
+    const bh = bubbleRef.current?.offsetHeight ?? bubbleH;
+    const bw = bubbleRef.current?.offsetWidth ?? Math.min(340, window.innerWidth - 24);
+    setBubbleLayout(bubblePosition(hole, bw, bh));
+  }, [open, phase, hole, stepIndex, bubbleH]);
+
+  const scrimW = window.innerWidth;
+  const scrimH = window.innerHeight;
+
+  if (!open) return null;
+
+  if (phase === "done") {
+    const doneTop = Math.max(
+      safeInsets().top,
+      (window.innerHeight - 200) / 2,
+    );
+    return createPortal(
+      <div
+        className={`guided-tour guided-tour--active${reduceMotion ? " guided-tour--reduce-motion" : ""}`}
+      >
+        <div
+          className="guided-tour__scrim-fill"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0, 0, 0, 0.6)",
+            pointerEvents: "auto",
+          }}
+          aria-hidden
+        />
+        <div
+          ref={bubbleRef}
+          role="dialog"
+          aria-modal="true"
+          className="guided-tour__bubble guided-tour__bubble--below"
+          style={{
+            top: doneTop,
+            left: Math.max(
+              safeInsets().left,
+              (window.innerWidth - Math.min(340, window.innerWidth - 24)) / 2,
+            ),
+          }}
+        >
+          <button
+            type="button"
+            className="guided-tour__skip"
+            onClick={onClose}
+            aria-label="Quitter la mission"
+          >
+            Quitter
+          </button>
+          <h2 className="guided-tour__bubble-title">{mission.doneTitle}</h2>
+          <p className="guided-tour__bubble-body">{mission.doneBody}</p>
+        </div>
+      </div>,
+      document.body,
+    );
+  }
+
+  if (!step || !hole) return null;
+
+  return createPortal(
+    <div
+      className={`guided-tour guided-tour--active${reduceMotion ? " guided-tour--reduce-motion" : ""}`}
+      aria-hidden={false}
+    >
+      <svg
+        className="guided-tour__scrim"
+        aria-hidden
+        width={scrimW}
+        height={scrimH}
+        viewBox={`0 0 ${scrimW} ${scrimH}`}
+      >
+        <defs>
+          <mask id={MISSION_MASK_ID}>
+            <rect width="100%" height="100%" fill="white" />
+            <rect
+              className="guided-tour__scrim-hole"
+              x={hole.left}
+              y={hole.top}
+              width={hole.width}
+              height={hole.height}
+              rx={hole.borderRadius}
+              ry={hole.borderRadius}
+              fill="black"
+            />
+          </mask>
+        </defs>
+        <rect
+          className="guided-tour__scrim-fill"
+          width="100%"
+          height="100%"
+          fill="rgba(0, 0, 0, 0.6)"
+          mask={`url(#${MISSION_MASK_ID})`}
+        />
+      </svg>
+      <div
+        aria-hidden
+        className="guided-tour__ring"
+        style={{
+          top: hole.top,
+          left: hole.left,
+          width: hole.width,
+          height: hole.height,
+          borderRadius: hole.borderRadius,
+        }}
+      />
+      <div
+        key={stepIndex}
+        ref={bubbleRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="guided-mission-title"
+        aria-describedby="guided-mission-body"
+        className={`guided-tour__bubble guided-tour__bubble--${bubbleLayout.placement}`}
+        style={{
+          top: bubbleLayout.top,
+          left: bubbleLayout.left,
+          ["--guided-tour-arrow-x" as string]: `${bubbleLayout.arrowX}px`,
+          pointerEvents: "auto",
+        }}
+      >
+        <button
+          type="button"
+          className="guided-tour__skip"
+          onClick={onClose}
+          aria-label="Quitter la mission"
+        >
+          Quitter
+        </button>
+        {isFirst ? (
+          <p className="guided-tour__bubble-body">
+            {mission.intro} ({total} étapes)
+          </p>
+        ) : null}
+        <h2 id="guided-mission-title" className="guided-tour__bubble-title">
+          {step.title}
+        </h2>
+        <p id="guided-mission-body" className="guided-tour__bubble-body">
+          {step.body}
+        </p>
+        <div
+          className="guided-tour__dots"
+          aria-label={`Étape ${stepIndex + 1} sur ${total}`}
+          role="group"
+        >
+          {Array.from({ length: total }, (_, i) => (
+            <span
+              key={i}
+              className={`guided-tour__dot${i === stepIndex ? " guided-tour__dot--active" : ""}`}
+              aria-hidden
+            />
+          ))}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+export function GuidedMissionHost() {
+  const [open, setOpen] = useState(false);
+  const [missionId, setMissionId] = useState<MissionId>("premier-devis");
+  const [stepIndex, setStepIndex] = useState(0);
+  const [phase, setPhase] = useState<MissionPhase>("steps");
+
+  const mission = MISSIONS[missionId];
+
+  const close = useCallback(() => {
+    setOpen(false);
+    setStepIndex(0);
+    setPhase("steps");
+  }, []);
+
+  useEffect(() => {
+    const onStart = (e: Event) => {
+      const id = (e as CustomEvent<{ id?: MissionId }>).detail?.id ?? "premier-devis";
+      setMissionId(id);
+      setStepIndex(0);
+      setPhase("steps");
+      setOpen(true);
+      void hapticTap("light");
+    };
+    window.addEventListener(MISSION_START_EVENT, onStart);
+    return () => window.removeEventListener(MISSION_START_EVENT, onStart);
+  }, []);
+
+  useEffect(() => {
+    if (open) document.body.dataset.aknoGuidedMission = "1";
+    else delete document.body.dataset.aknoGuidedMission;
+    return () => {
+      delete document.body.dataset.aknoGuidedMission;
+    };
+  }, [open]);
+
+  const onDone = useCallback(() => {
+    setPhase("done");
+    void hapticTap("select");
+  }, []);
+
+  if (!open) return null;
+
+  return (
+    <GuidedMission
+      open={open}
+      mission={mission}
+      stepIndex={stepIndex}
+      onStepIndex={setStepIndex}
+      phase={phase}
+      onClose={close}
+      onDone={onDone}
+    />
+  );
+}
+
+export function isGuidedMissionOpen(): boolean {
+  return document.body.dataset.aknoGuidedMission === "1";
+}
+
+export function requestPremierDevisMission() {
+  leaveCompteTab();
+  window.setTimeout(() => {
+    clickTourTarget("devis");
+    window.setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent(MISSION_START_EVENT, {
+          detail: { id: "premier-devis" satisfies MissionId },
+        }),
+      );
+    }, 360);
+  }, 120);
 }

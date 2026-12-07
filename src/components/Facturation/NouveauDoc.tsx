@@ -3033,6 +3033,7 @@ const LinesAddMenuPortal = memo(function LinesAddMenuPortal({
         type="button"
         className="nouveau-doc__lines-menu-item"
         role="menuitem"
+        data-tour={item.id === "free" ? "mission-devis-line-free" : undefined}
         onClick={() => pick(item.id)}
       >
         <span className="nouveau-doc__lines-menu-item-icon" aria-hidden>
@@ -3385,16 +3386,23 @@ export function ClientsPickerPushBody({
               >
                 <h3 className="nouveau-doc__clients-section-title">{letter}</h3>
                 <ul className="nouveau-doc__clients-rows">
-                  {items.map((row) => {
+                  {items.map((row, rowIndex) => {
                     const snap = getClientSnapshotByContactId(row.id);
                     const phone = formatClientPickerPhone(snap?.phone);
                     const checked = selectedContactId === row.id;
+                    const isFirstClientTourRow =
+                      sections[0]?.letter === letter && rowIndex === 0;
                     return (
                       <li key={row.id}>
                         <button
                           type="button"
                           className="nouveau-doc__clients-row"
                           aria-pressed={checked}
+                          data-tour={
+                            isFirstClientTourRow
+                              ? "mission-devis-client-row"
+                              : undefined
+                          }
                           onClick={() => onSelect(row.id)}
                         >
                           <span
@@ -3834,6 +3842,7 @@ function LineEditor({
             id="line-name"
             rows={1}
             className="nouveau-doc__line-designation"
+            data-tour="mission-devis-designation"
             value={designation}
             onChange={(e) => {
               setDesignation(e.target.value);
@@ -3857,6 +3866,7 @@ function LineEditor({
                 placeholder="0,00"
                 autoComplete="off"
                 aria-label="Prix unitaire HT"
+                data-tour="mission-devis-price"
               />
               <span
                 className={
@@ -3891,6 +3901,7 @@ function LineEditor({
                 onChange={(e) => setQuantity(e.target.value)}
                 autoComplete="off"
                 aria-label="Quantité"
+                data-tour="mission-devis-qty"
               />
               <button
                 type="button"
@@ -5197,6 +5208,7 @@ export function NouveauDoc({
                 <button
                   type="button"
                   className="nouveau-doc__nav-btn nouveau-doc__nav-btn--ok"
+                  data-tour="mission-devis-line-ok"
                   disabled={pushOkDisabled}
                   onClick={confirmPush}
                 >
@@ -5221,6 +5233,7 @@ export function NouveauDoc({
               <button
                 type="button"
                 className={`nouveau-doc__nav-btn nouveau-doc__nav-btn--create${createBusy ? " nouveau-doc__nav-btn--create--busy" : ""}`}
+                data-tour="mission-devis-create"
                 aria-busy={createBusy}
                 onClick={() => void handleCreate()}
               >
@@ -5325,6 +5338,7 @@ export function NouveauDoc({
               <button
                 type="button"
                 className="nouveau-doc__row"
+                data-tour="mission-devis-client"
                 onClick={openContacts}
               >
                 <span className="nouveau-doc__row-label">Choisir un client</span>
@@ -5499,6 +5513,7 @@ export function NouveauDoc({
               ref={addLineRowRef}
               type="button"
               className="nouveau-doc__add-line"
+              data-tour="mission-devis-add-line"
               onClick={(event) => {
                 event.stopPropagation();
                 openLinesAddMenu();

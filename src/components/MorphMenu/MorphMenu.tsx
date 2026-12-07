@@ -45,6 +45,7 @@ export type MorphMenuDarkItem = {
   label: string;
   icon: ReactNode;
   onSelect: () => void;
+  dataTour?: string;
 };
 
 type MorphMenuProps = {
@@ -262,6 +263,7 @@ function DarkMenuRows({
               type="button"
               role="menuitem"
               className="morph-menu__row"
+              data-tour={item.dataTour}
               onClick={() => pickOption(item.onSelect)}
             >
               <span className="morph-menu__row-label">{item.label}</span>
