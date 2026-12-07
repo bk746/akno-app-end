@@ -234,6 +234,7 @@ export function NewEmployee({
         <button
           type="button"
           className="new-employee__save"
+          data-tour="mission-employe-save"
           disabled={!canSave}
           onClick={handleSave}
         >

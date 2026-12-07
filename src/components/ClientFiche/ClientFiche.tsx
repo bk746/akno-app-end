@@ -249,6 +249,7 @@ function CallRecordingPlayer({ src }: { src: string }) {
       />
       <button
         type="button"
+        data-tour="mission-call-play"
         aria-label={playing ? "Pause" : "Lecture"}
         onClick={togglePlay}
         style={{

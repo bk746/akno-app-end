@@ -115,6 +115,7 @@ export function AgendaTeam() {
       <button
         type="button"
         className="agenda-team__add"
+        data-tour="mission-equipe-add"
         onClick={() => {
           setSaveError(null);
           setNewOpen(true);

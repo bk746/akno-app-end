@@ -113,6 +113,7 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
             ref={clientRef}
             type="text"
             className="new-appointment__field new-appointment__field--strong"
+            data-tour="mission-rdv-client"
             value={client}
             onChange={(e) => setClient(e.target.value)}
             placeholder="Client"
@@ -326,6 +327,7 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
         <button
           type="button"
           className="new-appointment__save"
+          data-tour="mission-rdv-save"
           disabled={!canSave}
           onClick={() => void handleSave()}
         >

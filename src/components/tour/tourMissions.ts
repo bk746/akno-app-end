@@ -6,6 +6,17 @@ import {
   DEVIS_EN_FACTURE_MISSION,
   FAIRE_SIGNER_DEVIS_MISSION,
 } from "./facturationMissions";
+import {
+  AJOUTER_EQUIPE_MISSION,
+  CHANTIER_NOTE_PHOTO_MISSION,
+  CREER_CHANTIER_MISSION,
+  CREER_RDV_MISSION,
+  ECOUTER_APPEL_MISSION,
+  GERER_ABONNEMENT_MISSION,
+  INFOS_ENTREPRISE_MISSION,
+  MARQUER_A_RAPPELER_MISSION,
+  REGLER_RECEPTIONNISTE_MISSION,
+} from "./otherMissions";
 import { NEW_CLIENT_BRANCH_STEPS } from "./missionShared";
 import {
   MISSION_TARGET_WAIT_MS,
@@ -154,11 +165,20 @@ export const PREMIER_DEVIS_MISSION: MissionDef = {
 };
 
 export const MISSIONS: Record<MissionId, MissionDef> = {
+  "ecouter-appel": ECOUTER_APPEL_MISSION,
+  "marquer-a-rappeler": MARQUER_A_RAPPELER_MISSION,
+  "regler-receptionniste": REGLER_RECEPTIONNISTE_MISSION,
+  "creer-rdv": CREER_RDV_MISSION,
+  "ajouter-equipe": AJOUTER_EQUIPE_MISSION,
+  "creer-chantier": CREER_CHANTIER_MISSION,
+  "chantier-note-photo": CHANTIER_NOTE_PHOTO_MISSION,
   "premier-devis": PREMIER_DEVIS_MISSION,
   "creer-facture": CREER_FACTURE_MISSION,
   "devis-en-facture": DEVIS_EN_FACTURE_MISSION,
   "faire-signer-devis": FAIRE_SIGNER_DEVIS_MISSION,
   "creer-relance": CREER_RELANCE_MISSION,
+  "infos-entreprise": INFOS_ENTREPRISE_MISSION,
+  "gerer-abonnement": GERER_ABONNEMENT_MISSION,
 };
 
 export type { MissionId } from "./missionsCatalog";

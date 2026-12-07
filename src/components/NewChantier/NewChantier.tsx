@@ -705,6 +705,7 @@ export function NewChantier({
           <button
             type="button"
             className="chantier-form__nav-btn chantier-form__nav-btn--save"
+            data-tour="mission-chantier-save"
             disabled={!canSave}
             onClick={() => void handleSave()}
           >

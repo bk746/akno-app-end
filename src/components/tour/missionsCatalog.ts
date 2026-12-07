@@ -5,14 +5,22 @@ export type MissionId =
   | "creer-facture"
   | "devis-en-facture"
   | "faire-signer-devis"
-  | "creer-relance";
+  | "creer-relance"
+  | "ecouter-appel"
+  | "marquer-a-rappeler"
+  | "regler-receptionniste"
+  | "creer-rdv"
+  | "ajouter-equipe"
+  | "creer-chantier"
+  | "chantier-note-photo"
+  | "infos-entreprise"
+  | "gerer-abonnement";
 
 export type MissionCatalogEntry = {
   id: MissionId;
   page: TourPageId;
   title: string;
   summary: string;
-  /** Parcours absent ou incomplet dans l’app — mission pédagogique partielle. */
   partialFlow?: boolean;
   partialNote?: string;
 };
@@ -59,6 +67,51 @@ export function pageLabel(page: TourPageId): string {
 
 export const MISSION_CATALOG: MissionCatalogEntry[] = [
   {
+    id: "ecouter-appel",
+    page: "reception",
+    title: "Écouter un appel enregistré",
+    summary: "Ouvrir une fiche et lancer la lecture audio.",
+  },
+  {
+    id: "marquer-a-rappeler",
+    page: "reception",
+    title: "Marquer un appel à rappeler",
+    summary: "Note rapide avec le drapeau « À rappeler ».",
+    partialFlow: true,
+    partialNote:
+      "Enregistrer la note ne persiste pas encore en base ; il n’y a pas d’action pour marquer un appel déjà listé comme « à rappeler ».",
+  },
+  {
+    id: "regler-receptionniste",
+    page: "reception",
+    title: "Régler sa réceptionniste",
+    summary: "Message d’accueil et options depuis Réception.",
+  },
+  {
+    id: "creer-rdv",
+    page: "agenda",
+    title: "Créer un rendez-vous",
+    summary: "Bloquer un créneau client dans l’agenda.",
+  },
+  {
+    id: "ajouter-equipe",
+    page: "agenda",
+    title: "Ajouter un membre d’équipe",
+    summary: "Salarié dans la vue Équipe de l’agenda.",
+  },
+  {
+    id: "creer-chantier",
+    page: "chantier",
+    title: "Créer un chantier",
+    summary: "Nouveau chantier sur la carte.",
+  },
+  {
+    id: "chantier-note-photo",
+    page: "chantier",
+    title: "Ajouter une photo ou une note",
+    summary: "Journal de bord d’un chantier existant.",
+  },
+  {
     id: "premier-devis",
     page: "devis",
     title: "Créer un devis",
@@ -89,16 +142,28 @@ export const MISSION_CATALOG: MissionCatalogEntry[] = [
     summary: "Découvrir l’onglet Relances et le menu +.",
     partialFlow: true,
     partialNote:
-      "Le menu « Nouvelle relance » n’ouvre une fiche que si une relance brouillon « new » existe déjà dans le cache — ce parcours de création n’est pas encore branché dans le code.",
+      "Le menu « Nouvelle relance » n’ouvre une fiche que si une relance brouillon « new » existe déjà dans le cache.",
+  },
+  {
+    id: "infos-entreprise",
+    page: "compte",
+    title: "Remplir les infos de l’entreprise",
+    summary: "SIRET, logo et coordonnées légales.",
+  },
+  {
+    id: "gerer-abonnement",
+    page: "compte",
+    title: "Gérer son abonnement",
+    summary: "Forfait et portail de facturation Akno.",
   },
 ];
 
 export const MISSIONS_BY_PAGE: Record<TourPageId, MissionCatalogEntry[]> = {
-  reception: [],
-  agenda: [],
-  chantier: [],
+  reception: MISSION_CATALOG.filter((m) => m.page === "reception"),
+  agenda: MISSION_CATALOG.filter((m) => m.page === "agenda"),
+  chantier: MISSION_CATALOG.filter((m) => m.page === "chantier"),
   devis: MISSION_CATALOG.filter((m) => m.page === "devis"),
-  compte: [],
+  compte: MISSION_CATALOG.filter((m) => m.page === "compte"),
 };
 
 export function allCatalogMissions(): MissionCatalogEntry[] {

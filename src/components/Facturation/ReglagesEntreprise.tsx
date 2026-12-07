@@ -147,6 +147,7 @@ function IosEntrepriseRow({
   multiline,
   fieldError,
   last,
+  dataTour,
 }: {
   label: string;
   value: string;
@@ -159,6 +160,7 @@ function IosEntrepriseRow({
   multiline?: boolean;
   fieldError?: string | null;
   last?: boolean;
+  dataTour?: string;
 }) {
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const errorId = useId();
@@ -229,6 +231,7 @@ function IosEntrepriseRow({
                 {...(inputProps as object)}
                 ref={inputRef as React.RefObject<HTMLTextAreaElement>}
                 id={errorId}
+                data-tour={dataTour}
                 rows={2}
               />
             ) : (
@@ -236,6 +239,7 @@ function IosEntrepriseRow({
                 {...inputProps}
                 ref={inputRef as React.RefObject<HTMLInputElement>}
                 id={errorId}
+                data-tour={dataTour}
                 type={
                   inputMode === "email"
                     ? "email"
@@ -400,6 +404,7 @@ function EntrepriseNav({
           <button
             type="button"
             disabled={saving}
+            data-tour="mission-entreprise-ok"
             onClick={onOk}
             style={{
               ...NAV_BTN,
@@ -414,6 +419,7 @@ function EntrepriseNav({
         ) : (
           <button
             type="button"
+            data-tour="mission-entreprise-edit"
             onClick={onStartEdit}
             style={{ ...NAV_BTN, minWidth: 72, fontWeight: 600, textAlign: "right" }}
           >
@@ -600,6 +606,7 @@ export function ReglagesEntreprise({
           multiline={row.multiline}
           fieldError={fieldErrors[row.id]}
           last={index === rows.length - 1}
+          dataTour={row.id === "siret" ? "mission-entreprise-siret" : undefined}
           onChange={(v) =>
             patch({ [row.id]: row.formatWrite ? row.formatWrite(v) : v })
           }

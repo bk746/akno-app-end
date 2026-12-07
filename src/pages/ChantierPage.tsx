@@ -319,6 +319,7 @@ export const ChantierTopBar = forwardRef<HTMLDivElement>(
               type="button"
               className="top-bar__btn"
               aria-label="Ajouter"
+              data-tour="mission-chantier-add"
               onClick={(e) => {
                 e.stopPropagation();
                 openNewChantierHandler?.();

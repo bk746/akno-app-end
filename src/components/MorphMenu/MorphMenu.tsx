@@ -283,6 +283,7 @@ function DarkMenuRows({
         type="button"
         role="menuitem"
         className="morph-menu__row"
+        data-tour="mission-agenda-rdv"
         onClick={() => pickOption(() => onNewAppointment?.())}
       >
         <span className="morph-menu__row-label">Nouveau rendez-vous</span>

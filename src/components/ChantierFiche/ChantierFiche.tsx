@@ -1900,6 +1900,7 @@ function JournalSection({
           <button
             type="button"
             style={smallPill}
+            data-tour="mission-chantier-journal-note"
             onClick={() => {
               setComposing(true);
               requestAnimationFrame(() => areaRef.current?.focus());
@@ -1922,6 +1923,7 @@ function JournalSection({
         >
           <textarea
             ref={areaRef}
+            data-tour="mission-journal-text"
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="Écrire une note…"
@@ -2022,6 +2024,7 @@ function JournalSection({
             <button
               type="button"
               disabled={!canSave}
+              data-tour="mission-journal-ajouter"
               style={{
                 ...smallPill,
                 background: "#007AFF",

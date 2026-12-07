@@ -242,6 +242,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
               data-tour={
                 tab.id === "reception" ||
                 tab.id === "agenda" ||
+                tab.id === "chantier" ||
                 tab.id === "devis" ||
                 tab.id === "compte"
                   ? tab.id

@@ -113,6 +113,7 @@ export function NewNote({ onClose }: NewNoteProps) {
             <input
               type="checkbox"
               className="new-note__switch new-note__switch--recall"
+              data-tour="mission-note-recall"
               checked={toRecall}
               onChange={(e) => setToRecall(e.target.checked)}
               role="switch"
@@ -128,6 +129,7 @@ export function NewNote({ onClose }: NewNoteProps) {
         <button
           type="button"
           className="new-note__save"
+          data-tour="mission-note-save"
           disabled={!canSave}
           onClick={handleSave}
         >
