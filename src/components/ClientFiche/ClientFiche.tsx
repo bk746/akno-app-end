@@ -1,6 +1,17 @@
 /* Fiche client / appel réception — contenu pour PushPage. */
-import { useEffect, useState } from "react"
-import { CalendarDays, CreditCard, FileText, MessageSquareText, Navigation, Phone, Receipt, Send } from "lucide-react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import {
+  CalendarDays,
+  CreditCard,
+  FileText,
+  MessageSquareText,
+  Navigation,
+  Pause,
+  Phone,
+  Play,
+  Receipt,
+  Send,
+} from "lucide-react"
 import { FicheShell, DBlk, DRow, DarkAvatar, type FAct, type Tab } from "./FicheShell"
 import { formatPhonePairs } from "./phone"
 import { DEMO_CLIENT, clientFromRow } from "./demo"
@@ -28,6 +39,275 @@ const HIST_ICON = {
   receipt: Receipt,
   card: CreditCard,
 } as const
+
+const RECORDING_TIME_STYLE = {
+  fontSize: 12,
+  fontVariantNumeric: "tabular-nums" as const,
+  color: "rgba(255, 255, 255, 0.6)",
+}
+
+const RECORDING_UNAVAILABLE_STYLE = {
+  margin: "8px 0 0",
+  padding: 0,
+  fontSize: 15,
+  color: "rgba(255, 255, 255, 0.6)",
+}
+
+function formatRecordingTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00"
+  const m = Math.floor(seconds / 60)
+  const s = Math.floor(seconds % 60)
+  return `${m}:${s.toString().padStart(2, "0")}`
+}
+
+function CallRecordingPlayer({ src }: { src: string }) {
+  const audioRef = useRef<HTMLAudioElement>(null)
+  const trackRef = useRef<HTMLDivElement>(null)
+  const draggingRef = useRef(false)
+  const [playing, setPlaying] = useState(false)
+  const [current, setCurrent] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [unavailable, setUnavailable] = useState(false)
+
+  useEffect(() => {
+    setUnavailable(false)
+    setPlaying(false)
+    setCurrent(0)
+    setDuration(0)
+    draggingRef.current = false
+  }, [src])
+
+  useEffect(() => {
+    const el = audioRef.current
+    if (!el) return
+
+    const onLoadedMetadata = () => {
+      if (Number.isFinite(el.duration)) setDuration(el.duration)
+    }
+    const onDurationChange = () => {
+      if (Number.isFinite(el.duration)) setDuration(el.duration)
+    }
+    const onTimeUpdate = () => {
+      if (!draggingRef.current) setCurrent(el.currentTime)
+    }
+    const onEnded = () => {
+      setPlaying(false)
+      setCurrent(0)
+      el.currentTime = 0
+    }
+    const onError = () => setUnavailable(true)
+    const onPlay = () => setPlaying(true)
+    const onPause = () => setPlaying(false)
+
+    el.addEventListener("loadedmetadata", onLoadedMetadata)
+    el.addEventListener("durationchange", onDurationChange)
+    el.addEventListener("timeupdate", onTimeUpdate)
+    el.addEventListener("ended", onEnded)
+    el.addEventListener("error", onError)
+    el.addEventListener("play", onPlay)
+    el.addEventListener("pause", onPause)
+
+    return () => {
+      el.pause()
+      el.removeEventListener("loadedmetadata", onLoadedMetadata)
+      el.removeEventListener("durationchange", onDurationChange)
+      el.removeEventListener("timeupdate", onTimeUpdate)
+      el.removeEventListener("ended", onEnded)
+      el.removeEventListener("error", onError)
+      el.removeEventListener("play", onPlay)
+      el.removeEventListener("pause", onPause)
+    }
+  }, [src])
+
+  const seekTo = useCallback(
+    (time: number) => {
+      const el = audioRef.current
+      if (!el || unavailable) return
+      const d = Number.isFinite(el.duration) ? el.duration : duration
+      if (!d) return
+      const next = Math.min(d, Math.max(0, time))
+      el.currentTime = next
+      setCurrent(next)
+    },
+    [duration, unavailable],
+  )
+
+  const scrubAt = useCallback(
+    (clientX: number) => {
+      const track = trackRef.current
+      const d = duration || audioRef.current?.duration || 0
+      if (!track || !d) return
+      const rect = track.getBoundingClientRect()
+      if (rect.width <= 0) return
+      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
+      seekTo(ratio * d)
+    },
+    [duration, seekTo],
+  )
+
+  const togglePlay = () => {
+    const el = audioRef.current
+    if (!el || unavailable) return
+    if (el.paused) void el.play().catch(() => setUnavailable(true))
+    else el.pause()
+  }
+
+  const progress = duration > 0 ? Math.min(100, (current / duration) * 100) : 0
+  const remaining = Math.max(0, duration - current)
+
+  if (unavailable) {
+    return (
+      <p style={RECORDING_UNAVAILABLE_STYLE}>Enregistrement indisponible</p>
+    )
+  }
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "flex-start",
+        gap: 12,
+        marginTop: 8,
+      }}
+    >
+      <audio
+        ref={audioRef}
+        src={src}
+        preload="metadata"
+        style={{ display: "none" }}
+      />
+      <button
+        type="button"
+        aria-label={playing ? "Pause" : "Lecture"}
+        onClick={togglePlay}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+          width: 44,
+          height: 44,
+          margin: 0,
+          padding: 0,
+          border: "none",
+          borderRadius: "50%",
+          background: "rgba(255, 255, 255, 0.9)",
+          color: "#000",
+          cursor: "pointer",
+          WebkitTapHighlightColor: "transparent",
+        }}
+      >
+        {playing ? (
+          <Pause size={18} fill="currentColor" aria-hidden />
+        ) : (
+          <Play size={18} fill="currentColor" aria-hidden />
+        )}
+      </button>
+      <div style={{ flex: 1, minWidth: 0, paddingTop: 16 }}>
+        <div
+          ref={trackRef}
+          role="slider"
+          aria-label="Position dans l'enregistrement"
+          aria-valuemin={0}
+          aria-valuemax={duration || 0}
+          aria-valuenow={current}
+          tabIndex={0}
+          style={{
+            position: "relative",
+            height: 12,
+            marginBottom: 6,
+            touchAction: "none",
+            cursor: duration > 0 ? "pointer" : "default",
+          }}
+          onPointerDown={(e) => {
+            if (!duration) return
+            e.currentTarget.setPointerCapture(e.pointerId)
+            draggingRef.current = true
+            scrubAt(e.clientX)
+          }}
+          onPointerMove={(e) => {
+            if (!draggingRef.current) return
+            scrubAt(e.clientX)
+          }}
+          onPointerUp={(e) => {
+            draggingRef.current = false
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+          onPointerCancel={(e) => {
+            draggingRef.current = false
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+          onKeyDown={(e) => {
+            if (!duration) return
+            const step = e.shiftKey ? 10 : 5
+            if (e.key === "ArrowRight") {
+              e.preventDefault()
+              seekTo(current + step)
+            } else if (e.key === "ArrowLeft") {
+              e.preventDefault()
+              seekTo(current - step)
+            }
+          }}
+        >
+          <div
+            aria-hidden
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: 4,
+              height: 4,
+              borderRadius: 2,
+              background: "rgba(255, 255, 255, 0.25)",
+            }}
+          />
+          <div
+            aria-hidden
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 4,
+              width: `${progress}%`,
+              height: 4,
+              borderRadius: 2,
+              background: "#fff",
+              pointerEvents: "none",
+            }}
+          />
+          <div
+            aria-hidden
+            style={{
+              position: "absolute",
+              left: `calc(${progress}% - 6px)`,
+              top: 0,
+              width: 12,
+              height: 12,
+              borderRadius: "50%",
+              background: "#fff",
+              pointerEvents: "none",
+              opacity: duration > 0 ? 1 : 0,
+            }}
+          />
+        </div>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            gap: 8,
+            ...RECORDING_TIME_STYLE,
+          }}
+        >
+          <span>{formatRecordingTime(current)}</span>
+          <span>−{formatRecordingTime(remaining)}</span>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 const DEVIS_BTN_STYLE = {
   display: "block",
@@ -128,6 +408,7 @@ export function ClientFiche(props: ClientFicheProps) {
 
   const [callDetail, setCallDetail] = useState<CallDetail | null>(null)
   const [audioSrc, setAudioSrc] = useState<string | null>(null)
+  const [audioSignFailed, setAudioSignFailed] = useState(false)
   const [devisFicheId, setDevisFicheId] = useState<string | null>(null)
   const [draftLoading, setDraftLoading] = useState(false)
   const [draftError, setDraftError] = useState("")
@@ -150,11 +431,15 @@ export function ClientFiche(props: ClientFicheProps) {
     const path = callDetail?.recordingUrl
     if (!path) {
       setAudioSrc(null)
+      setAudioSignFailed(false)
       return
     }
     let active = true
+    setAudioSignFailed(false)
     void signedRecordingUrl(path).then((url) => {
-      if (active) setAudioSrc(url)
+      if (!active) return
+      setAudioSrc(url)
+      setAudioSignFailed(!url)
     })
     return () => {
       active = false
@@ -311,16 +596,17 @@ export function ClientFiche(props: ClientFicheProps) {
                 </div>
               </DBlk>
             ) : null}
-            {audioSrc ? (
+            {callDetail?.recordingUrl ? (
               <DBlk>
                 <div className="cf-call">
                   <div className="cf-call-k">Enregistrement</div>
-                  <audio
-                    controls
-                    preload="none"
-                    src={audioSrc}
-                    style={{ width: "100%", marginTop: 8 }}
-                  />
+                  {audioSrc ? (
+                    <CallRecordingPlayer src={audioSrc} />
+                  ) : audioSignFailed ? (
+                    <p style={RECORDING_UNAVAILABLE_STYLE}>
+                      Enregistrement indisponible
+                    </p>
+                  ) : null}
                 </div>
               </DBlk>
             ) : null}
