@@ -48,10 +48,13 @@ import {
   deleteFacture,
   factureDeletionBlockedReason,
   formatFactureAmountTtc,
+  formatFactureDisplayNumber,
   getAvoirBillableLinesForFacture,
   getFactureDetail,
   markFactureSeen,
   markFactureSentLocally,
+  refreshFactureFromSupabase,
+  subscribeFacturePersistErrors,
   previewPartialAvoir,
   type FactureDetail,
   type FactureHistoryEntry,
@@ -1165,6 +1168,8 @@ export function FactureFiche({
     history: readonly FactureHistoryEntry[];
     client: FactureDetail["client"];
   } | null>(null);
+  const [persistErrorOpen, setPersistErrorOpen] = useState(false);
+  const [persistErrorMessage, setPersistErrorMessage] = useState("");
   const [detailTick, setDetailTick] = useState(0);
   const deferredDocTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
@@ -1205,6 +1210,15 @@ export function FactureFiche({
       onDocumentsChanged?.();
     }
   }, [factureId, onDocumentsChanged]);
+
+  useEffect(
+    () =>
+      subscribeFacturePersistErrors((message) => {
+        setPersistErrorMessage(message);
+        setPersistErrorOpen(true);
+      }),
+    [],
+  );
 
   const facture = useMemo(() => {
     const base = getFactureDetail(displayFactureId);
@@ -1494,7 +1508,9 @@ export function FactureFiche({
               lineHeight: 1.2,
             }}
           >
-            <span style={{ color: "#8e8e93" }}>{facture.number}</span>
+            <span style={{ color: "#8e8e93" }}>
+              {formatFactureDisplayNumber(facture.number)}
+            </span>
             <span style={{ color: "#8e8e93" }}> · </span>
             <span style={{ color: dotColor }}>● </span>
             <span style={{ color: isAvoir ? FACTURE_AVOIR_STATUS_COLOR : dotColor }}>
@@ -1935,7 +1951,7 @@ export function FactureFiche({
           open={envoiOpen}
           onClose={() => setEnvoiOpen(false)}
           title="Envoyer la facture"
-          subtitle={facture.number}
+          subtitle={formatFactureDisplayNumber(facture.number)}
           kind="facture"
           documentId={displayFactureId}
           defaultEmail={facture.client?.email ?? ""}
@@ -1953,11 +1969,13 @@ export function FactureFiche({
             );
             const prefix =
               detail.factureType === "avoir" ? "Avoir" : "Facture";
+            const numLabel = formatFactureDisplayNumber(detail.number).replace(
+              /\s+/g,
+              "",
+            );
             const filename =
-              `${prefix}-${detail.number.replace(/\s+/g, "")}.pdf`.replace(
-                /[^\w.\-À-ÿ ]+/g,
-                "",
-              ) || `${prefix}.pdf`;
+              `${prefix}-${numLabel}.pdf`.replace(/[^\w.\-À-ÿ ]+/g, "") ||
+              `${prefix}.pdf`;
             return { pdfBase64, filename };
           }}
           onSendSuccess={(channel, destination) => {
@@ -1984,8 +2002,10 @@ export function FactureFiche({
             if (channel === "email") {
               markFactureSentLocally(displayFactureId, destination);
             }
-            setDetailTick((t) => t + 1);
-            onDocumentsChanged?.();
+            void refreshFactureFromSupabase(displayFactureId).then(() => {
+              setDetailTick((t) => t + 1);
+              onDocumentsChanged?.();
+            });
           }}
         />
       ) : null}
@@ -2039,6 +2059,15 @@ export function FactureFiche({
         confirmLabel="OK"
         onCancel={() => setBlockedAlertOpen(false)}
         onConfirm={() => setBlockedAlertOpen(false)}
+      />
+
+      <IosAlert
+        open={persistErrorOpen}
+        title="Enregistrement impossible"
+        message={persistErrorMessage}
+        confirmLabel="OK"
+        onCancel={() => setPersistErrorOpen(false)}
+        onConfirm={() => setPersistErrorOpen(false)}
       />
 
       <IosAlert

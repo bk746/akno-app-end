@@ -847,12 +847,48 @@ type FactureDbRow = {
   payee_le?: string | null;
 };
 
+const FACTURE_DB_SELECT =
+  "id, artisan_id, devis_id, numero, type, statut, client_nom, client_email, client_telephone, client_adresse, objet, lignes, total_ht, total_tva, total_ttc, date_emission, date_echeance, delai_paiement_jours, created_at, envoyee_le, payee_le";
+
 const factureStoreListeners = new Set<() => void>();
+const facturePersistErrorListeners = new Set<(message: string) => void>();
 let facturesLoadGen = 0;
 let facturesLoadPromise: Promise<void> | null = null;
 
 function notifyFactureStore() {
   factureStoreListeners.forEach((fn) => fn());
+}
+
+export function formatFactureDisplayNumber(
+  number: string | null | undefined,
+): string {
+  const n = String(number ?? "").trim();
+  return n || "Brouillon";
+}
+
+function factureHasOfficialNumero(number: string | null | undefined): boolean {
+  return String(number ?? "").trim().length > 0;
+}
+
+function removeLocalFacture(factureId: string): void {
+  const idx = USER_FACTURES.findIndex((f) => f.id === factureId);
+  if (idx >= 0) USER_FACTURES.splice(idx, 1);
+  delete USER_FACTURE_EXTRA[factureId];
+  delete FACTURE_RUNTIME[factureId];
+}
+
+function reportPersistError(message: string): void {
+  console.error("[factures]", message);
+  facturePersistErrorListeners.forEach((fn) => fn(message));
+}
+
+export function subscribeFacturePersistErrors(
+  listener: (message: string) => void,
+): () => void {
+  facturePersistErrorListeners.add(listener);
+  return () => {
+    facturePersistErrorListeners.delete(listener);
+  };
 }
 
 export function subscribeUserFactures(listener: () => void): () => void {
@@ -1136,7 +1172,7 @@ function applyDbRowToLocal(row: FactureDbRow): void {
   const listIdx = USER_FACTURES.findIndex((f) => f.id === id);
   const listItem: Facture = {
     id,
-    number: row.numero?.trim() || "Brouillon",
+    number: row.numero?.trim() || "",
     clientName,
     initials: initialsFromClientName(clientName),
     amountTtc,
@@ -1223,9 +1259,7 @@ async function loadFacturesFromSupabase(): Promise<void> {
   }
   const { data, error } = await supabase
     .from("factures")
-    .select(
-      "id, artisan_id, devis_id, numero, type, statut, client_nom, client_email, client_telephone, client_adresse, objet, lignes, total_ht, total_tva, total_ttc, date_emission, date_echeance, delai_paiement_jours, created_at, envoyee_le, payee_le",
-    )
+    .select(FACTURE_DB_SELECT)
     .eq("artisan_id", uid)
     .order("created_at", { ascending: false });
   if (gen !== facturesLoadGen) return;
@@ -1288,11 +1322,14 @@ function buildSupabasePayload(
       ? null
       : new Date().toISOString().slice(0, 10);
 
+  const hasNumero = factureHasOfficialNumero(listItem.number);
+  const statut = hasNumero ? dbStatutFromDetail(detail) : "brouillon";
+
   return {
     devis_id: input?.sourceDevisId ?? extra.sourceDevisId ?? null,
-    numero: listItem.number || null,
+    numero: hasNumero ? listItem.number.trim() : null,
     type: dbTypeFromLocal(detail.factureType, listItem.typeLabel, docKind),
-    statut: dbStatutFromDetail(detail),
+    statut,
     client_nom: client.name || detail.clientName,
     client_email: client.email?.trim() || null,
     client_telephone: client.phone?.trim() || null,
@@ -1322,7 +1359,11 @@ async function persistFactureToSupabase(
     data: { session },
   } = await supabase.auth.getSession();
   const uid = session?.user?.id;
-  if (!uid) return;
+  if (!uid) {
+    reportPersistError("Non connecté : impossible d'enregistrer la facture.");
+    if (mode === "insert") removeLocalFacture(factureId);
+    return;
+  }
   const payload = buildSupabasePayload(factureId, input);
   if (!payload) return;
   if (mode === "insert") {
@@ -1330,19 +1371,54 @@ async function persistFactureToSupabase(
       id: factureId,
       artisan_id: uid,
       ...payload,
+      numero: null,
+      statut: "brouillon",
     });
     if (error) {
-      console.error("[factures] insert:", error.message);
+      reportPersistError(
+        error.message || "Impossible d'enregistrer la facture en base.",
+      );
+      removeLocalFacture(factureId);
     }
     return;
   }
+  const listItem = USER_FACTURES.find((f) => f.id === factureId);
+  const updatePayload = { ...payload };
+  if (!factureHasOfficialNumero(listItem?.number)) {
+    updatePayload.numero = null;
+    updatePayload.statut = "brouillon";
+  }
   const { error } = await supabase
     .from("factures")
-    .update(payload)
+    .update(updatePayload)
     .eq("id", factureId)
     .eq("artisan_id", uid);
   if (error) {
-    console.error("[factures] update:", error.message);
+    reportPersistError(error.message || "Mise à jour facture refusée.");
+  }
+}
+
+export async function refreshFactureFromSupabase(
+  factureId: string,
+): Promise<void> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const uid = session?.user?.id;
+  if (!uid) return;
+  const { data, error } = await supabase
+    .from("factures")
+    .select(FACTURE_DB_SELECT)
+    .eq("id", factureId)
+    .eq("artisan_id", uid)
+    .maybeSingle();
+  if (error) {
+    reportPersistError(error.message);
+    return;
+  }
+  if (data) {
+    applyDbRowToLocal(data as FactureDbRow);
+    notifyFactureStore();
   }
 }
 
@@ -2278,11 +2354,10 @@ function addAvoirRecord(
 ): string {
   const now = new Date();
   const id = crypto.randomUUID();
-  const number = allocateNextDocumentNumber("avoir", now.getFullYear());
 
   USER_FACTURES.push({
     id,
-    number,
+    number: "",
     clientName: source.clientName,
     initials: source.initials,
     amountTtc: preview.totalTtc,
@@ -2568,7 +2643,6 @@ export function createFactureFromDevis(
 export function addFactureDraft(input: AddFactureDraftInput): string {
   const now = new Date();
   const id = crypto.randomUUID();
-  const number = allocateNextDocumentNumber("facture", now.getFullYear());
   const { factureType, typeLabel } = factureTypeFromKind(input.docKind);
   const amountTtc = input.totals?.totalTtc ?? factureAmountTtc(input.lines);
   const subject =
@@ -2585,7 +2659,7 @@ export function addFactureDraft(input: AddFactureDraftInput): string {
 
   USER_FACTURES.push({
     id,
-    number,
+    number: "",
     clientName: input.clientName,
     initials: initialsFromClientName(input.clientName),
     amountTtc,

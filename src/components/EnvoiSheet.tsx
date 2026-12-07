@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ModalSheet } from "./ModalSheet/ModalSheet";
 import { hapticTap } from "./ClientFiche/haptics";
 import { supabase } from "../lib/supabase";
+import { refreshFactureFromSupabase } from "../store/factures";
 import { PLAN_LIMITS, type PlanId } from "../onboarding/plans";
 import "./EnvoiSheet.css";
 
@@ -438,6 +439,19 @@ export function EnvoiSheet({
 
     setSendPhase("sending");
     try {
+      if (kind === "facture") {
+        const emitResult = await postDevisApi({
+          action: "facture_emit",
+          facture_id: documentId,
+        });
+        if (!emitResult.ok) {
+          setError(emitResult.error || "Émission impossible.");
+          setSendPhase("idle");
+          return;
+        }
+        await refreshFactureFromSupabase(documentId);
+      }
+
       const pdfPayload = await buildPdfPayload();
       if (!pdfPayload) {
         setError("Impossible de préparer le PDF.");
@@ -493,6 +507,9 @@ export function EnvoiSheet({
         return;
       }
 
+      if (kind === "facture") {
+        await refreshFactureFromSupabase(documentId);
+      }
       onSendSuccess(channel, channel === "email" ? email.trim() : phone.trim());
       setSendPhase("success");
       void hapticTap("light");

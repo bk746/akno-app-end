@@ -3,7 +3,9 @@ import {
   ensureFacturesLoaded,
   FACTURE_STATUS_COLOR,
   formatFactureAmountTtc,
+  formatFactureDisplayNumber,
   getUserFactures,
+  subscribeFacturePersistErrors,
   subscribeUserFactures,
   type Facture,
   type FactureStatus,
@@ -92,7 +94,7 @@ function rightTextForFacture(facture: Facture): {
 
 function factureToListItem(facture: Facture): DocListItem {
   const amount = formatFactureAmountTtc(facture.amountTtc);
-  const subtitle = `${facture.typeLabel} · ${facture.devisNumber}`;
+  const subtitle = `${formatFactureDisplayNumber(facture.number)} · ${facture.typeLabel} · ${facture.devisNumber}`;
   const right = rightTextForFacture(facture);
   return {
     id: facture.id,
@@ -114,11 +116,17 @@ export type FacturesListProps = {
 
 export function FacturesList({ onOpenFacture }: FacturesListProps) {
   const [tick, setTick] = useState(0);
+  const [persistError, setPersistError] = useState<string | null>(null);
 
   useEffect(() => {
     void ensureFacturesLoaded().then(() => setTick((n) => n + 1));
     return subscribeUserFactures(() => setTick((n) => n + 1));
   }, []);
+
+  useEffect(
+    () => subscribeFacturePersistErrors((message) => setPersistError(message)),
+    [],
+  );
 
   const sections = useMemo((): DocListSection[] => {
     const source = getUserFactures();
@@ -156,5 +164,25 @@ export function FacturesList({ onOpenFacture }: FacturesListProps) {
     return out;
   }, [tick]);
 
-  return <DocList sections={sections} onOpenItem={onOpenFacture} />;
+  return (
+    <>
+      {persistError ? (
+        <p
+          role="alert"
+          style={{
+            margin: "0 16px 10px",
+            padding: "10px 12px",
+            borderRadius: 10,
+            background: "#ffebee",
+            color: "#c62828",
+            fontSize: 14,
+            lineHeight: 1.35,
+          }}
+        >
+          {persistError}
+        </p>
+      ) : null}
+      <DocList sections={sections} onOpenItem={onOpenFacture} />
+    </>
+  );
 }
