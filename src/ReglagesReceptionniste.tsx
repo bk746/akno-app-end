@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type ReactElement,
 } from "react";
 import { createPortal } from "react-dom";
@@ -17,6 +18,7 @@ import {
   MessageSquareText,
   Mic,
   PhoneForwarded,
+  Phone,
   Play,
   ShieldAlert,
   Voicemail,
@@ -38,12 +40,27 @@ import {
 import {
   RECEPTION_SAVE_ERROR,
   loadReception,
+  saveReception,
   saveReceptionFromSettings,
   settingsFromReception,
   type ReceptionLoaded,
 } from "./store/reception";
 import { motionPopoverPhase, motionTransitionStandard } from "./lib/motion";
+import { api, reloadAccount, useAccount } from "./lib/accountApi";
 import { disablePush, enablePush } from "./lib/push";
+import { supabase } from "./lib/supabase";
+import {
+  OPERATORS,
+  forwardSteps,
+  isForwardOperator,
+  type ForwardOperator,
+} from "./lib/voice/forward";
+import {
+  emptyConfig,
+  type ReceptionConfig,
+} from "./lib/voice/receptionist";
+import { formatPhonePairs } from "./components/ClientFiche/phone";
+import { normalizePlanId, type PlanId } from "./onboarding/plans";
 
 const RECEPTION_VOICE_FEMININE = "celeste";
 const RECEPTION_VOICE_MASCULINE = "3ixfadarbuwy";
@@ -87,6 +104,31 @@ import {
 } from "./components/Facturation/ReglagesInternalNav";
 
 type PickAnchor = { top: number; left: number; width: number };
+
+const RECEPTION_LINK_BTN: CSSProperties = {
+  display: "block",
+  width: "100%",
+  margin: "8px 0 0",
+  padding: "12px 16px",
+  border: "none",
+  background: "transparent",
+  color: "#007aff",
+  fontSize: 17,
+  textAlign: "center",
+  cursor: "pointer",
+};
+
+async function openAknoForfaits() {
+  const { error } = await supabase.auth.updateUser({
+    data: { onboarding_pending: true, onboarding_step: "forfait" },
+  });
+  if (error) return;
+  await supabase.auth.refreshSession();
+}
+
+function copyText(code: string) {
+  void navigator.clipboard?.writeText(code).catch(() => {});
+}
 
 function ReceptionSwitchRow({
   label,
@@ -156,6 +198,51 @@ function ReceptionSettingsNavRow({
       />
       {!last ? <span aria-hidden style={SEP} /> : null}
     </button>
+  );
+}
+
+function ReceptionDetailRow({
+  label,
+  detail,
+  actionLabel,
+  onAction,
+  last,
+}: {
+  label: string;
+  detail: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  last?: boolean;
+}) {
+  return (
+    <div className="reception-reglages__row reception-reglages__pick-row--plain">
+      <span className="reception-reglages__row-label">{label}</span>
+      <span
+        className="reception-reglages__row-value"
+        style={{ fontFamily: "ui-monospace, monospace", fontSize: 15 }}
+      >
+        {detail}
+      </span>
+      {actionLabel && onAction ? (
+        <button
+          type="button"
+          onClick={onAction}
+          style={{
+            flex: "none",
+            marginLeft: 8,
+            padding: 0,
+            border: "none",
+            background: "transparent",
+            color: "#007aff",
+            fontSize: 17,
+            cursor: "pointer",
+          }}
+        >
+          {actionLabel}
+        </button>
+      ) : null}
+      {!last ? <span aria-hidden style={SEP} /> : null}
+    </div>
   );
 }
 
@@ -768,18 +855,107 @@ function CapacitesSummary(s: ReceptionnisteSettings["script"]): string {
 function ReglagesHome({
   settings,
   onSettingsChange,
+  receptionConfig,
+  aknoNumber,
+  aknoPending,
+  onReceptionConfigPatch,
 }: {
   settings: ReceptionnisteSettings;
   onSettingsChange: (next: ReceptionnisteSettings) => void | Promise<void>;
+  receptionConfig: ReceptionConfig;
+  aknoNumber: string;
+  aknoPending: boolean;
+  onReceptionConfigPatch: (part: Partial<ReceptionConfig>) => void | Promise<void>;
 }) {
   const nav = useReglagesNav();
   const { scrollRef, scrollProgress } = useReglagesScroll();
   const modePickRef = useRef<HTMLButtonElement>(null);
   const urgencePickRef = useRef<HTMLButtonElement>(null);
   const retentionPickRef = useRef<HTMLButtonElement>(null);
+  const operatorPickRef = useRef<HTMLButtonElement>(null);
   const [modePick, setModePick] = useState<PickAnchor | null>(null);
   const [urgencePick, setUrgencePick] = useState<PickAnchor | null>(null);
   const [retentionPick, setRetentionPick] = useState<PickAnchor | null>(null);
+  const [operatorPick, setOperatorPick] = useState<PickAnchor | null>(null);
+  const [planId, setPlanId] = useState<PlanId | null>(null);
+  const [provisionBusy, setProvisionBusy] = useState(false);
+  const [provisionMsg, setProvisionMsg] = useState("");
+
+  useEffect(() => {
+    void supabase.auth.getUser().then(({ data: { user } }) => {
+      setPlanId(normalizePlanId(user?.user_metadata?.plan));
+    });
+  }, []);
+
+  const isLite = planId === "lite";
+  const operator = receptionConfig.operator;
+  const operatorLabel =
+    OPERATORS.find((o) => o.id === operator)?.l ?? "Orange";
+  const formattedAkno = aknoNumber ? formatPhonePairs(aknoNumber) : "";
+  const telTest = aknoNumber
+    ? `tel:${aknoNumber.replace(/\D/g, "")}`
+    : undefined;
+
+  const forwardFallbackSteps = aknoNumber
+    ? forwardSteps(
+        operator,
+        aknoNumber,
+        receptionConfig.forwardApplied,
+        "fallback",
+      )
+    : [];
+  const fallbackCode =
+    forwardFallbackSteps.find((s) => s.id === "fallback")?.code ??
+    forwardFallbackSteps.find((s) => s.id === "direct")?.code ??
+    forwardFallbackSteps[0]?.code ??
+    "";
+  const cancelSteps = aknoNumber
+    ? forwardSteps(
+        operator,
+        aknoNumber,
+        receptionConfig.forwardApplied,
+        "off",
+      )
+    : [];
+  const cancelCode = cancelSteps[0]?.code ?? "";
+
+  const requestNumber = () => {
+    if (provisionBusy || aknoPending) return;
+    void (async () => {
+      setProvisionBusy(true);
+      setProvisionMsg("");
+      const r = await api("/api/account", { action: "provision_number" });
+      await reloadAccount();
+      setProvisionBusy(false);
+      if (r.ok && typeof r.phone === "string" && r.phone) {
+        setProvisionMsg("Numéro attribué. Compose le renvoi depuis ton portable.");
+        return;
+      }
+      if (r.pending) {
+        setProvisionMsg(
+          typeof r.error === "string" && r.error
+            ? r.error
+            : "Attribution de ton numéro en cours…",
+        );
+        return;
+      }
+      setProvisionMsg(
+        typeof r.error === "string" && r.error
+          ? r.error
+          : "Attribution impossible pour le moment.",
+      );
+    })();
+  };
+
+  const openOperatorMenu = () => {
+    const el = operatorPickRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    setModePick(null);
+    setUrgencePick(null);
+    setRetentionPick(null);
+    setOperatorPick({ top: rect.top, left: rect.left, width: rect.width });
+  };
 
   const open = (key: string, screen: ReactElement) => nav.push(key, screen);
 
@@ -831,7 +1007,107 @@ function ReglagesHome({
           Réglages
         </ReglagesLargeTitle>
 
-        <p style={SECTION_TITLE}>Statut</p>
+        <p style={SECTION_TITLE}>Mon numéro Akno</p>
+        <section className="reception-reglages__card" style={CARD}>
+          {isLite ? (
+            <ReceptionSettingsNavRow
+              label="Mon numéro Akno"
+              summary="Disponible avec Standard ou Pro"
+              icon={<Phone size={17} strokeWidth={2.2} />}
+              iconBg="#34c759"
+              onPress={() => void openAknoForfaits()}
+              last
+            />
+          ) : !formattedAkno ? (
+            <>
+              <ReceptionSettingsNavRow
+                label="Mon numéro Akno"
+                summary={
+                  aknoPending || provisionBusy
+                    ? "Attribution en cours…"
+                    : "Non attribué"
+                }
+                icon={<Phone size={17} strokeWidth={2.2} />}
+                iconBg="#34c759"
+                onPress={() => {}}
+                last
+              />
+            </>
+          ) : (
+            <>
+              <ReceptionSettingsNavRow
+                label="Mon numéro Akno"
+                summary={formattedAkno}
+                icon={<Phone size={17} strokeWidth={2.2} />}
+                iconBg="#34c759"
+                onPress={() => {}}
+              />
+              <ReceptionValuePickRow
+                buttonRef={operatorPickRef}
+                label="Opérateur"
+                value={operatorLabel}
+                icon={<PhoneForwarded size={17} strokeWidth={2.2} />}
+                iconBg="#ff9500"
+                onClick={openOperatorMenu}
+              />
+              {fallbackCode ? (
+                <ReceptionDetailRow
+                  label="Si je ne décroche pas"
+                  detail={fallbackCode}
+                  actionLabel="Copier"
+                  onAction={() => copyText(fallbackCode)}
+                />
+              ) : null}
+              {cancelCode ? (
+                <ReceptionDetailRow
+                  label="Annuler le renvoi"
+                  detail={cancelCode}
+                  actionLabel="Copier"
+                  onAction={() => copyText(cancelCode)}
+                  last={!telTest}
+                />
+              ) : null}
+              {telTest ? (
+                <a href={telTest} style={RECEPTION_LINK_BTN}>
+                  Appeler pour tester
+                </a>
+              ) : null}
+            </>
+          )}
+        </section>
+        {!isLite && !formattedAkno ? (
+          <>
+            <button
+              type="button"
+              disabled={provisionBusy || aknoPending}
+              onClick={requestNumber}
+              style={RECEPTION_LINK_BTN}
+            >
+              {provisionBusy || aknoPending
+                ? "Attribution en cours…"
+                : "Obtenir mon numéro"}
+            </button>
+            {provisionMsg ? (
+              <p style={{ ...FOOTNOTE, color: "#8e8e93" }}>{provisionMsg}</p>
+            ) : (
+              <p style={FOOTNOTE}>
+                Attribution d&apos;un numéro français pour la réceptionniste.
+              </p>
+            )}
+          </>
+        ) : isLite ? (
+          <p style={FOOTNOTE}>
+            La réceptionniste et un numéro dédié sont incluses avec Standard ou
+            Pro.
+          </p>
+        ) : formattedAkno ? (
+          <p style={FOOTNOTE}>
+            Compose les codes de renvoi sur ton portable pour que les appels
+            arrivent sur ce numéro.
+          </p>
+        ) : null}
+
+        <p style={{ ...SECTION_TITLE, marginTop: 24 }}>Statut</p>
         <section className="reception-reglages__card" style={CARD}>
           <ReceptionSwitchRow
             label="L'IA répond aux appels"
@@ -1125,23 +1401,39 @@ function ReglagesHome({
           onClose={() => setRetentionPick(null)}
         />
       ) : null}
+      {operatorPick ? (
+        <ReglagesValuePickMenu
+          anchor={operatorPick}
+          options={OPERATORS.map((o) => ({ id: o.id, label: o.l }))}
+          onPick={(id) => {
+            if (!isForwardOperator(id)) return;
+            void onReceptionConfigPatch({ operator: id });
+          }}
+          onClose={() => setOperatorPick(null)}
+        />
+      ) : null}
     </div>
   );
 }
 
 export function ReglagesReceptionniste() {
+  const account = useAccount();
   const receptionBaseRef = useRef<ReceptionLoaded | null>(null);
+  const [loaded, setLoaded] = useState<ReceptionLoaded | null>(null);
   const [settings, setSettings] = useState(() =>
     cloneReceptionnisteSettings(DEFAULT_RECEPTIONNISTE_SETTINGS),
   );
   const [persistError, setPersistError] = useState<string | null>(null);
+  const aknoNumber = account?.integrations.twilio_number || "";
+  const aknoPending = !!account?.integrations.twilio_number_pending;
 
   useEffect(() => {
     let active = true;
-    void loadReception().then((loaded) => {
-      if (!active || !loaded) return;
-      receptionBaseRef.current = loaded;
-      setSettings(settingsFromReception(loaded));
+    void loadReception().then((data) => {
+      if (!active || !data) return;
+      receptionBaseRef.current = data;
+      setLoaded(data);
+      setSettings(settingsFromReception(data));
     });
     return () => {
       active = false;
@@ -1166,9 +1458,31 @@ export function ReglagesReceptionniste() {
         return;
       }
       receptionBaseRef.current = res.data;
+      setLoaded(res.data);
       setSettings(settingsFromReception(res.data));
     },
     [settings],
+  );
+
+  const patchReceptionConfig = useCallback(
+    async (part: Partial<ReceptionConfig>) => {
+      const base = receptionBaseRef.current;
+      if (!base) return;
+      let config: ReceptionConfig = { ...base.config, ...part };
+      if (part.operator && part.operator !== base.config.operator) {
+        config = { ...config, forwardApplied: "" };
+      }
+      setPersistError(null);
+      const res = await saveReception({ config }, base);
+      if (!res.ok) {
+        setPersistError(RECEPTION_SAVE_ERROR);
+        return;
+      }
+      receptionBaseRef.current = res.data;
+      setLoaded(res.data);
+      setSettings(settingsFromReception(res.data));
+    },
+    [],
   );
 
   return (
@@ -1188,7 +1502,14 @@ export function ReglagesReceptionniste() {
         </p>
       ) : null}
       <ReglagesInternalNavHost>
-        <ReglagesHome settings={settings} onSettingsChange={commitSettings} />
+        <ReglagesHome
+          settings={settings}
+          onSettingsChange={commitSettings}
+          receptionConfig={loaded?.config ?? emptyConfig()}
+          aknoNumber={aknoNumber}
+          aknoPending={aknoPending}
+          onReceptionConfigPatch={patchReceptionConfig}
+        />
       </ReglagesInternalNavHost>
     </div>
   );
