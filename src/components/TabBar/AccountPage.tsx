@@ -239,6 +239,25 @@ export function AccountPage(_props: AccountPageProps) {
     void supabase.auth.signOut();
   }, []);
 
+  const deleteMyAccount = useCallback(() => {
+    const ok = window.confirm(
+      "Supprimer définitivement ton compte et toutes tes données ? Cette action est irréversible.",
+    );
+    if (!ok) return;
+    void (async () => {
+      const r = await api("/api/account", {
+        action: "delete_account",
+        confirm: "SUPPRIMER",
+      });
+      if (!r.ok) {
+        window.alert(r.error || "La suppression a échoué.");
+        return;
+      }
+      await supabase.auth.signOut();
+      window.location.href = "/";
+    })();
+  }, []);
+
   const openForfaitChooser = useCallback(async () => {
     const { error } = await supabase.auth.updateUser({
       data: { onboarding_pending: true, onboarding_step: "forfait" },
@@ -337,8 +356,15 @@ export function AccountPage(_props: AccountPageProps) {
               <p className="account-page__footnote">Version {APP_VERSION}</p>
             </div>
 
-            <section className="account-page__card account-page__card--solo">
+            <section
+              className="account-page__card account-page__card--solo"
+              aria-label="Session"
+            >
               <DestructiveRow label="Se déconnecter" onClick={signOut} />
+              <DestructiveRow
+                label="Supprimer mon compte"
+                onClick={deleteMyAccount}
+              />
             </section>
           </div>
           )}
