@@ -7,6 +7,11 @@ import ClientFiche, { clientFromRow } from "./components/ClientFiche/ClientFiche
 import { PushPage } from "./components/PushPage/PushPage";
 import { ReglagesReceptionniste } from "./ReglagesReceptionniste";
 import botReceptionImage from "./assets/bot-reception.png";
+import {
+  fetchCalls,
+  subscribeCallsInserts,
+  type CallListRow,
+} from "./store/calls";
 
 export type ClientLineData = {
   name: string;
@@ -14,115 +19,6 @@ export type ClientLineData = {
   time: string;
   initials: string;
 };
-
-const RECALL_ITEMS: ClientLineData[] = [
-  {
-    name: "Isabelle Roche",
-    motif: "Panne électrique",
-    time: "09:12",
-    initials: "IR",
-  },
-  {
-    name: "Julien Morel",
-    motif: "Fuite sous évier",
-    time: "10:40",
-    initials: "JM",
-  },
-  { name: "Karim Haddad", motif: "WC bouché", time: "11:50", initials: "KH" },
-  {
-    name: "Inès Fontaine",
-    motif: "Entretien chaudière",
-    time: "Hier",
-    initials: "IF",
-  },
-  {
-    name: "Sophie Bernard",
-    motif: "Radiateur froid",
-    time: "08:05",
-    initials: "SB",
-  },
-  {
-    name: "Marc Legrand",
-    motif: "Prise défectueuse",
-    time: "14:22",
-    initials: "ML",
-  },
-  {
-    name: "Camille Petit",
-    motif: "Installation lave-linge",
-    time: "15:10",
-    initials: "CP",
-  },
-  {
-    name: "Thomas Girard",
-    motif: "Dépannage urgence",
-    time: "16:33",
-    initials: "TG",
-  },
-  {
-    name: "Léa Martin",
-    motif: "Fuite chauffe-eau",
-    time: "17:45",
-    initials: "LM",
-  },
-  {
-    name: "Omar Benali",
-    motif: "Révision annuelle",
-    time: "18:02",
-    initials: "OB",
-  },
-  {
-    name: "Nathalie Durand",
-    motif: "Devis remplacement",
-    time: "19:18",
-    initials: "ND",
-  },
-  {
-    name: "06 71 98 50 83",
-    motif: "Demande d'intervention",
-    time: "23 nov.",
-    initials: "06",
-  },
-];
-
-const RECENT_CALLS: ClientLineData[] = [
-  {
-    name: "Thomas Petit",
-    motif: "Devis salle de bain",
-    time: "08:42",
-    initials: "TP",
-  },
-  {
-    name: "Claire Dubois",
-    motif: "RDV confirmé",
-    time: "08:15",
-    initials: "CD",
-  },
-  {
-    name: "Marc Legrand",
-    motif: "Question facture",
-    time: "Hier",
-    initials: "ML",
-  },
-  {
-    name: "Sarah Martin",
-    motif: "Urgence fuite",
-    time: "Hier",
-    initials: "SM",
-  },
-  {
-    name: "Paul Garnier",
-    motif: "Renseignement",
-    time: "Lun.",
-    initials: "PG",
-  },
-  {
-    name: "Léa Bonnet",
-    motif: "Demande de devis",
-    time: "Lun.",
-    initials: "LB",
-  },
-];
 
 type ReceptionProps = {
   headerRef: RefObject<HTMLElement | null>;
@@ -170,14 +66,37 @@ function RecallLine({
   );
 }
 
+function mergeCallAtHead(prev: CallListRow[], call: CallListRow): CallListRow[] {
+  return [call, ...prev.filter((c) => c.id !== call.id)].slice(0, 100);
+}
+
 export function Reception({ headerRef }: ReceptionProps) {
   const [clientOpen, setClientOpen] = useState(false);
   const [reglagesOpen, setReglagesOpen] = useState(false);
   const [topBarPill, setTopBarPill] = useState<HTMLElement | null>(null);
+  const [calls, setCalls] = useState<CallListRow[]>([]);
   const [selectedClient, setSelectedClient] = useState<{
     row: ClientLineData;
     recall: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchCalls().then((rows) => {
+      if (active) setCalls(rows);
+    });
+    const unsub = subscribeCallsInserts((call) => {
+      if (!active) return;
+      setCalls((prev) => mergeCallAtHead(prev, call));
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
+  const recallItems = calls.filter((c) => c.recall);
+  const recentItems = calls.filter((c) => !c.recall);
 
   useEffect(() => {
     const header = headerRef.current?.closest("header.top-bar");
@@ -228,26 +147,37 @@ export function Reception({ headerRef }: ReceptionProps) {
         caption="appels reçus cette semaine"
       />
       <AppleSheet title="À rappeler" headerRef={headerRef}>
-        <ul className="recall-list">
-          {RECALL_ITEMS.map((item) => (
-            <RecallLine
-              key={`${item.name}-${item.time}`}
-              item={item}
-              onInfo={openClient}
-            />
-          ))}
-        </ul>
-        <h3 className="recall-section-title">Appels récents</h3>
-        <ul className="recall-list">
-          {RECENT_CALLS.map((item) => (
-            <RecallLine
-              key={`${item.name}-${item.time}`}
-              item={item}
-              treated
-              onInfo={openClient}
-            />
-          ))}
-        </ul>
+        {calls.length === 0 ? (
+          <p
+            className="recall-motif"
+            style={{ textAlign: "center", padding: "16px 20px", margin: 0 }}
+          >
+            Aucun appel pour l&apos;instant
+          </p>
+        ) : (
+          <>
+            <ul className="recall-list">
+              {recallItems.map((item) => (
+                <RecallLine
+                  key={item.id}
+                  item={item}
+                  onInfo={openClient}
+                />
+              ))}
+            </ul>
+            <h3 className="recall-section-title">Appels récents</h3>
+            <ul className="recall-list">
+              {recentItems.map((item) => (
+                <RecallLine
+                  key={item.id}
+                  item={item}
+                  treated
+                  onInfo={openClient}
+                />
+              ))}
+            </ul>
+          </>
+        )}
       </AppleSheet>
       <PushPage
         open={clientOpen}
