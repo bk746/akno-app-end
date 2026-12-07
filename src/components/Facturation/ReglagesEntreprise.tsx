@@ -29,6 +29,23 @@ import {
 } from "./ReglageChamp";
 import { useReglagesNav } from "./ReglagesInternalNav";
 
+function resetViewport(): void {
+  window.scrollTo(0, 0);
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+}
+
+function isTextFieldElement(el: Element | null): boolean {
+  if (!el || !(el instanceof HTMLElement)) return false;
+  const tag = el.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA";
+}
+
+function blurActiveAndResetViewport(): void {
+  (document.activeElement as HTMLElement | null)?.blur();
+  resetViewport();
+}
+
 const SEP: CSSProperties = {
   position: "absolute",
   right: 0,
@@ -419,8 +436,14 @@ export function ReglagesEntreprise({
 }: ReglagesEntrepriseProps) {
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
+  const formContainerRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const snapshotRef = useRef<EntrepriseSettings | null>(null);
+
+  const setFormContainerRef = (node: HTMLDivElement | null) => {
+    formContainerRef.current = node;
+    scrollRef.current = node;
+  };
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<EntrepriseSettings>({
@@ -453,6 +476,32 @@ export function ReglagesEntreprise({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    const root = formContainerRef.current;
+    if (!root) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onFocusOut = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        if (!isTextFieldElement(document.activeElement)) {
+          resetViewport();
+        }
+      }, 100);
+    };
+    root.addEventListener("focusout", onFocusOut);
+    return () => {
+      if (timer) clearTimeout(timer);
+      root.removeEventListener("focusout", onFocusOut);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      blurActiveAndResetViewport();
+    };
+  }, []);
+
   const patch = (partial: Partial<EntrepriseSettings>) => {
     setDraft((prev) => ({ ...prev, ...partial }));
   };
@@ -466,6 +515,7 @@ export function ReglagesEntreprise({
   };
 
   const cancelEdit = () => {
+    blurActiveAndResetViewport();
     const snap = snapshotRef.current ?? settings.entreprise;
     setDraft({ ...snap });
     setFieldErrors({});
@@ -490,6 +540,7 @@ export function ReglagesEntreprise({
   };
 
   const save = () => {
+    blurActiveAndResetViewport();
     void (async () => {
       const nextFieldErrors = validateDraft();
       setFieldErrors(nextFieldErrors);
@@ -580,7 +631,7 @@ export function ReglagesEntreprise({
         style={{ display: "none" }}
         onChange={(e) => onLogoPick(e.target.files?.[0])}
       />
-      <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
+      <div ref={setFormContainerRef} style={{ ...SCROLL, paddingTop: 8 }}>
         <section style={{ ...CARD, marginBottom: 12 }}>
           <button
             type="button"
