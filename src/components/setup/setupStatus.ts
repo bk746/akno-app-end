@@ -92,3 +92,29 @@ export function isReceptionSetupPreview(userId: string | null | undefined): bool
   if (typeof window === "undefined") return false;
   return new URLSearchParams(window.location.search).get("setup") === "reception";
 }
+
+const RECEPTION_SETUP_RESUME_KEY = "akno.reception-setup.resume";
+
+export function markReceptionSetupResume(): void {
+  try {
+    sessionStorage.setItem(RECEPTION_SETUP_RESUME_KEY, "numero");
+  } catch {
+    /* navigation privée */
+  }
+}
+
+export function readReceptionSetupResume(): boolean {
+  try {
+    return sessionStorage.getItem(RECEPTION_SETUP_RESUME_KEY) === "numero";
+  } catch {
+    return false;
+  }
+}
+
+export function clearReceptionSetupResume(): void {
+  try {
+    sessionStorage.removeItem(RECEPTION_SETUP_RESUME_KEY);
+  } catch {
+    /* navigation privée */
+  }
+}

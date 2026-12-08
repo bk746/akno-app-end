@@ -18,7 +18,7 @@ import {
   Volume2,
   Wrench,
 } from "lucide-react";
-import { api, useAccount } from "../../lib/accountApi";
+import { api, reloadAccount, useAccount } from "../../lib/accountApi";
 import { useReducedMotion } from "motion/react";
 import { supabase } from "../../lib/supabase";
 import { forwardSteps, type ForwardOperator } from "../../lib/voice/forward";
@@ -60,7 +60,12 @@ import {
   type TradeId,
   type UrgencePlage,
 } from "./tradeProfiles";
+import {
+  isReceptionSetupPreview,
+  markReceptionSetupResume,
+} from "./setupStatus";
 import { VoicePreviewButton } from "./VoicePreviewButton";
+import { normalizePlanId, type PlanId } from "../../onboarding/plans";
 import "./ReceptionSetupFlow.css";
 
 const MESSAGE_MAX = 300;
@@ -97,7 +102,11 @@ type StepId =
   | "faq"
   | "prononciation"
   | "mode"
+  | "numero"
+  | "renvoi"
   | "done";
+
+const TEST_AKNO_NUMBER = "01 23 45 67 89";
 
 const DAY_IDS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"] as const;
 type DayId = (typeof DAY_IDS)[number];
@@ -240,6 +249,16 @@ const STEPS: { id: StepId; title: string; subtitle: string }[] = [
     subtitle: "Le même choix que le mode des réglages.",
   },
   {
+    id: "numero",
+    title: "Ton numéro Akno",
+    subtitle: "Ce numéro reçoit les appels que tu renvoies vers ta réceptionniste.",
+  },
+  {
+    id: "renvoi",
+    title: "Renvoie tes appels",
+    subtitle: "Compose ce code depuis ton portable, avec le numéro Akno.",
+  },
+  {
     id: "done",
     title: "C'est prêt",
     subtitle:
@@ -265,12 +284,24 @@ function greeting(entreprise: string, prenom: string) {
 type ReceptionSetupFlowProps = {
   onClose: () => void;
   onSaved: () => void;
+  resumeAtNumber?: boolean;
 };
 
-export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps) {
+export function ReceptionSetupFlow({
+  onClose,
+  onSaved,
+  resumeAtNumber = false,
+}: ReceptionSetupFlowProps) {
   const reduceMotion = useReducedMotion() ?? false;
   const account = useAccount();
-  const [step, setStep] = useState(0);
+  const numeroStep = STEPS.findIndex((item) => item.id === "numero");
+  const renvoiStep = STEPS.findIndex((item) => item.id === "renvoi");
+  const doneStep = STEPS.findIndex((item) => item.id === "done");
+  const [step, setStep] = useState(resumeAtNumber ? Math.max(0, numeroStep) : 0);
+  const [planId, setPlanId] = useState<PlanId | null>(null);
+  const [provisionBusy, setProvisionBusy] = useState(false);
+  const [provisionError, setProvisionError] = useState<string | null>(null);
+  const [assignedNumber, setAssignedNumber] = useState("");
   const [voiceId, setVoiceId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [presentation, setPresentation] = useState("");
@@ -309,8 +340,29 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const current = STEPS[step];
+  const current = STEPS[step] ?? STEPS[0]!;
   const last = STEPS.length - 1;
+  const testMode = isReceptionSetupPreview(artisanId);
+  const realAknoNumber = (account?.integrations.twilio_number ?? "").trim();
+  const shownAknoNumber = testMode ? TEST_AKNO_NUMBER : assignedNumber || realAknoNumber;
+  const isLite = planId === "lite";
+
+  useEffect(() => {
+    const readPlan = () => {
+      void supabase.auth.getUser().then(({ data: { user } }) => {
+        setPlanId(normalizePlanId(user?.user_metadata?.plan));
+      });
+    };
+    readPlan();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void reloadAccount();
+        readPlan();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -475,6 +527,7 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
   const cta = useMemo(() => {
     if (current.id === "intro") return "Commencer";
     if (current.id === "done") return "Terminé";
+    if (current.id === "renvoi") return "C'est fait";
     return "Continuer";
   }, [current.id]);
 
@@ -484,7 +537,9 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
     (current.id === "message" && message.trim().length === 0) ||
     (current.id === "company" && !tradeId) ||
     (current.id === "urgence" && !urgenceAction) ||
-    (current.id === "mode" && !mode);
+    (current.id === "mode" && !mode) ||
+    (current.id === "numero" && !shownAknoNumber) ||
+    provisionBusy;
 
   const goBack = () => {
     setError(null);
@@ -504,15 +559,17 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
     advance();
   };
 
-  const finish = async () => {
-    if (!voiceId || !mode || !urgenceAction) return;
+  const finish = async (
+    forwardApplied?: "direct" | "fallback",
+  ): Promise<boolean> => {
+    if (!voiceId || !mode || !urgenceAction) return false;
     setSaving(true);
     setError(null);
     const base = await loadReception();
     if (!base) {
       setSaving(false);
       setError(RECEPTION_SAVE_ERROR);
-      return;
+      return false;
     }
     const next = settingsFromReception(base);
     const cleanServices: Service[] = services
@@ -562,6 +619,7 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
       ...base.config,
       ...patch.config,
       operator: operatorId === "autre" ? base.config.operator || "orange" : operatorId,
+      ...(forwardApplied ? { forwardApplied } : {}),
       presentation: presentation.trim().slice(0, LIMITS.presentation),
       services: cleanServices,
       zone: zone.trim().slice(0, LIMITS.zone),
@@ -613,19 +671,71 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
     setSaving(false);
     if (!res.ok) {
       setError(RECEPTION_SAVE_ERROR);
-      return;
+      return false;
     }
     hapticLight();
-    onSaved();
+    return true;
+  };
+
+  const obtainNumber = async () => {
+    if (testMode || provisionBusy) return;
+    setProvisionBusy(true);
+    setProvisionError(null);
+    const res = await api("/api/account", { action: "provision_number" });
+    await reloadAccount();
+    setProvisionBusy(false);
+    if (res.ok && typeof res.phone === "string" && res.phone.trim()) {
+      setAssignedNumber(res.phone.trim());
+      return;
+    }
+    setProvisionError(
+      typeof res.error === "string" && res.error
+        ? res.error
+        : res.pending
+          ? "Attribution de ton numéro en cours…"
+          : "Attribution impossible pour le moment.",
+    );
+  };
+
+  const openOffers = async () => {
+    const saved = await finish();
+    if (!saved) return;
+    markReceptionSetupResume();
+    const { error: authError } = await supabase.auth.updateUser({
+      data: { onboarding_pending: true, onboarding_step: "forfait" },
+    });
+    if (authError) {
+      setError("Impossible d'ouvrir les offres. Réessaie.");
+      return;
+    }
+    await supabase.auth.refreshSession();
   };
 
   const onPrimary = () => {
     if (ctaDisabled) return;
+    if (current.id === "mode") {
+      void (async () => {
+        const saved = await finish();
+        if (!saved) return;
+        if (!testMode && realAknoNumber) setStep(renvoiStep);
+        else setStep(numeroStep);
+      })();
+      return;
+    }
+    if (current.id === "renvoi") {
+      void (async () => {
+        const applied = mode === "a_ma_place" ? "direct" : "fallback";
+        const saved = await finish(applied);
+        if (!saved) return;
+        setStep(doneStep);
+      })();
+      return;
+    }
     if (current.id !== "done") {
       advance();
       return;
     }
-    void finish();
+    onSaved();
   };
 
   const chooseTrade = (id: TradeId) => {
@@ -754,7 +864,7 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
     if (id === "interdits") return <Ban {...common} />;
     if (id === "faq") return <CircleHelp {...common} />;
     if (id === "prononciation") return <Volume2 {...common} />;
-    if (id === "mode") return <Phone {...common} />;
+    if (id === "mode" || id === "numero" || id === "renvoi") return <Phone {...common} />;
     return null;
   };
 
@@ -816,9 +926,15 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
                 id={index === step ? "reception-setup-title" : undefined}
                 className="reception-setup__title"
               >
-                {meta.title}
+                {meta.id === "numero" && isLite && !testMode
+                  ? "Active ta réceptionniste"
+                  : meta.title}
               </h2>
-              <p className="reception-setup__subtitle">{meta.subtitle}</p>
+              <p className="reception-setup__subtitle">
+                {meta.id === "numero" && isLite && !testMode
+                  ? "Ta configuration est enregistrée."
+                  : meta.subtitle}
+              </p>
               {meta.id === "intro" ? (
                 <ul className="reception-setup__features">
                   <li className="reception-setup__feature">
@@ -1505,12 +1621,49 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
                       );
                     })}
                   </div>
-                  <ForwardGuide
-                    operatorId={operatorId}
-                    mode={mode}
-                    aknoNumber={account?.integrations.twilio_number ?? ""}
-                  />
                 </div>
+              ) : null}
+              {meta.id === "numero" ? (
+                <div className="reception-setup__list">
+                  {isLite && !testMode ? (
+                    <button
+                      type="button"
+                      className="reception-setup__ai"
+                      onClick={() => void openOffers()}
+                    >
+                      Voir les offres
+                    </button>
+                  ) : testMode || shownAknoNumber ? (
+                    <p className="reception-setup__number">
+                      {shownAknoNumber}
+                      {testMode ? (
+                        <span className="reception-setup__test">Test</span>
+                      ) : null}
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      className="reception-setup__ai"
+                      disabled={provisionBusy}
+                      onClick={() => void obtainNumber()}
+                    >
+                      {provisionBusy ? "Attribution…" : "Obtenir mon numéro"}
+                    </button>
+                  )}
+                  {provisionError ? (
+                    <p className="reception-setup__script-error" role="alert">
+                      {provisionError}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+              {meta.id === "renvoi" ? (
+                <ForwardGuide
+                  operatorId={operatorId}
+                  mode={mode}
+                  aknoNumber={shownAknoNumber}
+                  testMode={testMode}
+                />
               ) : null}
             </section>
           ))}
@@ -1545,10 +1698,12 @@ function ForwardGuide({
   operatorId,
   mode,
   aknoNumber,
+  testMode,
 }: {
   operatorId: ForwardOperator | "autre";
   mode: ReceptionMode | null;
   aknoNumber: string;
+  testMode?: boolean;
 }) {
   const guideOperator: ForwardOperator = operatorId === "autre" ? "free" : operatorId;
   const target = mode === "a_ma_place" ? "direct" : "fallback";
@@ -1557,7 +1712,12 @@ function ForwardGuide({
     : [];
   return (
     <div className="reception-setup__guide">
-      <p className="reception-setup__section-label">Renvoi d&apos;appel</p>
+      {aknoNumber ? (
+        <p className="reception-setup__number">
+          {aknoNumber}
+          {testMode ? <span className="reception-setup__test">Test</span> : null}
+        </p>
+      ) : null}
       {operatorId === "autre" ? (
         <p className="reception-setup__guide-note">
           Codes de la norme GSM, à adapter selon votre opérateur.
@@ -1574,13 +1734,9 @@ function ForwardGuide({
             <p className="reception-setup__guide-label">{step.label}</p>
             <p className="reception-setup__guide-hint">{step.hint}</p>
             <p className="reception-setup__code">{step.code}</p>
-            <button
-              type="button"
-              className="reception-setup__add"
-              onClick={() => void navigator.clipboard?.writeText(step.code)}
-            >
-              Copier
-            </button>
+            <a className="reception-setup__composer" href={step.tel}>
+              Composer
+            </a>
           </div>
         ))
       )}

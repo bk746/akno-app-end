@@ -4,9 +4,11 @@ import { useReducedMotion } from "motion/react";
 import { supabase } from "../../lib/supabase";
 import { ReceptionSetupFlow } from "./ReceptionSetupFlow";
 import {
+  clearReceptionSetupResume,
   fetchArtisanSetupRow,
   isPageConfigured,
   isReceptionSetupPreview,
+  readReceptionSetupResume,
   subscribeArtisanSetup,
   type SetupPageId,
 } from "./setupStatus";
@@ -19,7 +21,7 @@ type SetupGateProps = {
 export function SetupGate({ page }: SetupGateProps) {
   const reduceMotion = useReducedMotion() ?? false;
   const [configured, setConfigured] = useState<boolean | null>(null);
-  const [flowOpen, setFlowOpen] = useState(false);
+  const [flowOpen, setFlowOpen] = useState(() => readReceptionSetupResume());
   const [leaving, setLeaving] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const blockedRef = useRef(false);
@@ -67,6 +69,7 @@ export function SetupGate({ page }: SetupGateProps) {
   }, [refresh]);
 
   const preview = isReceptionSetupPreview(userId);
+  const resumeNumber = readReceptionSetupResume();
 
   useEffect(() => {
     if (configured === false) blockedRef.current = true;
@@ -77,8 +80,8 @@ export function SetupGate({ page }: SetupGateProps) {
   }, [configured, preview, reduceMotion]);
 
   useEffect(() => {
-    if (preview) setFlowOpen(true);
-  }, [preview]);
+    if (preview || resumeNumber) setFlowOpen(true);
+  }, [preview, resumeNumber]);
 
   const showGate = preview || configured === false || leaving;
   if (!showGate && !flowOpen) return null;
@@ -122,8 +125,13 @@ export function SetupGate({ page }: SetupGateProps) {
       ) : null}
       {flowOpen ? (
         <ReceptionSetupFlow
-          onClose={() => setFlowOpen(false)}
+          resumeAtNumber={resumeNumber}
+          onClose={() => {
+            clearReceptionSetupResume();
+            setFlowOpen(false);
+          }}
           onSaved={() => {
+            clearReceptionSetupResume();
             setFlowOpen(false);
             void refresh();
           }}
