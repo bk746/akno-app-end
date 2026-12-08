@@ -16,11 +16,12 @@ import {
   type SetupDayHours,
 } from "./setupHours";
 import { isSetupPreview } from "./setupStatus";
+import { ListGroup, ListRow, PrimaryButton, TextField } from "../ui";
 import {
+  SetupCheckRows,
   SetupCollapse,
   SetupDoneCheck,
   SetupFlowShell,
-  SetupPressable,
   setupHapticLight,
   useSetupBackgroundSave,
 } from "./SetupFlowShell";
@@ -275,15 +276,9 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
       }
       footer={
         <>
-          <SetupPressable
-            type="button"
-            reduceMotion={reduceMotion}
-            className="reception-setup__cta"
-            disabled={ctaDisabled}
-            onClick={onPrimary}
-          >
+          <PrimaryButton disabled={ctaDisabled} onClick={onPrimary}>
             {cta}
-          </SetupPressable>
+          </PrimaryButton>
         </>
       }
     >
@@ -339,11 +334,7 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
               </SetupCollapse>
             </div>
           ))}
-          <SetupPressable
-            type="button"
-            reduceMotion={reduceMotion}
-            className="reception-setup__add"
-            onClick={() =>
+          <PrimaryButton variant="plain" onClick={() =>
               setHours((prev) =>
                 prev.map((day) => ({
                   ...day,
@@ -352,96 +343,52 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
                   end: prev[0]?.end ?? "18:00",
                 })),
               )
-            }
-          >
+            }>
             Copier sur tous les jours
-          </SetupPressable>
+          </PrimaryButton>
         </div>
       ) : null}
 
       {current.id === "rendez-vous" ? (
         <div className="reception-setup__list">
-          <p className="reception-setup__section-label">Durée par défaut</p>
-          <div className="reception-setup__radios" role="radiogroup" aria-label="Durée par défaut">
-            {DUREE_OPTIONS.map((option) => (
-              <SetupPressable
-                key={option.id}
-                type="button"
-                reduceMotion={reduceMotion}
-                role="radio"
-                aria-checked={duree === option.id}
-                className={`reception-setup__radio${duree === option.id ? " reception-setup__radio--on" : ""}`}
-                onClick={() => setDuree(option.id)}
-              >
-                <span className="reception-setup__radio-mark" aria-hidden />
-                {option.label}
-              </SetupPressable>
-            ))}
-          </div>
-          <p className="reception-setup__section-label">Temps de trajet entre deux rendez-vous</p>
-          <div className="reception-setup__radios" role="radiogroup" aria-label="Temps de trajet">
-            {TRAJET_OPTIONS.map((option) => (
-              <SetupPressable
-                key={option.id}
-                type="button"
-                reduceMotion={reduceMotion}
-                role="radio"
-                aria-checked={trajet === option.id}
-                className={`reception-setup__radio${trajet === option.id ? " reception-setup__radio--on" : ""}`}
-                onClick={() => setTrajet(option.id)}
-              >
-                <span className="reception-setup__radio-mark" aria-hidden />
-                {option.label}
-              </SetupPressable>
-            ))}
-          </div>
-          <p className="reception-setup__section-label">Maximum par jour</p>
-          <div className="reception-setup__radios" role="radiogroup" aria-label="Maximum par jour">
-            {MAX_JOUR_OPTIONS.map((value) => (
-              <SetupPressable
-                key={value}
-                type="button"
-                reduceMotion={reduceMotion}
-                role="radio"
-                aria-checked={maxJour === value}
-                className={`reception-setup__radio${maxJour === value ? " reception-setup__radio--on" : ""}`}
-                onClick={() => setMaxJour(value)}
-              >
-                <span className="reception-setup__radio-mark" aria-hidden />
-                {value} rendez-vous
-              </SetupPressable>
-            ))}
-          </div>
+          <SetupCheckRows
+            title="Durée par défaut"
+            ariaLabel="Durée par défaut"
+            options={DUREE_OPTIONS.map((option) => option.id)}
+            value={duree}
+            onChange={setDuree}
+            formatLabel={(id) => DUREE_OPTIONS.find((option) => option.id === id)?.label ?? ""}
+          />
+          <SetupCheckRows
+            title="Temps de trajet entre deux rendez-vous"
+            ariaLabel="Temps de trajet"
+            options={TRAJET_OPTIONS.map((option) => option.id)}
+            value={trajet}
+            onChange={setTrajet}
+            formatLabel={(id) => TRAJET_OPTIONS.find((option) => option.id === id)?.label ?? ""}
+          />
+          <SetupCheckRows
+            title="Maximum par jour"
+            ariaLabel="Maximum par jour"
+            options={MAX_JOUR_OPTIONS}
+            value={maxJour}
+            onChange={setMaxJour}
+            formatLabel={(value) => `${value} rendez-vous`}
+          />
         </div>
       ) : null}
 
       {current.id === "rappels" ? (
         <div className="reception-setup__list">
-          <motion.div
-            className="reception-setup__radios"
-            role="radiogroup"
-            aria-label="SMS de rappel"
-          >
-            {(
-              [
-                { on: true, label: "Activer les SMS la veille" },
-                { on: false, label: "Ne pas envoyer de SMS" },
-              ] as const
-            ).map((option) => (
-              <SetupPressable
-                key={String(option.on)}
-                type="button"
-                reduceMotion={reduceMotion}
-                role="radio"
-                aria-checked={agendaSms === option.on}
-                className={`reception-setup__radio${agendaSms === option.on ? " reception-setup__radio--on" : ""}`}
-                onClick={() => setAgendaSms(option.on)}
-              >
-                <span className="reception-setup__radio-mark" aria-hidden />
-                {option.label}
-              </SetupPressable>
-            ))}
-          </motion.div>
+          <SetupCheckRows
+            ariaLabel="SMS de rappel"
+            options={[true, false] as const}
+            value={agendaSms}
+            onChange={setAgendaSms}
+            formatLabel={(on) =>
+              on ? "Activer les SMS la veille" : "Ne pas envoyer de SMS"
+            }
+          />
           <p className="reception-setup__section-label">Aperçu du message</p>
           <p className="reception-setup__script-preview">{smsPreview(company, agendaSms)}</p>
         </div>
@@ -449,50 +396,25 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
 
       {current.id === "booking" ? (
         <div className="reception-setup__list">
-          <motion.div
-            className="reception-setup__radios"
-            role="radiogroup"
-            aria-label="Réservation en ligne"
-          >
-            {(
-              [
-                { on: true, label: "Activer le lien de réservation" },
-                { on: false, label: "Désactiver pour l'instant" },
-              ] as const
-            ).map((option) => (
-              <SetupPressable
-                key={String(option.on)}
-                type="button"
-                reduceMotion={reduceMotion}
-                role="radio"
-                aria-checked={bookingOn === option.on}
-                className={`reception-setup__radio${bookingOn === option.on ? " reception-setup__radio--on" : ""}`}
-                onClick={() => setBookingOn(option.on)}
-              >
-                <span className="reception-setup__radio-mark" aria-hidden />
-                {option.label}
-              </SetupPressable>
-            ))}
-          </motion.div>
+          <SetupCheckRows
+            ariaLabel="Réservation en ligne"
+            options={[true, false] as const}
+            value={bookingOn}
+            onChange={setBookingOn}
+            formatLabel={(on) =>
+              on ? "Activer le lien de réservation" : "Désactiver pour l'instant"
+            }
+          />
           <SetupCollapse show={bookingOn && Boolean(bookingUrl)} reduceMotion={reduceMotion}>
-            <motion.div className="reception-setup__chip" layout={!reduceMotion}>
-              <input
-                type="text"
-                readOnly
-                aria-label="Lien de réservation"
-                value={bookingUrl}
-                onFocus={(event) => event.currentTarget.select()}
+            <ListGroup>
+              <ListRow
+                accessory="none"
+                onPress={() => void copyLink()}
+                label="Lien de réservation"
+                sublabel={bookingUrl}
+                value={<Link2 size={18} strokeWidth={2.2} aria-hidden />}
               />
-              <SetupPressable
-                type="button"
-                reduceMotion={reduceMotion}
-                className="reception-setup__remove"
-                aria-label="Copier le lien"
-                onClick={() => void copyLink()}
-              >
-                <Link2 size={18} strokeWidth={2.2} aria-hidden />
-              </SetupPressable>
-            </motion.div>
+            </ListGroup>
             {copyHint ? (
               <p className="reception-setup__count" role="status">
                 {copyHint}

@@ -27,10 +27,11 @@ import {
   tradeProfile,
   type TradeId,
 } from "./tradeProfiles";
+import { PrimaryButton, TextField } from "../ui";
 import {
+  SetupCheckRows,
   SetupDoneCheck,
   SetupFlowShell,
-  SetupPressable,
   scrollToFirstSetupFieldError,
   setupHapticLight,
   useSetupBackgroundSave,
@@ -335,49 +336,28 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
         footer={
           <>
             {current.id === "premier" ? (
-              <SetupPressable
-                type="button"
-                reduceMotion={reduceMotion}
-                className="reception-setup__skip"
-                onClick={() => setNewChantierOpen(true)}
-              >
+              <PrimaryButton variant="plain" onClick={() => setNewChantierOpen(true)}>
                 Créer mon premier chantier
-              </SetupPressable>
+              </PrimaryButton>
             ) : null}
-            <SetupPressable
-              type="button"
-              reduceMotion={reduceMotion}
-              className="reception-setup__cta"
-              onClick={onPrimary}
-            >
-              {cta}
-            </SetupPressable>
+            <PrimaryButton onClick={onPrimary}>{cta}</PrimaryButton>
           </>
         }
       >
         {current.id === "metier" ? (
           <>
-            <div className="reception-setup__radios" role="radiogroup" aria-label="Métier">
-              {TRADE_PROFILES.map((option) => (
-                <SetupPressable
-                  key={option.id}
-                  type="button"
-                  reduceMotion={reduceMotion}
-                  role="radio"
-                  aria-checked={tradeId === option.id}
-                  className={`reception-setup__radio${tradeId === option.id ? " reception-setup__radio--on" : ""}`}
-                  onClick={() => {
-                    setTradeId(option.id);
-                    setMetierError(null);
-                  }}
-                >
-                  <span className="reception-setup__radio-mark" aria-hidden />
-                  {option.label}
-                </SetupPressable>
-              ))}
-            </div>
+            <SetupCheckRows
+              ariaLabel="Métier"
+              options={TRADE_PROFILES.map((option) => option.id)}
+              value={tradeId}
+              onChange={(id) => {
+                setTradeId(id);
+                setMetierError(null);
+              }}
+              formatLabel={(id) => TRADE_PROFILES.find((option) => option.id === id)?.label ?? ""}
+            />
             {metierError ? (
-              <p className="reception-setup__field-error" role="alert">
+              <p className="ui-textfield__error" role="alert">
                 {metierError}
               </p>
             ) : null}
@@ -386,113 +366,66 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
 
         {current.id === "zone" ? (
           <div className="reception-setup__list">
-            <label className="reception-setup__field">
-              <span className="reception-setup__section-label">Adresse du dépôt</span>
-              <input
-                className="reception-setup__tel"
-                type="text"
-                aria-label="Adresse du dépôt"
-                aria-invalid={depotError ? true : undefined}
-                value={depot}
-                onChange={(event) => {
-                  setDepot(event.target.value);
-                  setDepotError(null);
-                }}
-              />
-              {depotError ? (
-                <p className="reception-setup__field-error" role="alert">
-                  {depotError}
-                </p>
-              ) : null}
-            </label>
-            <p className="reception-setup__section-label">Rayon d&apos;intervention</p>
-            <div className="reception-setup__radios" role="radiogroup" aria-label="Rayon">
-              {RAYON_OPTIONS.map((km) => (
-                <SetupPressable
-                  key={km}
-                  type="button"
-                  reduceMotion={reduceMotion}
-                  role="radio"
-                  aria-checked={rayonKm === km}
-                  className={`reception-setup__radio${rayonKm === km ? " reception-setup__radio--on" : ""}`}
-                  onClick={() => setRayonKm(km)}
-                >
-                  <span className="reception-setup__radio-mark" aria-hidden />
-                  {km} km
-                </SetupPressable>
-              ))}
-            </div>
+            <TextField
+              label="Adresse du dépôt"
+              ariaLabel="Adresse du dépôt"
+              value={depot}
+              onChange={(value) => {
+                setDepot(value);
+                setDepotError(null);
+              }}
+              error={depotError}
+            />
+            <SetupCheckRows
+              title="Rayon d'intervention"
+              ariaLabel="Rayon"
+              options={RAYON_OPTIONS}
+              value={rayonKm}
+              onChange={setRayonKm}
+              formatLabel={(km) => `${km} km`}
+            />
           </div>
         ) : null}
 
         {current.id === "equipe" ? (
           <div className="reception-setup__list">
-            <div className="reception-setup__radios" role="radiogroup" aria-label="Mode équipe">
-              {(
-                [
-                  { id: "seul" as const, label: "Je travaille seul" },
-                  { id: "equipe" as const, label: "J'ai une équipe" },
-                ] as const
-              ).map((option) => (
-                <SetupPressable
-                  key={option.id}
-                  type="button"
-                  reduceMotion={reduceMotion}
-                  role="radio"
-                  aria-checked={teamMode === option.id}
-                  className={`reception-setup__radio${teamMode === option.id ? " reception-setup__radio--on" : ""}`}
-                  onClick={() => setTeamMode(option.id)}
-                >
-                  <span className="reception-setup__radio-mark" aria-hidden />
-                  {option.label}
-                </SetupPressable>
-              ))}
-            </div>
+            <SetupCheckRows
+              ariaLabel="Mode équipe"
+              options={["seul", "equipe"] as const}
+              value={teamMode}
+              onChange={setTeamMode}
+              formatLabel={(id) => (id === "seul" ? "Je travaille seul" : "J'ai une équipe")}
+            />
             {teamMode === "equipe" ? (
               <>
-                <div className="reception-setup__chip">
-                  <input
-                    type="text"
-                    aria-label="Prénom"
-                    placeholder="Prénom"
-                    value={quickMember.prenom}
-                    onChange={(event) =>
-                      setQuickMember((prev) => ({ ...prev, prenom: event.target.value }))
-                    }
-                  />
-                </div>
-                <div className="reception-setup__chip">
-                  <input
-                    type="text"
-                    aria-label="Rôle"
-                    placeholder="Rôle (ex. Chef d'équipe)"
-                    value={quickMember.role}
-                    onChange={(event) =>
-                      setQuickMember((prev) => ({ ...prev, role: event.target.value }))
-                    }
-                  />
-                </div>
-                <div className="reception-setup__chip">
-                  <input
-                    type="email"
-                    aria-label="E-mail pour invitation"
-                    placeholder="E-mail (invitation facultative)"
-                    value={quickMember.email}
-                    onChange={(event) =>
-                      setQuickMember((prev) => ({ ...prev, email: event.target.value }))
-                    }
-                  />
-                </div>
-                <SetupPressable
-                  type="button"
-                  reduceMotion={reduceMotion}
-                  className="reception-setup__add"
-                  onClick={() => void addQuickMember()}
-                >
+                <TextField
+                  label="Prénom"
+                  ariaLabel="Prénom"
+                  placeholder="Prénom"
+                  value={quickMember.prenom}
+                  onChange={(value) => setQuickMember((prev) => ({ ...prev, prenom: value }))}
+                />
+                <TextField
+                  label="Rôle"
+                  ariaLabel="Rôle"
+                  placeholder="Rôle (ex. Chef d'équipe)"
+                  value={quickMember.role}
+                  onChange={(value) => setQuickMember((prev) => ({ ...prev, role: value }))}
+                />
+                <TextField
+                  label="E-mail pour invitation"
+                  ariaLabel="E-mail pour invitation"
+                  placeholder="E-mail (invitation facultative)"
+                  type="email"
+                  inputMode="email"
+                  value={quickMember.email}
+                  onChange={(value) => setQuickMember((prev) => ({ ...prev, email: value }))}
+                />
+                <PrimaryButton variant="plain" onClick={() => void addQuickMember()}>
                   Ajouter à l&apos;équipe
-                </SetupPressable>
+                </PrimaryButton>
                 {equipeError ? (
-                  <p className="reception-setup__field-error" role="alert">
+                  <p className="ui-textfield__error" role="alert">
                     {equipeError}
                   </p>
                 ) : null}
@@ -504,14 +437,9 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
                           {member.firstName} — {member.role}
                         </span>
                         {member.email ? (
-                          <SetupPressable
-                            type="button"
-                            reduceMotion={reduceMotion}
-                            className="reception-setup__add"
-                            onClick={() => void inviteMember(member)}
-                          >
+                          <PrimaryButton variant="plain" onClick={() => void inviteMember(member)}>
                             Inviter
-                          </SetupPressable>
+                          </PrimaryButton>
                         ) : null}
                       </li>
                     ))}

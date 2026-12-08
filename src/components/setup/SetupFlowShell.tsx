@@ -10,6 +10,9 @@ import {
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, type HTMLMotionProps, type Transition } from "motion/react";
 import { ChevronLeft } from "lucide-react";
+import { ListGroup, ListRow } from "../ui";
+import { PrimaryButton } from "../ui/PrimaryButton";
+import "../ui/tokens.css";
 import {
   MOTION_CHECK_DRAW,
   motionAppearEntering,
@@ -163,6 +166,7 @@ export function scrollToFirstSetupFieldError() {
   if (!screen) return;
   const marked =
     screen.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+    screen.querySelector<HTMLElement>(".ui-textfield__error") ??
     screen.querySelector<HTMLElement>(".reception-setup__field-error");
   if (!marked) return;
   const focusTarget =
@@ -353,13 +357,9 @@ export function SetupFlowShell({
       {saveBanner ? (
         <div className="reception-setup__save-banner" role="alert">
           <span className="reception-setup__save-banner-text">{saveBanner.message}</span>
-          <button
-            type="button"
-            className="reception-setup__save-banner-retry"
-            onClick={saveBanner.onRetry}
-          >
+          <PrimaryButton variant="plain" className="reception-setup__save-banner-retry" onClick={saveBanner.onRetry}>
             Réessayer
-          </button>
+          </PrimaryButton>
         </div>
       ) : null}
       <div className="reception-setup__viewport" ref={viewportRef}>
@@ -424,5 +424,73 @@ export function SetupFlowShell({
       <footer className="reception-setup__footer">{footer}</footer>
     </motion.div>,
     document.body,
+  );
+}
+
+type SetupCheckRowsProps<T extends string | number | boolean> = {
+  title?: string;
+  ariaLabel: string;
+  options: readonly T[];
+  value: T | null;
+  onChange: (value: T) => void;
+  formatLabel?: (value: T) => string;
+};
+
+export function SetupCheckRows<T extends string | number | boolean>({
+  title,
+  ariaLabel,
+  options,
+  value,
+  onChange,
+  formatLabel,
+}: SetupCheckRowsProps<T>) {
+  return (
+    <div role="radiogroup" aria-label={ariaLabel}>
+      <ListGroup title={title}>
+        {options.map((option) => (
+          <ListRow
+            key={String(option)}
+            label={formatLabel ? formatLabel(option) : String(option)}
+            accessory="check"
+            selected={value === option}
+            onPress={() => onChange(option)}
+          />
+        ))}
+      </ListGroup>
+    </div>
+  );
+}
+
+type SetupMultiCheckRowsProps<T extends string | number> = {
+  title?: string;
+  ariaLabel: string;
+  options: readonly T[];
+  selected: readonly T[];
+  onToggle: (value: T) => void;
+  formatLabel?: (value: T) => string;
+};
+
+export function SetupMultiCheckRows<T extends string | number>({
+  title,
+  ariaLabel,
+  options,
+  selected,
+  onToggle,
+  formatLabel,
+}: SetupMultiCheckRowsProps<T>) {
+  return (
+    <div role="group" aria-label={ariaLabel}>
+      <ListGroup title={title}>
+        {options.map((option) => (
+          <ListRow
+            key={String(option)}
+            label={formatLabel ? formatLabel(option) : String(option)}
+            accessory="check"
+            selected={selected.includes(option)}
+            onPress={() => onToggle(option)}
+          />
+        ))}
+      </ListGroup>
+    </div>
   );
 }

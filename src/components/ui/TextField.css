@@ -1,0 +1,106 @@
+@import "./tokens.css";
+
+.ui-textfield {
+  width: min(100%, 360px);
+  margin-top: 16px;
+  text-align: left;
+}
+
+.ui-textfield__label {
+  display: block;
+  margin: 0 0 6px;
+  padding: 0 4px;
+  font-size: var(--ui-note-size);
+  line-height: var(--ui-note-line);
+  font-weight: 600;
+  color: var(--ui-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.ui-textfield__hint {
+  margin: 0 0 6px;
+  padding: 0 4px;
+  font-size: var(--ui-subtitle-size);
+  line-height: var(--ui-subtitle-line);
+  color: var(--ui-secondary);
+}
+
+.ui-textfield__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+}
+
+.ui-textfield__input,
+.ui-textfield__textarea {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: var(--ui-body-size);
+  line-height: var(--ui-body-line);
+  color: var(--ui-label);
+  user-select: text;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ui-textfield__textarea {
+  min-height: 88px;
+  padding: 12px 0;
+  resize: vertical;
+}
+
+.ui-textfield__input:focus,
+.ui-textfield__textarea:focus {
+  outline: none;
+}
+
+.ui-textfield__input:-webkit-autofill,
+.ui-textfield__input:-webkit-autofill:hover,
+.ui-textfield__input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px var(--ui-card) inset;
+  box-shadow: 0 0 0 1000px var(--ui-card) inset;
+}
+
+.ui-textfield__clear {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 14px;
+  background: rgba(120, 120, 128, 0.16);
+  color: var(--ui-secondary);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.ui-textfield__clear:active {
+  opacity: 0.7;
+}
+
+.ui-textfield__error {
+  margin: 6px 0 0;
+  padding: 0 4px;
+  font-size: var(--ui-note-size);
+  line-height: var(--ui-note-line);
+  color: var(--ui-danger);
+}
+
+.ui-textfield__count {
+  display: block;
+  margin: 6px 0 0;
+  padding: 0 4px;
+  font-size: var(--ui-note-size);
+  line-height: var(--ui-note-line);
+  color: var(--ui-secondary);
+  text-align: right;
+}

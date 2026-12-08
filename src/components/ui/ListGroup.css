@@ -1,0 +1,36 @@
+@import "./tokens.css";
+
+.ui-list-group-wrap {
+  width: min(100%, 360px);
+  margin-top: 16px;
+  text-align: left;
+}
+
+.ui-list-group-wrap:first-child {
+  margin-top: 0;
+}
+
+.ui-list-group__title {
+  margin: 0 0 6px;
+  padding: 0 4px;
+  font-size: var(--ui-note-size);
+  line-height: var(--ui-note-line);
+  font-weight: 600;
+  color: var(--ui-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.ui-list-group__footer {
+  margin: 6px 0 0;
+  padding: 0 4px;
+  font-size: var(--ui-note-size);
+  line-height: var(--ui-note-line);
+  color: var(--ui-secondary);
+}
+
+.ui-list-group {
+  background: var(--ui-card);
+  border-radius: var(--ui-radius);
+  overflow: hidden;
+}

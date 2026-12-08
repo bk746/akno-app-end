@@ -1,0 +1,23 @@
+:root {
+  --ui-bg: #f2f2f7;
+  --ui-card: #fff;
+  --ui-label: #000;
+  --ui-secondary: #6e6e73;
+  --ui-separator: rgba(60, 60, 67, 0.18);
+  --ui-accent: #007aff;
+  --ui-danger: #ff3b30;
+  --ui-radius: 12px;
+
+  --ui-title-size: 28px;
+  --ui-title-line: 34px;
+  --ui-title-weight: 600;
+
+  --ui-body-size: 17px;
+  --ui-body-line: 22px;
+
+  --ui-subtitle-size: 15px;
+  --ui-subtitle-line: 20px;
+
+  --ui-note-size: 13px;
+  --ui-note-line: 18px;
+}

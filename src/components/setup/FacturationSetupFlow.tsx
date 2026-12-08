@@ -18,11 +18,13 @@ import {
 } from "../../store/facturationSettings";
 import { supabase } from "../../lib/supabase";
 import { saveFacturationSetup } from "./facturationSetupSave";
+import { ListGroup, PrimaryButton, TextField } from "../ui";
 import {
+  SetupCheckRows,
   SetupCollapse,
   SetupDoneCheck,
   SetupFlowShell,
-  SetupPressable,
+  SetupMultiCheckRows,
   scrollToFirstSetupFieldError,
   setupHapticLight,
   useSetupBackgroundSave,
@@ -96,79 +98,6 @@ type FacturationSetupFlowProps = {
   onClose: () => void;
   onSaved: () => void;
 };
-
-function SetupTextField({
-  label,
-  value,
-  onChange,
-  type = "text",
-  inputMode,
-  autoComplete,
-  maxLength,
-  placeholder,
-  error,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  type?: string;
-  inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"];
-  autoComplete?: string;
-  maxLength?: number;
-  placeholder?: string;
-  error?: string | null;
-}) {
-  return (
-    <label className="reception-setup__field">
-      <span className="reception-setup__section-label">{label}</span>
-      <input
-        className="reception-setup__tel"
-        type={type}
-        inputMode={inputMode}
-        autoComplete={autoComplete}
-        aria-label={label}
-        aria-invalid={error ? true : undefined}
-        placeholder={placeholder}
-        value={value}
-        maxLength={maxLength}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      {error ? (
-        <p className="reception-setup__field-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-    </label>
-  );
-}
-
-function SetupTextArea({
-  label,
-  value,
-  onChange,
-  maxLength,
-  hint,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  maxLength?: number;
-  hint?: string;
-}) {
-  return (
-    <label className="reception-setup__field">
-      <span className="reception-setup__section-label">{label}</span>
-      {hint ? <p className="reception-setup__script-preview">{hint}</p> : null}
-      <textarea
-        className="reception-setup__textarea"
-        aria-label={label}
-        value={value}
-        maxLength={maxLength}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </label>
-  );
-}
 
 export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowProps) {
   const reduceMotion = useReducedMotion() ?? false;
@@ -551,23 +480,11 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   const footer = (
     <>
       {current.id === "branding" ? (
-        <SetupPressable
-          type="button"
-          reduceMotion={reduceMotion}
-          className="reception-setup__skip"
-          onClick={skipBranding}
-        >
+        <PrimaryButton variant="plain" onClick={skipBranding}>
           Passer
-        </SetupPressable>
+        </PrimaryButton>
       ) : null}
-      <SetupPressable
-        type="button"
-        reduceMotion={reduceMotion}
-        className="reception-setup__cta"
-        onClick={onPrimary}
-      >
-        {cta}
-      </SetupPressable>
+      <PrimaryButton onClick={onPrimary}>{cta}</PrimaryButton>
     </>
   );
 
@@ -597,7 +514,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
     >
       {current.id === "entreprise" ? (
         <div className="reception-setup__list">
-          <SetupTextField
+          <TextField
             label="Raison sociale"
             value={entrepriseNom}
             onChange={(value) => {
@@ -606,40 +523,30 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
             }}
             error={entrepriseNomError}
           />
-          <p className="reception-setup__section-label">Forme juridique</p>
-          <div className="reception-setup__radios" role="radiogroup" aria-label="Forme juridique">
-            {FORME_OPTIONS.map((option) => (
-              <SetupPressable
-                key={option}
-                type="button"
-                reduceMotion={reduceMotion}
-                role="radio"
-                aria-checked={forme === option}
-                className={`reception-setup__radio${forme === option ? " reception-setup__radio--on" : ""}`}
-                onClick={() => {
-                  setForme(option);
-                  setFormeError(null);
-                }}
-              >
-                <span className="reception-setup__radio-mark" aria-hidden />
-                {option}
-              </SetupPressable>
-            ))}
-          </div>
+          <SetupCheckRows
+            title="Forme juridique"
+            ariaLabel="Forme juridique"
+            options={FORME_OPTIONS}
+            value={forme}
+            onChange={(option) => {
+              setForme(option);
+              setFormeError(null);
+            }}
+          />
           {formeError ? (
-            <p className="reception-setup__field-error" role="alert">
+            <p className="ui-textfield__error" role="alert">
               {formeError}
             </p>
           ) : null}
           <SetupCollapse show={Boolean(forme && !isEi)} reduceMotion={reduceMotion}>
-            <SetupTextField
+            <TextField
               label="Capital social"
               value={capital}
               onChange={setCapital}
               placeholder="Ex. 1 000 €"
             />
           </SetupCollapse>
-          <SetupTextField
+          <TextField
             label="Adresse"
             value={adresse}
             onChange={(value) => {
@@ -648,7 +555,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
             }}
             error={adresseError}
           />
-          <SetupTextField
+          <TextField
             label="Code postal et ville"
             value={cpVille}
             onChange={(value) => {
@@ -657,7 +564,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
             }}
             error={cpVilleError}
           />
-          <SetupTextField
+          <TextField
             label="Téléphone"
             value={telephone}
             onChange={setTelephone}
@@ -665,7 +572,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
             inputMode="tel"
             autoComplete="tel"
           />
-          <SetupTextField
+          <TextField
             label="E-mail"
             value={email}
             onChange={setEmail}
@@ -678,7 +585,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
 
       {current.id === "identifiants" ? (
         <div className="reception-setup__list">
-          <SetupTextField
+          <TextField
             label="SIRET"
             value={formatSiretDisplay(siret)}
             onChange={(value) => {
@@ -688,42 +595,27 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
             inputMode="numeric"
             error={siretError}
           />
-          <SetupTextField label="Code APE" value={ape} onChange={setApe} placeholder="Ex. 4322A" />
-          <SetupTextField label="RCS ou RM" value={rcsRm} onChange={setRcsRm} placeholder="Ex. RCS Annecy" />
+          <TextField label="Code APE" value={ape} onChange={setApe} placeholder="Ex. 4322A" />
+          <TextField label="RCS ou RM" value={rcsRm} onChange={setRcsRm} placeholder="Ex. RCS Annecy" />
         </div>
       ) : null}
 
       {current.id === "tva" ? (
         <div className="reception-setup__list">
-          <div className="reception-setup__radios" role="radiogroup" aria-label="Régime TVA">
-            <SetupPressable
-              type="button"
-              reduceMotion={reduceMotion}
-              role="radio"
-              aria-checked={tvaFranchise}
-              className={`reception-setup__radio${tvaFranchise ? " reception-setup__radio--on" : ""}`}
-              onClick={() => {
-                setTvaFranchise(true);
-                setTvaError(null);
-              }}
-            >
-              <span className="reception-setup__radio-mark" aria-hidden />
-              Franchise en base (art. 293 B du CGI)
-            </SetupPressable>
-            <SetupPressable
-              type="button"
-              reduceMotion={reduceMotion}
-              role="radio"
-              aria-checked={!tvaFranchise}
-              className={`reception-setup__radio${!tvaFranchise ? " reception-setup__radio--on" : ""}`}
-              onClick={() => setTvaFranchise(false)}
-            >
-              <span className="reception-setup__radio-mark" aria-hidden />
-              Numéro de TVA intracommunautaire
-            </SetupPressable>
-          </div>
+          <SetupCheckRows
+            ariaLabel="Régime TVA"
+            options={[true, false] as const}
+            value={tvaFranchise}
+            onChange={(on) => {
+              setTvaFranchise(on);
+              setTvaError(null);
+            }}
+            formatLabel={(on) =>
+              on ? "Franchise en base (art. 293 B du CGI)" : "Numéro de TVA intracommunautaire"
+            }
+          />
           <SetupCollapse show={!tvaFranchise} reduceMotion={reduceMotion}>
-            <SetupTextField
+            <TextField
               label="N° TVA"
               value={tvaIntra}
               onChange={(value) => {
@@ -734,33 +626,20 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
               error={tvaError}
             />
           </SetupCollapse>
-          <div className="reception-setup__radios" role="radiogroup" aria-label="TVA sur les débits">
-            {(
-              [
-                { on: true, label: "TVA sur les débits" },
-                { on: false, label: "TVA sur les encaissements" },
-              ] as const
-            ).map((option) => (
-              <SetupPressable
-                key={String(option.on)}
-                type="button"
-                reduceMotion={reduceMotion}
-                role="radio"
-                aria-checked={tvaSurDebits === option.on}
-                className={`reception-setup__radio${tvaSurDebits === option.on ? " reception-setup__radio--on" : ""}`}
-                onClick={() => setTvaSurDebits(option.on)}
-              >
-                <span className="reception-setup__radio-mark" aria-hidden />
-                {option.label}
-              </SetupPressable>
-            ))}
-          </div>
+          <SetupCheckRows
+            title="TVA sur les débits"
+            ariaLabel="TVA sur les débits"
+            options={[true, false] as const}
+            value={tvaSurDebits}
+            onChange={setTvaSurDebits}
+            formatLabel={(on) => (on ? "TVA sur les débits" : "TVA sur les encaissements")}
+          />
         </div>
       ) : null}
 
       {current.id === "assurance" ? (
         <div className="reception-setup__list">
-          <SetupTextField
+          <TextField
             label="Assureur"
             value={assuranceNom}
             onChange={(value) => {
@@ -769,7 +648,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
             }}
             error={assuranceNomError}
           />
-          <SetupTextField
+          <TextField
             label="N° de contrat"
             value={assuranceNumero}
             onChange={(value) => {
@@ -778,7 +657,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
             }}
             error={assuranceNumeroError}
           />
-          <SetupTextField
+          <TextField
             label="Zone couverte"
             value={assuranceZone}
             onChange={(value) => {
@@ -787,7 +666,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
             }}
             error={assuranceZoneError}
           />
-          <SetupTextField
+          <TextField
             label="Adresse de l'assureur"
             value={assuranceAdresse}
             onChange={(value) => {
@@ -808,14 +687,9 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
             className="reception-setup__file"
             onChange={(event) => onLogoPick(event.target.files?.[0])}
           />
-          <SetupPressable
-            type="button"
-            reduceMotion={reduceMotion}
-            className="reception-setup__ai"
-            onClick={() => fileRef.current?.click()}
-          >
+          <PrimaryButton onClick={() => fileRef.current?.click()}>
             {logoPreview ? "Changer le logo" : "Téléverser un logo"}
-          </SetupPressable>
+          </PrimaryButton>
           {logoPreview ? (
             <img
               className="reception-setup__logo-preview"
@@ -823,9 +697,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
               alt="Aperçu du logo"
             />
           ) : null}
-          <label className="reception-setup__field">
-            <span className="reception-setup__section-label">Couleur d'accent</span>
-            <div className="reception-setup__chip">
+          <ListGroup title="Couleur d'accent">
+            <div className="ui-textfield__row">
               <input
                 type="color"
                 aria-label="Couleur d'accent"
@@ -834,13 +707,13 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
               />
               <span>{devisCouleur}</span>
             </div>
-          </label>
+          </ListGroup>
         </div>
       ) : null}
 
       {current.id === "paiement" ? (
         <div className="reception-setup__list">
-          <SetupTextField
+          <TextField
             label="IBAN"
             value={iban}
             onChange={(value) => {
@@ -850,70 +723,46 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
             inputMode="text"
             error={ibanError}
           />
-          <SetupTextField label="BIC" value={bic} onChange={(value) => setBic(value.toUpperCase())} />
-          <p className="reception-setup__section-label">Délai de paiement</p>
-          <div className="reception-setup__radios" role="radiogroup" aria-label="Délai de paiement">
-            {DELAI_OPTIONS.map((option) => (
-              <SetupPressable
-                key={option}
-                type="button"
-                reduceMotion={reduceMotion}
-                role="radio"
-                aria-checked={delaiPaiement === option}
-                className={`reception-setup__radio${delaiPaiement === option ? " reception-setup__radio--on" : ""}`}
-                onClick={() => setDelaiPaiement(option)}
-              >
-                <span className="reception-setup__radio-mark" aria-hidden />
-                {option} jours
-              </SetupPressable>
-            ))}
-          </div>
-          <p className="reception-setup__section-label">Acompte à la commande</p>
-          <div className="reception-setup__radios" role="radiogroup" aria-label="Acompte">
-            {ACOMPTE_OPTIONS.map((option) => (
-              <SetupPressable
-                key={option}
-                type="button"
-                reduceMotion={reduceMotion}
-                role="radio"
-                aria-checked={acomptePct === option}
-                className={`reception-setup__radio${acomptePct === option ? " reception-setup__radio--on" : ""}`}
-                onClick={() => setAcomptePct(option)}
-              >
-                <span className="reception-setup__radio-mark" aria-hidden />
-                {option === 0 ? "Aucun acompte" : `${option} %`}
-              </SetupPressable>
-            ))}
-          </div>
+          <TextField label="BIC" value={bic} onChange={(value) => setBic(value.toUpperCase())} />
+          <SetupCheckRows
+            title="Délai de paiement"
+            ariaLabel="Délai de paiement"
+            options={DELAI_OPTIONS}
+            value={delaiPaiement}
+            onChange={setDelaiPaiement}
+            formatLabel={(option) => `${option} jours`}
+          />
+          <SetupCheckRows
+            title="Acompte à la commande"
+            ariaLabel="Acompte"
+            options={ACOMPTE_OPTIONS}
+            value={acomptePct}
+            onChange={setAcomptePct}
+            formatLabel={(option) => (option === 0 ? "Aucun acompte" : `${option} %`)}
+          />
         </div>
       ) : null}
 
       {current.id === "devis" ? (
         <div className="reception-setup__list">
-          <p className="reception-setup__section-label">Validité du devis</p>
-          <div className="reception-setup__radios" role="radiogroup" aria-label="Validité">
-            {VALIDITE_OPTIONS.map((option) => (
-              <SetupPressable
-                key={option}
-                type="button"
-                reduceMotion={reduceMotion}
-                role="radio"
-                aria-checked={validiteJours === option}
-                className={`reception-setup__radio${validiteJours === option ? " reception-setup__radio--on" : ""}`}
-                onClick={() => setValiditeJours(option)}
-              >
-                <span className="reception-setup__radio-mark" aria-hidden />
-                {option} jours
-              </SetupPressable>
-            ))}
-          </div>
-          <SetupTextArea
+          <SetupCheckRows
+            title="Validité du devis"
+            ariaLabel="Validité"
+            options={VALIDITE_OPTIONS}
+            value={validiteJours}
+            onChange={setValiditeJours}
+            formatLabel={(option) => `${option} jours`}
+          />
+          <TextField
             label="Conditions particulières"
+            multiline
+            showCount
             value={devisConditions}
             onChange={setDevisConditions}
             maxLength={800}
+            clearable={false}
           />
-          <SetupTextField
+          <TextField
             label="Médiateur de la consommation"
             value={mediateur}
             onChange={(value) => {
@@ -931,52 +780,29 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
 
       {current.id === "relances" ? (
         <div className="reception-setup__list">
-          <div className="reception-setup__radios" role="radiogroup" aria-label="Relances automatiques">
-            {(
-              [
-                { on: true, label: "Relances automatiques activées" },
-                { on: false, label: "Je relance moi-même" },
-              ] as const
-            ).map((option) => (
-              <SetupPressable
-                key={String(option.on)}
-                type="button"
-                reduceMotion={reduceMotion}
-                role="radio"
-                aria-checked={relancesAuto === option.on}
-                className={`reception-setup__radio${relancesAuto === option.on ? " reception-setup__radio--on" : ""}`}
-                onClick={() => setRelancesAuto(option.on)}
-              >
-                <span className="reception-setup__radio-mark" aria-hidden />
-                {option.label}
-              </SetupPressable>
-            ))}
-          </div>
+          <SetupCheckRows
+            ariaLabel="Relances automatiques"
+            options={[true, false] as const}
+            value={relancesAuto}
+            onChange={setRelancesAuto}
+            formatLabel={(on) =>
+              on ? "Relances automatiques activées" : "Je relance moi-même"
+            }
+          />
           <SetupCollapse show={relancesAuto} reduceMotion={reduceMotion}>
-            <p className="reception-setup__section-label">Délais de relance devis</p>
-            <div className="reception-setup__radios" role="group" aria-label="Délais de relance">
-              {RELANCE_DELAIS.map((days) => {
-                const on = relanceDelais.includes(days);
-                return (
-                  <SetupPressable
-                    key={days}
-                    type="button"
-                    reduceMotion={reduceMotion}
-                    aria-pressed={on}
-                    className={`reception-setup__radio${on ? " reception-setup__radio--on" : ""}`}
-                    onClick={() => {
-                      toggleRelanceDelai(days);
-                      setRelanceDelaisError(null);
-                    }}
-                  >
-                    <span className="reception-setup__radio-mark" aria-hidden />
-                    J+{days}
-                  </SetupPressable>
-                );
-              })}
-            </div>
+            <SetupMultiCheckRows
+              title="Délais de relance devis"
+              ariaLabel="Délais de relance"
+              options={RELANCE_DELAIS}
+              selected={relanceDelais}
+              onToggle={(days) => {
+                toggleRelanceDelai(days);
+                setRelanceDelaisError(null);
+              }}
+              formatLabel={(days) => `J+${days}`}
+            />
             {relanceDelaisError ? (
-              <p className="reception-setup__field-error" role="alert">
+              <p className="ui-textfield__error" role="alert">
                 {relanceDelaisError}
               </p>
             ) : null}
