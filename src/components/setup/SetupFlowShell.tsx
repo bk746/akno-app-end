@@ -239,6 +239,7 @@ type SetupFlowShellProps = {
   titleAppearExtra?: number;
   subtitleAppearExtra?: number;
   saveBanner?: SetupSaveBannerProps | null;
+  headerTrailing?: ReactNode;
   children: ReactNode;
   footer: ReactNode;
 };
@@ -256,6 +257,7 @@ export function SetupFlowShell({
   titleAppearExtra = 0,
   subtitleAppearExtra = 0,
   saveBanner,
+  headerTrailing,
   children,
   footer,
 }: SetupFlowShellProps) {
@@ -353,6 +355,11 @@ export function SetupFlowShell({
             />
           </div>
         </div>
+        {headerTrailing ? (
+          <div className="reception-setup__top-trailing">{headerTrailing}</div>
+        ) : (
+          <div className="reception-setup__top-trailing reception-setup__top-trailing--spacer" aria-hidden />
+        )}
       </header>
       {saveBanner ? (
         <div className="reception-setup__save-banner" role="alert">

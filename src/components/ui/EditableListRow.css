@@ -1,25 +1,15 @@
 @import "./tokens.css";
 
-.ui-editable-list-row {
+.ui-editable-list-row-wrap {
   position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  width: 100%;
-  min-height: 44px;
-  padding: 6px 16px 6px 8px;
-  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--ui-card);
 }
 
-.ui-editable-list-row--stacked {
-  padding-top: 10px;
-  padding-bottom: 10px;
-}
-
-.ui-editable-list-row:not(:last-child)::before {
+.ui-editable-list-row-wrap:not(:last-child) .ui-editable-list-row::before {
   content: "";
   position: absolute;
-  left: 54px;
+  left: 16px;
   right: 0;
   bottom: 0;
   height: 0.5px;
@@ -27,38 +17,54 @@
   pointer-events: none;
 }
 
-.ui-editable-list-row__delete {
-  flex-shrink: 0;
-  width: 22px;
-  height: 22px;
-  margin: 11px 0 0;
-  padding: 0;
+.ui-editable-list-row__revealed {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 88px;
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-end;
+}
+
+.ui-editable-list-row__swipe-delete {
+  width: 100%;
+  margin: 0;
+  padding: 0 8px;
   border: none;
-  border-radius: 50%;
   background: var(--ui-danger);
   color: #fff;
-  font-size: 20px;
+  font: inherit;
+  font-size: 15px;
   font-weight: 600;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  line-height: 1.2;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  user-select: none;
 }
 
-.ui-editable-list-row__delete {
-  margin-top: 11px;
+.ui-editable-list-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 12px 6px 16px;
+  box-sizing: border-box;
+  background: var(--ui-card);
+  touch-action: pan-y;
+  transition: transform 0.15s ease;
 }
 
-.ui-editable-list-row__delete span {
-  display: block;
-  margin-top: -1px;
+.ui-editable-list-row--stacked {
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
 
-.ui-editable-list-row__delete:active {
-  opacity: 0.75;
+.ui-editable-list-row--faq {
+  padding-top: 10px;
+  padding-bottom: 10px;
 }
 
 .ui-editable-list-row__fields {
@@ -67,6 +73,10 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.ui-editable-list-row--faq .ui-editable-list-row__fields {
+  gap: 2px;
 }
 
 .ui-editable-list-row__field {
@@ -91,10 +101,44 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+.ui-editable-list-row__field--faq-q {
+  padding-bottom: 2px;
+  font-size: var(--ui-body-size);
+  font-weight: 600;
+  line-height: var(--ui-body-line);
+}
+
+.ui-editable-list-row__field--faq-a {
+  padding-top: 0;
+  font-size: var(--ui-subtitle-size);
+  line-height: var(--ui-subtitle-line);
+  color: #6e6e73;
+}
+
 .ui-editable-list-row__field::placeholder {
   color: var(--ui-secondary);
 }
 
 .ui-editable-list-row__field:focus {
   outline: none;
+}
+
+.ui-editable-list-row__clear {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  margin: 8px 0 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(120, 120, 128, 0.16);
+  color: var(--ui-secondary);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ui-editable-list-row__clear:active {
+  opacity: 0.7;
 }

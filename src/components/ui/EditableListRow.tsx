@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, type Ref } from "react";
+import { useLayoutEffect, useRef, useState, type Ref } from "react";
 import "./EditableListRow.css";
 
-type EditableField = {
+export type EditableField = {
   value: string;
   onChange: (value: string) => void;
   onBlur?: () => void;
@@ -9,7 +9,11 @@ type EditableField = {
   ariaLabel: string;
   maxLength?: number;
   inputRef?: Ref<HTMLTextAreaElement>;
+  faqRole?: "question" | "answer";
 };
+
+const SWIPE_REVEAL = 88;
+const SWIPE_THRESHOLD = 44;
 
 function syncTextareaHeight(textarea: HTMLTextAreaElement) {
   textarea.style.height = "0px";
@@ -20,17 +24,29 @@ function AutoGrowTextarea({
   value,
   onChange,
   onBlur,
+  onFocus,
   placeholder,
   ariaLabel,
   maxLength,
   inputRef,
-}: EditableField) {
+  faqRole,
+}: EditableField & {
+  onFocus: () => void;
+}) {
   const localRef = useRef<HTMLTextAreaElement>(null);
 
   useLayoutEffect(() => {
     const el = localRef.current;
     if (el) syncTextareaHeight(el);
   }, [value]);
+
+  const className = [
+    "ui-editable-list-row__field",
+    faqRole === "question" ? " ui-editable-list-row__field--faq-q" : "",
+    faqRole === "answer" ? " ui-editable-list-row__field--faq-a" : "",
+  ]
+    .join("")
+    .trim();
 
   return (
     <textarea
@@ -42,12 +58,13 @@ function AutoGrowTextarea({
         }
         if (node) syncTextareaHeight(node);
       }}
-      className="ui-editable-list-row__field"
+      className={className}
       rows={1}
       value={value}
       maxLength={maxLength}
       placeholder={placeholder}
       aria-label={ariaLabel}
+      onFocus={onFocus}
       onChange={(event) => onChange(event.target.value)}
       onBlur={onBlur}
     />
@@ -58,25 +75,101 @@ type EditableListRowProps = {
   fields: EditableField[];
   onDelete: () => void;
   deleteAriaLabel: string;
+  faq?: boolean;
 };
 
-export function EditableListRow({ fields, onDelete, deleteAriaLabel }: EditableListRowProps) {
-  const stacked = fields.length > 1;
+export function EditableListRow({
+  fields,
+  onDelete,
+  deleteAriaLabel,
+  faq,
+}: EditableListRowProps) {
+  const [focused, setFocused] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const dragStartX = useRef<number | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  const stacked = fields.length > 1 || faq;
+
+  const handleBlur = () => {
+    window.setTimeout(() => {
+      const root = wrapRef.current;
+      if (root?.contains(document.activeElement)) return;
+      setFocused(false);
+      setOffset(0);
+    }, 0);
+  };
+
+  const onFieldBlur = (fieldBlur?: () => void) => {
+    fieldBlur?.();
+    handleBlur();
+  };
+
+  const onTouchStart = (clientX: number) => {
+    dragStartX.current = clientX;
+  };
+
+  const onTouchMove = (clientX: number) => {
+    if (dragStartX.current === null) return;
+    const delta = dragStartX.current - clientX;
+    setOffset(Math.min(SWIPE_REVEAL, Math.max(0, delta)));
+  };
+
+  const onTouchEnd = () => {
+    setOffset((current) => (current >= SWIPE_THRESHOLD ? SWIPE_REVEAL : 0));
+    dragStartX.current = null;
+  };
+
+  const clearFields = () => {
+    fields.forEach((field) => field.onChange(""));
+  };
+
+  const hasText = fields.some((field) => field.value.length > 0);
 
   return (
-    <div className={`ui-editable-list-row${stacked ? " ui-editable-list-row--stacked" : ""}`}>
-      <button
-        type="button"
-        className="ui-editable-list-row__delete"
-        aria-label={deleteAriaLabel}
-        onClick={onDelete}
+    <div className="ui-editable-list-row-wrap" ref={wrapRef}>
+      <div className="ui-editable-list-row__revealed">
+        <button
+          type="button"
+          className="ui-editable-list-row__swipe-delete"
+          aria-label={deleteAriaLabel}
+          onClick={() => {
+            setOffset(0);
+            onDelete();
+          }}
+        >
+          Supprimer
+        </button>
+      </div>
+      <div
+        className={`ui-editable-list-row${stacked ? " ui-editable-list-row--stacked" : ""}${faq ? " ui-editable-list-row--faq" : ""}`}
+        style={offset > 0 ? { transform: `translateX(-${offset}px)` } : undefined}
+        onTouchStart={(event) => onTouchStart(event.touches[0]?.clientX ?? 0)}
+        onTouchMove={(event) => onTouchMove(event.touches[0]?.clientX ?? 0)}
+        onTouchEnd={onTouchEnd}
+        onTouchCancel={onTouchEnd}
       >
-        <span aria-hidden>−</span>
-      </button>
-      <div className="ui-editable-list-row__fields">
-        {fields.map((field, index) => (
-          <AutoGrowTextarea key={index} {...field} />
-        ))}
+        <div className="ui-editable-list-row__fields">
+          {fields.map((field, index) => (
+            <AutoGrowTextarea
+              key={index}
+              {...field}
+              onFocus={() => setFocused(true)}
+              onBlur={() => onFieldBlur(field.onBlur)}
+            />
+          ))}
+        </div>
+        {focused && hasText ? (
+          <button
+            type="button"
+            className="ui-editable-list-row__clear"
+            aria-label="Effacer"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={clearFields}
+          >
+            ×
+          </button>
+        ) : null}
       </div>
     </div>
   );

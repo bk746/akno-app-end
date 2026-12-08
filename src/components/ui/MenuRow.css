@@ -1,0 +1,113 @@
+@import "./tokens.css";
+
+.ui-menu-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 11px 16px;
+  box-sizing: border-box;
+  background: transparent;
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ui-menu-row:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 0;
+  bottom: 0;
+  height: 0.5px;
+  background: var(--ui-separator);
+  pointer-events: none;
+}
+
+.ui-menu-row__label {
+  flex-shrink: 0;
+  font-size: var(--ui-body-size);
+  line-height: var(--ui-body-line);
+  color: var(--ui-label);
+}
+
+.ui-menu-row__value {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--ui-body-size);
+  line-height: var(--ui-body-line);
+  color: var(--ui-secondary);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ui-menu-row__value--placeholder {
+  color: var(--ui-secondary);
+  opacity: 0.85;
+}
+
+.ui-menu-row__chevrons {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 12px;
+  height: 18px;
+  color: var(--ui-secondary);
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.ui-menu-row__chevron {
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+}
+
+.ui-menu-row__chevron--up {
+  border-bottom: 5px solid currentColor;
+}
+
+.ui-menu-row__chevron--down {
+  border-top: 5px solid currentColor;
+}
+
+.ui-menu-row__select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: transparent;
+  font-size: 17px;
+  opacity: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ui-menu-row__select:disabled {
+  cursor: default;
+}
+
+.ui-menu-row:active {
+  background: #e5e5ea;
+}
+
+.ui-menu-row[data-disabled] {
+  opacity: 0.55;
+}
+
+.ui-menu-row[data-disabled]:active {
+  background: transparent;
+}

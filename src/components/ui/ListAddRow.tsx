@@ -14,6 +14,9 @@ export function ListAddRow({ label, onPress, disabled }: ListAddRowProps) {
       disabled={disabled}
       onClick={onPress}
     >
+      <span className="ui-list-add-row__icon" aria-hidden>
+        +
+      </span>
       {label}
     </button>
   );

@@ -78,7 +78,42 @@
 .reception-setup__progress {
   flex: 1;
   min-width: 0;
-  padding-right: 8px;
+  padding-right: 4px;
+}
+
+.reception-setup__top-trailing {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 44px;
+  max-width: 120px;
+}
+
+.reception-setup__top-trailing--spacer {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.reception-setup__skip {
+  margin: 0;
+  padding: 0 4px;
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: #007aff;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.reception-setup__skip:active {
+  opacity: 0.6;
 }
 
 .reception-setup__progress-track {

@@ -50,7 +50,7 @@ import {
   formatDisponibilites,
   parseDisponibilites,
   resolveTradeId,
-  searchTradeProfiles,
+  TRADE_PROFILES,
   tradeProfile,
   tradeSetupHints,
   type DeplacementChoice,
@@ -94,6 +94,7 @@ import {
   ListAddRow,
   ListGroup,
   ListRow,
+  MenuRow,
   PrimaryButton,
   TextField,
 } from "../ui";
@@ -303,7 +304,6 @@ export function ReceptionSetupFlow({
   const [hoursPerDay, setHoursPerDay] = useState(false);
   const [tradeId, setTradeId] = useState<TradeId | null>(null);
   const [tradeFromAccount, setTradeFromAccount] = useState(false);
-  const [tradeQuery, setTradeQuery] = useState("");
   const [artisanId, setArtisanId] = useState<string | null>(null);
   const [hours, setHours] = useState<SetupDayHours[]>(defaultSetupHours);
   const [mobile, setMobile] = useState("");
@@ -1015,6 +1015,13 @@ export function ReceptionSetupFlow({
       navDir={navDir}
       onBack={goBack}
       titleId="reception-setup-title"
+      headerTrailing={
+        current.id === "interdits" || current.id === "faq" || current.id === "prononciation" ? (
+          <button type="button" className="reception-setup__skip" onClick={skip}>
+            Passer
+          </button>
+        ) : null
+      }
       saveBanner={
         bannerError
           ? {
@@ -1051,11 +1058,6 @@ export function ReceptionSetupFlow({
       }
       footer={
         <>
-          {current.id === "interdits" || current.id === "faq" || current.id === "prononciation" ? (
-            <PrimaryButton variant="plain" onClick={skip}>
-              Passer
-            </PrimaryButton>
-          ) : null}
           <PrimaryButton disabled={ctaDisabled} onClick={onPrimary}>
             {cta}
           </PrimaryButton>
@@ -1122,45 +1124,28 @@ export function ReceptionSetupFlow({
                 />
               ) : null}
               {current.id === "company" ? (
-                <>
-                  {tradeFromAccount && tradeId ? (
-                    <div className="reception-setup__list">
-                      <div className="reception-setup__chip">
-                        <span className="reception-setup__voice-name">
-                          {tradeProfile(tradeId).label}
-                        </span>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="reception-setup__list">
-                      <TextField
-                        placeholder="Rechercher un métier"
-                        ariaLabel="Rechercher un métier"
-                        value={tradeQuery}
-                        onChange={setTradeQuery}
-                      />
-                      <div role="radiogroup" aria-label="Métier">
-                        <ListGroup>
-                          {searchTradeProfiles(tradeQuery).map((option) => (
-                            <ListRow
-                              key={option.id}
-                              label={option.label}
-                              accessory="check"
-                              selected={tradeId === option.id}
-                              onPress={() => chooseTrade(option.id)}
-                            />
-                          ))}
-                        </ListGroup>
-                      </div>
-                    </div>
-                  )}
+                <div className="reception-setup__list">
+                  <ListGroup>
+                    <MenuRow
+                      label="Métier"
+                      value={tradeId}
+                      disabled={tradeFromAccount}
+                      placeholder="Choisir"
+                      ariaLabel="Métier"
+                      options={TRADE_PROFILES.map((option) => ({
+                        value: option.id,
+                        label: option.label,
+                      }))}
+                      onChange={(value) => chooseTrade(value as TradeId)}
+                    />
+                  </ListGroup>
                   <CountField
                     label="Présentation"
                     value={presentation}
                     max={LIMITS.presentation}
                     onChange={setPresentation}
                   />
-                </>
+                </div>
               ) : null}
               {current.id === "horaires" ? (
                 <div className="reception-setup__list">
@@ -1305,7 +1290,7 @@ export function ReceptionSetupFlow({
                     })}
                     {services.length < LIMITS.services ? (
                       <ListAddRow
-                        label="Ajouter une prestation…"
+                        label="Ajouter une prestation"
                         onPress={() => {
                           const nextIndex = services.length;
                           setServices((prev) => [...prev, ""]);
@@ -1355,7 +1340,7 @@ export function ReceptionSetupFlow({
                       );
                     })}
                     <ListAddRow
-                      label="Ajouter une question…"
+                      label="Ajouter une question"
                       onPress={() => {
                         const nextIndex = questions.length;
                         setQuestions((prev) => [...prev, { text: "", on: true }]);
@@ -1378,44 +1363,58 @@ export function ReceptionSetupFlow({
                         : "Prendre seulement le message"
                     }
                   />
-                  <SetupCheckRows
-                    title="Délai habituel"
-                    ariaLabel="Délai habituel"
-                    options={DELAY_CHOICES.map((option) => option.id)}
-                    value={delaiHabituel}
-                    onChange={setDelaiHabituel}
-                    formatLabel={(id) => DELAY_CHOICES.find((option) => option.id === id)?.label ?? ""}
-                  />
-                  <SetupCheckRows
-                    title="Délai pour une urgence"
-                    ariaLabel="Délai urgence"
-                    options={DELAY_CHOICES.map((option) => option.id)}
-                    value={delaiUrgence}
-                    onChange={setDelaiUrgence}
-                    formatLabel={(id) => DELAY_CHOICES.find((option) => option.id === id)?.label ?? ""}
-                  />
+                  <ListGroup>
+                    <MenuRow
+                      label="Délai habituel"
+                      value={delaiHabituel}
+                      placeholder="Choisir"
+                      ariaLabel="Délai habituel"
+                      options={DELAY_CHOICES.map((option) => ({
+                        value: option.id,
+                        label: option.label,
+                      }))}
+                      onChange={(value) => setDelaiHabituel(value as DelayChoice)}
+                    />
+                  </ListGroup>
+                  <ListGroup>
+                    <MenuRow
+                      label="Délai pour une urgence"
+                      value={delaiUrgence}
+                      placeholder="Choisir"
+                      ariaLabel="Délai pour une urgence"
+                      options={DELAY_CHOICES.map((option) => ({
+                        value: option.id,
+                        label: option.label,
+                      }))}
+                      onChange={(value) => setDelaiUrgence(value as DelayChoice)}
+                    />
+                  </ListGroup>
                 </div>
               ) : null}
               {current.id === "devis" ? (
                 <div className="reception-setup__list">
-                  <SetupCheckRows
-                    title="Devis gratuit"
-                    ariaLabel="Devis gratuit"
-                    options={[true, false] as const}
-                    value={devisGratuit}
-                    onChange={setDevisGratuit}
-                    formatLabel={(value) => (value ? "Oui" : "Non")}
-                  />
-                  <SetupCheckRows
-                    title="Déplacement"
-                    ariaLabel="Déplacement"
-                    options={DEPLACEMENT_CHOICES.map((option) => option.id)}
-                    value={deplacement}
-                    onChange={setDeplacement}
-                    formatLabel={(id) =>
-                      DEPLACEMENT_CHOICES.find((option) => option.id === id)?.label ?? ""
-                    }
-                  />
+                  <ListGroup>
+                    <ListRow
+                      label="Devis gratuit"
+                      accessory="switch"
+                      switchOn={devisGratuit === true}
+                      switchAriaLabel="Devis gratuit"
+                      onSwitchChange={(on) => setDevisGratuit(on)}
+                    />
+                  </ListGroup>
+                  <ListGroup>
+                    <MenuRow
+                      label="Déplacement"
+                      value={deplacement}
+                      placeholder="Choisir"
+                      ariaLabel="Déplacement"
+                      options={DEPLACEMENT_CHOICES.map((option) => ({
+                        value: option.id,
+                        label: option.label,
+                      }))}
+                      onChange={(value) => setDeplacement(value as DeplacementChoice)}
+                    />
+                  </ListGroup>
                   <SetupCollapse show={deplacement === "payant"} reduceMotion={reduceMotion}>
                     <TextField
                       ariaLabel="Montant du déplacement"
@@ -1425,14 +1424,15 @@ export function ReceptionSetupFlow({
                       onChange={(value) => setDeplacementMontant(value.slice(0, 12))}
                     />
                   </SetupCollapse>
-                  <SetupCheckRows
-                    title="Assurance décennale"
-                    ariaLabel="Assurance décennale"
-                    options={[true, false] as const}
-                    value={decennale}
-                    onChange={setDecennale}
-                    formatLabel={(value) => (value ? "Oui" : "Non")}
-                  />
+                  <ListGroup>
+                    <ListRow
+                      label="Assurance décennale"
+                      accessory="switch"
+                      switchOn={decennale === true}
+                      switchAriaLabel="Assurance décennale"
+                      onSwitchChange={(on) => setDecennale(on)}
+                    />
+                  </ListGroup>
                   <div role="group" aria-label="Labels">
                     <ListGroup title="Labels">
                       {GARANTIE_LABELS.map((option) => (
@@ -1509,7 +1509,7 @@ export function ReceptionSetupFlow({
                 </div>
               ) : null}
               {current.id === "urgence" ? (
-                <>
+                <div className="reception-setup__list">
                   <SetupCheckRows
                     ariaLabel="Urgence"
                     options={URGENCE_OPTIONS.map((option) => option.id)}
@@ -1532,16 +1532,19 @@ export function ReceptionSetupFlow({
                       value={mobile}
                       onChange={setMobile}
                     />
-                    <SetupCheckRows
-                      title="Plages où l'on peut te déranger"
-                      ariaLabel="Plages où l'on peut te déranger"
-                      options={URGENCE_PLAGES.map((option) => option.id)}
-                      value={urgencePlage}
-                      onChange={setUrgencePlage}
-                      formatLabel={(id) =>
-                        URGENCE_PLAGES.find((option) => option.id === id)?.label ?? ""
-                      }
-                    />
+                    <ListGroup>
+                      <MenuRow
+                        label="Plages où l'on peut te déranger"
+                        value={urgencePlage}
+                        placeholder="Choisir"
+                        ariaLabel="Plages où l'on peut te déranger"
+                        options={URGENCE_PLAGES.map((option) => ({
+                          value: option.id,
+                          label: option.label,
+                        }))}
+                        onChange={(value) => setUrgencePlage(value as UrgencePlage)}
+                      />
+                    </ListGroup>
                   </SetupCollapse>
                   <CountField
                     label="Ce qui compte comme une urgence"
@@ -1549,7 +1552,7 @@ export function ReceptionSetupFlow({
                     max={LIMITS.urgences}
                     onChange={setUrgences}
                   />
-                </>
+                </div>
               ) : null}
               {current.id === "interdits" ? (
                 <CountField
@@ -1569,6 +1572,7 @@ export function ReceptionSetupFlow({
                       return (
                         <EditableListRow
                           key={`faq-${faqIndex}`}
+                          faq
                           deleteAriaLabel={`Supprimer la question ${faqIndex + 1}`}
                           onDelete={() =>
                             setFaq((prev) => prev.filter((_, rowIndex) => rowIndex !== faqIndex))
@@ -1578,6 +1582,7 @@ export function ReceptionSetupFlow({
                               value: item.q,
                               maxLength: LIMITS.q,
                               placeholder: "Question",
+                              faqRole: "question",
                               ariaLabel: `Question fréquente ${faqIndex + 1}`,
                               inputRef: faqDraftIndex === faqIndex ? faqDraftRef : undefined,
                               onChange: (value) =>
@@ -1592,6 +1597,7 @@ export function ReceptionSetupFlow({
                               value: item.r,
                               maxLength: LIMITS.r,
                               placeholder: "Réponse",
+                              faqRole: "answer",
                               ariaLabel: `Réponse ${faqIndex + 1}`,
                               onChange: (value) =>
                                 setFaq((prev) =>
@@ -1607,7 +1613,7 @@ export function ReceptionSetupFlow({
                     })}
                     {faq.length < LIMITS.faq ? (
                       <ListAddRow
-                        label="Ajouter une question…"
+                        label="Ajouter une question"
                         onPress={() => {
                           const nextIndex = faq.length;
                           setFaq((prev) => [...prev, { q: "", r: "" }]);
@@ -1666,7 +1672,7 @@ export function ReceptionSetupFlow({
                     })}
                     {prons.length < LIMITS.prononciations ? (
                       <ListAddRow
-                        label="Ajouter un mot…"
+                        label="Ajouter un mot"
                         onPress={() => {
                           const nextIndex = prons.length;
                           setProns((prev) => [...prev, { mot: "", dit: "" }]);
@@ -1686,16 +1692,21 @@ export function ReceptionSetupFlow({
                     onChange={setMode}
                     formatLabel={(id) => MODE_OPTIONS.find((option) => option.id === id)?.label ?? ""}
                   />
-                  <SetupCheckRows
-                    title="Opérateur"
-                    ariaLabel="Opérateur"
-                    options={OPERATOR_OPTIONS.map((option) => option.id)}
-                    value={operatorId}
-                    onChange={setOperatorId}
-                    formatLabel={(id) =>
-                      OPERATOR_OPTIONS.find((option) => option.id === id)?.label ?? ""
-                    }
-                  />
+                  <ListGroup>
+                    <MenuRow
+                      label="Opérateur"
+                      value={operatorId}
+                      placeholder="Choisir"
+                      ariaLabel="Opérateur"
+                      options={OPERATOR_OPTIONS.map((option) => ({
+                        value: option.id,
+                        label: option.label,
+                      }))}
+                      onChange={(value) =>
+                        setOperatorId(value as ForwardOperator | "autre")
+                      }
+                    />
+                  </ListGroup>
                 </div>
               ) : null}
               {current.id === "numero" ? (
