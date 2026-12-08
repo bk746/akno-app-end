@@ -1,13 +1,18 @@
 import { supabase } from "../../lib/supabase";
+import { agendaFromRaw } from "./agendaSetupSave";
 
-export type SetupPageId = "reception";
+export type SetupPageId = "reception" | "agenda" | "chantier" | "facturation";
 
 export type ArtisanSetupRow = {
   reception_config: unknown;
   message_accueil: string | null;
+  horaires?: unknown;
+  agenda_sms?: boolean | null;
+  booking_on?: boolean | null;
 };
 
-const SETUP_SELECT = "reception_config, message_accueil";
+const SETUP_SELECT =
+  "reception_config, message_accueil, horaires, agenda_sms, booking_on";
 
 function voiceFromRaw(raw: unknown): string {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "";
@@ -21,15 +26,36 @@ function presentationFromRaw(raw: unknown): string {
   return typeof p === "string" ? p.trim() : "";
 }
 
-export function isPageConfigured(
-  page: SetupPageId,
-  row: ArtisanSetupRow,
-): boolean {
-  if (page !== "reception") return true;
+export function isReceptionConfigured(row: ArtisanSetupRow): boolean {
   const voice = voiceFromRaw(row.reception_config);
   const message = (row.message_accueil ?? "").trim();
   const presentation = presentationFromRaw(row.reception_config);
   return voice.length > 0 && (message.length > 0 || presentation.length > 0);
+}
+
+export function isAgendaConfigured(row: ArtisanSetupRow): boolean {
+  const prefs = agendaFromRaw(row.reception_config);
+  return prefs?.done === true;
+}
+
+export function isPageConfigured(
+  page: SetupPageId,
+  row: ArtisanSetupRow,
+): boolean {
+  if (page === "reception") return isReceptionConfigured(row);
+  if (page === "agenda") return isAgendaConfigured(row);
+  return true;
+}
+
+/** Agenda : carte setup visible seulement après la Réception. */
+export function shouldShowSetupGate(
+  page: SetupPageId,
+  row: ArtisanSetupRow,
+  preview: boolean,
+): boolean {
+  if (preview) return true;
+  if (page === "agenda" && !isReceptionConfigured(row)) return false;
+  return !isPageConfigured(page, row);
 }
 
 export async function fetchArtisanSetupRow(
@@ -84,13 +110,20 @@ export function subscribeArtisanSetup(
   };
 }
 
-/** Aperçu local : ?setup=reception, réservé à cet artisan. N'écrit rien en base. */
+/** Aperçu local : ?setup=<page>, réservé à cet artisan. */
 export const SETUP_PREVIEW_USER_ID = "91b410bb-6d3a-4da1-82dc-be08a9ee82c5";
 
-export function isReceptionSetupPreview(userId: string | null | undefined): boolean {
+export function isSetupPreview(
+  userId: string | null | undefined,
+  page: SetupPageId,
+): boolean {
   if (userId !== SETUP_PREVIEW_USER_ID) return false;
   if (typeof window === "undefined") return false;
-  return new URLSearchParams(window.location.search).get("setup") === "reception";
+  return new URLSearchParams(window.location.search).get("setup") === page;
+}
+
+export function isReceptionSetupPreview(userId: string | null | undefined): boolean {
+  return isSetupPreview(userId, "reception");
 }
 
 const RECEPTION_SETUP_RESUME_KEY = "akno.reception-setup.resume";

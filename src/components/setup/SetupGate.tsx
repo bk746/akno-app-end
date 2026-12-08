@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Phone } from "lucide-react";
+import { Calendar, Phone } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { MOTION_FADE, MOTION_SPRING_SOFT, motionTransitionSoft } from "../../lib/motion";
 import { supabase } from "../../lib/supabase";
+import { AgendaSetupFlow } from "./AgendaSetupFlow";
 import { ReceptionSetupFlow } from "./ReceptionSetupFlow";
 import {
   clearReceptionSetupResume,
   fetchArtisanSetupRow,
   isPageConfigured,
-  isReceptionSetupPreview,
+  isSetupPreview,
   readReceptionSetupResume,
+  shouldShowSetupGate,
   subscribeArtisanSetup,
+  type ArtisanSetupRow,
   type SetupPageId,
 } from "./setupStatus";
 import "./SetupGate.css";
@@ -19,17 +22,45 @@ type SetupGateProps = {
   page: SetupPageId;
 };
 
+const GATE_META: Record<
+  Extract<SetupPageId, "reception" | "agenda">,
+  { Icon: typeof Phone; title: string; body: string }
+> = {
+  reception: {
+    Icon: Phone,
+    title: "Configure ta réceptionniste",
+    body: "Choisis sa voix, son message d'accueil et ses horaires. 2 minutes.",
+  },
+  agenda: {
+    Icon: Calendar,
+    title: "Configure ton agenda",
+    body: "Tes horaires, tes rendez-vous et les rappels clients. 2 minutes.",
+  },
+};
+
 export function SetupGate({ page }: SetupGateProps) {
   const reduceMotion = useReducedMotion() ?? false;
   const [configured, setConfigured] = useState<boolean | null>(null);
-  const [flowOpen, setFlowOpen] = useState(() => readReceptionSetupResume());
+  const [gateVisible, setGateVisible] = useState(false);
+  const [flowOpen, setFlowOpen] = useState(() =>
+    page === "reception" ? readReceptionSetupResume() : false,
+  );
   const [leaving, setLeaving] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const blockedRef = useRef(false);
+  const rowRef = useRef<ArtisanSetupRow | null>(null);
+
+  const preview = isSetupPreview(userId, page);
+  const resumeNumber = page === "reception" ? readReceptionSetupResume() : false;
+  const meta =
+    page === "agenda" ? GATE_META.agenda : page === "reception" ? GATE_META.reception : null;
 
   const applyRow = useCallback(
-    (row: { reception_config: unknown; message_accueil: string | null }) => {
+    (row: ArtisanSetupRow, uid: string | null) => {
+      rowRef.current = row;
+      const previewNow = isSetupPreview(uid, page);
       setConfigured(isPageConfigured(page, row));
+      setGateVisible(shouldShowSetupGate(page, row, previewNow));
     },
     [page],
   );
@@ -42,15 +73,17 @@ export function SetupGate({ page }: SetupGateProps) {
     setUserId(id);
     if (!id) {
       setConfigured(true);
+      setGateVisible(false);
       return;
     }
     const row = await fetchArtisanSetupRow(id);
     if (!row) {
       setConfigured(false);
+      setGateVisible(page === "reception" || preview);
       return;
     }
-    applyRow(row);
-  }, [applyRow]);
+    applyRow(row, id);
+  }, [applyRow, page, preview]);
 
   useEffect(() => {
     void refresh();
@@ -58,8 +91,9 @@ export function SetupGate({ page }: SetupGateProps) {
 
   useEffect(() => {
     if (!userId) return;
-    return subscribeArtisanSetup(userId, applyRow);
+    return subscribeArtisanSetup(userId, (row) => applyRow(row, userId));
   }, [userId, applyRow]);
+
 
   useEffect(() => {
     const onVisible = () => {
@@ -69,25 +103,32 @@ export function SetupGate({ page }: SetupGateProps) {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [refresh]);
 
-  const preview = isReceptionSetupPreview(userId);
-  const resumeNumber = readReceptionSetupResume();
-
   useEffect(() => {
-    if (configured === false) blockedRef.current = true;
-    if (configured !== true || preview || !blockedRef.current || reduceMotion) return;
-    setLeaving(true);
-    const id = window.setTimeout(() => setLeaving(false), 250);
-    return () => window.clearTimeout(id);
-  }, [configured, preview, reduceMotion]);
+    if (gateVisible) blockedRef.current = true;
+    if (!gateVisible || preview || !blockedRef.current || reduceMotion) return;
+    if (configured === true) {
+      setLeaving(true);
+      const id = window.setTimeout(() => setLeaving(false), 250);
+      return () => window.clearTimeout(id);
+    }
+  }, [configured, gateVisible, preview, reduceMotion]);
 
   useEffect(() => {
     if (preview || resumeNumber) setFlowOpen(true);
   }, [preview, resumeNumber]);
 
-  const showGate = preview || configured === false || leaving;
+  if (page !== "reception" && page !== "agenda") return null;
+  if (!meta) return null;
+
+  if (page === "agenda" && configured === false && !gateVisible && !preview && !flowOpen) {
+    return null;
+  }
+
+  const showGate = preview || gateVisible || leaving;
   if (!showGate && !flowOpen) return null;
 
-  const gateVisible = showGate && !leaving;
+  const gateAnimVisible = showGate && !leaving;
+  const { Icon } = meta;
 
   return (
     <>
@@ -99,7 +140,7 @@ export function SetupGate({ page }: SetupGateProps) {
           aria-labelledby="setup-gate-title"
           aria-describedby="setup-gate-desc"
           initial={{ opacity: 0 }}
-          animate={{ opacity: gateVisible ? 1 : 0 }}
+          animate={{ opacity: gateAnimVisible ? 1 : 0 }}
           transition={reduceMotion ? MOTION_FADE : { duration: 0.25, ease: [0.25, 0.1, 0.25, 1] }}
         >
           <motion.div
@@ -113,14 +154,13 @@ export function SetupGate({ page }: SetupGateProps) {
             }
           >
             <div className="setup-gate__icon-wrap" aria-hidden>
-              <Phone className="setup-gate__icon" strokeWidth={1.75} />
+              <Icon className="setup-gate__icon" strokeWidth={1.75} />
             </div>
             <h2 id="setup-gate-title" className="setup-gate__title">
-              Configure ta réceptionniste
+              {meta.title}
             </h2>
             <p id="setup-gate-desc" className="setup-gate__body">
-              Choisis sa voix, son message d&apos;accueil et ses horaires. 2
-              minutes.
+              {meta.body}
             </p>
             <motion.button
               type="button"
@@ -134,7 +174,7 @@ export function SetupGate({ page }: SetupGateProps) {
           </motion.div>
         </motion.div>
       ) : null}
-      {flowOpen ? (
+      {flowOpen && page === "reception" ? (
         <ReceptionSetupFlow
           resumeAtNumber={resumeNumber}
           onClose={() => {
@@ -143,6 +183,15 @@ export function SetupGate({ page }: SetupGateProps) {
           }}
           onSaved={() => {
             clearReceptionSetupResume();
+            setFlowOpen(false);
+            void refresh();
+          }}
+        />
+      ) : null}
+      {flowOpen && page === "agenda" ? (
+        <AgendaSetupFlow
+          onClose={() => setFlowOpen(false)}
+          onSaved={() => {
             setFlowOpen(false);
             void refresh();
           }}

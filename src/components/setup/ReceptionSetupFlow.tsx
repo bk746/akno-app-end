@@ -1,12 +1,10 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useMemo, useState } from "react";
 import {
   BadgeCheck,
   Ban,
   Building2,
   CalendarClock,
   Check,
-  ChevronLeft,
   CircleHelp,
   Clock,
   ListChecks,
@@ -19,19 +17,8 @@ import {
   Wrench,
 } from "lucide-react";
 import { api, reloadAccount, useAccount } from "../../lib/accountApi";
-import {
-  AnimatePresence,
-  motion,
-  useReducedMotion,
-  type HTMLMotionProps,
-} from "motion/react";
-import {
-  MOTION_CHECK_DRAW,
-  MOTION_FADE,
-  motionAppearEntering,
-  motionTransitionSoft,
-  motionTransitionStandard,
-} from "../../lib/motion";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { MOTION_FADE } from "../../lib/motion";
 import { supabase } from "../../lib/supabase";
 import { forwardSteps, type ForwardOperator } from "../../lib/voice/forward";
 import {
@@ -73,9 +60,30 @@ import {
   type UrgencePlage,
 } from "./tradeProfiles";
 import {
+  agendaFromRaw,
+  readReceptionConfigBlob,
+  restoreAgendaOnReceptionConfig,
+} from "./agendaSetupSave";
+import {
+  defaultSetupHours,
+  describeSetupHours,
+  parseSetupHours,
+  serializeSetupHours,
+  SETUP_DAY_LABELS,
+  type SetupDayHours,
+} from "./setupHours";
+import {
   isReceptionSetupPreview,
   markReceptionSetupResume,
 } from "./setupStatus";
+import {
+  SETUP_SELECTED_FADE,
+  SetupCollapse,
+  SetupDoneCheck,
+  SetupFlowShell,
+  SetupPressable,
+  setupHapticLight,
+} from "./SetupFlowShell";
 import { VoicePreviewButton } from "./VoicePreviewButton";
 import { normalizePlanId, type PlanId } from "../../onboarding/plans";
 import "./ReceptionSetupFlow.css";
@@ -119,60 +127,6 @@ type StepId =
   | "done";
 
 const TEST_AKNO_NUMBER = "01 23 45 67 89";
-
-const DAY_IDS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"] as const;
-type DayId = (typeof DAY_IDS)[number];
-const DAY_LABELS: Record<DayId, string> = {
-  lun: "Lundi",
-  mar: "Mardi",
-  mer: "Mercredi",
-  jeu: "Jeudi",
-  ven: "Vendredi",
-  sam: "Samedi",
-  dim: "Dimanche",
-};
-
-type DayHours = { id: DayId; open: boolean; start: string; end: string };
-
-function defaultHours(): DayHours[] {
-  return DAY_IDS.map((id) => ({
-    id,
-    open: id !== "sam" && id !== "dim",
-    start: "08:00",
-    end: "18:00",
-  }));
-}
-
-function parseHours(raw: Record<string, unknown> | null): DayHours[] | null {
-  if (!raw || DAY_IDS.every((id) => !(id in raw))) return null;
-  return DAY_IDS.map((id) => {
-    const value = raw[id];
-    if (Array.isArray(value) && value.length >= 2) {
-      const start = String(value[0] ?? "08:00");
-      const end = String(value[1] ?? "18:00");
-      return { id, open: true, start, end };
-    }
-    return { id, open: false, start: "08:00", end: "18:00" };
-  });
-}
-
-function serializeHours(days: DayHours[]): Record<DayId, [string, string] | null> {
-  const out = {} as Record<DayId, [string, string] | null>;
-  for (const day of days) {
-    out[day.id] = day.open ? [day.start || "08:00", day.end || "18:00"] : null;
-  }
-  return out;
-}
-
-function describeHours(days: DayHours[]): string {
-  return days
-    .map((day) =>
-      day.open
-        ? `${DAY_LABELS[day.id]} ${day.start.replace(":", " h ")}-${day.end.replace(":", " h ")}`
-        : `${DAY_LABELS[day.id]} fermé`,
-    )
-    .join(", ");
-}
 
 const OPERATOR_OPTIONS: { id: ForwardOperator | "autre"; label: string }[] = [
   { id: "orange", label: "Orange" },
@@ -278,112 +232,6 @@ const STEPS: { id: StepId; title: string; subtitle: string }[] = [
   },
 ];
 
-const SETUP_APPEAR_GAP = 0.04;
-const SETUP_APPEAR_DURATION = 0.14;
-const SETUP_SELECTED_FADE = { duration: 0.15, ease: [0.25, 0.1, 0.25, 1] as const };
-
-function getStepVariants(reduceMotion: boolean) {
-  return {
-    initial: (dir: number) =>
-      reduceMotion
-        ? { opacity: 0 }
-        : dir > 0
-          ? { x: "100%", opacity: 1 }
-          : { x: "-30%", opacity: 0.92 },
-    animate: reduceMotion ? { opacity: 1 } : { x: 0, opacity: 1 },
-    exit: (dir: number) =>
-      reduceMotion
-        ? { opacity: 0 }
-        : dir > 0
-          ? { x: "-30%", opacity: 0.92 }
-          : { x: "100%", opacity: 1 },
-  };
-}
-
-function setupAppearProps(index: number, reduceMotion: boolean, extraDelay = 0) {
-  const { initial, animate } = motionAppearEntering(reduceMotion, true);
-  return {
-    initial,
-    animate,
-    transition: {
-      ...(reduceMotion
-        ? MOTION_FADE
-        : { duration: SETUP_APPEAR_DURATION, ease: [0.25, 0.1, 0.25, 1] as const }),
-      delay: reduceMotion ? 0 : index * SETUP_APPEAR_GAP + extraDelay,
-    },
-  };
-}
-
-function SetupPressable({
-  reduceMotion,
-  children,
-  ...rest
-}: { reduceMotion: boolean } & HTMLMotionProps<"button">) {
-  return (
-    <motion.button
-      {...rest}
-      whileTap={reduceMotion ? undefined : { scale: 0.97 }}
-      transition={motionTransitionStandard(reduceMotion)}
-    >
-      {children}
-    </motion.button>
-  );
-}
-
-function SetupCollapse({
-  show,
-  reduceMotion,
-  children,
-}: {
-  show: boolean;
-  reduceMotion: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <AnimatePresence initial={false}>
-      {show ? (
-        <motion.div
-          key="show"
-          initial={
-            reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }
-          }
-          animate={reduceMotion ? { opacity: 1 } : { opacity: 1, height: "auto" }}
-          exit={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-          transition={
-            reduceMotion
-              ? MOTION_FADE
-              : { type: "spring", stiffness: 400, damping: 40 }
-          }
-          style={{ overflow: "hidden", width: "min(100%, 360px)" }}
-        >
-          {children}
-        </motion.div>
-      ) : null}
-    </AnimatePresence>
-  );
-}
-
-function DoneCheck({ reduceMotion }: { reduceMotion: boolean }) {
-  return (
-    <svg className="reception-setup__check" viewBox="0 0 52 52" aria-hidden>
-      <circle cx="26" cy="26" r="24" />
-      <motion.path
-        className="reception-setup__check-path"
-        d="M14 27l8 8 16-18"
-        initial={reduceMotion ? false : { pathLength: 0 }}
-        animate={{ pathLength: 1 }}
-        transition={reduceMotion ? MOTION_FADE : MOTION_CHECK_DRAW}
-      />
-    </svg>
-  );
-}
-
-function hapticLight() {
-  if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-    navigator.vibrate(10);
-  }
-}
-
 function greeting(entreprise: string, prenom: string) {
   const company = entreprise.trim() || "nous";
   const who = prenom.trim() || "L'artisan";
@@ -411,11 +259,6 @@ export function ReceptionSetupFlow({
   const doneStep = STEPS.findIndex((item) => item.id === "done");
   const [step, setStep] = useState(resumeAtNumber ? Math.max(0, numeroStep) : 0);
   const [navDir, setNavDir] = useState(1);
-  const stepVariants = useMemo(() => getStepVariants(reduceMotion), [reduceMotion]);
-  const stepTransition = useMemo(
-    () => motionTransitionStandard(reduceMotion),
-    [reduceMotion],
-  );
   const [planId, setPlanId] = useState<PlanId | null>(null);
   const [provisionBusy, setProvisionBusy] = useState(false);
   const [provisionError, setProvisionError] = useState<string | null>(null);
@@ -440,7 +283,7 @@ export function ReceptionSetupFlow({
   const [tradeFromAccount, setTradeFromAccount] = useState(false);
   const [tradeQuery, setTradeQuery] = useState("");
   const [artisanId, setArtisanId] = useState<string | null>(null);
-  const [hours, setHours] = useState<DayHours[]>(defaultHours);
+  const [hours, setHours] = useState<SetupDayHours[]>(defaultSetupHours);
   const [mobile, setMobile] = useState("");
   const [urgencePlage, setUrgencePlage] = useState<UrgencePlage | null>(null);
   const [bookingMode, setBookingMode] = useState<"creneau" | "message" | null>(null);
@@ -577,7 +420,7 @@ export function ReceptionSetupFlow({
         setDelaiHabituel(setup.delaiHabituel);
         setDelaiUrgence(setup.delaiUrgence);
       }
-      const savedHours = parseHours(loaded?.horaires ?? null);
+      const savedHours = parseSetupHours(loaded?.horaires ?? null);
       if (savedHours) setHours(savedHours);
       const savedMobile = (loaded?.telephoneUrgence || accountPhone).trim();
       if (savedMobile) setMobile(savedMobile);
@@ -669,7 +512,7 @@ export function ReceptionSetupFlow({
   };
 
   const advance = () => {
-    hapticLight();
+    setupHapticLight();
     setNavDir(1);
     setStep((value) => Math.min(last, value + 1));
   };
@@ -687,6 +530,8 @@ export function ReceptionSetupFlow({
     if (!voiceId || !mode || !urgenceAction) return false;
     setSaving(true);
     setError(null);
+    const configBefore = await readReceptionConfigBlob();
+    const agendaSnap = agendaFromRaw(configBefore);
     const base = await loadReception();
     if (!base) {
       setSaving(false);
@@ -778,7 +623,7 @@ export function ReceptionSetupFlow({
         ...patch,
         config,
         ui,
-        horaires: serializeHours(hours),
+        horaires: serializeSetupHours(hours),
         telephoneUrgence:
           urgenceAction === "transfert_portable" ? mobile.trim() : patch.telephoneUrgence,
       },
@@ -795,7 +640,10 @@ export function ReceptionSetupFlow({
       setError(RECEPTION_SAVE_ERROR);
       return false;
     }
-    hapticLight();
+    if (agendaSnap?.done) {
+      await restoreAgendaOnReceptionConfig(agendaSnap);
+    }
+    setupHapticLight();
     return true;
   };
 
@@ -905,7 +753,7 @@ export function ReceptionSetupFlow({
     const serviceList = services.map((nom) => nom.trim()).filter(Boolean);
     const profile = tradeId ? tradeProfile(tradeId) : null;
     const setupBrief = [
-      `Horaires : ${describeHours(hours)}`,
+      `Horaires : ${describeSetupHours(hours)}`,
       urgenceAction === "transfert_portable"
         ? `Urgence : transférer vers ${mobile.trim() || "le portable"}, plage ${URGENCE_PLAGES.find((item) => item.id === urgencePlage)?.label ?? "non précisée"}.`
         : urgenceAction === "noter_notifier"
@@ -995,7 +843,7 @@ export function ReceptionSetupFlow({
       return;
     }
     setConsignes(res.consignes.slice(0, LIMITS.consignes));
-    hapticLight();
+    setupHapticLight();
   };
 
   const iconFor = (id: StepId) => {
@@ -1018,94 +866,62 @@ export function ReceptionSetupFlow({
     return null;
   };
 
-  return createPortal(
-    <div
-      className={`reception-setup${reduceMotion ? " reception-setup--reduce" : ""}`}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="reception-setup-title"
+  return (
+    <SetupFlowShell
+      reduceMotion={reduceMotion}
+      steps={STEPS}
+      step={step}
+      navDir={navDir}
+      onBack={goBack}
+      titleId="reception-setup-title"
+      titleAppearExtra={current.id === "done" && !reduceMotion ? 0.22 : 0}
+      subtitleAppearExtra={current.id === "done" && !reduceMotion ? 0.26 : 0}
+      renderHero={(stepItem) =>
+        stepItem.id === "done" ? (
+          <SetupDoneCheck reduceMotion={reduceMotion} />
+        ) : (
+          iconFor(stepItem.id as StepId)
+        )
+      }
+      renderTitle={(stepItem) =>
+        stepItem.id === "numero" && isLite && !testMode
+          ? "Active ta réceptionniste"
+          : stepItem.title
+      }
+      renderSubtitle={(stepItem) =>
+        stepItem.id === "numero" && isLite && !testMode
+          ? "Ta configuration est enregistrée."
+          : stepItem.subtitle
+      }
+      footer={
+        <>
+          {current.id === "interdits" || current.id === "faq" || current.id === "prononciation" ? (
+            <SetupPressable
+              type="button"
+              reduceMotion={reduceMotion}
+              className="reception-setup__skip"
+              onClick={skip}
+            >
+              Passer
+            </SetupPressable>
+          ) : null}
+          <SetupPressable
+            type="button"
+            reduceMotion={reduceMotion}
+            className="reception-setup__cta"
+            disabled={ctaDisabled}
+            onClick={onPrimary}
+          >
+            {saving ? "Enregistrement…" : cta}
+          </SetupPressable>
+          {error ? (
+            <p className="reception-setup__error" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </>
+      }
     >
-      <header className="reception-setup__top">
-        <SetupPressable
-          type="button"
-          reduceMotion={reduceMotion}
-          className="reception-setup__back"
-          onClick={goBack}
-          aria-label="Retour"
-        >
-          <ChevronLeft size={28} strokeWidth={2.2} aria-hidden />
-        </SetupPressable>
-        <div className="reception-setup__progress">
-          <p className="reception-setup__progress-label">
-            Étape {step + 1} sur {STEPS.length}
-          </p>
-          <div
-            className="reception-setup__progress-track"
-            role="progressbar"
-            aria-valuemin={1}
-            aria-valuemax={STEPS.length}
-            aria-valuenow={step + 1}
-            aria-label={`Étape ${step + 1} sur ${STEPS.length}`}
-          >
-            <motion.div
-              className="reception-setup__progress-fill"
-              animate={{ width: `${((step + 1) / STEPS.length) * 100}%` }}
-              transition={motionTransitionSoft(reduceMotion)}
-            />
-          </div>
-        </div>
-      </header>
-      <div className="reception-setup__viewport">
-        <AnimatePresence mode="sync" custom={navDir} initial={false}>
-          <motion.section
-            key={current.id}
-            custom={navDir}
-            variants={stepVariants}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            transition={stepTransition}
-            className="reception-setup__screen"
-          >
-            <motion.div
-              className="reception-setup__screen-hero"
-              {...setupAppearProps(0, reduceMotion)}
-            >
-              {current.id === "done" ? (
-                <DoneCheck reduceMotion={reduceMotion} />
-              ) : (
-                iconFor(current.id)
-              )}
-            </motion.div>
-            <motion.h2
-              id="reception-setup-title"
-              className="reception-setup__title"
-              {...setupAppearProps(
-                1,
-                reduceMotion,
-                current.id === "done" && !reduceMotion ? 0.22 : 0,
-              )}
-            >
-              {current.id === "numero" && isLite && !testMode
-                ? "Active ta réceptionniste"
-                : current.title}
-            </motion.h2>
-            <motion.p
-              className="reception-setup__subtitle"
-              {...setupAppearProps(
-                2,
-                reduceMotion,
-                current.id === "done" && !reduceMotion ? 0.26 : 0,
-              )}
-            >
-              {current.id === "numero" && isLite && !testMode
-                ? "Ta configuration est enregistrée."
-                : current.subtitle}
-            </motion.p>
-            <motion.div
-              className="reception-setup__screen-body"
-              {...setupAppearProps(3, reduceMotion)}
-            >
               {current.id === "intro" ? (
                 <ul className="reception-setup__features">
                   <li className="reception-setup__feature">
@@ -1234,12 +1050,12 @@ export function ReceptionSetupFlow({
                 <div className="reception-setup__list">
                   {hours.map((day) => (
                     <div className="reception-setup__day" key={day.id}>
-                      <span className="reception-setup__day-name">{DAY_LABELS[day.id]}</span>
+                      <span className="reception-setup__day-name">{SETUP_DAY_LABELS[day.id]}</span>
                       <label className="reception-setup__day-open">
                         <input
                           type="checkbox"
                           checked={day.open}
-                          aria-label={`${DAY_LABELS[day.id]} ouvert`}
+                          aria-label={`${SETUP_DAY_LABELS[day.id]} ouvert`}
                           onChange={(event) =>
                             setHours((prev) =>
                               prev.map((row) =>
@@ -1258,7 +1074,7 @@ export function ReceptionSetupFlow({
                           <input
                             className="reception-setup__time"
                             type="time"
-                            aria-label={`${DAY_LABELS[day.id]} début`}
+                            aria-label={`${SETUP_DAY_LABELS[day.id]} début`}
                             value={day.start}
                             onChange={(event) =>
                               setHours((prev) =>
@@ -1271,7 +1087,7 @@ export function ReceptionSetupFlow({
                           <input
                             className="reception-setup__time"
                             type="time"
-                            aria-label={`${DAY_LABELS[day.id]} fin`}
+                            aria-label={`${SETUP_DAY_LABELS[day.id]} fin`}
                             value={day.end}
                             onChange={(event) =>
                               setHours((prev) =>
@@ -1892,38 +1708,7 @@ export function ReceptionSetupFlow({
                   testMode={testMode}
                 />
               ) : null}
-            </motion.div>
-          </motion.section>
-        </AnimatePresence>
-      </div>
-      <footer className="reception-setup__footer">
-        {current.id === "interdits" || current.id === "faq" || current.id === "prononciation" ? (
-          <SetupPressable
-            type="button"
-            reduceMotion={reduceMotion}
-            className="reception-setup__skip"
-            onClick={skip}
-          >
-            Passer
-          </SetupPressable>
-        ) : null}
-        <SetupPressable
-          type="button"
-          reduceMotion={reduceMotion}
-          className="reception-setup__cta"
-          disabled={ctaDisabled}
-          onClick={onPrimary}
-        >
-          {saving ? "Enregistrement…" : cta}
-        </SetupPressable>
-        {error ? (
-          <p className="reception-setup__error" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </footer>
-    </div>,
-    document.body,
+    </SetupFlowShell>
   );
 }
 

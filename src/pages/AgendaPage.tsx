@@ -32,6 +32,7 @@ import {
   AppointmentFicheProvider,
   useOpenAppointmentFiche,
 } from "../components/AppointmentFiche/AppointmentFiche";
+import { SetupGate } from "../components/setup/SetupGate";
 import "./AgendaPage.css";
 
 const SEGMENTS = ["Jour", "Semaine", "Mois", "Équipe"] as const;
@@ -516,6 +517,7 @@ export function AgendaPage({ headerRef }: AgendaPageProps) {
     <AgendaProvider>
       <AppointmentFicheProvider>
         <AgendaPageContent headerRef={headerRef} />
+        <SetupGate page="agenda" />
       </AppointmentFicheProvider>
     </AgendaProvider>
   );

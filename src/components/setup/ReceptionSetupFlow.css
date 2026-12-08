@@ -538,7 +538,8 @@
 }
 
 .reception-setup__guide-note,
-.reception-setup__guide-hint {
+.reception-setup__guide-hint,
+.reception-setup__script-preview {
   margin: 0;
   font-size: 15px;
   line-height: 1.35;
