@@ -1,0 +1,85 @@
+import { supabase } from "../../lib/supabase";
+
+export type SetupPageId = "reception";
+
+export type ArtisanSetupRow = {
+  reception_config: unknown;
+  message_accueil: string | null;
+};
+
+const SETUP_SELECT = "reception_config, message_accueil";
+
+function voiceFromRaw(raw: unknown): string {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "";
+  const v = (raw as Record<string, unknown>).voice;
+  return typeof v === "string" ? v.trim() : "";
+}
+
+function presentationFromRaw(raw: unknown): string {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "";
+  const p = (raw as Record<string, unknown>).presentation;
+  return typeof p === "string" ? p.trim() : "";
+}
+
+export function isPageConfigured(
+  page: SetupPageId,
+  row: ArtisanSetupRow,
+): boolean {
+  if (page !== "reception") return true;
+  const voice = voiceFromRaw(row.reception_config);
+  const message = (row.message_accueil ?? "").trim();
+  const presentation = presentationFromRaw(row.reception_config);
+  return voice.length > 0 && (message.length > 0 || presentation.length > 0);
+}
+
+export async function fetchArtisanSetupRow(
+  userId: string,
+): Promise<ArtisanSetupRow | null> {
+  const { data, error } = await supabase
+    .from("artisans")
+    .select(SETUP_SELECT)
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (error) {
+    console.warn("[setup] fetchArtisanSetupRow", error.message);
+    return null;
+  }
+  if (!data) return null;
+  return data as ArtisanSetupRow;
+}
+
+export async function isPageConfiguredForUser(
+  page: SetupPageId,
+  userId: string,
+): Promise<boolean> {
+  const row = await fetchArtisanSetupRow(userId);
+  if (!row) return false;
+  return isPageConfigured(page, row);
+}
+
+export function subscribeArtisanSetup(
+  userId: string,
+  onRow: (row: ArtisanSetupRow) => void,
+): () => void {
+  const channel = supabase
+    .channel(`setup-artisan-${userId}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "UPDATE",
+        schema: "public",
+        table: "artisans",
+        filter: `id=eq.${userId}`,
+      },
+      (payload) => {
+        const next = payload.new as ArtisanSetupRow;
+        if (next) onRow(next);
+      },
+    )
+    .subscribe();
+
+  return () => {
+    void supabase.removeChannel(channel);
+  };
+}

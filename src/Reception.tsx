@@ -18,6 +18,7 @@ import {
   FacturationSheetEmpty,
   sheetEmptyPresets,
 } from "./components/Facturation/FacturationSheetEmpty";
+import { SetupGate } from "./components/setup/SetupGate";
 import { ReglagesReceptionniste } from "./ReglagesReceptionniste";
 import botReceptionImage from "./assets/bot-reception.png";
 /* VERROUILLÉ — page Réception (exception compteur hebdo validée). Ne pas modifier sans « je déverrouille Reception.tsx ». */
@@ -279,6 +280,7 @@ export function Reception({ headerRef }: ReceptionProps) {
       >
         {reglagesOpen ? <ReglagesReceptionniste /> : null}
       </PushPage>
+      <SetupGate page="reception" />
     </>
   );
 }
