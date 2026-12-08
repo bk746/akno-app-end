@@ -94,7 +94,7 @@ export const DEFAULT_RECEPTIONNISTE_SETTINGS: ReceptionnisteSettings = {
     mode: "si_pas_decroche",
   },
   voix: {
-    voiceId: "celeste",
+    voiceId: "ara",
   },
   script: {
     messageAccueil:

@@ -62,7 +62,7 @@ import {
 import { formatPhonePairs } from "./components/ClientFiche/phone";
 import { normalizePlanId, type PlanId } from "./onboarding/plans";
 
-const RECEPTION_VOICE_FEMININE = "celeste";
+const RECEPTION_VOICE_FEMININE = "ara";
 const RECEPTION_VOICE_MASCULINE = "3ixfadarbuwy";
 
 const RECEPTION_VOICE_OPTIONS = [

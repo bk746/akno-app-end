@@ -15,7 +15,6 @@ import {
   type ReceptionMode,
   type ReceptionVoiceId,
 } from "../../store/receptionniste";
-import { VOICES } from "../../lib/voice/receptionist";
 import {
   loadReception,
   RECEPTION_SAVE_ERROR,
@@ -27,9 +26,10 @@ import "./ReceptionSetupFlow.css";
 
 const MESSAGE_MAX = 300;
 
-const VOICE_OPTIONS = [...VOICES].sort(
-  (a, b) => Number(Boolean(b.reco)) - Number(Boolean(a.reco)) || a.name.localeCompare(b.name, "fr"),
-);
+const VOICE_OPTIONS = [
+  { id: "ara", label: "Féminine" },
+  { id: "3ixfadarbuwy", label: "Masculine" },
+] as const;
 
 const MODE_OPTIONS: { id: ReceptionMode; label: string }[] = [
   { id: "si_pas_decroche", label: "Si je ne décroche pas" },
@@ -263,11 +263,9 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
                           className="reception-setup__voice-hit"
                           onClick={() => setVoiceId(option.id)}
                         >
-                          <span className="reception-setup__voice-name">{option.name}</span>
-                          <span className="reception-setup__voice-meta">{option.tone}</span>
-                          <span className="reception-setup__voice-meta">{option.use}</span>
+                          <span className="reception-setup__voice-name">{option.label}</span>
                         </button>
-                        <VoicePreviewButton voiceId={option.id} label={option.name} />
+                        <VoicePreviewButton voiceId={option.id} label={option.label} />
                       </div>
                     );
                   })}

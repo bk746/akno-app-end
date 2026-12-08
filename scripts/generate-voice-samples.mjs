@@ -1,5 +1,5 @@
 /**
- * Génère public/voices/<id>.mp3 pour chaque voix de src/lib/voice/receptionist.ts.
+ * Génère public/voices/ara.mp3 (Féminine) et public/voices/3ixfadarbuwy.mp3 (Masculine).
  * Même appel que api/account.ts voicePreview : POST https://api.x.ai/v1/tts
  * Clé : process.env.XAI_API_KEY, sinon .env.local (jamais en dur).
  * Ne pas déployer ce script.
@@ -32,12 +32,7 @@ function loadEnvLocal() {
 }
 
 function voiceIds() {
-  const src = readFileSync(
-    resolve("src/lib/voice/receptionist.ts"),
-    "utf8",
-  );
-  const block = src.slice(src.indexOf("export const VOICES"), src.indexOf("export const DEFAULT_VOICE"));
-  return [...block.matchAll(/id:\s*"([^"]+)"/g)].map((m) => m[1]);
+  return ["ara", "3ixfadarbuwy"];
 }
 
 async function synthesize(key, voiceId) {
