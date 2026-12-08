@@ -2,7 +2,7 @@ import { forwardRef, useCallback, useEffect, useState, type RefObject } from "re
 import { ChevronRight } from "lucide-react";
 import pkg from "../../../package.json";
 import { ReglagesReceptionniste } from "../../ReglagesReceptionniste";
-import { requestGuidedTour } from "../tour/GuidedTour";
+import { requestGuidedTour, TOUR_ENABLED } from "../tour/GuidedTour";
 import { ApprendreAknoScreen } from "../tour/ApprendreAknoScreen";
 import { api } from "../../lib/accountApi";
 import { EDITOR, LEGAL_PATH_BY_DOC } from "../../lib/legal";
@@ -372,14 +372,18 @@ export function AccountPage(_props: AccountPageProps) {
 
             <div className="account-page__group">
               <section className="account-page__card" aria-label="Assistance">
-                <SettingsRow
-                  label="Revoir le tutoriel"
-                  onClick={replayTour}
-                />
-                <SettingsRow
-                  label="Apprendre Akno"
-                  onClick={() => setSheet("apprendre")}
-                />
+                {TOUR_ENABLED ? (
+                  <SettingsRow
+                    label="Revoir le tutoriel"
+                    onClick={replayTour}
+                  />
+                ) : null}
+                {TOUR_ENABLED ? (
+                  <SettingsRow
+                    label="Apprendre Akno"
+                    onClick={() => setSheet("apprendre")}
+                  />
+                ) : null}
                 {LEGAL_ROWS.map((label) => (
                   <SettingsRow
                     key={label}

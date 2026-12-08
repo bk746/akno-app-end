@@ -31,6 +31,7 @@ import {
   TourTipClose,
   TourTipContent,
 } from "./TourChrome";
+import { TOUR_ENABLED } from "./tourConstants";
 
 type TourCloseReason = "complete" | "skip" | "abort";
 
@@ -110,6 +111,7 @@ export function PageTourOverlay({
     else onStepIndex(stepIndex + 1);
   }, [isLast, onClose, onStepIndex, stepIndex]);
 
+  if (!TOUR_ENABLED) return null;
   if (!open || !step) return null;
 
   return (
@@ -298,6 +300,7 @@ export function MissionTourOverlay({
     if (!open) setTargetEl(null);
   }, [open]);
 
+  if (!TOUR_ENABLED) return null;
   if (!open) return null;
 
   if (phase === "done") {
@@ -382,6 +385,7 @@ export function MissionPrerequisiteOverlay({
   onLaunch: (id: MissionId) => void;
   reduceMotion: boolean;
 }) {
+  if (!TOUR_ENABLED) return null;
   const label =
     prerequisite.launchLabel ??
     (prerequisite.launchMissionId ? "Lancer la mission" : undefined);

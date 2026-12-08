@@ -32,7 +32,10 @@ import {
   PageTourOverlay,
 } from "./tourOverlays";
 import type { MissionDef } from "./tourMissions";
+import { TOUR_ENABLED } from "./tourConstants";
 import "./tour.css";
+
+export { TOUR_ENABLED } from "./tourConstants";
 
 const TOUR_START_EVENT = "akno-tour-start";
 const MISSION_START_EVENT = "akno-mission-start";
@@ -95,6 +98,11 @@ function mainAppVisible(): boolean {
 type TourCloseReason = "complete" | "skip" | "abort";
 
 export function GuidedTourHost() {
+  if (!TOUR_ENABLED) return null;
+  return <GuidedTourHostActive />;
+}
+
+function GuidedTourHostActive() {
   const reduceMotion = useReducedMotion() ?? false;
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<TourPageId>("reception");
@@ -231,6 +239,7 @@ export function isGuidedTourOpen(): boolean {
 }
 
 export function requestGuidedTour(force = true) {
+  if (!TOUR_ENABLED) return;
   const page = activePageId() ?? "reception";
   void dismissCompteOverlaysAndGoTo(page).then(() => {
     window.dispatchEvent(
@@ -242,6 +251,11 @@ export function requestGuidedTour(force = true) {
 type MissionPhase = "steps" | "done";
 
 export function GuidedMissionHost() {
+  if (!TOUR_ENABLED) return null;
+  return <GuidedMissionHostActive />;
+}
+
+function GuidedMissionHostActive() {
   const reduceMotion = useReducedMotion() ?? false;
   const [open, setOpen] = useState(false);
   const [missionId, setMissionId] = useState<MissionId>("premier-devis");
@@ -361,6 +375,7 @@ export function isGuidedMissionOpen(): boolean {
 }
 
 export function requestMission(id: MissionId) {
+  if (!TOUR_ENABLED) return;
   window.dispatchEvent(
     new CustomEvent(MISSION_START_EVENT, { detail: { id } }),
   );
@@ -371,6 +386,7 @@ export function requestPremierDevisMission() {
 }
 
 export function requestPageTour(page: TourPageId, force = true) {
+  if (!TOUR_ENABLED) return;
   void dismissCompteOverlaysAndGoTo(page).then(() => {
     window.dispatchEvent(
       new CustomEvent(TOUR_START_EVENT, { detail: { force, page } }),

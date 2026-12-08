@@ -1,3 +1,6 @@
+/** Mettre à true pour réactiver tours de page, missions et entrées Compte. */
+export const TOUR_ENABLED = false;
+
 export const HOLE_MARGIN = 8;
 export const HOLE_RADIUS = 14;
 export const VEIL_OPACITY = 0.3;
