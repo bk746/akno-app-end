@@ -17,7 +17,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { api, reloadAccount, useAccount } from "../../lib/accountApi";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { MOTION_FADE } from "../../lib/motion";
 import { supabase } from "../../lib/supabase";
 import { forwardSteps, type ForwardOperator } from "../../lib/voice/forward";
@@ -84,14 +84,19 @@ import {
   isReceptionSetupPreview,
   markReceptionSetupResume,
 } from "./setupStatus";
-import { ListGroup, ListRow, PrimaryButton, TextField } from "../ui";
 import {
-  SETUP_SELECTED_FADE,
+  EditableListRow,
+  ListAddRow,
+  ListGroup,
+  ListRow,
+  PrimaryButton,
+  TextField,
+} from "../ui";
+import {
   SetupCheckRows,
   SetupCollapse,
   SetupDoneCheck,
   SetupFlowShell,
-  SetupPressable,
   setupHapticLight,
   useSetupBackgroundSave,
 } from "./SetupFlowShell";
@@ -311,9 +316,11 @@ export function ReceptionSetupFlow({
   const [operatorId, setOperatorId] = useState<ForwardOperator | "autre">("orange");
   const [error, setError] = useState<string | null>(null);
   const { bannerError, startSave, runSave, setBannerError } = useSetupBackgroundSave(RECEPTION_SAVE_ERROR);
+  const [serviceDraftIndex, setServiceDraftIndex] = useState<number | null>(null);
   const [questionDraftIndex, setQuestionDraftIndex] = useState<number | null>(null);
   const [faqDraftIndex, setFaqDraftIndex] = useState<number | null>(null);
   const [pronDraftIndex, setPronDraftIndex] = useState<number | null>(null);
+  const serviceDraftRef = useRef<HTMLInputElement>(null);
   const questionDraftRef = useRef<HTMLInputElement>(null);
   const faqDraftRef = useRef<HTMLInputElement>(null);
   const pronDraftRef = useRef<HTMLInputElement>(null);
@@ -722,6 +729,10 @@ export function ReceptionSetupFlow({
   };
 
   useEffect(() => {
+    if (serviceDraftIndex !== null) serviceDraftRef.current?.focus();
+  }, [serviceDraftIndex, services.length]);
+
+  useEffect(() => {
     if (questionDraftIndex !== null) questionDraftRef.current?.focus();
   }, [questionDraftIndex, questions.length]);
 
@@ -732,6 +743,19 @@ export function ReceptionSetupFlow({
   useEffect(() => {
     if (pronDraftIndex !== null) pronDraftRef.current?.focus();
   }, [pronDraftIndex, prons.length]);
+
+  const pruneEmptyService = (index: number) => {
+    window.setTimeout(() => {
+      setServices((prev) => {
+        const row = prev[index];
+        if (row !== undefined && !row.trim()) {
+          return prev.filter((_, rowIndex) => rowIndex !== index);
+        }
+        return prev;
+      });
+      setServiceDraftIndex((current) => (current === index ? null : current));
+    }, 0);
+  };
 
   const pruneEmptyQuestion = (index: number) => {
     window.setTimeout(() => {
@@ -1005,26 +1029,26 @@ export function ReceptionSetupFlow({
                 </ul>
               ) : null}
               {current.id === "voice" ? (
-                <div className="reception-setup__voices" role="radiogroup" aria-label="Voix">
-                  {VOICE_OPTIONS.map((option) => {
-                    const selected = voiceId === option.id;
-                    const previewing = previewVoiceId === option.id;
-                    return (
-                      <motion.div
-                        key={option.id}
-                        className={`reception-setup__voice${selected ? " reception-setup__voice--on" : ""}`}
-                        animate={{
-                          borderColor: selected ? "#007aff" : "rgba(0, 0, 0, 0)",
-                        }}
-                        transition={reduceMotion ? MOTION_FADE : SETUP_SELECTED_FADE}
-                      >
-                        <SetupPressable
-                          type="button"
-                          reduceMotion={reduceMotion}
-                          role="radio"
-                          aria-checked={selected}
-                          className="reception-setup__voice-hit"
-                          onClick={() => setVoiceId(option.id)}
+                <div className="reception-setup__list reception-setup__list--voices" role="radiogroup" aria-label="Voix">
+                  <ListGroup>
+                    {VOICE_OPTIONS.map((option) => {
+                      const selected = voiceId === option.id;
+                      const previewing = previewVoiceId === option.id;
+                      return (
+                        <ListRow
+                          key={option.id}
+                          accessory="check"
+                          selected={selected}
+                          onPress={() => setVoiceId(option.id)}
+                          trailing={
+                            <VoicePreviewButton
+                              voiceId={option.id}
+                              label={option.label}
+                              onPlayingChange={(playing) =>
+                                setPreviewVoiceId(playing ? option.id : null)
+                              }
+                            />
+                          }
                         >
                           <span className="reception-setup__voice-title-row">
                             <span className="reception-setup__voice-name">{option.label}</span>
@@ -1038,17 +1062,10 @@ export function ReceptionSetupFlow({
                             ) : null}
                           </span>
                           <span className="reception-setup__voice-meta">{option.description}</span>
-                        </SetupPressable>
-                        <VoicePreviewButton
-                          voiceId={option.id}
-                          label={option.label}
-                          onPlayingChange={(playing) =>
-                            setPreviewVoiceId(playing ? option.id : null)
-                          }
-                        />
-                      </motion.div>
-                    );
-                  })}
+                        </ListRow>
+                      );
+                    })}
+                  </ListGroup>
                 </div>
               ) : null}
               {current.id === "message" ? (
@@ -1102,59 +1119,55 @@ export function ReceptionSetupFlow({
               ) : null}
               {current.id === "horaires" ? (
                 <div className="reception-setup__list">
-                  {hours.map((day) => (
-                    <div className="reception-setup__day" key={day.id}>
-                      <span className="reception-setup__day-name">{SETUP_DAY_LABELS[day.id]}</span>
-                      <label className="reception-setup__day-open">
-                        <input
-                          type="checkbox"
-                          checked={day.open}
-                          aria-label={`${SETUP_DAY_LABELS[day.id]} ouvert`}
-                          onChange={(event) =>
-                            setHours((prev) =>
-                              prev.map((row) =>
-                                row.id === day.id ? { ...row, open: event.target.checked } : row,
-                              ),
-                            )
-                          }
-                        />
-                        {day.open ? "Ouvert" : "Fermé"}
-                      </label>
-                      <SetupCollapse show={day.open} reduceMotion={reduceMotion}>
-                        <motion.div
-                          className="reception-setup__day-times"
-                          layout={!reduceMotion}
-                        >
-                          <input
-                            className="reception-setup__time"
-                            type="time"
-                            aria-label={`${SETUP_DAY_LABELS[day.id]} début`}
-                            value={day.start}
-                            onChange={(event) =>
-                              setHours((prev) =>
-                                prev.map((row) =>
-                                  row.id === day.id ? { ...row, start: event.target.value } : row,
-                                ),
-                              )
-                            }
-                          />
-                          <input
-                            className="reception-setup__time"
-                            type="time"
-                            aria-label={`${SETUP_DAY_LABELS[day.id]} fin`}
-                            value={day.end}
-                            onChange={(event) =>
-                              setHours((prev) =>
-                                prev.map((row) =>
-                                  row.id === day.id ? { ...row, end: event.target.value } : row,
-                                ),
-                              )
-                            }
-                          />
-                        </motion.div>
-                      </SetupCollapse>
-                    </div>
-                  ))}
+                  <ListGroup>
+                    {hours.map((day) => (
+                      <ListRow
+                        key={day.id}
+                        accessory="switch"
+                        switchOn={day.open}
+                        switchAriaLabel={`${SETUP_DAY_LABELS[day.id]} ouvert`}
+                        onSwitchChange={(open) =>
+                          setHours((prev) =>
+                            prev.map((row) => (row.id === day.id ? { ...row, open } : row)),
+                          )
+                        }
+                      >
+                        <span className="ui-list-row__label">{SETUP_DAY_LABELS[day.id]}</span>
+                        {day.open ? (
+                          <div className="ui-list-row__day-times">
+                            <input
+                              className="ui-time-pill"
+                              type="time"
+                              aria-label={`${SETUP_DAY_LABELS[day.id]} début`}
+                              value={day.start}
+                              onClick={(event) => event.stopPropagation()}
+                              onChange={(event) =>
+                                setHours((prev) =>
+                                  prev.map((row) =>
+                                    row.id === day.id ? { ...row, start: event.target.value } : row,
+                                  ),
+                                )
+                              }
+                            />
+                            <input
+                              className="ui-time-pill"
+                              type="time"
+                              aria-label={`${SETUP_DAY_LABELS[day.id]} fin`}
+                              value={day.end}
+                              onClick={(event) => event.stopPropagation()}
+                              onChange={(event) =>
+                                setHours((prev) =>
+                                  prev.map((row) =>
+                                    row.id === day.id ? { ...row, end: event.target.value } : row,
+                                  ),
+                                )
+                              }
+                            />
+                          </div>
+                        ) : null}
+                      </ListRow>
+                    ))}
+                  </ListGroup>
                   <PrimaryButton
                     variant="plain"
                     onClick={() =>
@@ -1174,37 +1187,48 @@ export function ReceptionSetupFlow({
               ) : null}
               {current.id === "services" ? (
                 <div className="reception-setup__list">
-                  {services.map((nom, serviceIndex) => (
-                    <div className="reception-setup__chip" key={`service-${serviceIndex}`}>
-                      <input
-                        type="text"
-                        aria-label={`Prestation ${serviceIndex + 1}`}
-                        value={nom}
-                        maxLength={LIMITS.nom}
-                        onChange={(event) =>
-                          setServices((prev) =>
-                            prev.map((item, itemIndex) =>
-                              itemIndex === serviceIndex ? event.target.value : item,
-                            ),
-                          )
-                        }
+                  <ListGroup>
+                    {services.map((nom, serviceIndex) => {
+                      if (!nom.trim() && serviceDraftIndex !== serviceIndex) return null;
+                      return (
+                        <EditableListRow
+                          key={`service-${serviceIndex}`}
+                          deleteAriaLabel={`Supprimer la prestation ${serviceIndex + 1}`}
+                          onDelete={() =>
+                            setServices((prev) =>
+                              prev.filter((_, itemIndex) => itemIndex !== serviceIndex),
+                            )
+                          }
+                          fields={[
+                            {
+                              value: nom,
+                              maxLength: LIMITS.nom,
+                              ariaLabel: `Prestation ${serviceIndex + 1}`,
+                              inputRef:
+                                serviceDraftIndex === serviceIndex ? serviceDraftRef : undefined,
+                              onChange: (value) =>
+                                setServices((prev) =>
+                                  prev.map((item, itemIndex) =>
+                                    itemIndex === serviceIndex ? value : item,
+                                  ),
+                                ),
+                              onBlur: () => pruneEmptyService(serviceIndex),
+                            },
+                          ]}
+                        />
+                      );
+                    })}
+                    {services.length < LIMITS.services ? (
+                      <ListAddRow
+                        label="Ajouter une prestation…"
+                        onPress={() => {
+                          const nextIndex = services.length;
+                          setServices((prev) => [...prev, ""]);
+                          setServiceDraftIndex(nextIndex);
+                        }}
                       />
-                      <PrimaryButton
-                        variant="plain"
-                        aria-label={`Supprimer la prestation ${serviceIndex + 1}`}
-                        onClick={() =>
-                          setServices((prev) => prev.filter((_, itemIndex) => itemIndex !== serviceIndex))
-                        }
-                      >
-                        ×
-                      </PrimaryButton>
-                    </div>
-                  ))}
-                  {services.length < LIMITS.services ? (
-                    <PrimaryButton variant="plain" onClick={() => setServices((prev) => [...prev, ""])}>
-                      Ajouter une prestation
-                    </PrimaryButton>
-                  ) : null}
+                    ) : null}
+                  </ListGroup>
                   <CountField
                     label="Zone d'intervention"
                     value={zone}
@@ -1219,50 +1243,41 @@ export function ReceptionSetupFlow({
                     {questions.map((item, questionIndex) => {
                       if (!item.text.trim() && questionDraftIndex !== questionIndex) return null;
                       return (
-                        <ListRow
+                        <EditableListRow
                           key={`question-${questionIndex}`}
-                          accessory="check"
-                          selected={item.on}
-                          onPress={() =>
+                          deleteAriaLabel={`Supprimer la question ${questionIndex + 1}`}
+                          onDelete={() =>
                             setQuestions((prev) =>
-                              prev.map((row, rowIndex) =>
-                                rowIndex === questionIndex ? { ...row, on: !row.on } : row,
-                              ),
+                              prev.filter((_, rowIndex) => rowIndex !== questionIndex),
                             )
                           }
-                        >
-                          <input
-                            className="ui-list-row__field"
-                            type="text"
-                            ref={questionDraftIndex === questionIndex ? questionDraftRef : undefined}
-                            value={item.text}
-                            aria-label={`Question ${questionIndex + 1}`}
-                            onClick={(event) => event.stopPropagation()}
-                            onChange={(event) =>
-                              setQuestions((prev) =>
-                                prev.map((row, rowIndex) =>
-                                  rowIndex === questionIndex
-                                    ? { ...row, text: event.target.value }
-                                    : row,
+                          fields={[
+                            {
+                              value: item.text,
+                              ariaLabel: `Question ${questionIndex + 1}`,
+                              inputRef:
+                                questionDraftIndex === questionIndex ? questionDraftRef : undefined,
+                              onChange: (value) =>
+                                setQuestions((prev) =>
+                                  prev.map((row, rowIndex) =>
+                                    rowIndex === questionIndex ? { ...row, text: value } : row,
+                                  ),
                                 ),
-                              )
-                            }
-                            onBlur={() => pruneEmptyQuestion(questionIndex)}
-                          />
-                        </ListRow>
+                              onBlur: () => pruneEmptyQuestion(questionIndex),
+                            },
+                          ]}
+                        />
                       );
                     })}
+                    <ListAddRow
+                      label="Ajouter une question…"
+                      onPress={() => {
+                        const nextIndex = questions.length;
+                        setQuestions((prev) => [...prev, { text: "", on: true }]);
+                        setQuestionDraftIndex(nextIndex);
+                      }}
+                    />
                   </ListGroup>
-                  <PrimaryButton
-                    variant="plain"
-                    onClick={() => {
-                      const nextIndex = questions.length;
-                      setQuestions((prev) => [...prev, { text: "", on: true }]);
-                      setQuestionDraftIndex(nextIndex);
-                    }}
-                  >
-                    Ajouter une question
-                  </PrimaryButton>
                 </div>
               ) : null}
               {current.id === "rdv" ? (
@@ -1358,15 +1373,15 @@ export function ReceptionSetupFlow({
                 </div>
               ) : null}
               {current.id === "script" ? (
-                <div className="reception-setup__script">
+                <div className="reception-setup__list reception-setup__list--script">
                   {consignes.trim().length === 0 && !scriptGenerating ? (
                     <PrimaryButton onClick={() => void generateScript()}>
                       <Sparkles size={18} strokeWidth={2.2} aria-hidden />
                       Générer avec l&apos;IA
                     </PrimaryButton>
                   ) : null}
-                  <label className="reception-setup__field reception-setup__field--script">
-                    {scriptGenerating ? (
+                  {scriptGenerating ? (
+                    <label className="reception-setup__field reception-setup__field--script">
                       <motion.textarea
                         key="script-loading"
                         className="reception-setup__textarea reception-setup__textarea--script reception-setup__textarea--shimmer"
@@ -1377,28 +1392,20 @@ export function ReceptionSetupFlow({
                         animate={{ opacity: 1 }}
                         initial={{ opacity: 1 }}
                       />
-                    ) : (
-                      <motion.textarea
-                        key={`script-${consignes.length > 0 ? "filled" : "empty"}`}
-                        className="reception-setup__textarea reception-setup__textarea--script"
-                        aria-label="Consignes pour l'IA"
-                        value={consignes}
-                        placeholder="Consignes pour la réceptionniste pendant l'appel"
-                        maxLength={LIMITS.consignes}
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        transition={MOTION_FADE}
-                        onChange={(event) =>
-                          setConsignes(event.target.value.slice(0, LIMITS.consignes))
-                        }
-                      />
-                    )}
-                    {!scriptGenerating ? (
-                      <p className="reception-setup__count">
-                        {consignes.length}/{LIMITS.consignes}
-                      </p>
-                    ) : null}
-                  </label>
+                    </label>
+                  ) : consignes.trim().length > 0 ? (
+                    <TextField
+                      multiline
+                      minRows={8}
+                      showCount
+                      clearable={false}
+                      ariaLabel="Consignes pour l'IA"
+                      placeholder="Consignes pour la réceptionniste pendant l'appel"
+                      maxLength={LIMITS.consignes}
+                      value={consignes}
+                      onChange={(value) => setConsignes(value.slice(0, LIMITS.consignes))}
+                    />
+                  ) : null}
                   {consignes.trim().length > 0 || scriptGenerating ? (
                     <PrimaryButton
                       variant="plain"
@@ -1468,157 +1475,122 @@ export function ReceptionSetupFlow({
                 />
               ) : null}
               {current.id === "faq" ? (
-                <motion.div className="reception-setup__list" layout={!reduceMotion}>
-                  <AnimatePresence initial={false}>
-                  {faq.map((item, faqIndex) => {
-                    if (!item.q.trim() && !item.r.trim() && faqDraftIndex !== faqIndex) {
-                      return null;
-                    }
-                    return (
-                    <motion.div
-                      className="reception-setup__faq"
-                      key={`faq-${faqIndex}`}
-                      layout={!reduceMotion}
-                      initial={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                      animate={reduceMotion ? { opacity: 1 } : { opacity: 1, height: "auto" }}
-                      exit={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                      transition={
-                        reduceMotion
-                          ? MOTION_FADE
-                          : { type: "spring", stiffness: 400, damping: 40 }
+                <div className="reception-setup__list">
+                  <ListGroup>
+                    {faq.map((item, faqIndex) => {
+                      if (!item.q.trim() && !item.r.trim() && faqDraftIndex !== faqIndex) {
+                        return null;
                       }
-                    >
-                      <input
-                        ref={faqDraftIndex === faqIndex ? faqDraftRef : undefined}
-                        className="reception-setup__faq-q"
-                        type="text"
-                        aria-label={`Question fréquente ${faqIndex + 1}`}
-                        value={item.q}
-                        maxLength={LIMITS.q}
-                        onChange={(event) =>
-                          setFaq((prev) =>
-                            prev.map((row, rowIndex) =>
-                              rowIndex === faqIndex ? { ...row, q: event.target.value } : row,
-                            ),
-                          )
-                        }
-                        onBlur={() => pruneEmptyFaq(faqIndex)}
+                      return (
+                        <EditableListRow
+                          key={`faq-${faqIndex}`}
+                          deleteAriaLabel={`Supprimer la question ${faqIndex + 1}`}
+                          onDelete={() =>
+                            setFaq((prev) => prev.filter((_, rowIndex) => rowIndex !== faqIndex))
+                          }
+                          fields={[
+                            {
+                              value: item.q,
+                              maxLength: LIMITS.q,
+                              placeholder: "Question",
+                              ariaLabel: `Question fréquente ${faqIndex + 1}`,
+                              inputRef: faqDraftIndex === faqIndex ? faqDraftRef : undefined,
+                              onChange: (value) =>
+                                setFaq((prev) =>
+                                  prev.map((row, rowIndex) =>
+                                    rowIndex === faqIndex ? { ...row, q: value } : row,
+                                  ),
+                                ),
+                              onBlur: () => pruneEmptyFaq(faqIndex),
+                            },
+                            {
+                              value: item.r,
+                              maxLength: LIMITS.r,
+                              placeholder: "Réponse",
+                              ariaLabel: `Réponse ${faqIndex + 1}`,
+                              onChange: (value) =>
+                                setFaq((prev) =>
+                                  prev.map((row, rowIndex) =>
+                                    rowIndex === faqIndex ? { ...row, r: value } : row,
+                                  ),
+                                ),
+                              onBlur: () => pruneEmptyFaq(faqIndex),
+                            },
+                          ]}
+                        />
+                      );
+                    })}
+                    {faq.length < LIMITS.faq ? (
+                      <ListAddRow
+                        label="Ajouter une question…"
+                        onPress={() => {
+                          const nextIndex = faq.length;
+                          setFaq((prev) => [...prev, { q: "", r: "" }]);
+                          setFaqDraftIndex(nextIndex);
+                        }}
                       />
-                      <textarea
-                        className="reception-setup__faq-r"
-                        aria-label={`Réponse ${faqIndex + 1}`}
-                        value={item.r}
-                        maxLength={LIMITS.r}
-                        onChange={(event) =>
-                          setFaq((prev) =>
-                            prev.map((row, rowIndex) =>
-                              rowIndex === faqIndex ? { ...row, r: event.target.value } : row,
-                            ),
-                          )
-                        }
-                        onBlur={() => pruneEmptyFaq(faqIndex)}
-                      />
-                      <PrimaryButton
-                        variant="plain"
-                        aria-label={`Supprimer la question ${faqIndex + 1}`}
-                        onClick={() => setFaq((prev) => prev.filter((_, rowIndex) => rowIndex !== faqIndex))}
-                      >
-                        ×
-                      </PrimaryButton>
-                    </motion.div>
-                    );
-                  })}
-                  </AnimatePresence>
-                  {faq.length < LIMITS.faq ? (
-                    <PrimaryButton
-                      variant="plain"
-                      onClick={() => {
-                        const nextIndex = faq.length;
-                        setFaq((prev) => [...prev, { q: "", r: "" }]);
-                        setFaqDraftIndex(nextIndex);
-                      }}
-                    >
-                      Ajouter une question
-                    </PrimaryButton>
-                  ) : null}
-                </motion.div>
+                    ) : null}
+                  </ListGroup>
+                </div>
               ) : null}
               {current.id === "prononciation" ? (
-                <motion.div className="reception-setup__list" layout={!reduceMotion}>
-                  <AnimatePresence initial={false}>
-                  {prons.map((item, pronIndex) => {
-                    if (!item.mot.trim() && !item.dit.trim() && pronDraftIndex !== pronIndex) {
-                      return null;
-                    }
-                    return (
-                    <motion.div
-                      className="reception-setup__pron"
-                      key={`pron-${pronIndex}`}
-                      layout={!reduceMotion}
-                      initial={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                      animate={reduceMotion ? { opacity: 1 } : { opacity: 1, height: "auto" }}
-                      exit={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                      transition={
-                        reduceMotion
-                          ? MOTION_FADE
-                          : { type: "spring", stiffness: 400, damping: 40 }
+                <div className="reception-setup__list">
+                  <ListGroup>
+                    {prons.map((item, pronIndex) => {
+                      if (!item.mot.trim() && !item.dit.trim() && pronDraftIndex !== pronIndex) {
+                        return null;
                       }
-                    >
-                      <input
-                        ref={pronDraftIndex === pronIndex ? pronDraftRef : undefined}
-                        type="text"
-                        aria-label={`Mot ${pronIndex + 1}`}
-                        placeholder="Mot"
-                        value={item.mot}
-                        maxLength={LIMITS.mot}
-                        onChange={(event) =>
-                          setProns((prev) =>
-                            prev.map((row, rowIndex) =>
-                              rowIndex === pronIndex ? { ...row, mot: event.target.value } : row,
-                            ),
-                          )
-                        }
-                        onBlur={() => pruneEmptyPron(pronIndex)}
+                      return (
+                        <EditableListRow
+                          key={`pron-${pronIndex}`}
+                          deleteAriaLabel={`Supprimer la ligne ${pronIndex + 1}`}
+                          onDelete={() =>
+                            setProns((prev) => prev.filter((_, rowIndex) => rowIndex !== pronIndex))
+                          }
+                          fields={[
+                            {
+                              value: item.mot,
+                              maxLength: LIMITS.mot,
+                              placeholder: "Mot",
+                              ariaLabel: `Mot ${pronIndex + 1}`,
+                              inputRef: pronDraftIndex === pronIndex ? pronDraftRef : undefined,
+                              onChange: (value) =>
+                                setProns((prev) =>
+                                  prev.map((row, rowIndex) =>
+                                    rowIndex === pronIndex ? { ...row, mot: value } : row,
+                                  ),
+                                ),
+                              onBlur: () => pruneEmptyPron(pronIndex),
+                            },
+                            {
+                              value: item.dit,
+                              maxLength: LIMITS.dit,
+                              placeholder: "Se dit",
+                              ariaLabel: `Comment dire le mot ${pronIndex + 1}`,
+                              onChange: (value) =>
+                                setProns((prev) =>
+                                  prev.map((row, rowIndex) =>
+                                    rowIndex === pronIndex ? { ...row, dit: value } : row,
+                                  ),
+                                ),
+                              onBlur: () => pruneEmptyPron(pronIndex),
+                            },
+                          ]}
+                        />
+                      );
+                    })}
+                    {prons.length < LIMITS.prononciations ? (
+                      <ListAddRow
+                        label="Ajouter un mot…"
+                        onPress={() => {
+                          const nextIndex = prons.length;
+                          setProns((prev) => [...prev, { mot: "", dit: "" }]);
+                          setPronDraftIndex(nextIndex);
+                        }}
                       />
-                      <input
-                        type="text"
-                        aria-label={`Comment dire le mot ${pronIndex + 1}`}
-                        placeholder="Se dit"
-                        value={item.dit}
-                        maxLength={LIMITS.dit}
-                        onChange={(event) =>
-                          setProns((prev) =>
-                            prev.map((row, rowIndex) =>
-                              rowIndex === pronIndex ? { ...row, dit: event.target.value } : row,
-                            ),
-                          )
-                        }
-                        onBlur={() => pruneEmptyPron(pronIndex)}
-                      />
-                      <PrimaryButton
-                        variant="plain"
-                        aria-label={`Supprimer la ligne ${pronIndex + 1}`}
-                        onClick={() => setProns((prev) => prev.filter((_, rowIndex) => rowIndex !== pronIndex))}
-                      >
-                        ×
-                      </PrimaryButton>
-                    </motion.div>
-                    );
-                  })}
-                  </AnimatePresence>
-                  {prons.length < LIMITS.prononciations ? (
-                    <PrimaryButton
-                      variant="plain"
-                      onClick={() => {
-                        const nextIndex = prons.length;
-                        setProns((prev) => [...prev, { mot: "", dit: "" }]);
-                        setPronDraftIndex(nextIndex);
-                      }}
-                    >
-                      Ajouter un mot
-                    </PrimaryButton>
-                  ) : null}
-                </motion.div>
+                    ) : null}
+                  </ListGroup>
+                </div>
               ) : null}
               {current.id === "mode" ? (
                 <div className="reception-setup__list">
@@ -1646,12 +1618,25 @@ export function ReceptionSetupFlow({
                   {isLite && !testMode ? (
                     <PrimaryButton onClick={() => void openOffers()}>Voir les offres</PrimaryButton>
                   ) : testMode || shownAknoNumber ? (
-                    <p className="reception-setup__number">
-                      {shownAknoNumber}
-                      {testMode ? (
-                        <span className="reception-setup__test">Test</span>
-                      ) : null}
-                    </p>
+                    <ListGroup
+                      footer={
+                        testMode
+                          ? "Numéro d’essai pour prévisualiser le parcours. Il ne reçoit pas de vrais appels."
+                          : undefined
+                      }
+                    >
+                      <ListRow
+                        label="Numéro"
+                        value={
+                          <span className="reception-setup__number-inline">
+                            {shownAknoNumber}
+                            {testMode ? (
+                              <span className="reception-setup__test">Test</span>
+                            ) : null}
+                          </span>
+                        }
+                      />
+                    </ListGroup>
                   ) : (
                     <PrimaryButton
                       disabled={provisionBusy}
@@ -1696,36 +1681,66 @@ function ForwardGuide({
   const steps = aknoNumber.trim()
     ? forwardSteps(guideOperator, aknoNumber, "", target)
     : [];
-  return (
-    <div className="reception-setup__guide">
-      {aknoNumber ? (
-        <p className="reception-setup__number">
-          {aknoNumber}
-          {testMode ? <span className="reception-setup__test">Test</span> : null}
-        </p>
-      ) : null}
-      {operatorId === "autre" ? (
-        <p className="reception-setup__guide-note">
-          Codes de la norme GSM, à adapter selon votre opérateur.
-        </p>
-      ) : null}
-      {steps.length === 0 ? (
+  const operatorNote =
+    operatorId === "autre"
+      ? "Codes de la norme GSM, à adapter selon votre opérateur."
+      : undefined;
+
+  if (steps.length === 0) {
+    return (
+      <div className="reception-setup__list">
+        <ListGroup footer={operatorNote}>
+          <ListRow
+            label="Numéro"
+            value={
+              aknoNumber ? (
+                <span className="reception-setup__number-inline">
+                  {aknoNumber}
+                  {testMode ? <span className="reception-setup__test">Test</span> : null}
+                </span>
+              ) : (
+                "—"
+              )
+            }
+          />
+        </ListGroup>
         <p className="reception-setup__guide-note">
           Ton numéro Akno n&apos;est pas encore attribué. Le code à composer
           apparaîtra ici dès qu&apos;il sera actif.
         </p>
-      ) : (
-        steps.map((step) => (
-          <div className="reception-setup__guide-step" key={step.id}>
-            <p className="reception-setup__guide-label">{step.label}</p>
-            <p className="reception-setup__guide-hint">{step.hint}</p>
-            <p className="reception-setup__code">{step.code}</p>
-            <a className="reception-setup__composer" href={step.tel}>
-              Composer
-            </a>
-          </div>
-        ))
-      )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="reception-setup__list reception-setup__list--guide">
+      {steps.map((step, stepIndex) => (
+        <div className="reception-setup__guide-block" key={step.id}>
+          <p className="reception-setup__guide-step-title">{step.label}</p>
+          <ListGroup
+            footer={[step.hint, stepIndex === 0 ? operatorNote : undefined]
+              .filter(Boolean)
+              .join(" ")}
+          >
+            <ListRow
+              label="Numéro"
+              value={
+                <span className="reception-setup__number-inline">
+                  {aknoNumber}
+                  {testMode ? <span className="reception-setup__test">Test</span> : null}
+                </span>
+              }
+            />
+            <ListRow
+              label="Code"
+              value={<span className="ui-code-value">{step.code}</span>}
+            />
+          </ListGroup>
+          <a className="reception-setup__composer-link" href={step.tel}>
+            <PrimaryButton>Composer</PrimaryButton>
+          </a>
+        </div>
+      ))}
     </div>
   );
 }

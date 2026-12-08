@@ -89,6 +89,52 @@
   color: var(--ui-secondary);
 }
 
+.ui-list-row__trailing {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ui-list-row__trailing .voice-preview {
+  width: 36px;
+  height: 36px;
+}
+
+.ui-list-row__main .ui-list-row__day-times {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ui-time-pill {
+  margin: 0;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  background: rgba(118, 118, 128, 0.12);
+  font: inherit;
+  font-size: var(--ui-body-size);
+  line-height: var(--ui-body-line);
+  color: var(--ui-label);
+  user-select: text;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ui-time-pill:focus {
+  outline: none;
+}
+
+.ui-code-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--ui-body-size);
+  line-height: var(--ui-body-line);
+  color: var(--ui-label);
+  word-break: break-all;
+}
+
 .ui-list-row__check {
   color: var(--ui-accent);
   font-size: var(--ui-body-size);

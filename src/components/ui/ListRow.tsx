@@ -15,6 +15,7 @@ type ListRowProps = {
   switchOn?: boolean;
   onSwitchChange?: (on: boolean) => void;
   switchAriaLabel?: string;
+  trailing?: ReactNode;
   children?: ReactNode;
   className?: string;
 };
@@ -31,6 +32,7 @@ export function ListRow({
   switchOn,
   onSwitchChange,
   switchAriaLabel,
+  trailing,
   children,
   className,
 }: ListRowProps) {
@@ -58,6 +60,7 @@ export function ListRow({
         {sublabel ? <span className="ui-list-row__sublabel">{sublabel}</span> : null}
       </div>
       {value ? <span className="ui-list-row__value">{value}</span> : null}
+      {trailing ? <span className="ui-list-row__trailing">{trailing}</span> : null}
       {accessory === "switch" ? (
         <label className="ui-list-row__switch" onClick={(e) => e.stopPropagation()}>
           <input

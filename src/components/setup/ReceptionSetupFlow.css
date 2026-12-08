@@ -102,6 +102,50 @@
   gap: 8px;
 }
 
+.reception-setup__list--voices {
+  margin-top: 28px;
+}
+
+.reception-setup__list--script .ui-textfield {
+  margin-top: 0;
+}
+
+.reception-setup__list--guide {
+  gap: 20px;
+}
+
+.reception-setup__guide-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.reception-setup__guide-step-title {
+  margin: 0;
+  padding: 0 4px;
+  font-size: var(--ui-subtitle-size);
+  line-height: var(--ui-subtitle-line);
+  font-weight: 600;
+  color: var(--ui-label);
+  text-align: left;
+}
+
+.reception-setup__number-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.reception-setup__composer-link {
+  display: block;
+  width: 100%;
+  text-decoration: none;
+}
+
 .reception-setup__chip {
   position: relative;
   display: flex;

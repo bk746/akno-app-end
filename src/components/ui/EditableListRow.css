@@ -1,0 +1,99 @@
+@import "./tokens.css";
+
+.ui-editable-list-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 16px 6px 8px;
+  box-sizing: border-box;
+}
+
+.ui-editable-list-row--stacked {
+  align-items: flex-start;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.ui-editable-list-row:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 54px;
+  right: 0;
+  bottom: 0;
+  height: 0.5px;
+  background: var(--ui-separator);
+  pointer-events: none;
+}
+
+.ui-editable-list-row__delete {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--ui-danger);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.ui-editable-list-row--stacked .ui-editable-list-row__delete {
+  margin-top: 11px;
+}
+
+.ui-editable-list-row__delete span {
+  display: block;
+  margin-top: -1px;
+}
+
+.ui-editable-list-row__delete:active {
+  opacity: 0.75;
+}
+
+.ui-editable-list-row__fields {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ui-editable-list-row__field {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: var(--ui-body-size);
+  line-height: var(--ui-body-line);
+  color: var(--ui-label);
+  user-select: text;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ui-editable-list-row__field--area {
+  min-height: 44px;
+  resize: vertical;
+}
+
+.ui-editable-list-row__field::placeholder {
+  color: var(--ui-secondary);
+}
+
+.ui-editable-list-row__field:focus {
+  outline: none;
+}

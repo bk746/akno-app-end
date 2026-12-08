@@ -19,6 +19,7 @@ type TextFieldProps = {
   ariaLabel?: string;
   onBlur?: () => void;
   inputRef?: Ref<HTMLInputElement>;
+  minRows?: number;
 };
 
 export function TextField({
@@ -38,6 +39,7 @@ export function TextField({
   ariaLabel,
   onBlur,
   inputRef,
+  minRows,
 }: TextFieldProps) {
   const canClear = clearable && !multiline && value.length > 0;
 
@@ -50,6 +52,7 @@ export function TextField({
           {multiline ? (
             <textarea
               className="ui-textfield__textarea"
+              style={minRows ? { minHeight: `${minRows * 22}px` } : undefined}
               value={value}
               maxLength={maxLength}
               placeholder={placeholder}
