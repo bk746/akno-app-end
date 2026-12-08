@@ -19,11 +19,11 @@ import {
   Mic,
   PhoneForwarded,
   Phone,
-  Play,
   ShieldAlert,
   Voicemail,
 } from "lucide-react";
 import "./ReglagesReceptionniste.css";
+import { VoicePreviewButton } from "./components/setup/VoicePreviewButton";
 import {
   DEFAULT_RECEPTIONNISTE_SETTINGS,
   cloneReceptionnisteSettings,
@@ -430,13 +430,8 @@ function ReglagesVoixScreen({
           {RECEPTION_VOICE_OPTIONS.map((option, index) => {
             const selected = option.id === activeVoiceId;
             return (
-              <button
+              <div
                 key={option.id}
-                type="button"
-                onClick={() => {
-                  onPick(option.id as ReceptionVoiceId);
-                  nav.pop();
-                }}
                 style={{
                   position: "relative",
                   display: "flex",
@@ -446,32 +441,30 @@ function ReglagesVoixScreen({
                   minHeight: 44,
                   margin: 0,
                   padding: "11px 16px",
-                  border: "none",
-                  background: "transparent",
-                  textAlign: "left",
-                  cursor: "pointer",
+                  boxSizing: "border-box",
                 }}
               >
-                <span style={{ flex: 1, fontSize: 17, color: "#000" }}>
-                  {option.label}
-                </span>
-                <span
-                  role="img"
-                  aria-label={`Écouter ${option.label} (bientôt)`}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onPick(option.id as ReceptionVoiceId);
+                    nav.pop();
+                  }}
                   style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    width: 32,
-                    height: 32,
-                    borderRadius: "50%",
-                    background: "rgba(120, 120, 128, 0.16)",
-                    color: "rgba(60,60,67,0.35)",
-                    flexShrink: 0,
+                    flex: 1,
+                    margin: 0,
+                    padding: 0,
+                    border: "none",
+                    background: "transparent",
+                    textAlign: "left",
+                    cursor: "pointer",
+                    fontSize: 17,
+                    color: "#000",
                   }}
                 >
-                  <Play size={16} fill="currentColor" aria-hidden />
-                </span>
+                  {option.label}
+                </button>
+                <VoicePreviewButton voiceId={option.id} label={option.label} />
                 {selected ? (
                   <Check size={20} strokeWidth={2.5} color="#007aff" aria-hidden />
                 ) : (
@@ -490,7 +483,7 @@ function ReglagesVoixScreen({
                     }}
                   />
                 ) : null}
-              </button>
+              </div>
             );
           })}
         </section>

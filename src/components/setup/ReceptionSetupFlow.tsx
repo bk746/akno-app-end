@@ -6,7 +6,6 @@ import {
   Clock,
   MessageSquare,
   Phone,
-  Play,
   Sparkles,
 } from "lucide-react";
 import { useReducedMotion } from "motion/react";
@@ -16,22 +15,21 @@ import {
   type ReceptionMode,
   type ReceptionVoiceId,
 } from "../../store/receptionniste";
+import { VOICES } from "../../lib/voice/receptionist";
 import {
   loadReception,
   RECEPTION_SAVE_ERROR,
   saveReceptionFromSettings,
   settingsFromReception,
 } from "../../store/reception";
+import { VoicePreviewButton } from "./VoicePreviewButton";
 import "./ReceptionSetupFlow.css";
 
 const MESSAGE_MAX = 300;
-const VOICE_FEMININE = "celeste" as const;
-const VOICE_MASCULINE = "3ixfadarbuwy" as const;
 
-const VOICE_OPTIONS: { id: ReceptionVoiceId; label: string }[] = [
-  { id: VOICE_FEMININE, label: "Féminine" },
-  { id: VOICE_MASCULINE, label: "Masculine" },
-];
+const VOICE_OPTIONS = [...VOICES].sort(
+  (a, b) => Number(Boolean(b.reco)) - Number(Boolean(a.reco)) || a.name.localeCompare(b.name, "fr"),
+);
 
 const MODE_OPTIONS: { id: ReceptionMode; label: string }[] = [
   { id: "si_pas_decroche", label: "Si je ne décroche pas" },
@@ -83,7 +81,7 @@ type ReceptionSetupFlowProps = {
 export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps) {
   const reduceMotion = useReducedMotion() ?? false;
   const [step, setStep] = useState(0);
-  const [voiceId, setVoiceId] = useState<ReceptionVoiceId | null>(null);
+  const [voiceId, setVoiceId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [mode, setMode] = useState<ReceptionMode | null>(null);
   const [saving, setSaving] = useState(false);
@@ -150,7 +148,7 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
     const next = settingsFromReception(base);
     const merged = cloneReceptionnisteSettings({
       ...next,
-      voix: { voiceId },
+      voix: { voiceId: voiceId as ReceptionVoiceId },
       statut: { ...next.statut, mode, iaRepondAuxAppels: true },
       script: { ...next.script, messageAccueil: message.trim().slice(0, MESSAGE_MAX) },
     });
@@ -254,23 +252,23 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
                   {VOICE_OPTIONS.map((option) => {
                     const selected = voiceId === option.id;
                     return (
-                      <button
+                      <div
                         key={option.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
                         className={`reception-setup__voice${selected ? " reception-setup__voice--on" : ""}`}
-                        onClick={() => setVoiceId(option.id)}
                       >
-                        {option.label}
-                        <span
-                          className="reception-setup__play"
-                          role="img"
-                          aria-label={`Écouter ${option.label} (bientôt)`}
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          className="reception-setup__voice-hit"
+                          onClick={() => setVoiceId(option.id)}
                         >
-                          <Play size={16} fill="currentColor" aria-hidden />
-                        </span>
-                      </button>
+                          <span className="reception-setup__voice-name">{option.name}</span>
+                          <span className="reception-setup__voice-meta">{option.tone}</span>
+                          <span className="reception-setup__voice-meta">{option.use}</span>
+                        </button>
+                        <VoicePreviewButton voiceId={option.id} label={option.name} />
+                      </div>
                     );
                   })}
                 </div>
