@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { createPortal } from "react-dom";
 import { useReducedMotion } from "motion/react";
 import { hapticTap } from "../ClientFiche/haptics";
@@ -115,8 +122,16 @@ export function PremiersPasHost() {
   const [tourOpen, setTourOpen] = useState(false);
   const [onReception, setOnReception] = useState(false);
   const [popStep, setPopStep] = useState<PremiersPasStepId | null>(null);
+  const [pillBottomPx, setPillBottomPx] = useState<number | null>(null);
   const prevFlagsRef = useRef<PremiersPasFlags | null>(null);
   const bravoAutoRef = useRef(false);
+
+  const measurePillBottom = useCallback(() => {
+    const bar = document.querySelector<HTMLElement>(".tab-bar");
+    if (!bar) return;
+    const top = bar.getBoundingClientRect().top;
+    setPillBottomPx(Math.max(0, Math.round(window.innerHeight - top + 8)));
+  }, []);
 
   const refresh = useCallback(async (uid: string) => {
     const next = await fetchPremiersPasFlags(uid);
@@ -206,6 +221,19 @@ export function PremiersPasHost() {
     onReception &&
     !panelOpen;
 
+  useLayoutEffect(() => {
+    if (!showPill) return;
+    measurePillBottom();
+    window.addEventListener("resize", measurePillBottom);
+    const bar = document.querySelector<HTMLElement>(".tab-bar");
+    const ro = bar && typeof ResizeObserver !== "undefined" ? new ResizeObserver(measurePillBottom) : null;
+    if (bar && ro) ro.observe(bar);
+    return () => {
+      window.removeEventListener("resize", measurePillBottom);
+      ro?.disconnect();
+    };
+  }, [measurePillBottom, showPill]);
+
   const closePanel = () => {
     setPanelOpen(false);
     if (allDone && userId) {
@@ -240,6 +268,11 @@ export function PremiersPasHost() {
           type="button"
           className="premiers-pas-pill"
           aria-label={`Premiers pas, ${done} sur ${total} terminées`}
+          style={
+            pillBottomPx != null
+              ? ({ "--premiers-pas-pill-bottom": `${pillBottomPx}px` } as CSSProperties)
+              : undefined
+          }
           onClick={() => setPanelOpen(true)}
         >
           <ProgressRing done={done} total={total} />

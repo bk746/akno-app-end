@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import "./MenuRow.css";
 
 export type MenuRowOption = {
@@ -26,11 +27,23 @@ export function MenuRow({
   disabled,
   error,
 }: MenuRowProps) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [focusWithin, setFocusWithin] = useState(false);
   const selected = options.find((option) => option.value === value);
   const display = selected?.label ?? placeholder;
 
   return (
-    <div className={`ui-menu-row${error ? " ui-menu-row--error" : ""}`} data-disabled={disabled ? "" : undefined}>
+    <div
+      ref={rowRef}
+      className={[
+        "ui-menu-row",
+        error ? "ui-menu-row--error" : "",
+        focusWithin ? "ui-menu-row--focus" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      data-disabled={disabled ? "" : undefined}
+    >
       <span className="ui-menu-row__label">{label}</span>
       <span className={`ui-menu-row__value${selected ? "" : " ui-menu-row__value--placeholder"}`}>
         {display}
@@ -45,9 +58,13 @@ export function MenuRow({
         disabled={disabled}
         aria-label={ariaLabel ?? label}
         aria-invalid={error ? true : undefined}
+        onFocus={() => setFocusWithin(true)}
+        onBlur={() => setFocusWithin(false)}
         onChange={(event) => {
           const next = event.target.value;
           if (next) onChange(next);
+          event.currentTarget.blur();
+          setFocusWithin(false);
         }}
       >
         <option value="" disabled>

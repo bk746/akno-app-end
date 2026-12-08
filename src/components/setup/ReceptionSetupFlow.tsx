@@ -40,7 +40,7 @@ import {
   DELAY_CHOICES,
   GARANTIE_LABELS,
   URGENCE_PLAGES,
-  formatDisponibilites,
+  delayLabel,
   parseDisponibilites,
   resolveTradeId,
   TRADE_PROFILES,
@@ -151,6 +151,70 @@ const SETUP_DELAY_MENU_LABELS: Record<DelayChoice, string> = {
   variable: "Variable",
 };
 
+const METIER_SAVED_VALUE = "__saved_metier__";
+
+type UrgenceDelayChoice = "jour" | "24h" | "48h" | "variable";
+
+const URGENCE_DELAY_OPTIONS: {
+  id: UrgenceDelayChoice;
+  label: string;
+  saveLabel: string;
+}[] = [
+  { id: "jour", label: "Le jour même", saveLabel: "Le jour même" },
+  { id: "24h", label: "Sous 24 h", saveLabel: "Sous 24 h" },
+  { id: "48h", label: "Sous 48 h", saveLabel: "Sous 48 h" },
+  { id: "variable", label: "Variable", saveLabel: "Variable" },
+];
+
+function normalizeUrgenceDelayChoice(
+  value: DelayChoice | UrgenceDelayChoice | null | undefined,
+): UrgenceDelayChoice | null {
+  if (!value) return null;
+  if (value === "jour" || value === "24h" || value === "48h" || value === "variable") {
+    return value;
+  }
+  if (value === "1w" || value === "2w") return "24h";
+  return "24h";
+}
+
+function parseUrgenceDelayFromDisponibilites(raw: string): UrgenceDelayChoice | null {
+  if (raw.includes("Délai urgence : Le jour même")) return "jour";
+  for (const option of URGENCE_DELAY_OPTIONS) {
+    if (raw.includes(`Délai urgence : ${option.saveLabel}`)) return option.id;
+  }
+  return null;
+}
+
+function formatDisponibilitesForSetup(
+  habituel: DelayChoice,
+  urgence: UrgenceDelayChoice,
+): string {
+  const urgLabel =
+    URGENCE_DELAY_OPTIONS.find((option) => option.id === urgence)?.saveLabel ?? urgence;
+  return `Délai habituel : ${delayLabel(habituel)}. Délai urgence : ${urgLabel}.`;
+}
+
+function roundSetupTime(value: string): string {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value);
+  if (!match) return value;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return value;
+  let total = Math.round((hours * 60 + minutes) / 15) * 15;
+  if (total >= 24 * 60) total = 23 * 60 + 45;
+  const roundedHours = Math.floor(total / 60);
+  const roundedMinutes = total % 60;
+  return `${String(roundedHours).padStart(2, "0")}:${String(roundedMinutes).padStart(2, "0")}`;
+}
+
+function receptionForwardTextTu(text: string): string {
+  return text
+    .replace(/\bVotre portable\b/g, "Ton portable")
+    .replace(/\bvotre portable\b/g, "ton portable")
+    .replace(/à votre place/g, "à ta place")
+    .replace(/si vous ne décrochez pas/g, "si tu ne décroches pas");
+}
+
 const OPERATOR_OPTIONS: { id: ForwardOperator | "autre"; label: string }[] = [
   { id: "orange", label: "Orange" },
   { id: "sfr", label: "SFR" },
@@ -250,6 +314,7 @@ export function ReceptionSetupFlow({
   const { playingVoiceId, togglePreview } = useVoicePreview();
   const [hoursPerDay, setHoursPerDay] = useState(false);
   const [tradeId, setTradeId] = useState<TradeId | null>(null);
+  const [savedMetierLabel, setSavedMetierLabel] = useState<string | null>(null);
   const [tradeFromAccount, setTradeFromAccount] = useState(false);
   const [artisanId, setArtisanId] = useState<string | null>(null);
   const [hours, setHours] = useState<SetupDayHours[]>(defaultSetupHours);
@@ -257,7 +322,7 @@ export function ReceptionSetupFlow({
   const [urgencePlage, setUrgencePlage] = useState<UrgencePlage | null>(null);
   const [bookingMode, setBookingMode] = useState<"creneau" | "message" | null>(null);
   const [delaiHabituel, setDelaiHabituel] = useState<DelayChoice | null>(null);
-  const [delaiUrgence, setDelaiUrgence] = useState<DelayChoice | null>(null);
+  const [delaiUrgence, setDelaiUrgence] = useState<UrgenceDelayChoice | null>(null);
   const [disponibilitesSaved, setDisponibilitesSaved] = useState("");
   const [devisGratuit, setDevisGratuit] = useState<boolean | null>(null);
   const [deplacement, setDeplacement] = useState<DeplacementChoice | null>(null);
@@ -372,7 +437,10 @@ export function ReceptionSetupFlow({
       const setup = resolved ? tradeSetupHints(resolved) : null;
       if (resolved) {
         setTradeId(resolved);
+        setSavedMetierLabel(null);
         if (metier) setTradeFromAccount(true);
+      } else if (metier) {
+        setSavedMetierLabel(metier);
       }
       if (resolved && setup) {
         const profile = tradeProfile(resolved);
@@ -392,12 +460,17 @@ export function ReceptionSetupFlow({
       const parsedDisp = parseDisponibilites(savedDisp);
       if (parsedDisp) {
         setDelaiHabituel(parsedDisp.habituel);
-        setDelaiUrgence(parsedDisp.urgence);
+        setDelaiUrgence(
+          parseUrgenceDelayFromDisponibilites(savedDisp) ??
+            normalizeUrgenceDelayChoice(parsedDisp.urgence),
+        );
       } else if (savedDisp) {
+        const urgFromRaw = parseUrgenceDelayFromDisponibilites(savedDisp);
+        if (urgFromRaw) setDelaiUrgence(urgFromRaw);
         setDisponibilitesSaved(savedDisp.slice(0, LIMITS.disponibilites));
       } else if (setup) {
         setDelaiHabituel(setup.delaiHabituel);
-        setDelaiUrgence(setup.delaiUrgence);
+        setDelaiUrgence(normalizeUrgenceDelayChoice(setup.delaiUrgence));
       }
       const savedHours = parseSetupHours(loaded?.horaires ?? null);
       if (savedHours) {
@@ -482,7 +555,7 @@ export function ReceptionSetupFlow({
       if (!message.trim()) errors.message = "Ajoute un message d'accueil.";
     }
     if (current.id === "entreprise") {
-      if (!tradeId) errors.metier = "Choisis un métier.";
+      if (!tradeId && !savedMetierLabel) errors.metier = "Choisis un métier.";
     }
     if (current.id === "urgence") {
       if (!urgenceAction) errors.urgence = "Choisis une action en cas d'urgence.";
@@ -569,7 +642,7 @@ export function ReceptionSetupFlow({
     const patch = settingsToSavePatch(merged, base);
     const disponibilites = (
       delaiHabituel && delaiUrgence
-        ? formatDisponibilites(delaiHabituel, delaiUrgence)
+        ? formatDisponibilitesForSetup(delaiHabituel, delaiUrgence)
         : disponibilitesSaved
     ).slice(0, LIMITS.disponibilites);
     const config: ReceptionConfig = {
@@ -758,12 +831,42 @@ export function ReceptionSetupFlow({
   const commonHours = pickCommonHours(hours);
 
   const setCommonStart = (start: string) => {
-    setHours((prev) => prev.map((row) => (row.open ? { ...row, start } : row)));
+    const rounded = roundSetupTime(start);
+    setHours((prev) => prev.map((row) => (row.open ? { ...row, start: rounded } : row)));
   };
 
   const setCommonEnd = (end: string) => {
-    setHours((prev) => prev.map((row) => (row.open ? { ...row, end } : row)));
+    const rounded = roundSetupTime(end);
+    setHours((prev) => prev.map((row) => (row.open ? { ...row, end: rounded } : row)));
   };
+
+  const setDayTime = (
+    dayId: SetupDayId,
+    field: "start" | "end",
+    value: string,
+  ) => {
+    const rounded = roundSetupTime(value);
+    setHours((prev) =>
+      prev.map((row) => (row.id === dayId ? { ...row, [field]: rounded } : row)),
+    );
+  };
+
+  const metierMenuOptions = useMemo(() => {
+    const base = TRADE_PROFILES.map((option) => ({
+      value: option.id,
+      label: option.label,
+    }));
+    if (
+      savedMetierLabel &&
+      !base.some((option) => option.label === savedMetierLabel || option.value === tradeId)
+    ) {
+      return [...base, { value: METIER_SAVED_VALUE, label: savedMetierLabel }];
+    }
+    return base;
+  }, [savedMetierLabel, tradeId]);
+
+  const metierMenuValue =
+    tradeId ?? (savedMetierLabel ? METIER_SAVED_VALUE : null);
 
   const pruneEmptyService = (index: number) => {
     window.setTimeout(() => {
@@ -819,7 +922,14 @@ export function ReceptionSetupFlow({
 
   const chooseTrade = (id: TradeId) => {
     setTradeId(id);
+    setSavedMetierLabel(null);
     setTradeFromAccount(false);
+    setFieldErrors((prev) => {
+      if (!prev.metier) return prev;
+      const next = { ...prev };
+      delete next.metier;
+      return next;
+    });
     const profile = tradeProfile(id);
     setServices((prev) =>
       prev.some((item) => item.trim()) ? prev : profile.services.slice(0, LIMITS.services),
@@ -837,7 +947,7 @@ export function ReceptionSetupFlow({
     setUrgencePlage((prev) => prev ?? setup.urgencePlage);
     setBookingMode((prev) => prev ?? (setup.proposerCreneau ? "creneau" : "message"));
     setDelaiHabituel((prev) => prev ?? setup.delaiHabituel);
-    setDelaiUrgence((prev) => prev ?? setup.delaiUrgence);
+    setDelaiUrgence((prev) => prev ?? normalizeUrgenceDelayChoice(setup.delaiUrgence));
     setDevisGratuit((prev) => prev ?? setup.devisGratuit);
     setDeplacement((prev) => prev ?? setup.deplacement);
     setDecennale((prev) => prev ?? setup.assuranceDecennale);
@@ -857,6 +967,7 @@ export function ReceptionSetupFlow({
       .map((item) => item.text.trim());
     const serviceList = services.map((nom) => nom.trim()).filter(Boolean);
     const profile = tradeId ? tradeProfile(tradeId) : null;
+    const metierLabel = profile?.label ?? savedMetierLabel ?? "";
     const setupBrief = [
       `Horaires : ${describeSetupHours(hours)}`,
       urgenceAction === "transfert_portable"
@@ -870,7 +981,7 @@ export function ReceptionSetupFlow({
           ? "Rendez-vous : prendre seulement le message."
           : "",
       delaiHabituel && delaiUrgence
-        ? formatDisponibilites(delaiHabituel, delaiUrgence)
+        ? formatDisponibilitesForSetup(delaiHabituel, delaiUrgence)
         : disponibilitesSaved,
       devisGratuit === null ? "" : `Devis ${devisGratuit ? "gratuit" : "payant"}.`,
       deplacement
@@ -919,7 +1030,7 @@ export function ReceptionSetupFlow({
     const res = await api("/api/devis", {
       action: "generate",
       mode: "reception_consignes",
-      metier: profile?.label ?? "",
+      metier: metierLabel,
       fiche:
         profile || urgencesText || interditsForFiche.length
           ? {
@@ -1097,16 +1208,16 @@ export function ReceptionSetupFlow({
                   <ListGroup>
                     <MenuRow
                       label="Métier"
-                      value={tradeId}
+                      value={metierMenuValue}
                       disabled={tradeFromAccount}
                       placeholder="Choisir"
                       ariaLabel="Métier"
                       error={fieldErrors.metier}
-                      options={TRADE_PROFILES.map((option) => ({
-                        value: option.id,
-                        label: option.label,
-                      }))}
-                      onChange={(value) => chooseTrade(value as TradeId)}
+                      options={metierMenuOptions}
+                      onChange={(value) => {
+                        if (value === METIER_SAVED_VALUE) return;
+                        chooseTrade(value as TradeId);
+                      }}
                     />
                   </ListGroup>
                   {fieldErrors.metier ? (
@@ -1210,13 +1321,7 @@ export function ReceptionSetupFlow({
                                   value={day.start}
                                   onClick={(event) => event.stopPropagation()}
                                   onChange={(event) =>
-                                    setHours((prev) =>
-                                      prev.map((row) =>
-                                        row.id === day.id
-                                          ? { ...row, start: event.target.value }
-                                          : row,
-                                      ),
-                                    )
+                                    setDayTime(day.id, "start", event.target.value)
                                   }
                                 />
                                 <input
@@ -1226,13 +1331,7 @@ export function ReceptionSetupFlow({
                                   value={day.end}
                                   onClick={(event) => event.stopPropagation()}
                                   onChange={(event) =>
-                                    setHours((prev) =>
-                                      prev.map((row) =>
-                                        row.id === day.id
-                                          ? { ...row, end: event.target.value }
-                                          : row,
-                                      ),
-                                    )
+                                    setDayTime(day.id, "end", event.target.value)
                                   }
                                 />
                               </div>
@@ -1352,11 +1451,13 @@ export function ReceptionSetupFlow({
                       value={delaiUrgence}
                       placeholder="Choisir"
                       ariaLabel="Délai pour une urgence"
-                      options={DELAY_CHOICES.map((option) => ({
+                      options={URGENCE_DELAY_OPTIONS.map((option) => ({
                         value: option.id,
-                        label: SETUP_DELAY_MENU_LABELS[option.id],
+                        label: option.label,
                       }))}
-                      onChange={(value) => setDelaiUrgence(value as DelayChoice)}
+                      onChange={(value) =>
+                        setDelaiUrgence(value as UrgenceDelayChoice)
+                      }
                     />
                   </ListGroup>
                   <ListGroup title="Devis et garanties">
@@ -1577,8 +1678,10 @@ function ForwardGuide({
   const composeStep = steps.length ? steps[steps.length - 1]! : null;
   const preludeStep = steps.length > 1 ? steps[0]! : null;
   const groupFooter = [
-    preludeStep ? `${preludeStep.label} : ${preludeStep.code}` : null,
-    composeStep?.hint,
+    preludeStep
+      ? `${receptionForwardTextTu(preludeStep.label)} : ${preludeStep.code}`
+      : null,
+    composeStep?.hint ? receptionForwardTextTu(composeStep.hint) : null,
     testFooter,
     operatorNote,
   ]

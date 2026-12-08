@@ -104,7 +104,7 @@
   cursor: default;
 }
 
-.ui-menu-row:active {
+.ui-menu-row--focus {
   background: #e5e5ea;
 }
 
