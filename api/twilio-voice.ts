@@ -5,6 +5,7 @@ import { monthKey, usage } from "./_lib/limits.js"
 import { reportError } from "./_lib/monitoring.js"
 import { bridgeStreamUrl, connectStreamTwiml, dialNumberTwiml, sayHangup, signBridgeToken } from "./_lib/twilioVoice.js"
 import { forwardLoopRisk } from "../src/lib/voice/forward.js"
+import { SILENT_CALL_RESUME, resumeCopiesGreeting, transcriptIsGreetingOnly } from "../src/lib/voice/callResume.js"
 
 /* update56 · Vrais appels : la réceptionniste IA (xAI Grok Voice) décroche sur le numéro Akno.
    L'artisan garde son portable. Selon le réglage, un renvoi GSM envoie les appels (tout de suite,
@@ -78,12 +79,23 @@ async function status(p: Record<string, string>) {
   // Upsert minimal : si le relais a déjà enregistré la fiche, on ne touche qu'à la durée et au numéro.
   const { data } = await sb.from("calls").upsert({
     artisan_id: artisanId, twilio_call_sid: p.CallSid, telephone_client: p.From || null, duration, source: "ia_telephone",
-  }, { onConflict: "twilio_call_sid" }).select("id, resume").maybeSingle()
-  if (data && !data.resume) {
+  }, { onConflict: "twilio_call_sid" }).select("id, resume, transcript").maybeSingle()
+  if (!data?.id) return
+  const { data: fresh } = await sb.from("calls").select("resume, transcript").eq("id", data.id).maybeSingle()
+  const { data: artisan } = await sb.from("artisans").select("message_accueil").eq("id", artisanId).maybeSingle()
+  const resume = String(fresh?.resume ?? data.resume ?? "")
+  const transcript = (fresh?.transcript ?? data.transcript ?? null) as string | null
+  const accueil = typeof artisan?.message_accueil === "string" ? artisan.message_accueil : ""
+  const silent = transcriptIsGreetingOnly(transcript) || resumeCopiesGreeting(resume, transcript, accueil)
+  if (silent && resume.trim() && resume.trim() !== SILENT_CALL_RESUME) {
+    await sb.from("calls").update({ resume: SILENT_CALL_RESUME }).eq("id", data.id)
+    return
+  }
+  if (!resume.trim()) {
     // Le relais n'a rien enregistré (appel trop court, coupure) : fiche « à rappeler ».
     await sb.from("calls").update({
       nom_client: "Appel téléphonique", motif: "Appel", statut: "a_rappeler", rappel_souhaite: true, urgence: "normal", type_demande: "autre",
-      resume: `Appel de ${p.From || "numéro masqué"} (${duration} s), sans informations recueillies par l'assistante. Rappelez le client.`,
+      resume: silent || !transcript?.trim() ? SILENT_CALL_RESUME : `Appel de ${p.From || "numéro masqué"} (${duration} s), sans informations recueillies par l'assistante. Rappelez le client.`,
     }).eq("id", data.id).is("resume", null)
   }
 }
