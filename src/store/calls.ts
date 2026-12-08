@@ -1,5 +1,6 @@
 import { formatPhonePairs } from "../components/ClientFiche/phone";
 import { getAuthUser, supabase } from "../lib/supabase";
+import { silentCallResume } from "../lib/voice/callResume";
 import { parisDateTimeToIso } from "./appointments";
 
 export type CallListRow = {
@@ -13,6 +14,10 @@ export type CallListRow = {
 
 const CALLS_SELECT =
   "id, nom_client, telephone_client, motif, resume, urgence, type_demande, statut, duration, rdv_date, rappel_souhaite, created_at, recording_url";
+
+/** Repli si une colonne optionnelle (ex. rdv_date) fait échouer tout le select. */
+const CALLS_SELECT_SAFE =
+  "id, nom_client, telephone_client, motif, resume, urgence, statut, duration, rappel_souhaite, created_at";
 
 const CALL_DETAIL_EXTRA =
   "besoin_detail, adresse, code_postal, ville, email_client, notes, transcript, rappel_creneau";
@@ -240,9 +245,13 @@ function isUrgent(urgence: string | null | undefined): boolean {
   return u === "urgent" || u === "haute" || u === "oui";
 }
 
+function isRecallFlag(value: unknown): boolean {
+  return value === true || value === "true" || value === "t" || value === 1;
+}
+
 function isRecallRow(row: Pick<CallDbRow, "statut" | "rappel_souhaite">): boolean {
-  if (row.rappel_souhaite === true) return true;
-  return (row.statut ?? "").toLowerCase() === "a_rappeler";
+  if (isRecallFlag(row.rappel_souhaite)) return true;
+  return (row.statut ?? "").trim().toLowerCase() === "a_rappeler";
 }
 
 export function mapCallRow(row: CallDbRow): CallListRow {
@@ -251,7 +260,7 @@ export function mapCallRow(row: CallDbRow): CallListRow {
     row.telephone_client,
   );
   return {
-    id: row.id,
+    id: String(row.id),
     name,
     motif: displayMotif(row.motif),
     time: formatCallTime(row.created_at),
@@ -266,7 +275,7 @@ export function mapCallDetailRow(row: CallDbDetailRow): CallDetail {
   const besoinDetail = (row.besoin_detail ?? "").trim();
   return {
     ...list,
-    resume: resume || besoinDetail || list.motif,
+    resume: silentCallResume(resume, besoinDetail, list.motif, row.transcript),
     besoinDetail,
     phone: (row.telephone_client ?? "").trim(),
     email: (row.email_client ?? "").trim(),
@@ -280,19 +289,31 @@ export function mapCallDetailRow(row: CallDbDetailRow): CallDetail {
   };
 }
 
-export async function fetchCallDetail(id: string): Promise<CallDetail | null> {
-  const { data, error } = await supabase
-    .from("calls")
-    .select(`${CALLS_SELECT}, ${CALL_DETAIL_EXTRA}`)
-    .eq("id", id)
-    .maybeSingle();
+async function currentArtisanId(): Promise<string | null> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  return session?.user?.id ?? null;
+}
 
-  if (error) {
-    console.error("[calls] fetchCallDetail", error.message);
-    return null;
+export async function fetchCallDetail(id: string): Promise<CallDetail | null> {
+  const uid = await currentArtisanId();
+  const selects = [
+    `${CALLS_SELECT}, ${CALL_DETAIL_EXTRA}`,
+    `${CALLS_SELECT_SAFE}, ${CALL_DETAIL_EXTRA}`,
+  ];
+  for (const select of selects) {
+    let query = supabase.from("calls").select(select).eq("id", id);
+    if (uid) query = query.eq("artisan_id", uid);
+    const { data, error } = await query.maybeSingle();
+    if (error) {
+      console.error("[calls] fetchCallDetail", error.message);
+      continue;
+    }
+    if (!data) return null;
+    return mapCallDetailRow(data as unknown as CallDbDetailRow);
   }
-  if (!data) return null;
-  return mapCallDetailRow(data as CallDbDetailRow);
+  return null;
 }
 
 export type ClientCallSummary = {
@@ -382,22 +403,28 @@ function refreshWeekCallCount(): void {
 
 /** Appels artisan depuis lundi 00:00 (Paris), hors notes rapides (source « note »). */
 export async function countCallsThisWeek(): Promise<number> {
-  const user = await getAuthUser();
-  if (!user) return 0;
+  const uid = await currentArtisanId();
+  if (!uid) return 0;
 
   const since = mondayStartParisIso();
-  const { count, error } = await supabase
-    .from("calls")
-    .select("id", { count: "exact", head: true })
-    .eq("artisan_id", user.id)
-    .gte("created_at", since)
-    .or("source.is.null,source.neq.note");
+  const base = () =>
+    supabase
+      .from("calls")
+      .select("id", { count: "exact", head: true })
+      .eq("artisan_id", uid)
+      .gte("created_at", since);
 
-  if (error) {
-    console.error("[calls] countCallsThisWeek", error.message);
+  const all = await base();
+  if (all.error) {
+    console.error("[calls] countCallsThisWeek", all.error.message);
     return 0;
   }
-  return count ?? 0;
+  const notes = await base().eq("source", "note");
+  if (notes.error) {
+    console.error("[calls] countCallsThisWeek notes", notes.error.message);
+    return all.count ?? 0;
+  }
+  return Math.max(0, (all.count ?? 0) - (notes.count ?? 0));
 }
 
 /** Compteur semaine + rafraîchissement sur le canal Realtime des appels. */
@@ -405,9 +432,25 @@ export function subscribeCallsWeekCount(
   onCount: (count: number) => void,
 ): () => void {
   weekCallCountListeners.add(onCount);
-  void countCallsThisWeek().then(onCount);
+  const publish = () => {
+    void countCallsThisWeek().then((count) => {
+      if (weekCallCountListeners.has(onCount)) onCount(count);
+    });
+  };
+  publish();
+  const {
+    data: { subscription },
+  } = supabase.auth.onAuthStateChange(() => {
+    publish();
+  });
+  const onVisible = () => {
+    if (document.visibilityState === "visible") publish();
+  };
+  document.addEventListener("visibilitychange", onVisible);
   return () => {
     weekCallCountListeners.delete(onCount);
+    subscription.unsubscribe();
+    document.removeEventListener("visibilitychange", onVisible);
   };
 }
 
@@ -530,20 +573,62 @@ export async function updateCallRappelSouhaite(
   return { ok: true, recall: mapped.recall };
 }
 
-export async function fetchCalls(): Promise<CallListRow[]> {
-  const { data, error } = await supabase
-    .from("calls")
-    .select(CALLS_SELECT)
-    .order("created_at", { ascending: false })
-    .limit(100);
+const CALL_PAGE = 1000;
 
-  if (error) {
-    console.error("[calls] fetchCalls", error.message);
-    return [];
+async function selectArtisanCalls(
+  uid: string,
+  select: string,
+): Promise<{ rows: CallDbRow[] | null; error: string | null }> {
+  const rows: CallDbRow[] = [];
+  for (let from = 0; from < 5000; from += CALL_PAGE) {
+    const { data, error } = await supabase
+      .from("calls")
+      .select(select)
+      .eq("artisan_id", uid)
+      .order("created_at", { ascending: false })
+      .range(from, from + CALL_PAGE - 1);
+    if (error) return { rows: null, error: error.message };
+    const batch = (data as unknown as CallDbRow[] | null) ?? [];
+    rows.push(...batch);
+    if (batch.length < CALL_PAGE) break;
   }
-  const rows = (data as CallDbRow[] | null)?.map(mapCallRow) ?? [];
-  cachedCalls = rows;
-  return rows;
+  return { rows, error: null };
+}
+
+async function loadArtisanCallRows(uid: string): Promise<CallDbRow[] | null> {
+  const full = await selectArtisanCalls(uid, CALLS_SELECT);
+  if (full.rows) return full.rows;
+  console.error("[calls] fetchCalls", full.error);
+  const safe = await selectArtisanCalls(uid, CALLS_SELECT_SAFE);
+  if (safe.rows) return safe.rows;
+  console.error("[calls] fetchCalls fallback", safe.error);
+  return null;
+}
+
+let fetchCallsInflight: Promise<CallListRow[]> | null = null;
+/** Ids déjà remis à la page Réception par fetchCalls (pas par le rattrapage). */
+const handedToReception = new Set<string>();
+
+async function loadCallList(handOff: boolean): Promise<CallListRow[]> {
+  const uid = await currentArtisanId();
+  if (!uid) return [];
+  const rows = await loadArtisanCallRows(uid);
+  if (!rows) return [];
+  const mapped = rows.map(mapCallRow);
+  cachedCalls = mapped;
+  if (handOff) {
+    for (const row of mapped) handedToReception.add(row.id);
+  }
+  return mapped;
+}
+
+export function fetchCalls(): Promise<CallListRow[]> {
+  if (!fetchCallsInflight) {
+    fetchCallsInflight = loadCallList(true).finally(() => {
+      fetchCallsInflight = null;
+    });
+  }
+  return fetchCallsInflight;
 }
 
 function applyCallListRow(mapped: CallListRow): void {
@@ -556,33 +641,109 @@ function applyCallListRow(mapped: CallListRow): void {
 export function subscribeCallsInserts(
   onInsert: (call: CallListRow) => void,
 ): () => void {
-  const onRow = (row: CallDbRow) => {
-    if (!row?.id) return;
-    const mapped = mapCallRow(row);
+  let stopped = false;
+  let ready = false;
+  const seen = new Set<string>();
+  let channel: ReturnType<typeof supabase.channel> | null = null;
+
+  const sync = async () => {
+    const rows = await loadCallList(false);
+    if (stopped) return;
+    const missing = rows.filter((row) => !handedToReception.has(row.id) && !seen.has(row.id));
+    for (const row of [...missing].reverse()) {
+      seen.add(row.id);
+      handedToReception.add(row.id);
+      onInsert(row);
+    }
+    refreshWeekCallCount();
+  };
+
+  const onRow = async (row: CallDbRow) => {
+    if (!row?.id || stopped) return;
+    const uid = await currentArtisanId();
+    let full: CallDbRow = row;
+    if (uid) {
+      const { data, error } = await supabase
+        .from("calls")
+        .select(CALLS_SELECT)
+        .eq("id", row.id)
+        .eq("artisan_id", uid)
+        .maybeSingle();
+      if (!error && data) full = data as CallDbRow;
+    }
+    if (stopped) return;
+    const mapped = mapCallRow(full);
     applyCallListRow(mapped);
+    seen.add(mapped.id);
     onInsert(mapped);
     refreshWeekCallCount();
   };
 
-  const channel = supabase
-    .channel("reception-calls-insert")
-    .on(
-      "postgres_changes",
-      { event: "INSERT", schema: "public", table: "calls" },
-      (payload) => {
-        onRow(payload.new as CallDbRow);
-      },
-    )
-    .on(
-      "postgres_changes",
-      { event: "UPDATE", schema: "public", table: "calls" },
-      (payload) => {
-        onRow(payload.new as CallDbRow);
-      },
-    )
-    .subscribe();
+  const timers: number[] = [];
+
+  const onVisible = () => {
+    if (ready && document.visibilityState === "visible") void sync();
+  };
+  document.addEventListener("visibilitychange", onVisible);
+
+  const {
+    data: { subscription },
+  } = supabase.auth.onAuthStateChange(() => {
+    if (ready) void sync();
+  });
+
+  void (async () => {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (stopped) return;
+    if (session?.access_token) {
+      await supabase.realtime.setAuth(session.access_token);
+    }
+    if (stopped) return;
+    ready = true;
+    for (const ms of [1200, 4000]) {
+      timers.push(window.setTimeout(() => {
+        void sync();
+      }, ms));
+    }
+    if (stopped) return;
+    const uid = session?.user?.id;
+    channel = supabase
+      .channel(`reception-calls-${uid ?? "anon"}-${Math.random().toString(36).slice(2, 8)}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "calls",
+          ...(uid ? { filter: `artisan_id=eq.${uid}` } : {}),
+        },
+        (payload) => {
+          void onRow(payload.new as CallDbRow);
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "calls",
+          ...(uid ? { filter: `artisan_id=eq.${uid}` } : {}),
+        },
+        (payload) => {
+          void onRow(payload.new as CallDbRow);
+        },
+      )
+      .subscribe();
+  })();
 
   return () => {
-    void supabase.removeChannel(channel);
+    stopped = true;
+    ready = false;
+    timers.forEach((id) => window.clearTimeout(id));
+    document.removeEventListener("visibilitychange", onVisible);
+    subscription.unsubscribe();
+    if (channel) void supabase.removeChannel(channel);
   };
 }
