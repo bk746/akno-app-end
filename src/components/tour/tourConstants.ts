@@ -8,6 +8,7 @@ export const BUBBLE_ARROW_H = 13;
 export const BUBBLE_ARROW_PAD = 8;
 export const BUBBLE_OFFSET = 12;
 export const VIEWPORT_PAD = 12;
+export const TARGET_MIN_PX = 8;
 export const HOLE_EPS = 0.6;
 export const STABLE_FRAMES = 3;
 export const STABILITY_MS = 1500;

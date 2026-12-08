@@ -2,8 +2,12 @@ import {
   MISSION_TARGET_WAIT_MS,
   type MissionStepDef,
 } from "./missionTypes";
+import type { MissionId } from "./missionsCatalog";
+import { MISSION_CATALOG } from "./missionsCatalog";
 import type { TourPageId, TourSelector, TourStepDef } from "./tourSteps";
-import { waitForPageTourTarget } from "./tourTargetWait";
+import { TARGET_FALLBACK_MS, TARGET_MIN_PX } from "./tourConstants";
+import { settleTargetAnimations } from "./tourTargetStability";
+import { waitForMissionTourTarget, waitForPageTourTarget } from "./tourTargetWait";
 
 const WAIT_POLL_MS = 40;
 export const TARGET_WAIT_MS = 1500;
@@ -137,11 +141,23 @@ export function isTargetCenterInVisualViewport(el: HTMLElement): boolean {
   return true;
 }
 
+function targetPortionInVisualViewport(rect: DOMRect): boolean {
+  const vv = visualViewportRect();
+  const top = Math.max(rect.top, vv.top);
+  const left = Math.max(rect.left, vv.left);
+  const bottom = Math.min(rect.bottom, vv.top + vv.height);
+  const right = Math.min(rect.right, vv.left + vv.width);
+  const w = right - left;
+  const h = bottom - top;
+  return w >= TARGET_MIN_PX && h >= TARGET_MIN_PX;
+}
+
 /** Cible réellement cliquable : visible, taille > 0, pas masquée par une autre couche. */
 export function isTargetUsable(el: HTMLElement): boolean {
   if (!isVisible(el)) return false;
   const rect = el.getBoundingClientRect();
-  if (rect.width < 1 || rect.height < 1) return false;
+  if (rect.width < TARGET_MIN_PX || rect.height < TARGET_MIN_PX) return false;
+  if (!targetPortionInVisualViewport(rect)) return false;
   if (!isTargetCenterInVisualViewport(el)) return false;
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
@@ -163,12 +179,23 @@ const TAB_TOUR_PAGE_IDS: TourPageId[] = [
   "compte",
 ];
 
+/** Onglet principal de la barre du bas (`data-tour` = id d’onglet). */
+export function isBottomTabBarTourTarget(selector: TourSelector): boolean {
+  return (
+    selector.type === "data-tour" &&
+    TAB_TOUR_PAGE_IDS.includes(selector.value as TourPageId)
+  );
+}
+
 /** Étape « ouvre l’onglet X » (data-tour = id d’onglet) déjà satisfaite. */
 export function isMissionTabStepSatisfied(step: MissionStepDef): boolean {
-  const t = step.target;
-  if (t.type !== "data-tour") return false;
-  if (!TAB_TOUR_PAGE_IDS.includes(t.value as TourPageId)) return false;
-  return isPageVisible(t.value as TourPageId);
+  if (!isBottomTabBarTourTarget(step.target)) return false;
+  if (step.target.type !== "data-tour") return false;
+  return isPageVisible(step.target.value as TourPageId);
+}
+
+export function isPageTourBottomTabStep(step: TourStepDef): boolean {
+  return isBottomTabBarTourTarget(step.target);
 }
 
 function queryDataTourUsable(value: string): HTMLElement | null {
@@ -442,44 +469,98 @@ function resolveSelectorGlobal(selector: TourSelector): HTMLElement | null {
 export function resolveMissionTarget(
   selector: TourSelector,
 ): HTMLElement | null {
-  return resolveSelectorGlobal(selector);
+  const el = resolveSelectorGlobal(selector);
+  return el && isTargetUsable(el) ? el : null;
+}
+
+function resolveSelectorGlobalLoose(selector: TourSelector): HTMLElement | null {
+  switch (selector.type) {
+    case "data-tour":
+      return pickFirstVisible(
+        document.querySelectorAll<HTMLElement>(
+          `[data-tour="${selector.value}"]`,
+        ),
+      );
+    case "aria":
+      return pickFirstVisible(
+        selector.inHeader
+          ? Array.from(
+              document.querySelectorAll<HTMLElement>(
+                ".app-pages > header.top-bar",
+              ),
+            ).flatMap((header) =>
+              Array.from(
+                header.querySelectorAll<HTMLElement>(
+                  `button[aria-label="${selector.value}"]`,
+                ),
+              ),
+            )
+          : document.querySelectorAll<HTMLElement>(
+              `[aria-label="${selector.value}"]`,
+            ),
+      );
+    case "css":
+      return pickFirstVisible(
+        document.querySelectorAll<HTMLElement>(selector.value),
+      );
+    case "tab": {
+      const matches: HTMLElement[] = [];
+      for (const list of document.querySelectorAll<HTMLElement>(
+        `[role="tablist"][aria-label="${selector.tablistAria}"]`,
+      )) {
+        for (const tab of list.querySelectorAll<HTMLElement>('[role="tab"]')) {
+          if (tab.textContent?.trim() === selector.name) matches.push(tab);
+        }
+      }
+      return pickFirstVisible(matches);
+    }
+    case "account-row":
+      return findAccountRowLoose(selector.label);
+    default:
+      return null;
+  }
+}
+
+export function resolveMissionTargetLoose(
+  selector: TourSelector,
+): HTMLElement | null {
+  return resolveSelectorGlobalLoose(selector);
 }
 
 export function resolveMissionStepTarget(
   step: MissionStepDef,
 ): HTMLElement | null {
-  const primary = resolveMissionTarget(step.target);
-  if (primary || !step.fallbackTarget) return primary;
-  return resolveMissionTarget(step.fallbackTarget);
-}
-
-export async function waitForMissionTarget(
-  selector: TourSelector,
-  maxMs = TARGET_WAIT_MS,
-): Promise<HTMLElement | null> {
-  const deadline = Date.now() + maxMs;
-  while (Date.now() < deadline) {
-    const el = resolveSelectorGlobal(selector);
-    if (el) return el;
-    await new Promise((r) => window.setTimeout(r, WAIT_POLL_MS));
-  }
-  return resolveSelectorGlobal(selector);
-}
-
-async function waitForMissionStepTarget(
-  step: MissionStepDef,
-  maxMs: number,
-): Promise<HTMLElement | null> {
-  const primary = await waitForMissionTarget(step.target, maxMs);
-  if (primary || !step.fallbackTarget) return primary;
-  return waitForMissionTarget(step.fallbackTarget, maxMs);
+  return resolveMissionTarget(step.target);
 }
 
 export async function prepareMissionStep(
   step: MissionStepDef,
 ): Promise<HTMLElement | null> {
-  const wait = step.waitMs ?? MISSION_TARGET_WAIT_MS;
-  return waitForMissionStepTarget(step, wait);
+  const wait = Math.max(
+    step.waitMs ?? MISSION_TARGET_WAIT_MS,
+    TARGET_FALLBACK_MS,
+  );
+  return waitForMissionTourTarget(step.target, wait);
+}
+
+async function waitForPageReadyStable(page: TourPageId): Promise<void> {
+  await waitUntil(
+    () => isPageVisible(page) && !isTourChromeBusy(),
+    TAB_PAGE_READY_MS + 400,
+  );
+  const pages = document.querySelector<HTMLElement>(".app-pages");
+  if (pages) await settleTargetAnimations(pages);
+}
+
+/** Ouvre l’onglet de la mission, attend l’UI stable (Relances pour creer-relance). */
+export async function prepareMissionLaunch(missionId: MissionId): Promise<void> {
+  const entry = MISSION_CATALOG.find((m) => m.id === missionId);
+  if (!entry) return;
+  await dismissCompteOverlaysAndGoTo(entry.page);
+  if (missionId === "creer-relance") {
+    await prepareFacturationRelances();
+  }
+  await waitForPageReadyStable(entry.page);
 }
 
 /** Feuilles, menus et overlays qui bloquent la mesure du projecteur. */

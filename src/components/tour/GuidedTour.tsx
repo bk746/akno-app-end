@@ -361,13 +361,9 @@ export function isGuidedMissionOpen(): boolean {
 }
 
 export function requestMission(id: MissionId) {
-  const entry = MISSION_CATALOG.find((m) => m.id === id);
-  const tab = entry?.page ?? "devis";
-  void dismissCompteOverlaysAndGoTo(tab).then(() => {
-    window.dispatchEvent(
-      new CustomEvent(MISSION_START_EVENT, { detail: { id } }),
-    );
-  });
+  window.dispatchEvent(
+    new CustomEvent(MISSION_START_EVENT, { detail: { id } }),
+  );
 }
 
 export function requestPremierDevisMission() {

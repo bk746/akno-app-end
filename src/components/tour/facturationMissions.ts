@@ -7,13 +7,6 @@ import { NEW_CLIENT_BRANCH_STEPS } from "./missionShared";
 
 const W = MISSION_TARGET_WAIT_MS;
 
-const FACTURATION_TAB: MissionStepDef = {
-  target: { type: "data-tour", value: "devis" },
-  title: "Facturation",
-  body: "Ouvre l’onglet Facturation.",
-  advance: { kind: "click" },
-};
-
 const CREATE_MENU: MissionStepDef = {
   target: { type: "data-tour", value: "devis-create" },
   title: "Créer",
@@ -91,7 +84,6 @@ const CLIENT_ROW: MissionStepDef = {
 };
 
 const CREER_FACTURE_HEAD: MissionStepDef[] = [
-  FACTURATION_TAB,
   CREATE_MENU,
   {
     target: { type: "data-tour", value: "mission-facture-nouveau" },
@@ -115,7 +107,6 @@ export function buildCreerFactureSteps(newClientBranch: boolean): MissionStepDef
 export const CREER_FACTURE_STEPS: MissionStepDef[] = buildCreerFactureSteps(false);
 
 export const DEVIS_EN_FACTURE_STEPS: MissionStepDef[] = [
-  FACTURATION_TAB,
   {
     target: { type: "css", value: ".facturation-devis-row" },
     title: "Ouvrir un devis",
@@ -133,7 +124,6 @@ export const DEVIS_EN_FACTURE_STEPS: MissionStepDef[] = [
 ];
 
 export const FAIRE_SIGNER_DEVIS_STEPS: MissionStepDef[] = [
-  FACTURATION_TAB,
   {
     target: { type: "css", value: ".facturation-devis-row" },
     title: "Ouvrir un devis",
@@ -158,14 +148,6 @@ export const FAIRE_SIGNER_DEVIS_STEPS: MissionStepDef[] = [
 ];
 
 export const CREER_RELANCE_STEPS: MissionStepDef[] = [
-  FACTURATION_TAB,
-  {
-    target: { type: "data-tour", value: "relances" },
-    title: "Relances",
-    body: "Affiche les relances programmées et envoyées.",
-    advance: { kind: "click" },
-    waitMs: W,
-  },
   CREATE_MENU,
   {
     target: { type: "data-tour", value: "mission-relance-nouveau" },

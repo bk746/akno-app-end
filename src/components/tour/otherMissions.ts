@@ -7,35 +7,7 @@ import { MISSION_PREREQUISITES } from "./missionPrerequisites";
 
 const W = MISSION_TARGET_WAIT_MS;
 
-const TAB = {
-  reception: {
-    target: { type: "data-tour" as const, value: "reception" },
-    title: "Réception",
-    body: "Affiche les appels et notes de ta réceptionniste.",
-    advance: { kind: "click" as const },
-  },
-  agenda: {
-    target: { type: "data-tour" as const, value: "agenda" },
-    title: "Agenda",
-    body: "Ouvre l’onglet Agenda.",
-    advance: { kind: "click" as const },
-  },
-  chantier: {
-    target: { type: "data-tour" as const, value: "chantier" },
-    title: "Chantier",
-    body: "Ouvre l’onglet Chantier.",
-    advance: { kind: "click" as const },
-  },
-  compte: {
-    target: { type: "data-tour" as const, value: "compte" },
-    title: "Compte",
-    body: "Ouvre l’onglet Compte.",
-    advance: { kind: "click" as const },
-  },
-};
-
 export const AJOUTER_NOTE_RAPIDE_STEPS: MissionStepDef[] = [
-  TAB.reception,
   {
     target: { type: "aria", value: "Ajouter", inHeader: true },
     title: "Ajouter",
@@ -74,7 +46,6 @@ export const AJOUTER_NOTE_RAPIDE_STEPS: MissionStepDef[] = [
 ];
 
 export const ECOUTER_APPEL_STEPS: MissionStepDef[] = [
-  TAB.reception,
   {
     target: { type: "css", value: ".recall-info" },
     title: "Fiche appel",
@@ -92,7 +63,6 @@ export const ECOUTER_APPEL_STEPS: MissionStepDef[] = [
 ];
 
 export const MARQUER_A_RAPPELER_STEPS: MissionStepDef[] = [
-  TAB.reception,
   {
     target: { type: "css", value: ".recall-info" },
     title: "Fiche appel",
@@ -110,7 +80,6 @@ export const MARQUER_A_RAPPELER_STEPS: MissionStepDef[] = [
 ];
 
 export const REGLER_RECEPTIONNISTE_STEPS: MissionStepDef[] = [
-  TAB.reception,
   {
     target: { type: "aria", value: "Réglages", inHeader: true },
     title: "Réglages",
@@ -128,7 +97,6 @@ export const REGLER_RECEPTIONNISTE_STEPS: MissionStepDef[] = [
 ];
 
 export const CREER_RDV_STEPS: MissionStepDef[] = [
-  TAB.agenda,
   {
     target: { type: "aria", value: "Ajouter", inHeader: true },
     title: "Menu +",
@@ -160,7 +128,6 @@ export const CREER_RDV_STEPS: MissionStepDef[] = [
 ];
 
 export const AJOUTER_EQUIPE_STEPS: MissionStepDef[] = [
-  TAB.agenda,
   {
     target: { type: "tab", tablistAria: "Vue agenda", name: "Équipe" },
     title: "Équipe",
@@ -195,7 +162,6 @@ export const AJOUTER_EQUIPE_STEPS: MissionStepDef[] = [
 ];
 
 export const CREER_CHANTIER_STEPS: MissionStepDef[] = [
-  TAB.chantier,
   {
     target: { type: "data-tour", value: "mission-chantier-add" },
     title: "Nouveau chantier",
@@ -223,7 +189,6 @@ export const CREER_CHANTIER_STEPS: MissionStepDef[] = [
 ];
 
 export const CHANTIER_NOTE_PHOTO_STEPS: MissionStepDef[] = [
-  TAB.chantier,
   {
     target: { type: "css", value: ".chantier-list__row-hit" },
     title: "Ouvrir",
@@ -255,7 +220,6 @@ export const CHANTIER_NOTE_PHOTO_STEPS: MissionStepDef[] = [
 ];
 
 export const INFOS_ENTREPRISE_STEPS: MissionStepDef[] = [
-  TAB.compte,
   {
     target: { type: "account-row", label: "Entreprise" },
     title: "Entreprise",
@@ -287,7 +251,6 @@ export const INFOS_ENTREPRISE_STEPS: MissionStepDef[] = [
 ];
 
 export const GERER_ABONNEMENT_STEPS: MissionStepDef[] = [
-  TAB.compte,
   {
     target: { type: "account-row", label: "Abonnement" },
     title: "Abonnement",

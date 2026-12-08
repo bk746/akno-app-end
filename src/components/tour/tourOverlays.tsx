@@ -15,8 +15,10 @@ import {
 import type { TourPageId, TourStepDef } from "./tourSteps";
 import {
   isMissionTabStepSatisfied,
+  isPageTourBottomTabStep,
   isTargetUsable,
   missionFieldSatisfied,
+  prepareMissionLaunch,
   prepareMissionStep,
   prepareTourStep,
   resolveMissionStepTarget,
@@ -76,6 +78,10 @@ export function PageTourOverlay({
     setTargetEl(null);
     let cancelled = false;
     void (async () => {
+      if (isPageTourBottomTabStep(step)) {
+        skipStepForMissingTarget();
+        return;
+      }
       const el = await prepareTourStep(page, step);
       if (cancelled) return;
       if (!el || !isTargetUsable(el)) {
@@ -166,6 +172,7 @@ export function MissionTourOverlay({
 }) {
   const [targetEl, setTargetEl] = useState<HTMLElement | null>(null);
   const [stalled, setStalled] = useState(false);
+  const [missionPageReady, setMissionPageReady] = useState(false);
   const advancingRef = useRef(false);
   const step = phase === "steps" ? steps[stepIndex] : null;
   const total = steps.length;
@@ -190,8 +197,26 @@ export function MissionTourOverlay({
   }, [advance, fieldStep, step, targetEl]);
 
   useLayoutEffect(() => {
-    if (!open || phase !== "steps" || !step) return;
+    if (!open) {
+      setMissionPageReady(false);
+      return;
+    }
+    if (phase !== "steps") return;
+    let cancelled = false;
+    setMissionPageReady(false);
+    void (async () => {
+      await prepareMissionLaunch(mission.id);
+      if (!cancelled) setMissionPageReady(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, phase, mission.id]);
+
+  useLayoutEffect(() => {
+    if (!open || phase !== "steps" || !step || !missionPageReady) return;
     setStalled(false);
+    setTargetEl(null);
     let cancelled = false;
     void (async () => {
       if (isMissionTabStepSatisfied(step)) {
@@ -213,7 +238,15 @@ export function MissionTourOverlay({
     return () => {
       cancelled = true;
     };
-  }, [open, phase, stepIndex, step, onActivateNewClientBranch, advance]);
+  }, [
+    open,
+    phase,
+    stepIndex,
+    step,
+    missionPageReady,
+    onActivateNewClientBranch,
+    advance,
+  ]);
 
   useEffect(() => {
     if (!open || phase !== "steps" || !targetEl || !step) return;
@@ -279,6 +312,8 @@ export function MissionTourOverlay({
   }
 
   if (!step) return null;
+
+  if (!missionPageReady && phase === "steps") return null;
 
   if (stalled) {
     return (

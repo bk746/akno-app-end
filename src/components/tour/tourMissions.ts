@@ -31,15 +31,13 @@ export type {
   MissionStepDef,
 } from "./missionTypes";
 export { MISSION_STALL_MESSAGE, MISSION_TARGET_WAIT_MS } from "./missionTypes";
-export { dismissCompteOverlaysAndGoTo, isTargetUsable } from "./tourNav";
+export {
+  dismissCompteOverlaysAndGoTo,
+  isTargetUsable,
+  prepareMissionLaunch,
+} from "./tourNav";
 
 const MISSION_HEAD_STEPS: MissionStepDef[] = [
-  {
-    target: { type: "data-tour", value: "devis" },
-    title: "Facturation",
-    body: "Ouvre l’onglet Facturation pour gérer tes devis et factures.",
-    advance: { kind: "click" },
-  },
   {
     target: { type: "data-tour", value: "devis-create" },
     title: "Créer",

@@ -1,5 +1,10 @@
-import { HOLE_EPS, HOLE_MARGIN, HOLE_RADIUS } from "./tourConstants";
-import { visualViewportRect } from "./tourNav";
+import {
+  HOLE_EPS,
+  HOLE_MARGIN,
+  HOLE_RADIUS,
+  TARGET_MIN_PX,
+} from "./tourConstants";
+import { isTargetUsable, visualViewportRect } from "./tourNav";
 
 export type HoleMetrics = {
   top: number;
@@ -35,21 +40,23 @@ export function targetClientRect(el: HTMLElement): DOMRect {
 }
 
 export function measureHoleForVeil(el: HTMLElement): HoleMetrics | null {
+  if (!isTargetUsable(el)) return null;
   const rect = el.getBoundingClientRect();
-  if (rect.width < 1 || rect.height < 1) return null;
+  if (rect.width < TARGET_MIN_PX || rect.height < TARGET_MIN_PX) return null;
   if (!rectIntersectsVisualViewport(rect)) return null;
 
   const width = rect.width + HOLE_MARGIN * 2;
   const height = rect.height + HOLE_MARGIN * 2;
+  if (width < TARGET_MIN_PX || height < TARGET_MIN_PX) return null;
   const radius = Math.min(HOLE_RADIUS, width / 2, height / 2);
 
-  return {
-    top: rect.top - HOLE_MARGIN,
-    left: rect.left - HOLE_MARGIN,
-    width,
-    height,
-    radius,
-  };
+  const top = rect.top - HOLE_MARGIN;
+  const left = rect.left - HOLE_MARGIN;
+  if (Math.abs(top) < 2 && Math.abs(left) < 2 && width < TARGET_MIN_PX * 3) {
+    return null;
+  }
+
+  return { top, left, width, height, radius };
 }
 
 export function holesEqual(
