@@ -14,22 +14,8 @@
   touch-action: none;
 }
 
-.setup-gate--enter {
-  animation: setup-gate-fade-in 250ms ease forwards;
-}
-
 .setup-gate--reduce-motion {
   animation: none;
-  opacity: 1;
-}
-
-@keyframes setup-gate-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 
 .setup-gate__card {
@@ -42,19 +28,6 @@
     0 2px 8px rgba(0, 0, 0, 0.06);
   text-align: center;
   box-sizing: border-box;
-}
-
-.setup-gate--leave {
-  animation: setup-gate-fade-out 250ms ease forwards;
-}
-
-@keyframes setup-gate-fade-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
 }
 
 .setup-gate__icon-wrap {
@@ -100,8 +73,4 @@
   font-weight: 600;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-}
-
-.setup-gate__cta:active {
-  opacity: 0.88;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   BadgeCheck,
@@ -19,7 +19,19 @@ import {
   Wrench,
 } from "lucide-react";
 import { api, reloadAccount, useAccount } from "../../lib/accountApi";
-import { useReducedMotion } from "motion/react";
+import {
+  AnimatePresence,
+  motion,
+  useReducedMotion,
+  type HTMLMotionProps,
+} from "motion/react";
+import {
+  MOTION_CHECK_DRAW,
+  MOTION_FADE,
+  motionAppearEntering,
+  motionTransitionSoft,
+  motionTransitionStandard,
+} from "../../lib/motion";
 import { supabase } from "../../lib/supabase";
 import { forwardSteps, type ForwardOperator } from "../../lib/voice/forward";
 import {
@@ -266,6 +278,106 @@ const STEPS: { id: StepId; title: string; subtitle: string }[] = [
   },
 ];
 
+const SETUP_APPEAR_GAP = 0.04;
+const SETUP_APPEAR_DURATION = 0.14;
+const SETUP_SELECTED_FADE = { duration: 0.15, ease: [0.25, 0.1, 0.25, 1] as const };
+
+function getStepVariants(reduceMotion: boolean) {
+  return {
+    initial: (dir: number) =>
+      reduceMotion
+        ? { opacity: 0 }
+        : dir > 0
+          ? { x: "100%", opacity: 1 }
+          : { x: "-30%", opacity: 0.92 },
+    animate: reduceMotion ? { opacity: 1 } : { x: 0, opacity: 1 },
+    exit: (dir: number) =>
+      reduceMotion
+        ? { opacity: 0 }
+        : dir > 0
+          ? { x: "-30%", opacity: 0.92 }
+          : { x: "100%", opacity: 1 },
+  };
+}
+
+function setupAppearProps(index: number, reduceMotion: boolean, extraDelay = 0) {
+  const { initial, animate } = motionAppearEntering(reduceMotion, true);
+  return {
+    initial,
+    animate,
+    transition: {
+      ...(reduceMotion
+        ? MOTION_FADE
+        : { duration: SETUP_APPEAR_DURATION, ease: [0.25, 0.1, 0.25, 1] as const }),
+      delay: reduceMotion ? 0 : index * SETUP_APPEAR_GAP + extraDelay,
+    },
+  };
+}
+
+function SetupPressable({
+  reduceMotion,
+  children,
+  ...rest
+}: { reduceMotion: boolean } & HTMLMotionProps<"button">) {
+  return (
+    <motion.button
+      {...rest}
+      whileTap={reduceMotion ? undefined : { scale: 0.97 }}
+      transition={motionTransitionStandard(reduceMotion)}
+    >
+      {children}
+    </motion.button>
+  );
+}
+
+function SetupCollapse({
+  show,
+  reduceMotion,
+  children,
+}: {
+  show: boolean;
+  reduceMotion: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <AnimatePresence initial={false}>
+      {show ? (
+        <motion.div
+          key="show"
+          initial={
+            reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }
+          }
+          animate={reduceMotion ? { opacity: 1 } : { opacity: 1, height: "auto" }}
+          exit={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+          transition={
+            reduceMotion
+              ? MOTION_FADE
+              : { type: "spring", stiffness: 400, damping: 40 }
+          }
+          style={{ overflow: "hidden", width: "min(100%, 360px)" }}
+        >
+          {children}
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
+  );
+}
+
+function DoneCheck({ reduceMotion }: { reduceMotion: boolean }) {
+  return (
+    <svg className="reception-setup__check" viewBox="0 0 52 52" aria-hidden>
+      <circle cx="26" cy="26" r="24" />
+      <motion.path
+        className="reception-setup__check-path"
+        d="M14 27l8 8 16-18"
+        initial={reduceMotion ? false : { pathLength: 0 }}
+        animate={{ pathLength: 1 }}
+        transition={reduceMotion ? MOTION_FADE : MOTION_CHECK_DRAW}
+      />
+    </svg>
+  );
+}
+
 function hapticLight() {
   if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
     navigator.vibrate(10);
@@ -298,6 +410,12 @@ export function ReceptionSetupFlow({
   const renvoiStep = STEPS.findIndex((item) => item.id === "renvoi");
   const doneStep = STEPS.findIndex((item) => item.id === "done");
   const [step, setStep] = useState(resumeAtNumber ? Math.max(0, numeroStep) : 0);
+  const [navDir, setNavDir] = useState(1);
+  const stepVariants = useMemo(() => getStepVariants(reduceMotion), [reduceMotion]);
+  const stepTransition = useMemo(
+    () => motionTransitionStandard(reduceMotion),
+    [reduceMotion],
+  );
   const [planId, setPlanId] = useState<PlanId | null>(null);
   const [provisionBusy, setProvisionBusy] = useState(false);
   const [provisionError, setProvisionError] = useState<string | null>(null);
@@ -544,11 +662,15 @@ export function ReceptionSetupFlow({
   const goBack = () => {
     setError(null);
     if (step === 0) onClose();
-    else setStep((value) => value - 1);
+    else {
+      setNavDir(-1);
+      setStep((value) => value - 1);
+    }
   };
 
   const advance = () => {
     hapticLight();
+    setNavDir(1);
     setStep((value) => Math.min(last, value + 1));
   };
 
@@ -717,6 +839,7 @@ export function ReceptionSetupFlow({
       void (async () => {
         const saved = await finish();
         if (!saved) return;
+        setNavDir(1);
         if (!testMode && realAknoNumber) setStep(renvoiStep);
         else setStep(numeroStep);
       })();
@@ -727,6 +850,7 @@ export function ReceptionSetupFlow({
         const applied = mode === "a_ma_place" ? "direct" : "fallback";
         const saved = await finish(applied);
         if (!saved) return;
+        setNavDir(1);
         setStep(doneStep);
       })();
       return;
@@ -902,14 +1026,15 @@ export function ReceptionSetupFlow({
       aria-labelledby="reception-setup-title"
     >
       <header className="reception-setup__top">
-        <button
+        <SetupPressable
           type="button"
+          reduceMotion={reduceMotion}
           className="reception-setup__back"
           onClick={goBack}
           aria-label="Retour"
         >
           <ChevronLeft size={28} strokeWidth={2.2} aria-hidden />
-        </button>
+        </SetupPressable>
         <div className="reception-setup__progress">
           <p className="reception-setup__progress-label">
             Étape {step + 1} sur {STEPS.length}
@@ -922,46 +1047,66 @@ export function ReceptionSetupFlow({
             aria-valuenow={step + 1}
             aria-label={`Étape ${step + 1} sur ${STEPS.length}`}
           >
-            <div
+            <motion.div
               className="reception-setup__progress-fill"
-              style={{ width: `${((step + 1) / STEPS.length) * 100}%` }}
+              animate={{ width: `${((step + 1) / STEPS.length) * 100}%` }}
+              transition={motionTransitionSoft(reduceMotion)}
             />
           </div>
         </div>
       </header>
       <div className="reception-setup__viewport">
-        <div
-          className="reception-setup__track"
-          style={{ transform: `translateX(-${step * 100}%)` }}
-        >
-          {STEPS.map((meta, index) => (
-            <section
-              key={meta.id}
-              className="reception-setup__screen"
-              aria-hidden={index !== step}
+        <AnimatePresence mode="sync" custom={navDir} initial={false}>
+          <motion.section
+            key={current.id}
+            custom={navDir}
+            variants={stepVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            transition={stepTransition}
+            className="reception-setup__screen"
+          >
+            <motion.div
+              className="reception-setup__screen-hero"
+              {...setupAppearProps(0, reduceMotion)}
             >
-              {meta.id === "done" ? (
-                <svg className="reception-setup__check" viewBox="0 0 52 52" aria-hidden>
-                  <circle cx="26" cy="26" r="24" />
-                  <path d="M14 27l8 8 16-18" />
-                </svg>
+              {current.id === "done" ? (
+                <DoneCheck reduceMotion={reduceMotion} />
               ) : (
-                iconFor(meta.id)
+                iconFor(current.id)
               )}
-              <h2
-                id={index === step ? "reception-setup-title" : undefined}
-                className="reception-setup__title"
-              >
-                {meta.id === "numero" && isLite && !testMode
-                  ? "Active ta réceptionniste"
-                  : meta.title}
-              </h2>
-              <p className="reception-setup__subtitle">
-                {meta.id === "numero" && isLite && !testMode
-                  ? "Ta configuration est enregistrée."
-                  : meta.subtitle}
-              </p>
-              {meta.id === "intro" ? (
+            </motion.div>
+            <motion.h2
+              id="reception-setup-title"
+              className="reception-setup__title"
+              {...setupAppearProps(
+                1,
+                reduceMotion,
+                current.id === "done" && !reduceMotion ? 0.22 : 0,
+              )}
+            >
+              {current.id === "numero" && isLite && !testMode
+                ? "Active ta réceptionniste"
+                : current.title}
+            </motion.h2>
+            <motion.p
+              className="reception-setup__subtitle"
+              {...setupAppearProps(
+                2,
+                reduceMotion,
+                current.id === "done" && !reduceMotion ? 0.26 : 0,
+              )}
+            >
+              {current.id === "numero" && isLite && !testMode
+                ? "Ta configuration est enregistrée."
+                : current.subtitle}
+            </motion.p>
+            <motion.div
+              className="reception-setup__screen-body"
+              {...setupAppearProps(3, reduceMotion)}
+            >
+              {current.id === "intro" ? (
                 <ul className="reception-setup__features">
                   <li className="reception-setup__feature">
                     <Clock aria-hidden />
@@ -977,18 +1122,23 @@ export function ReceptionSetupFlow({
                   </li>
                 </ul>
               ) : null}
-              {meta.id === "voice" ? (
+              {current.id === "voice" ? (
                 <div className="reception-setup__voices" role="radiogroup" aria-label="Voix">
                   {VOICE_OPTIONS.map((option) => {
                     const selected = voiceId === option.id;
                     const previewing = previewVoiceId === option.id;
                     return (
-                      <div
+                      <motion.div
                         key={option.id}
                         className={`reception-setup__voice${selected ? " reception-setup__voice--on" : ""}`}
+                        animate={{
+                          borderColor: selected ? "#007aff" : "rgba(0, 0, 0, 0)",
+                        }}
+                        transition={reduceMotion ? MOTION_FADE : SETUP_SELECTED_FADE}
                       >
-                        <button
+                        <SetupPressable
                           type="button"
+                          reduceMotion={reduceMotion}
                           role="radio"
                           aria-checked={selected}
                           className="reception-setup__voice-hit"
@@ -1006,7 +1156,7 @@ export function ReceptionSetupFlow({
                             ) : null}
                           </span>
                           <span className="reception-setup__voice-meta">{option.description}</span>
-                        </button>
+                        </SetupPressable>
                         <VoicePreviewButton
                           voiceId={option.id}
                           label={option.label}
@@ -1014,12 +1164,12 @@ export function ReceptionSetupFlow({
                             setPreviewVoiceId(playing ? option.id : null)
                           }
                         />
-                      </div>
+                      </motion.div>
                     );
                   })}
                 </div>
               ) : null}
-              {meta.id === "message" ? (
+              {current.id === "message" ? (
                 <CountField
                   label="Message d'accueil"
                   value={message}
@@ -1027,7 +1177,7 @@ export function ReceptionSetupFlow({
                   onChange={setMessage}
                 />
               ) : null}
-              {meta.id === "company" ? (
+              {current.id === "company" ? (
                 <>
                   {tradeFromAccount && tradeId ? (
                     <div className="reception-setup__list">
@@ -1056,7 +1206,7 @@ export function ReceptionSetupFlow({
                         {searchTradeProfiles(tradeQuery).map((option) => {
                           const selected = tradeId === option.id;
                           return (
-                            <button
+                            <SetupPressable reduceMotion={reduceMotion}
                               key={option.id}
                               type="button"
                               role="radio"
@@ -1066,7 +1216,7 @@ export function ReceptionSetupFlow({
                             >
                               <span className="reception-setup__radio-mark" aria-hidden />
                               {option.label}
-                            </button>
+                            </SetupPressable>
                           );
                         })}
                       </div>
@@ -1080,7 +1230,7 @@ export function ReceptionSetupFlow({
                   />
                 </>
               ) : null}
-              {meta.id === "horaires" ? (
+              {current.id === "horaires" ? (
                 <div className="reception-setup__list">
                   {hours.map((day) => (
                     <div className="reception-setup__day" key={day.id}>
@@ -1100,37 +1250,42 @@ export function ReceptionSetupFlow({
                         />
                         {day.open ? "Ouvert" : "Fermé"}
                       </label>
-                      <input
-                        className="reception-setup__time"
-                        type="time"
-                        aria-label={`${DAY_LABELS[day.id]} début`}
-                        value={day.start}
-                        disabled={!day.open}
-                        onChange={(event) =>
-                          setHours((prev) =>
-                            prev.map((row) =>
-                              row.id === day.id ? { ...row, start: event.target.value } : row,
-                            ),
-                          )
-                        }
-                      />
-                      <input
-                        className="reception-setup__time"
-                        type="time"
-                        aria-label={`${DAY_LABELS[day.id]} fin`}
-                        value={day.end}
-                        disabled={!day.open}
-                        onChange={(event) =>
-                          setHours((prev) =>
-                            prev.map((row) =>
-                              row.id === day.id ? { ...row, end: event.target.value } : row,
-                            ),
-                          )
-                        }
-                      />
+                      <SetupCollapse show={day.open} reduceMotion={reduceMotion}>
+                        <motion.div
+                          className="reception-setup__day-times"
+                          layout={!reduceMotion}
+                        >
+                          <input
+                            className="reception-setup__time"
+                            type="time"
+                            aria-label={`${DAY_LABELS[day.id]} début`}
+                            value={day.start}
+                            onChange={(event) =>
+                              setHours((prev) =>
+                                prev.map((row) =>
+                                  row.id === day.id ? { ...row, start: event.target.value } : row,
+                                ),
+                              )
+                            }
+                          />
+                          <input
+                            className="reception-setup__time"
+                            type="time"
+                            aria-label={`${DAY_LABELS[day.id]} fin`}
+                            value={day.end}
+                            onChange={(event) =>
+                              setHours((prev) =>
+                                prev.map((row) =>
+                                  row.id === day.id ? { ...row, end: event.target.value } : row,
+                                ),
+                              )
+                            }
+                          />
+                        </motion.div>
+                      </SetupCollapse>
                     </div>
                   ))}
-                  <button
+                  <SetupPressable reduceMotion={reduceMotion}
                     type="button"
                     className="reception-setup__add"
                     onClick={() =>
@@ -1145,10 +1300,10 @@ export function ReceptionSetupFlow({
                     }
                   >
                     Copier sur tous les jours
-                  </button>
+                  </SetupPressable>
                 </div>
               ) : null}
-              {meta.id === "services" ? (
+              {current.id === "services" ? (
                 <div className="reception-setup__list">
                   {services.map((nom, serviceIndex) => (
                     <div className="reception-setup__chip" key={`service-${serviceIndex}`}>
@@ -1165,7 +1320,7 @@ export function ReceptionSetupFlow({
                           )
                         }
                       />
-                      <button
+                      <SetupPressable reduceMotion={reduceMotion}
                         type="button"
                         className="reception-setup__remove"
                         aria-label={`Supprimer la prestation ${serviceIndex + 1}`}
@@ -1174,17 +1329,17 @@ export function ReceptionSetupFlow({
                         }
                       >
                         ×
-                      </button>
+                      </SetupPressable>
                     </div>
                   ))}
                   {services.length < LIMITS.services ? (
-                    <button
+                    <SetupPressable reduceMotion={reduceMotion}
                       type="button"
                       className="reception-setup__add"
                       onClick={() => setServices((prev) => [...prev, ""])}
                     >
                       Ajouter une prestation
-                    </button>
+                    </SetupPressable>
                   ) : null}
                   <CountField
                     label="Zone d'intervention"
@@ -1194,7 +1349,7 @@ export function ReceptionSetupFlow({
                   />
                 </div>
               ) : null}
-              {meta.id === "questions" ? (
+              {current.id === "questions" ? (
                 <div className="reception-setup__list">
                   {questions.map((item, questionIndex) => (
                     <label className="reception-setup__chip" key={`question-${questionIndex}`}>
@@ -1228,19 +1383,19 @@ export function ReceptionSetupFlow({
                       />
                     </label>
                   ))}
-                  <button
+                  <SetupPressable reduceMotion={reduceMotion}
                     type="button"
                     className="reception-setup__add"
                     onClick={() => setQuestions((prev) => [...prev, { text: "", on: true }])}
                   >
                     Ajouter une question
-                  </button>
+                  </SetupPressable>
                 </div>
               ) : null}
-              {meta.id === "rdv" ? (
+              {current.id === "rdv" ? (
                 <div className="reception-setup__list">
                   <div className="reception-setup__radios" role="radiogroup" aria-label="Rendez-vous">
-                    <button
+                    <SetupPressable reduceMotion={reduceMotion}
                       type="button"
                       role="radio"
                       aria-checked={bookingMode === "creneau"}
@@ -1249,8 +1404,8 @@ export function ReceptionSetupFlow({
                     >
                       <span className="reception-setup__radio-mark" aria-hidden />
                       Proposer un créneau dans mon agenda
-                    </button>
-                    <button
+                    </SetupPressable>
+                    <SetupPressable reduceMotion={reduceMotion}
                       type="button"
                       role="radio"
                       aria-checked={bookingMode === "message"}
@@ -1259,12 +1414,12 @@ export function ReceptionSetupFlow({
                     >
                       <span className="reception-setup__radio-mark" aria-hidden />
                       Prendre seulement le message
-                    </button>
+                    </SetupPressable>
                   </div>
                   <p className="reception-setup__section-label">Délai habituel</p>
                   <div className="reception-setup__radios" role="radiogroup" aria-label="Délai habituel">
                     {DELAY_CHOICES.map((option) => (
-                      <button
+                      <SetupPressable reduceMotion={reduceMotion}
                         key={option.id}
                         type="button"
                         role="radio"
@@ -1274,13 +1429,13 @@ export function ReceptionSetupFlow({
                       >
                         <span className="reception-setup__radio-mark" aria-hidden />
                         {option.label}
-                      </button>
+                      </SetupPressable>
                     ))}
                   </div>
                   <p className="reception-setup__section-label">Délai pour une urgence</p>
                   <div className="reception-setup__radios" role="radiogroup" aria-label="Délai urgence">
                     {DELAY_CHOICES.map((option) => (
-                      <button
+                      <SetupPressable reduceMotion={reduceMotion}
                         key={`urg-${option.id}`}
                         type="button"
                         role="radio"
@@ -1290,17 +1445,17 @@ export function ReceptionSetupFlow({
                       >
                         <span className="reception-setup__radio-mark" aria-hidden />
                         {option.label}
-                      </button>
+                      </SetupPressable>
                     ))}
                   </div>
                 </div>
               ) : null}
-              {meta.id === "devis" ? (
+              {current.id === "devis" ? (
                 <div className="reception-setup__list">
                   <p className="reception-setup__section-label">Devis gratuit</p>
                   <div className="reception-setup__radios" role="radiogroup" aria-label="Devis gratuit">
                     {[true, false].map((value) => (
-                      <button
+                      <SetupPressable reduceMotion={reduceMotion}
                         key={String(value)}
                         type="button"
                         role="radio"
@@ -1310,13 +1465,13 @@ export function ReceptionSetupFlow({
                       >
                         <span className="reception-setup__radio-mark" aria-hidden />
                         {value ? "Oui" : "Non"}
-                      </button>
+                      </SetupPressable>
                     ))}
                   </div>
                   <p className="reception-setup__section-label">Déplacement</p>
                   <div className="reception-setup__radios" role="radiogroup" aria-label="Déplacement">
                     {DEPLACEMENT_CHOICES.map((option) => (
-                      <button
+                      <SetupPressable reduceMotion={reduceMotion}
                         key={option.id}
                         type="button"
                         role="radio"
@@ -1326,10 +1481,10 @@ export function ReceptionSetupFlow({
                       >
                         <span className="reception-setup__radio-mark" aria-hidden />
                         {option.label}
-                      </button>
+                      </SetupPressable>
                     ))}
                   </div>
-                  {deplacement === "payant" ? (
+                  <SetupCollapse show={deplacement === "payant"} reduceMotion={reduceMotion}>
                     <div className="reception-setup__chip">
                       <input
                         type="text"
@@ -1340,11 +1495,11 @@ export function ReceptionSetupFlow({
                         onChange={(event) => setDeplacementMontant(event.target.value.slice(0, 12))}
                       />
                     </div>
-                  ) : null}
+                  </SetupCollapse>
                   <p className="reception-setup__section-label">Assurance décennale</p>
                   <div className="reception-setup__radios" role="radiogroup" aria-label="Assurance décennale">
                     {[true, false].map((value) => (
-                      <button
+                      <SetupPressable reduceMotion={reduceMotion}
                         key={`dec-${String(value)}`}
                         type="button"
                         role="radio"
@@ -1354,7 +1509,7 @@ export function ReceptionSetupFlow({
                       >
                         <span className="reception-setup__radio-mark" aria-hidden />
                         {value ? "Oui" : "Non"}
-                      </button>
+                      </SetupPressable>
                     ))}
                   </div>
                   <p className="reception-setup__section-label">Labels</p>
@@ -1362,7 +1517,7 @@ export function ReceptionSetupFlow({
                     {GARANTIE_LABELS.map((option) => {
                       const selected = labels.includes(option.id);
                       return (
-                        <button
+                        <SetupPressable reduceMotion={reduceMotion}
                           key={option.id}
                           type="button"
                           aria-pressed={selected}
@@ -1378,41 +1533,53 @@ export function ReceptionSetupFlow({
                         >
                           <span className="reception-setup__radio-mark" aria-hidden />
                           {option.label}
-                        </button>
+                        </SetupPressable>
                       );
                     })}
                   </div>
                 </div>
               ) : null}
-              {meta.id === "script" ? (
+              {current.id === "script" ? (
                 <div className="reception-setup__script">
                   {consignes.trim().length === 0 && !scriptGenerating ? (
-                    <button
+                    <SetupPressable
                       type="button"
+                      reduceMotion={reduceMotion}
                       className="reception-setup__ai"
                       onClick={() => void generateScript()}
                     >
                       <Sparkles size={18} strokeWidth={2.2} aria-hidden />
                       Générer avec l&apos;IA
-                    </button>
+                    </SetupPressable>
                   ) : null}
                   <label className="reception-setup__field reception-setup__field--script">
-                    <textarea
-                      className={`reception-setup__textarea reception-setup__textarea--script${scriptGenerating ? " reception-setup__textarea--loading" : ""}`}
-                      aria-label="Consignes pour l'IA"
-                      aria-busy={scriptGenerating}
-                      value={scriptGenerating ? "" : consignes}
-                      readOnly={scriptGenerating}
-                      placeholder={
-                        scriptGenerating
-                          ? "Génération en cours…"
-                          : "Consignes pour la réceptionniste pendant l'appel"
-                      }
-                      maxLength={LIMITS.consignes}
-                      onChange={(event) =>
-                        setConsignes(event.target.value.slice(0, LIMITS.consignes))
-                      }
-                    />
+                    {scriptGenerating ? (
+                      <motion.textarea
+                        key="script-loading"
+                        className="reception-setup__textarea reception-setup__textarea--script reception-setup__textarea--shimmer"
+                        aria-label="Consignes pour l'IA"
+                        aria-busy
+                        readOnly
+                        placeholder="Génération en cours…"
+                        animate={{ opacity: 1 }}
+                        initial={{ opacity: 1 }}
+                      />
+                    ) : (
+                      <motion.textarea
+                        key={`script-${consignes.length > 0 ? "filled" : "empty"}`}
+                        className="reception-setup__textarea reception-setup__textarea--script"
+                        aria-label="Consignes pour l'IA"
+                        value={consignes}
+                        placeholder="Consignes pour la réceptionniste pendant l'appel"
+                        maxLength={LIMITS.consignes}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        transition={MOTION_FADE}
+                        onChange={(event) =>
+                          setConsignes(event.target.value.slice(0, LIMITS.consignes))
+                        }
+                      />
+                    )}
                     {!scriptGenerating ? (
                       <p className="reception-setup__count">
                         {consignes.length}/{LIMITS.consignes}
@@ -1420,14 +1587,15 @@ export function ReceptionSetupFlow({
                     ) : null}
                   </label>
                   {consignes.trim().length > 0 || scriptGenerating ? (
-                    <button
+                    <SetupPressable
                       type="button"
+                      reduceMotion={reduceMotion}
                       className="reception-setup__ai reception-setup__ai--secondary"
                       disabled={scriptGenerating}
                       onClick={() => void generateScript()}
                     >
                       {scriptGenerating ? "Génération…" : "Régénérer"}
-                    </button>
+                    </SetupPressable>
                   ) : null}
                   {scriptGenError ? (
                     <p className="reception-setup__script-error" role="alert">
@@ -1436,13 +1604,13 @@ export function ReceptionSetupFlow({
                   ) : null}
                 </div>
               ) : null}
-              {meta.id === "urgence" ? (
+              {current.id === "urgence" ? (
                 <>
                   <div className="reception-setup__radios" role="radiogroup" aria-label="Urgence">
                     {URGENCE_OPTIONS.map((option) => {
                       const selected = urgenceAction === option.id;
                       return (
-                        <button
+                        <SetupPressable reduceMotion={reduceMotion}
                           key={option.id}
                           type="button"
                           role="radio"
@@ -1452,41 +1620,46 @@ export function ReceptionSetupFlow({
                         >
                           <span className="reception-setup__radio-mark" aria-hidden />
                           {option.label}
-                        </button>
+                        </SetupPressable>
                       );
                     })}
                   </div>
-                  {urgenceAction === "transfert_portable" ? (
-                    <>
-                      <label className="reception-setup__field">
-                        <span className="reception-setup__section-label">Portable</span>
-                        <input
-                          className="reception-setup__tel"
-                          type="tel"
-                          inputMode="tel"
-                          autoComplete="tel"
-                          aria-label="Numéro de portable"
-                          value={mobile}
-                          onChange={(event) => setMobile(event.target.value)}
-                        />
-                      </label>
-                      <div className="reception-setup__radios" role="radiogroup" aria-label="Plages où l'on peut te déranger">
-                        {URGENCE_PLAGES.map((option) => (
-                          <button
-                            key={option.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={urgencePlage === option.id}
-                            className={`reception-setup__radio${urgencePlage === option.id ? " reception-setup__radio--on" : ""}`}
-                            onClick={() => setUrgencePlage(option.id)}
-                          >
-                            <span className="reception-setup__radio-mark" aria-hidden />
-                            {option.label}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  ) : null}
+                  <SetupCollapse
+                    show={urgenceAction === "transfert_portable"}
+                    reduceMotion={reduceMotion}
+                  >
+                    <label className="reception-setup__field">
+                      <span className="reception-setup__section-label">Portable</span>
+                      <input
+                        className="reception-setup__tel"
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="tel"
+                        aria-label="Numéro de portable"
+                        value={mobile}
+                        onChange={(event) => setMobile(event.target.value)}
+                      />
+                    </label>
+                    <div
+                      className="reception-setup__radios"
+                      role="radiogroup"
+                      aria-label="Plages où l'on peut te déranger"
+                    >
+                      {URGENCE_PLAGES.map((option) => (
+                        <SetupPressable reduceMotion={reduceMotion}
+                          key={option.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={urgencePlage === option.id}
+                          className={`reception-setup__radio${urgencePlage === option.id ? " reception-setup__radio--on" : ""}`}
+                          onClick={() => setUrgencePlage(option.id)}
+                        >
+                          <span className="reception-setup__radio-mark" aria-hidden />
+                          {option.label}
+                        </SetupPressable>
+                      ))}
+                    </div>
+                  </SetupCollapse>
                   <CountField
                     label="Ce qui compte comme une urgence"
                     value={urgences}
@@ -1495,7 +1668,7 @@ export function ReceptionSetupFlow({
                   />
                 </>
               ) : null}
-              {meta.id === "interdits" ? (
+              {current.id === "interdits" ? (
                 <CountField
                   label="À ne jamais dire"
                   value={interdits}
@@ -1503,10 +1676,23 @@ export function ReceptionSetupFlow({
                   onChange={setInterdits}
                 />
               ) : null}
-              {meta.id === "faq" ? (
-                <div className="reception-setup__list">
+              {current.id === "faq" ? (
+                <motion.div className="reception-setup__list" layout={!reduceMotion}>
+                  <AnimatePresence initial={false}>
                   {faq.map((item, faqIndex) => (
-                    <div className="reception-setup__faq" key={`faq-${faqIndex}`}>
+                    <motion.div
+                      className="reception-setup__faq"
+                      key={`faq-${faqIndex}`}
+                      layout={!reduceMotion}
+                      initial={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                      animate={reduceMotion ? { opacity: 1 } : { opacity: 1, height: "auto" }}
+                      exit={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                      transition={
+                        reduceMotion
+                          ? MOTION_FADE
+                          : { type: "spring", stiffness: 400, damping: 40 }
+                      }
+                    >
                       <input
                         className="reception-setup__faq-q"
                         type="text"
@@ -1534,31 +1720,45 @@ export function ReceptionSetupFlow({
                           )
                         }
                       />
-                      <button
+                      <SetupPressable reduceMotion={reduceMotion}
                         type="button"
                         className="reception-setup__remove"
                         aria-label={`Supprimer la question ${faqIndex + 1}`}
                         onClick={() => setFaq((prev) => prev.filter((_, rowIndex) => rowIndex !== faqIndex))}
                       >
                         ×
-                      </button>
-                    </div>
+                      </SetupPressable>
+                    </motion.div>
                   ))}
+                  </AnimatePresence>
                   {faq.length < LIMITS.faq ? (
-                    <button
+                    <SetupPressable reduceMotion={reduceMotion}
                       type="button"
                       className="reception-setup__add"
                       onClick={() => setFaq((prev) => [...prev, { q: "", r: "" }])}
                     >
                       Ajouter une question
-                    </button>
+                    </SetupPressable>
                   ) : null}
-                </div>
+                </motion.div>
               ) : null}
-              {meta.id === "prononciation" ? (
-                <div className="reception-setup__list">
+              {current.id === "prononciation" ? (
+                <motion.div className="reception-setup__list" layout={!reduceMotion}>
+                  <AnimatePresence initial={false}>
                   {prons.map((item, pronIndex) => (
-                    <div className="reception-setup__pron" key={`pron-${pronIndex}`}>
+                    <motion.div
+                      className="reception-setup__pron"
+                      key={`pron-${pronIndex}`}
+                      layout={!reduceMotion}
+                      initial={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                      animate={reduceMotion ? { opacity: 1 } : { opacity: 1, height: "auto" }}
+                      exit={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                      transition={
+                        reduceMotion
+                          ? MOTION_FADE
+                          : { type: "spring", stiffness: 400, damping: 40 }
+                      }
+                    >
                       <input
                         type="text"
                         aria-label={`Mot ${pronIndex + 1}`}
@@ -1587,34 +1787,35 @@ export function ReceptionSetupFlow({
                           )
                         }
                       />
-                      <button
+                      <SetupPressable reduceMotion={reduceMotion}
                         type="button"
                         className="reception-setup__remove"
                         aria-label={`Supprimer la ligne ${pronIndex + 1}`}
                         onClick={() => setProns((prev) => prev.filter((_, rowIndex) => rowIndex !== pronIndex))}
                       >
                         ×
-                      </button>
-                    </div>
+                      </SetupPressable>
+                    </motion.div>
                   ))}
+                  </AnimatePresence>
                   {prons.length < LIMITS.prononciations ? (
-                    <button
+                    <SetupPressable reduceMotion={reduceMotion}
                       type="button"
                       className="reception-setup__add"
                       onClick={() => setProns((prev) => [...prev, { mot: "", dit: "" }])}
                     >
                       Ajouter un mot
-                    </button>
+                    </SetupPressable>
                   ) : null}
-                </div>
+                </motion.div>
               ) : null}
-              {meta.id === "mode" ? (
+              {current.id === "mode" ? (
                 <div className="reception-setup__list">
                   <div className="reception-setup__radios" role="radiogroup" aria-label="Mode">
                     {MODE_OPTIONS.map((option) => {
                       const selected = mode === option.id;
                       return (
-                        <button
+                        <SetupPressable reduceMotion={reduceMotion}
                           key={option.id}
                           type="button"
                           role="radio"
@@ -1624,7 +1825,7 @@ export function ReceptionSetupFlow({
                         >
                           <span className="reception-setup__radio-mark" aria-hidden />
                           {option.label}
-                        </button>
+                        </SetupPressable>
                       );
                     })}
                   </div>
@@ -1633,7 +1834,7 @@ export function ReceptionSetupFlow({
                     {OPERATOR_OPTIONS.map((option) => {
                       const selected = operatorId === option.id;
                       return (
-                        <button
+                        <SetupPressable reduceMotion={reduceMotion}
                           key={option.id}
                           type="button"
                           role="radio"
@@ -1643,22 +1844,22 @@ export function ReceptionSetupFlow({
                         >
                           <span className="reception-setup__radio-mark" aria-hidden />
                           {option.label}
-                        </button>
+                        </SetupPressable>
                       );
                     })}
                   </div>
                 </div>
               ) : null}
-              {meta.id === "numero" ? (
+              {current.id === "numero" ? (
                 <div className="reception-setup__list">
                   {isLite && !testMode ? (
-                    <button
+                    <SetupPressable reduceMotion={reduceMotion}
                       type="button"
                       className="reception-setup__ai"
                       onClick={() => void openOffers()}
                     >
                       Voir les offres
-                    </button>
+                    </SetupPressable>
                   ) : testMode || shownAknoNumber ? (
                     <p className="reception-setup__number">
                       {shownAknoNumber}
@@ -1667,14 +1868,14 @@ export function ReceptionSetupFlow({
                       ) : null}
                     </p>
                   ) : (
-                    <button
+                    <SetupPressable reduceMotion={reduceMotion}
                       type="button"
                       className="reception-setup__ai"
                       disabled={provisionBusy}
                       onClick={() => void obtainNumber()}
                     >
                       {provisionBusy ? "Attribution…" : "Obtenir mon numéro"}
-                    </button>
+                    </SetupPressable>
                   )}
                   {provisionError ? (
                     <p className="reception-setup__script-error" role="alert">
@@ -1683,7 +1884,7 @@ export function ReceptionSetupFlow({
                   ) : null}
                 </div>
               ) : null}
-              {meta.id === "renvoi" ? (
+              {current.id === "renvoi" ? (
                 <ForwardGuide
                   operatorId={operatorId}
                   mode={mode}
@@ -1691,24 +1892,30 @@ export function ReceptionSetupFlow({
                   testMode={testMode}
                 />
               ) : null}
-            </section>
-          ))}
-        </div>
+            </motion.div>
+          </motion.section>
+        </AnimatePresence>
       </div>
       <footer className="reception-setup__footer">
         {current.id === "interdits" || current.id === "faq" || current.id === "prononciation" ? (
-          <button type="button" className="reception-setup__skip" onClick={skip}>
+          <SetupPressable
+            type="button"
+            reduceMotion={reduceMotion}
+            className="reception-setup__skip"
+            onClick={skip}
+          >
             Passer
-          </button>
+          </SetupPressable>
         ) : null}
-        <button
+        <SetupPressable
           type="button"
+          reduceMotion={reduceMotion}
           className="reception-setup__cta"
           disabled={ctaDisabled}
           onClick={onPrimary}
         >
           {saving ? "Enregistrement…" : cta}
-        </button>
+        </SetupPressable>
         {error ? (
           <p className="reception-setup__error" role="alert">
             {error}

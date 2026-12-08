@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Phone } from "lucide-react";
-import { useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
+import { MOTION_FADE, MOTION_SPRING_SOFT, motionTransitionSoft } from "../../lib/motion";
 import { supabase } from "../../lib/supabase";
 import { ReceptionSetupFlow } from "./ReceptionSetupFlow";
 import {
@@ -86,23 +87,31 @@ export function SetupGate({ page }: SetupGateProps) {
   const showGate = preview || configured === false || leaving;
   if (!showGate && !flowOpen) return null;
 
+  const gateVisible = showGate && !leaving;
+
   return (
     <>
       {showGate ? (
-        <div
-          className={`setup-gate${
-            leaving
-              ? " setup-gate--leave"
-              : reduceMotion
-                ? " setup-gate--reduce-motion"
-                : " setup-gate--enter"
-          }`}
+        <motion.div
+          className={`setup-gate${reduceMotion ? " setup-gate--reduce-motion" : ""}`}
           role="dialog"
           aria-modal="true"
           aria-labelledby="setup-gate-title"
           aria-describedby="setup-gate-desc"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: gateVisible ? 1 : 0 }}
+          transition={reduceMotion ? MOTION_FADE : { duration: 0.25, ease: [0.25, 0.1, 0.25, 1] }}
         >
-          <div className="setup-gate__card">
+          <motion.div
+            className="setup-gate__card"
+            initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
+            animate={reduceMotion ? { opacity: 1 } : { opacity: 1, scale: 1 }}
+            transition={
+              reduceMotion
+                ? MOTION_FADE
+                : { ...MOTION_SPRING_SOFT, delay: 0.25 }
+            }
+          >
             <div className="setup-gate__icon-wrap" aria-hidden>
               <Phone className="setup-gate__icon" strokeWidth={1.75} />
             </div>
@@ -113,15 +122,17 @@ export function SetupGate({ page }: SetupGateProps) {
               Choisis sa voix, son message d&apos;accueil et ses horaires. 2
               minutes.
             </p>
-            <button
+            <motion.button
               type="button"
               className="setup-gate__cta"
+              whileTap={reduceMotion ? undefined : { scale: 0.97 }}
+              transition={motionTransitionSoft(reduceMotion)}
               onClick={() => setFlowOpen(true)}
             >
               Commencer
-            </button>
-          </div>
-        </div>
+            </motion.button>
+          </motion.div>
+        </motion.div>
       ) : null}
       {flowOpen ? (
         <ReceptionSetupFlow

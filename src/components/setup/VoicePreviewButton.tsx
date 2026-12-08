@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
+import { motionTransitionStandard } from "../../lib/motion";
 import "./VoicePreviewButton.css";
 
 type ActivePreview = {
@@ -21,6 +23,7 @@ export function VoicePreviewButton({
   label,
   onPlayingChange,
 }: VoicePreviewButtonProps) {
+  const reduceMotion = useReducedMotion() ?? false;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -101,11 +104,13 @@ export function VoicePreviewButton({
   const circ = 2 * Math.PI * radius;
 
   return (
-    <button
+    <motion.button
       type="button"
       className={`voice-preview${playing ? " voice-preview--on" : ""}${ending ? " voice-preview--ending" : ""}`}
       aria-label={playing ? `Pause ${label}` : `Écouter ${label}`}
       aria-pressed={playing}
+      whileTap={reduceMotion ? undefined : { scale: 0.97 }}
+      transition={motionTransitionStandard(reduceMotion)}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={toggle}
     >
@@ -127,6 +132,6 @@ export function VoicePreviewButton({
           <Play size={15} fill="currentColor" aria-hidden />
         )}
       </span>
-    </button>
+    </motion.button>
   );
 }
