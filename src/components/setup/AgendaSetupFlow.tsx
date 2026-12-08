@@ -22,6 +22,7 @@ import {
   SetupFlowShell,
   SetupPressable,
   setupHapticLight,
+  useSetupBackgroundSave,
 } from "./SetupFlowShell";
 import "./ReceptionSetupFlow.css";
 
@@ -99,8 +100,8 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
   const [bookingUrl, setBookingUrl] = useState("");
   const [company, setCompany] = useState("");
   const [artisanId, setArtisanId] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [finishing, setFinishing] = useState(false);
+  const { bannerError, startSave, waitForSave, setBannerError } = useSetupBackgroundSave(SAVE_ERROR);
   const [copyHint, setCopyHint] = useState<string | null>(null);
 
   const current = STEPS[step] ?? STEPS[0]!;
@@ -180,11 +181,10 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
   }, [current.id]);
 
   const ctaDisabled =
-    saving ||
-    (current.id === "rendez-vous" && (!duree || trajet === null || !maxJour));
+    finishing || (current.id === "rendez-vous" && (!duree || trajet === null || !maxJour));
 
   const goBack = () => {
-    setError(null);
+    setBannerError(null);
     if (step === 0) onClose();
     else {
       setNavDir(-1);
@@ -200,8 +200,6 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
 
   const finish = async (): Promise<boolean> => {
     if (!duree || trajet === null || !maxJour) return false;
-    setSaving(true);
-    setError(null);
     const res = await saveAgendaSetup({
       hours,
       agendaSms,
@@ -209,11 +207,7 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
       prefs: { duree, trajet, max_jour: maxJour, done: true },
       skipBookingApi: testMode,
     });
-    setSaving(false);
-    if (!res.ok) {
-      setError(SAVE_ERROR);
-      return false;
-    }
+    if (!res.ok) return false;
     setupHapticLight();
     return true;
   };
@@ -221,19 +215,23 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
   const onPrimary = () => {
     if (ctaDisabled) return;
     if (current.id === "booking") {
-      void (async () => {
-        const saved = await finish();
-        if (!saved) return;
-        setNavDir(1);
-        setStep(last);
-      })();
+      setNavDir(1);
+      setStep(last);
+      setupHapticLight();
+      startSave(() => finish());
       return;
     }
     if (current.id !== "done") {
       advance();
       return;
     }
-    onSaved();
+    void (async () => {
+      setFinishing(true);
+      const ok = await waitForSave();
+      setFinishing(false);
+      if (!ok) return;
+      onSaved();
+    })();
   };
 
   const iconFor = (id: StepId) => {
@@ -269,6 +267,11 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
       navDir={navDir}
       onBack={goBack}
       titleId="agenda-setup-title"
+      saveBanner={
+        bannerError
+          ? { message: bannerError, onRetry: () => startSave(() => finish()) }
+          : null
+      }
       titleAppearExtra={current.id === "done" && !reduceMotion ? 0.22 : 0}
       subtitleAppearExtra={current.id === "done" && !reduceMotion ? 0.26 : 0}
       renderHero={(stepItem) =>
@@ -287,13 +290,8 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
             disabled={ctaDisabled}
             onClick={onPrimary}
           >
-            {saving ? "Enregistrement…" : cta}
+            {finishing && current.id === "done" ? "Enregistrement…" : cta}
           </SetupPressable>
-          {error ? (
-            <p className="reception-setup__error" role="alert">
-              {error}
-            </p>
-          ) : null}
         </>
       }
     >

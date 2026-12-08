@@ -24,6 +24,7 @@ import {
   SetupFlowShell,
   SetupPressable,
   setupHapticLight,
+  useSetupBackgroundSave,
 } from "./SetupFlowShell";
 import "./ReceptionSetupFlow.css";
 
@@ -173,8 +174,9 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   const fileRef = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState(0);
   const [navDir, setNavDir] = useState(1);
-  const [saving, setSaving] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { bannerError, startSave, waitForSave, setBannerError } = useSetupBackgroundSave(SAVE_ERROR);
 
   const [entrepriseNom, setEntrepriseNom] = useState("");
   const [forme, setForme] = useState<string | null>(null);
@@ -418,6 +420,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
 
   const goBack = () => {
     setError(null);
+    setBannerError(null);
     if (step === 0) onClose();
     else {
       setNavDir(-1);
@@ -432,31 +435,28 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   };
 
   const persist = async (): Promise<boolean> => {
-    setSaving(true);
-    setError(null);
     const res = await saveFacturationSetup(buildPayload());
-    setSaving(false);
-    if (!res.ok) {
-      setError(SAVE_ERROR);
-      return false;
-    }
+    if (!res.ok) return false;
     setupHapticLight();
     return true;
   };
 
   const onPrimary = () => {
-    if (saving) return;
+    if (finishing) return;
     if (!validateCurrentStep()) return;
     if (current.id === "relances") {
-      void (async () => {
-        const saved = await persist();
-        if (!saved) return;
-        advance();
-      })();
+      advance();
+      startSave(() => persist());
       return;
     }
     if (current.id === "done") {
-      onSaved();
+      void (async () => {
+        setFinishing(true);
+        const ok = await waitForSave();
+        setFinishing(false);
+        if (!ok) return;
+        onSaved();
+      })();
       return;
     }
     advance();
@@ -530,10 +530,10 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
         type="button"
         reduceMotion={reduceMotion}
         className="reception-setup__cta"
-        disabled={saving}
+        disabled={finishing && current.id === "done"}
         onClick={onPrimary}
       >
-        {saving ? "Enregistrement…" : cta}
+        {finishing && current.id === "done" ? "Enregistrement…" : cta}
       </SetupPressable>
       {error ? (
         <p className="reception-setup__error" role="alert">
@@ -551,6 +551,11 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
       navDir={navDir}
       onBack={goBack}
       titleId="facturation-setup-title"
+      saveBanner={
+        bannerError
+          ? { message: bannerError, onRetry: () => startSave(() => persist()) }
+          : null
+      }
       titleAppearExtra={current.id === "done" && !reduceMotion ? 0.22 : 0}
       subtitleAppearExtra={current.id === "done" && !reduceMotion ? 0.26 : 0}
       renderHero={(stepItem) =>

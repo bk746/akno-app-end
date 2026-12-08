@@ -91,6 +91,7 @@ import {
   SetupFlowShell,
   SetupPressable,
   setupHapticLight,
+  useSetupBackgroundSave,
 } from "./SetupFlowShell";
 import { VoicePreviewButton } from "./VoicePreviewButton";
 import { normalizePlanId, type PlanId } from "../../onboarding/plans";
@@ -306,8 +307,10 @@ export function ReceptionSetupFlow({
   const [labelsTouched, setLabelsTouched] = useState(false);
   const [prons, setProns] = useState<{ mot: string; dit: string }[]>([]);
   const [operatorId, setOperatorId] = useState<ForwardOperator | "autre">("orange");
-  const [saving, setSaving] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { bannerError, startSave, waitForSave, runSave, setBannerError } =
+    useSetupBackgroundSave(RECEPTION_SAVE_ERROR);
 
   const current = STEPS[step] ?? STEPS[0]!;
   const last = STEPS.length - 1;
@@ -501,7 +504,7 @@ export function ReceptionSetupFlow({
   }, [current.id]);
 
   const ctaDisabled =
-    saving ||
+    (finishing && current.id === "done") ||
     (current.id === "voice" && !voiceId) ||
     (current.id === "message" && message.trim().length === 0) ||
     (current.id === "company" && !tradeId) ||
@@ -512,6 +515,7 @@ export function ReceptionSetupFlow({
 
   const goBack = () => {
     setError(null);
+    setBannerError(null);
     if (step === 0) onClose();
     else {
       setNavDir(-1);
@@ -536,18 +540,12 @@ export function ReceptionSetupFlow({
     forwardApplied?: "direct" | "fallback",
   ): Promise<boolean> => {
     if (!voiceId || !mode || !urgenceAction) return false;
-    setSaving(true);
-    setError(null);
     const configBefore = await readReceptionConfigBlob();
     const agendaSnap = agendaFromRaw(configBefore);
     const facturationSnap = facturationFromRaw(configBefore);
     const chantierSnap = chantierFromRaw(configBefore);
     const base = await loadReception();
-    if (!base) {
-      setSaving(false);
-      setError(RECEPTION_SAVE_ERROR);
-      return false;
-    }
+    if (!base) return false;
     const next = settingsFromReception(base);
     const cleanServices: Service[] = services
       .map((nom) => nom.trim())
@@ -645,11 +643,7 @@ export function ReceptionSetupFlow({
         booking_on: bookingMode === "creneau",
       });
     }
-    setSaving(false);
-    if (!res.ok) {
-      setError(RECEPTION_SAVE_ERROR);
-      return false;
-    }
+    if (!res.ok) return false;
     if (agendaSnap?.done) {
       await restoreAgendaOnReceptionConfig(agendaSnap);
     }
@@ -684,7 +678,7 @@ export function ReceptionSetupFlow({
   };
 
   const openOffers = async () => {
-    const saved = await finish();
+    const saved = await runSave(() => finish());
     if (!saved) return;
     markReceptionSetupResume();
     const { error: authError } = await supabase.auth.updateUser({
@@ -700,30 +694,32 @@ export function ReceptionSetupFlow({
   const onPrimary = () => {
     if (ctaDisabled) return;
     if (current.id === "mode") {
-      void (async () => {
-        const saved = await finish();
-        if (!saved) return;
-        setNavDir(1);
-        if (!testMode && realAknoNumber) setStep(renvoiStep);
-        else setStep(numeroStep);
-      })();
+      setNavDir(1);
+      if (!testMode && realAknoNumber) setStep(renvoiStep);
+      else setStep(numeroStep);
+      setupHapticLight();
+      startSave(() => finish());
       return;
     }
     if (current.id === "renvoi") {
-      void (async () => {
-        const applied = mode === "a_ma_place" ? "direct" : "fallback";
-        const saved = await finish(applied);
-        if (!saved) return;
-        setNavDir(1);
-        setStep(doneStep);
-      })();
+      const applied = mode === "a_ma_place" ? "direct" : "fallback";
+      setNavDir(1);
+      setStep(doneStep);
+      setupHapticLight();
+      startSave(() => finish(applied));
       return;
     }
     if (current.id !== "done") {
       advance();
       return;
     }
-    onSaved();
+    void (async () => {
+      setFinishing(true);
+      const ok = await waitForSave();
+      setFinishing(false);
+      if (!ok) return;
+      onSaved();
+    })();
   };
 
   const chooseTrade = (id: TradeId) => {
@@ -890,6 +886,21 @@ export function ReceptionSetupFlow({
       navDir={navDir}
       onBack={goBack}
       titleId="reception-setup-title"
+      saveBanner={
+        bannerError
+          ? {
+              message: bannerError,
+              onRetry: () => {
+                if (current.id === "renvoi" || step >= doneStep) {
+                  const applied = mode === "a_ma_place" ? "direct" : "fallback";
+                  startSave(() => finish(applied));
+                } else {
+                  startSave(() => finish());
+                }
+              },
+            }
+          : null
+      }
       titleAppearExtra={current.id === "done" && !reduceMotion ? 0.22 : 0}
       subtitleAppearExtra={current.id === "done" && !reduceMotion ? 0.26 : 0}
       renderHero={(stepItem) =>
@@ -928,7 +939,7 @@ export function ReceptionSetupFlow({
             disabled={ctaDisabled}
             onClick={onPrimary}
           >
-            {saving ? "Enregistrement…" : cta}
+            {finishing && current.id === "done" ? "Enregistrement…" : cta}
           </SetupPressable>
           {error ? (
             <p className="reception-setup__error" role="alert">

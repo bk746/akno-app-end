@@ -1,10 +1,9 @@
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion, type HTMLMotionProps } from "motion/react";
+import { AnimatePresence, motion, type HTMLMotionProps, type Transition } from "motion/react";
 import { ChevronLeft } from "lucide-react";
 import {
   MOTION_CHECK_DRAW,
-  MOTION_FADE,
   motionAppearEntering,
   motionTransitionSoft,
   motionTransitionStandard,
@@ -19,21 +18,53 @@ export const SETUP_SELECTED_FADE = {
   ease: [0.25, 0.1, 0.25, 1] as const,
 };
 
+export const SETUP_NAV_EASE = [0.32, 0.72, 0, 1] as const;
+
+export function setupFlowTransition(reduceMotion: boolean): Transition {
+  return reduceMotion
+    ? { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }
+    : { duration: 0.35, ease: SETUP_NAV_EASE };
+}
+
 export function getStepVariants(reduceMotion: boolean) {
+  if (reduceMotion) {
+    return {
+      initial: { opacity: 0 },
+      animate: { opacity: 1 },
+      exit: { opacity: 0 },
+    };
+  }
   return {
-    initial: (dir: number) =>
-      reduceMotion
-        ? { opacity: 0 }
-        : dir > 0
-          ? { x: "100%", opacity: 1 }
-          : { x: "-30%", opacity: 0.92 },
-    animate: reduceMotion ? { opacity: 1 } : { x: 0, opacity: 1 },
-    exit: (dir: number) =>
-      reduceMotion
-        ? { opacity: 0 }
-        : dir > 0
-          ? { x: "-30%", opacity: 0.92 }
-          : { x: "100%", opacity: 1 },
+    initial: (dir: number) => ({
+      x: dir > 0 ? "100%" : "-30%",
+      zIndex: dir > 0 ? 2 : 1,
+      boxShadow: dir > 0 ? "-12px 0 28px rgba(0, 0, 0, 0.1)" : "none",
+    }),
+    animate: (dir: number) => ({
+      x: 0,
+      zIndex: dir > 0 ? 2 : 1,
+      boxShadow: dir > 0 ? "-12px 0 28px rgba(0, 0, 0, 0.1)" : "none",
+    }),
+    exit: (dir: number) => ({
+      x: dir > 0 ? "-30%" : "100%",
+      zIndex: dir > 0 ? 1 : 2,
+      boxShadow: "none",
+    }),
+  };
+}
+
+export function getStepDimVariants(reduceMotion: boolean) {
+  if (reduceMotion) {
+    return {
+      initial: { opacity: 0 },
+      animate: { opacity: 0 },
+      exit: { opacity: 0 },
+    };
+  }
+  return {
+    initial: (dir: number) => ({ opacity: dir < 0 ? 0.1 : 0 }),
+    animate: { opacity: 0 },
+    exit: (dir: number) => ({ opacity: dir > 0 ? 0.1 : 0 }),
   };
 }
 
@@ -44,7 +75,7 @@ export function setupAppearProps(index: number, reduceMotion: boolean, extraDela
     animate,
     transition: {
       ...(reduceMotion
-        ? MOTION_FADE
+        ? { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] as const }
         : { duration: SETUP_APPEAR_DURATION, ease: [0.25, 0.1, 0.25, 1] as const }),
       delay: reduceMotion ? 0 : index * SETUP_APPEAR_GAP + extraDelay,
     },
@@ -86,7 +117,7 @@ export function SetupCollapse({
           exit={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
           transition={
             reduceMotion
-              ? MOTION_FADE
+              ? { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }
               : { type: "spring", stiffness: 400, damping: 40 }
           }
           style={{ overflow: "hidden", width: "min(100%, 360px)" }}
@@ -107,7 +138,7 @@ export function SetupDoneCheck({ reduceMotion }: { reduceMotion: boolean }) {
         d="M14 27l8 8 16-18"
         initial={reduceMotion ? false : { pathLength: 0 }}
         animate={{ pathLength: 1 }}
-        transition={reduceMotion ? MOTION_FADE : MOTION_CHECK_DRAW}
+        transition={reduceMotion ? { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] } : MOTION_CHECK_DRAW}
       />
     </svg>
   );
@@ -118,6 +149,54 @@ export function setupHapticLight() {
     navigator.vibrate(10);
   }
 }
+
+export function useSetupBackgroundSave(errorMessage: string) {
+  const inflightRef = useRef<Promise<boolean> | null>(null);
+  const lastSaveOkRef = useRef(true);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+
+  const runSave = useCallback(
+    async (saveFn: () => Promise<boolean>) => {
+      setBannerError(null);
+      const task = (async () => {
+        const ok = await saveFn();
+        lastSaveOkRef.current = ok;
+        if (!ok) setBannerError(errorMessage);
+        return ok;
+      })();
+      inflightRef.current = task;
+      const ok = await task;
+      if (inflightRef.current === task) inflightRef.current = null;
+      return ok;
+    },
+    [errorMessage],
+  );
+
+  const startSave = useCallback(
+    (saveFn: () => Promise<boolean>) => {
+      void runSave(saveFn);
+    },
+    [runSave],
+  );
+
+  const waitForSave = useCallback(async (): Promise<boolean> => {
+    if (inflightRef.current) return inflightRef.current;
+    return lastSaveOkRef.current;
+  }, []);
+
+  return {
+    bannerError,
+    setBannerError,
+    startSave,
+    runSave,
+    waitForSave,
+  };
+}
+
+export type SetupSaveBannerProps = {
+  message: string;
+  onRetry: () => void;
+};
 
 type SetupFlowShellProps = {
   reduceMotion: boolean;
@@ -131,6 +210,7 @@ type SetupFlowShellProps = {
   renderSubtitle?: (step: SetupFlowStep) => ReactNode;
   titleAppearExtra?: number;
   subtitleAppearExtra?: number;
+  saveBanner?: SetupSaveBannerProps | null;
   children: ReactNode;
   footer: ReactNode;
 };
@@ -147,22 +227,40 @@ export function SetupFlowShell({
   renderSubtitle,
   titleAppearExtra = 0,
   subtitleAppearExtra = 0,
+  saveBanner,
   children,
   footer,
 }: SetupFlowShellProps) {
   const current = steps[step] ?? steps[0]!;
   const stepVariants = useMemo(() => getStepVariants(reduceMotion), [reduceMotion]);
-  const stepTransition = useMemo(
-    () => motionTransitionStandard(reduceMotion),
-    [reduceMotion],
-  );
+  const dimVariants = useMemo(() => getStepDimVariants(reduceMotion), [reduceMotion]);
+  const stepTransition = useMemo(() => setupFlowTransition(reduceMotion), [reduceMotion]);
+  const flowTransition = useMemo(() => setupFlowTransition(reduceMotion), [reduceMotion]);
+
+  const screenRef = useRef<HTMLElement>(null);
+  const hasLeftFirstStep = useRef(false);
+  const playIntroAppear = step === 0 && !hasLeftFirstStep.current;
+
+  useEffect(() => {
+    if (step !== 0) hasLeftFirstStep.current = true;
+  }, [step]);
+
+  useEffect(() => {
+    screenRef.current?.scrollTo(0, 0);
+  }, [current.id]);
+
+  const appear = (index: number, extra = 0) =>
+    playIntroAppear ? setupAppearProps(index, reduceMotion, extra) : {};
 
   return createPortal(
-    <div
+    <motion.div
       className={`reception-setup${reduceMotion ? " reception-setup--reduce" : ""}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
+      initial={reduceMotion ? { opacity: 0 } : { y: "100%" }}
+      animate={reduceMotion ? { opacity: 1 } : { y: 0 }}
+      transition={flowTransition}
     >
       <header className="reception-setup__top">
         <SetupPressable
@@ -189,15 +287,30 @@ export function SetupFlowShell({
             <motion.div
               className="reception-setup__progress-fill"
               animate={{ width: `${((step + 1) / steps.length) * 100}%` }}
-              transition={motionTransitionSoft(reduceMotion)}
+              transition={
+                reduceMotion ? { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] } : motionTransitionSoft(false)
+              }
             />
           </div>
         </div>
       </header>
+      {saveBanner ? (
+        <div className="reception-setup__save-banner" role="alert">
+          <span className="reception-setup__save-banner-text">{saveBanner.message}</span>
+          <button
+            type="button"
+            className="reception-setup__save-banner-retry"
+            onClick={saveBanner.onRetry}
+          >
+            Réessayer
+          </button>
+        </div>
+      ) : null}
       <div className="reception-setup__viewport">
         <AnimatePresence mode="sync" custom={navDir} initial={false}>
           <motion.section
             key={current.id}
+            ref={screenRef}
             custom={navDir}
             variants={stepVariants}
             initial="initial"
@@ -207,35 +320,53 @@ export function SetupFlowShell({
             className="reception-setup__screen"
           >
             <motion.div
-              className="reception-setup__screen-hero"
-              {...setupAppearProps(0, reduceMotion)}
-            >
-              {renderHero(current)}
-            </motion.div>
-            <motion.h2
-              id={titleId}
-              className="reception-setup__title"
-              {...setupAppearProps(1, reduceMotion, titleAppearExtra)}
-            >
-              {renderTitle ? renderTitle(current) : current.title}
-            </motion.h2>
-            <motion.p
-              className="reception-setup__subtitle"
-              {...setupAppearProps(2, reduceMotion, subtitleAppearExtra)}
-            >
-              {renderSubtitle ? renderSubtitle(current) : current.subtitle}
-            </motion.p>
-            <motion.div
-              className="reception-setup__screen-body"
-              {...setupAppearProps(3, reduceMotion)}
-            >
-              {children}
-            </motion.div>
+              className="reception-setup__screen-dim"
+              custom={navDir}
+              variants={dimVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              transition={stepTransition}
+              aria-hidden
+            />
+            <div className="reception-setup__screen-stack">
+              {playIntroAppear ? (
+                <>
+                  <motion.div className="reception-setup__screen-hero" {...appear(0)}>
+                    {renderHero(current)}
+                  </motion.div>
+                  <motion.h2
+                    id={titleId}
+                    className="reception-setup__title"
+                    {...appear(1, titleAppearExtra)}
+                  >
+                    {renderTitle ? renderTitle(current) : current.title}
+                  </motion.h2>
+                  <motion.p className="reception-setup__subtitle" {...appear(2, subtitleAppearExtra)}>
+                    {renderSubtitle ? renderSubtitle(current) : current.subtitle}
+                  </motion.p>
+                  <motion.div className="reception-setup__screen-body" {...appear(3)}>
+                    {children}
+                  </motion.div>
+                </>
+              ) : (
+                <>
+                  <div className="reception-setup__screen-hero">{renderHero(current)}</div>
+                  <h2 id={titleId} className="reception-setup__title">
+                    {renderTitle ? renderTitle(current) : current.title}
+                  </h2>
+                  <p className="reception-setup__subtitle">
+                    {renderSubtitle ? renderSubtitle(current) : current.subtitle}
+                  </p>
+                  <div className="reception-setup__screen-body">{children}</div>
+                </>
+              )}
+            </div>
           </motion.section>
         </AnimatePresence>
       </div>
       <footer className="reception-setup__footer">{footer}</footer>
-    </div>,
+    </motion.div>,
     document.body,
   );
 }

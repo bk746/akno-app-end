@@ -32,6 +32,7 @@ import {
   SetupFlowShell,
   SetupPressable,
   setupHapticLight,
+  useSetupBackgroundSave,
 } from "./SetupFlowShell";
 import "./ReceptionSetupFlow.css";
 
@@ -80,7 +81,8 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
   const reduceMotion = useReducedMotion() ?? false;
   const [step, setStep] = useState(0);
   const [navDir, setNavDir] = useState(1);
-  const [saving, setSaving] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+  const { bannerError, startSave, waitForSave, setBannerError } = useSetupBackgroundSave(SAVE_ERROR);
   const [error, setError] = useState<string | null>(null);
 
   const [tradeId, setTradeId] = useState<TradeId | null>(null);
@@ -154,6 +156,7 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
 
   const goBack = () => {
     setError(null);
+    setBannerError(null);
     if (step === 0) onClose();
     else {
       setNavDir(-1);
@@ -169,18 +172,12 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
 
   const persistSetup = async (): Promise<boolean> => {
     if (!tradeId) return false;
-    setSaving(true);
-    setError(null);
     const res = await saveChantierSetup({
       metierLabel: tradeProfile(tradeId).label,
       depot,
       rayonKm,
     });
-    setSaving(false);
-    if (!res.ok) {
-      setError(SAVE_ERROR);
-      return false;
-    }
+    if (!res.ok) return false;
     setupHapticLight();
     return true;
   };
@@ -199,19 +196,22 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
   };
 
   const onPrimary = () => {
-    if (saving) return;
+    if (finishing) return;
     if (!validateStep()) return;
 
     if (current.id === "premier") {
-      void (async () => {
-        const saved = await persistSetup();
-        if (!saved) return;
-        advance();
-      })();
+      advance();
+      startSave(() => persistSetup());
       return;
     }
     if (current.id === "done") {
-      onSaved();
+      void (async () => {
+        setFinishing(true);
+        const ok = await waitForSave();
+        setFinishing(false);
+        if (!ok) return;
+        onSaved();
+      })();
       return;
     }
     advance();
@@ -289,11 +289,10 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
     };
     appendChantierToLocalStorage(input);
     setNewChantierOpen(false);
-    const saved = await persistSetup();
-    if (saved) {
-      setNavDir(1);
-      setStep(last);
-    }
+    setNavDir(1);
+    setStep(last);
+    setupHapticLight();
+    startSave(() => persistSetup());
   };
 
   const iconFor = (id: StepId) => {
@@ -318,6 +317,11 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
         navDir={navDir}
         onBack={goBack}
         titleId="chantier-setup-title"
+        saveBanner={
+          bannerError
+            ? { message: bannerError, onRetry: () => startSave(() => persistSetup()) }
+            : null
+        }
         titleAppearExtra={current.id === "done" && !reduceMotion ? 0.22 : 0}
         subtitleAppearExtra={current.id === "done" && !reduceMotion ? 0.26 : 0}
         renderHero={(stepItem) =>
@@ -343,10 +347,10 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
               type="button"
               reduceMotion={reduceMotion}
               className="reception-setup__cta"
-              disabled={saving}
+              disabled={finishing && current.id === "done"}
               onClick={onPrimary}
             >
-              {saving ? "Enregistrement…" : cta}
+              {finishing && current.id === "done" ? "Enregistrement…" : cta}
             </SetupPressable>
             {error ? (
               <p className="reception-setup__error" role="alert">
