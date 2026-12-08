@@ -14,6 +14,8 @@ import {
   Check,
   ChevronRight,
   CircleDot,
+  HelpCircle,
+  Languages,
   ListChecks,
   MessageSquareText,
   Mic,
@@ -57,6 +59,9 @@ import {
 } from "./lib/voice/forward";
 import {
   emptyConfig,
+  LIMITS,
+  type Faq,
+  type Pron,
   type ReceptionConfig,
 } from "./lib/voice/receptionist";
 import { formatPhonePairs } from "./components/ClientFiche/phone";
@@ -749,6 +754,535 @@ function ReglagesQuestionsScreen({
   );
 }
 
+function ReglagesFaqScreen({
+  faq,
+  onCommit,
+}: {
+  faq: Faq[];
+  onCommit: (next: Faq[]) => void | Promise<void>;
+}) {
+  const nav = useReglagesNav();
+  const { scrollRef } = useReglagesScroll();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<Faq[]>(() =>
+    faq.length ? faq.map((item) => ({ ...item })) : [],
+  );
+  const [newQ, setNewQ] = useState("");
+  const [newR, setNewR] = useState("");
+
+  const save = () => {
+    void onCommit(cleanFaqList(draft));
+    setEditing(false);
+    nav.pop();
+  };
+
+  const move = (from: number, dir: -1 | 1) => {
+    const to = from + dir;
+    if (to < 0 || to >= draft.length) return;
+    const next = [...draft];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item!);
+    setDraft(next);
+  };
+
+  return (
+    <div className="reception-reglages" style={SHELL}>
+      <ReglagesPushNav
+        title="Questions fréquentes"
+        onBack={() => nav.pop()}
+        onOk={editing ? save : () => setEditing(true)}
+        okLabel={editing ? "OK" : "Modifier"}
+      />
+      <div
+        ref={scrollRef}
+        className="reception-reglages__scroll"
+        style={{ ...SCROLL, paddingTop: 8 }}
+      >
+        <section className="reception-reglages__card" style={CARD}>
+          {draft.length === 0 ? (
+            <p style={{ margin: 0, padding: "12px 16px", color: "#8e8e93", fontSize: 15 }}>
+              Aucune question.
+            </p>
+          ) : (
+            draft.map((item, index) => (
+              <div
+                key={`${index}-${item.q}`}
+                style={{
+                  position: "relative",
+                  display: "flex",
+                  alignItems: editing ? "flex-start" : "center",
+                  gap: 8,
+                  minHeight: 44,
+                  padding: editing ? "6px 12px 6px 8px" : "11px 16px",
+                }}
+              >
+                {editing ? (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Supprimer"
+                      onClick={() =>
+                        setDraft(draft.filter((_, i) => i !== index))
+                      }
+                      style={{
+                        width: 28,
+                        height: 28,
+                        marginTop: 4,
+                        border: "none",
+                        borderRadius: "50%",
+                        background: "#ff3b30",
+                        color: "#fff",
+                        fontSize: 18,
+                        lineHeight: 1,
+                        cursor: "pointer",
+                        flexShrink: 0,
+                      }}
+                    >
+                      −
+                    </button>
+                    <div
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 6,
+                      }}
+                    >
+                      <input
+                        value={item.q}
+                        onChange={(e) => {
+                          const next = [...draft];
+                          next[index] = {
+                            ...item,
+                            q: e.target.value.slice(0, LIMITS.q),
+                          };
+                          setDraft(next);
+                        }}
+                        placeholder="Question"
+                        style={{
+                          width: "100%",
+                          minWidth: 0,
+                          border: "none",
+                          fontSize: 17,
+                          fontFamily: "inherit",
+                          background: "transparent",
+                          outline: "none",
+                        }}
+                      />
+                      <input
+                        value={item.r}
+                        onChange={(e) => {
+                          const next = [...draft];
+                          next[index] = {
+                            ...item,
+                            r: e.target.value.slice(0, LIMITS.r),
+                          };
+                          setDraft(next);
+                        }}
+                        placeholder="Réponse"
+                        style={{
+                          width: "100%",
+                          minWidth: 0,
+                          border: "none",
+                          fontSize: 15,
+                          fontFamily: "inherit",
+                          background: "transparent",
+                          outline: "none",
+                          color: "#3c3c43",
+                        }}
+                      />
+                    </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 2,
+                        marginTop: 4,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        disabled={index === 0}
+                        aria-label="Monter"
+                        onClick={() => move(index, -1)}
+                        style={{
+                          border: "none",
+                          background: "transparent",
+                          color: "#007aff",
+                          fontSize: 12,
+                          cursor: index === 0 ? "default" : "pointer",
+                          opacity: index === 0 ? 0.3 : 1,
+                        }}
+                      >
+                        ▲
+                      </button>
+                      <button
+                        type="button"
+                        disabled={index === draft.length - 1}
+                        aria-label="Descendre"
+                        onClick={() => move(index, 1)}
+                        style={{
+                          border: "none",
+                          background: "transparent",
+                          color: "#007aff",
+                          fontSize: 12,
+                          cursor: index === draft.length - 1 ? "default" : "pointer",
+                          opacity: index === draft.length - 1 ? 0.3 : 1,
+                        }}
+                      >
+                        ▼
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <span style={{ fontSize: 17, color: "#000" }}>{item.q}</span>
+                    <span style={{ fontSize: 15, color: "#8e8e93" }}>{item.r}</span>
+                  </div>
+                )}
+                {index < draft.length - 1 ? (
+                  <span
+                    aria-hidden
+                    style={{
+                      position: "absolute",
+                      right: 0,
+                      bottom: 0,
+                      left: editing ? 44 : 16,
+                      height: 0.5,
+                      background: "rgba(60, 60, 67, 0.12)",
+                    }}
+                  />
+                ) : null}
+              </div>
+            ))
+          )}
+        </section>
+        {editing ? (
+          <>
+            <section
+              className="reception-reglages__card"
+              style={{ ...CARD, marginTop: 16 }}
+            >
+              <ReglageChamp
+                label="Question"
+                value={newQ}
+                editing
+                onChange={(v) => setNewQ(v.slice(0, LIMITS.q))}
+              />
+              <ReglageChamp
+                label="Réponse"
+                value={newR}
+                editing
+                multiline
+                onChange={(v) => setNewR(v.slice(0, LIMITS.r))}
+                last
+              />
+            </section>
+            <button
+              type="button"
+              disabled={draft.length >= LIMITS.faq}
+              onClick={() => {
+                const q = newQ.trim();
+                const r = newR.trim();
+                if (!q || !r) return;
+                setDraft([...draft, { q, r }]);
+                setNewQ("");
+                setNewR("");
+              }}
+              style={{
+                display: "block",
+                width: "calc(100% - 32px)",
+                margin: "16px 16px 0",
+                padding: "12px 16px",
+                border: "none",
+                borderRadius: 12,
+                background: "#007aff",
+                color: "#fff",
+                fontSize: 17,
+                fontWeight: 600,
+                cursor: "pointer",
+                opacity: draft.length >= LIMITS.faq ? 0.4 : 1,
+              }}
+            >
+              Ajouter
+            </button>
+          </>
+        ) : null}
+        <p style={FOOTNOTE}>
+          L’assistante s’appuie sur ces réponses pour les questions fréquentes.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ReglagesPrononciationScreen({
+  prononciations,
+  onCommit,
+}: {
+  prononciations: Pron[];
+  onCommit: (next: Pron[]) => void | Promise<void>;
+}) {
+  const nav = useReglagesNav();
+  const { scrollRef } = useReglagesScroll();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<Pron[]>(() =>
+    prononciations.length
+      ? prononciations.map((item) => ({ ...item }))
+      : [],
+  );
+  const [newMot, setNewMot] = useState("");
+  const [newDit, setNewDit] = useState("");
+
+  const save = () => {
+    void onCommit(cleanPronList(draft));
+    setEditing(false);
+    nav.pop();
+  };
+
+  const move = (from: number, dir: -1 | 1) => {
+    const to = from + dir;
+    if (to < 0 || to >= draft.length) return;
+    const next = [...draft];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item!);
+    setDraft(next);
+  };
+
+  return (
+    <div className="reception-reglages" style={SHELL}>
+      <ReglagesPushNav
+        title="Prononciation"
+        onBack={() => nav.pop()}
+        onOk={editing ? save : () => setEditing(true)}
+        okLabel={editing ? "OK" : "Modifier"}
+      />
+      <div
+        ref={scrollRef}
+        className="reception-reglages__scroll"
+        style={{ ...SCROLL, paddingTop: 8 }}
+      >
+        <section className="reception-reglages__card" style={CARD}>
+          {draft.length === 0 ? (
+            <p style={{ margin: 0, padding: "12px 16px", color: "#8e8e93", fontSize: 15 }}>
+              Aucune prononciation.
+            </p>
+          ) : (
+            draft.map((item, index) => (
+              <div
+                key={`${index}-${item.mot}`}
+                style={{
+                  position: "relative",
+                  display: "flex",
+                  alignItems: editing ? "flex-start" : "center",
+                  gap: 8,
+                  minHeight: 44,
+                  padding: editing ? "6px 12px 6px 8px" : "11px 16px",
+                }}
+              >
+                {editing ? (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Supprimer"
+                      onClick={() =>
+                        setDraft(draft.filter((_, i) => i !== index))
+                      }
+                      style={{
+                        width: 28,
+                        height: 28,
+                        marginTop: 4,
+                        border: "none",
+                        borderRadius: "50%",
+                        background: "#ff3b30",
+                        color: "#fff",
+                        fontSize: 18,
+                        lineHeight: 1,
+                        cursor: "pointer",
+                        flexShrink: 0,
+                      }}
+                    >
+                      −
+                    </button>
+                    <div
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 6,
+                      }}
+                    >
+                      <input
+                        value={item.mot}
+                        onChange={(e) => {
+                          const next = [...draft];
+                          next[index] = {
+                            ...item,
+                            mot: e.target.value.slice(0, LIMITS.mot),
+                          };
+                          setDraft(next);
+                        }}
+                        placeholder="Mot"
+                        style={{
+                          width: "100%",
+                          minWidth: 0,
+                          border: "none",
+                          fontSize: 17,
+                          fontFamily: "inherit",
+                          background: "transparent",
+                          outline: "none",
+                        }}
+                      />
+                      <input
+                        value={item.dit}
+                        onChange={(e) => {
+                          const next = [...draft];
+                          next[index] = {
+                            ...item,
+                            dit: e.target.value.slice(0, LIMITS.dit),
+                          };
+                          setDraft(next);
+                        }}
+                        placeholder="À dire"
+                        style={{
+                          width: "100%",
+                          minWidth: 0,
+                          border: "none",
+                          fontSize: 15,
+                          fontFamily: "inherit",
+                          background: "transparent",
+                          outline: "none",
+                          color: "#3c3c43",
+                        }}
+                      />
+                    </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 2,
+                        marginTop: 4,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        disabled={index === 0}
+                        aria-label="Monter"
+                        onClick={() => move(index, -1)}
+                        style={{
+                          border: "none",
+                          background: "transparent",
+                          color: "#007aff",
+                          fontSize: 12,
+                          cursor: index === 0 ? "default" : "pointer",
+                          opacity: index === 0 ? 0.3 : 1,
+                        }}
+                      >
+                        ▲
+                      </button>
+                      <button
+                        type="button"
+                        disabled={index === draft.length - 1}
+                        aria-label="Descendre"
+                        onClick={() => move(index, 1)}
+                        style={{
+                          border: "none",
+                          background: "transparent",
+                          color: "#007aff",
+                          fontSize: 12,
+                          cursor: index === draft.length - 1 ? "default" : "pointer",
+                          opacity: index === draft.length - 1 ? 0.3 : 1,
+                        }}
+                      >
+                        ▼
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <span style={{ fontSize: 17, color: "#000" }}>{item.mot}</span>
+                    <span style={{ fontSize: 15, color: "#8e8e93" }}>
+                      {item.dit}
+                    </span>
+                  </div>
+                )}
+                {index < draft.length - 1 ? (
+                  <span
+                    aria-hidden
+                    style={{
+                      position: "absolute",
+                      right: 0,
+                      bottom: 0,
+                      left: editing ? 44 : 16,
+                      height: 0.5,
+                      background: "rgba(60, 60, 67, 0.12)",
+                    }}
+                  />
+                ) : null}
+              </div>
+            ))
+          )}
+        </section>
+        {editing ? (
+          <>
+            <section
+              className="reception-reglages__card"
+              style={{ ...CARD, marginTop: 16 }}
+            >
+              <ReglageChamp
+                label="Mot"
+                value={newMot}
+                editing
+                onChange={(v) => setNewMot(v.slice(0, LIMITS.mot))}
+              />
+              <ReglageChamp
+                label="À dire"
+                value={newDit}
+                editing
+                onChange={(v) => setNewDit(v.slice(0, LIMITS.dit))}
+                last
+              />
+            </section>
+            <button
+              type="button"
+              disabled={draft.length >= LIMITS.prononciations}
+              onClick={() => {
+                const mot = newMot.trim();
+                const dit = newDit.trim();
+                if (!mot || !dit) return;
+                setDraft([...draft, { mot, dit }]);
+                setNewMot("");
+                setNewDit("");
+              }}
+              style={{
+                display: "block",
+                width: "calc(100% - 32px)",
+                margin: "16px 16px 0",
+                padding: "12px 16px",
+                border: "none",
+                borderRadius: 12,
+                background: "#007aff",
+                color: "#fff",
+                fontSize: 17,
+                fontWeight: 600,
+                cursor: "pointer",
+                opacity: draft.length >= LIMITS.prononciations ? 0.4 : 1,
+              }}
+            >
+              Ajouter
+            </button>
+          </>
+        ) : null}
+        <p style={FOOTNOTE}>
+          Indique comment l’assistante doit prononcer certains mots (nom de l’entreprise, etc.).
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function ReglagesTransfertNumeroScreen({
   settings,
   onChange,
@@ -843,6 +1377,38 @@ function CapacitesSummary(s: ReceptionnisteSettings["script"]): string {
     (s.peutPrendreMessage ? 1 : 0) +
     (s.peutDonnerPrixIndicatif ? 1 : 0);
   return n > 0 ? `${n} activée${n > 1 ? "s" : ""}` : "Aucune";
+}
+
+function faqListSummary(faq: Faq[]): string {
+  const n = faq.filter((item) => item.q.trim() && item.r.trim()).length;
+  if (n === 0) return "Aucune";
+  return n === 1 ? "1 question" : `${n} questions`;
+}
+
+function pronListSummary(prons: Pron[]): string {
+  const n = prons.filter((item) => item.mot.trim() && item.dit.trim()).length;
+  if (n === 0) return "Aucune";
+  return n === 1 ? "1 prononciation" : `${n} prononciations`;
+}
+
+function cleanFaqList(items: Faq[]): Faq[] {
+  return items
+    .map((item) => ({
+      q: item.q.trim().slice(0, LIMITS.q),
+      r: item.r.trim().slice(0, LIMITS.r),
+    }))
+    .filter((item) => item.q && item.r)
+    .slice(0, LIMITS.faq);
+}
+
+function cleanPronList(items: Pron[]): Pron[] {
+  return items
+    .map((item) => ({
+      mot: item.mot.trim().slice(0, LIMITS.mot),
+      dit: item.dit.trim().slice(0, LIMITS.dit),
+    }))
+    .filter((item) => item.mot && item.dit)
+    .slice(0, LIMITS.prononciations);
 }
 
 function ReglagesHome({
@@ -1217,6 +1783,38 @@ function ReglagesHome({
                   initial={settings.script.neJamaisDire}
                   onCommit={(neJamaisDire) =>
                     patch({ script: { ...settings.script, neJamaisDire } })
+                  }
+                />,
+              )
+            }
+          />
+          <ReceptionSettingsNavRow
+            label="Questions fréquentes"
+            summary={faqListSummary(receptionConfig.faq)}
+            icon={<HelpCircle size={17} strokeWidth={2.2} />}
+            iconBg="#ff9500"
+            onPress={() =>
+              open(
+                "faq",
+                <ReglagesFaqScreen
+                  faq={receptionConfig.faq}
+                  onCommit={(faq) => void onReceptionConfigPatch({ faq })}
+                />,
+              )
+            }
+          />
+          <ReceptionSettingsNavRow
+            label="Prononciation"
+            summary={pronListSummary(receptionConfig.prononciations)}
+            icon={<Languages size={17} strokeWidth={2.2} />}
+            iconBg="#5856d6"
+            onPress={() =>
+              open(
+                "prononciation",
+                <ReglagesPrononciationScreen
+                  prononciations={receptionConfig.prononciations}
+                  onCommit={(prononciations) =>
+                    void onReceptionConfigPatch({ prononciations })
                   }
                 />,
               )
