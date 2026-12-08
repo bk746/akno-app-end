@@ -320,10 +320,10 @@ export function ReceptionSetupFlow({
   const [questionDraftIndex, setQuestionDraftIndex] = useState<number | null>(null);
   const [faqDraftIndex, setFaqDraftIndex] = useState<number | null>(null);
   const [pronDraftIndex, setPronDraftIndex] = useState<number | null>(null);
-  const serviceDraftRef = useRef<HTMLInputElement>(null);
-  const questionDraftRef = useRef<HTMLInputElement>(null);
-  const faqDraftRef = useRef<HTMLInputElement>(null);
-  const pronDraftRef = useRef<HTMLInputElement>(null);
+  const serviceDraftRef = useRef<HTMLTextAreaElement>(null);
+  const questionDraftRef = useRef<HTMLTextAreaElement>(null);
+  const faqDraftRef = useRef<HTMLTextAreaElement>(null);
+  const pronDraftRef = useRef<HTMLTextAreaElement>(null);
 
   const current = STEPS[step] ?? STEPS[0]!;
   const last = STEPS.length - 1;
@@ -724,6 +724,17 @@ export function ReceptionSetupFlow({
     if (current.id !== "done") {
       advance();
       return;
+    }
+    if (testMode && typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("setup") === "reception") {
+        url.searchParams.delete("setup");
+        window.history.replaceState(
+          window.history.state,
+          "",
+          `${url.pathname}${url.search}${url.hash}`,
+        );
+      }
     }
     onSaved();
   };
@@ -1716,8 +1727,8 @@ function ForwardGuide({
     <div className="reception-setup__list reception-setup__list--guide">
       {steps.map((step, stepIndex) => (
         <div className="reception-setup__guide-block" key={step.id}>
-          <p className="reception-setup__guide-step-title">{step.label}</p>
           <ListGroup
+            title={step.label}
             footer={[step.hint, stepIndex === 0 ? operatorNote : undefined]
               .filter(Boolean)
               .join(" ")}

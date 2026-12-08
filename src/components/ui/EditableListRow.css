@@ -3,7 +3,7 @@
 .ui-editable-list-row {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   width: 100%;
   min-height: 44px;
@@ -12,7 +12,6 @@
 }
 
 .ui-editable-list-row--stacked {
-  align-items: flex-start;
   padding-top: 10px;
   padding-bottom: 10px;
 }
@@ -32,7 +31,7 @@
   flex-shrink: 0;
   width: 22px;
   height: 22px;
-  margin: 0;
+  margin: 11px 0 0;
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -49,7 +48,7 @@
   user-select: none;
 }
 
-.ui-editable-list-row--stacked .ui-editable-list-row__delete {
+.ui-editable-list-row__delete {
   margin-top: 11px;
 }
 
@@ -71,8 +70,10 @@
 }
 
 .ui-editable-list-row__field {
+  display: block;
   width: 100%;
   min-width: 0;
+  min-height: 22px;
   margin: 0;
   padding: 8px 0;
   border: none;
@@ -81,13 +82,13 @@
   font-size: var(--ui-body-size);
   line-height: var(--ui-body-line);
   color: var(--ui-label);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  resize: none;
+  overflow: hidden;
   user-select: text;
   -webkit-tap-highlight-color: transparent;
-}
-
-.ui-editable-list-row__field--area {
-  min-height: 44px;
-  resize: vertical;
 }
 
 .ui-editable-list-row__field::placeholder {

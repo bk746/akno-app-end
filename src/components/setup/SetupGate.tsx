@@ -24,6 +24,15 @@ type SetupGateProps = {
   page: SetupPageId;
 };
 
+function clearSetupQueryFromUrl(page: SetupPageId) {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (url.searchParams.get("setup") !== page) return;
+  url.searchParams.delete("setup");
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  window.history.replaceState(window.history.state, "", next);
+}
+
 const GATE_META: Record<
   Extract<SetupPageId, "reception" | "agenda" | "chantier" | "facturation">,
   { Icon: typeof Phone; title: string; body: string }
@@ -214,6 +223,7 @@ export function SetupGate({ page }: SetupGateProps) {
             setFlowOpen(false);
           }}
           onSaved={() => {
+            clearSetupQueryFromUrl("reception");
             clearReceptionSetupResume();
             markPageConfigured();
             setFlowOpen(false);

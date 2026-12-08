@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { useLayoutEffect, useRef, type Ref } from "react";
 import "./EditableListRow.css";
 
 type EditableField = {
@@ -8,9 +8,51 @@ type EditableField = {
   placeholder?: string;
   ariaLabel: string;
   maxLength?: number;
-  inputRef?: Ref<HTMLInputElement>;
-  multiline?: boolean;
+  inputRef?: Ref<HTMLTextAreaElement>;
 };
+
+function syncTextareaHeight(textarea: HTMLTextAreaElement) {
+  textarea.style.height = "0px";
+  textarea.style.height = `${textarea.scrollHeight}px`;
+}
+
+function AutoGrowTextarea({
+  value,
+  onChange,
+  onBlur,
+  placeholder,
+  ariaLabel,
+  maxLength,
+  inputRef,
+}: EditableField) {
+  const localRef = useRef<HTMLTextAreaElement>(null);
+
+  useLayoutEffect(() => {
+    const el = localRef.current;
+    if (el) syncTextareaHeight(el);
+  }, [value]);
+
+  return (
+    <textarea
+      ref={(node) => {
+        localRef.current = node;
+        if (typeof inputRef === "function") inputRef(node);
+        else if (inputRef && "current" in inputRef) {
+          (inputRef as { current: HTMLTextAreaElement | null }).current = node;
+        }
+        if (node) syncTextareaHeight(node);
+      }}
+      className="ui-editable-list-row__field"
+      rows={1}
+      value={value}
+      maxLength={maxLength}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      onChange={(event) => onChange(event.target.value)}
+      onBlur={onBlur}
+    />
+  );
+}
 
 type EditableListRowProps = {
   fields: EditableField[];
@@ -32,33 +74,9 @@ export function EditableListRow({ fields, onDelete, deleteAriaLabel }: EditableL
         <span aria-hidden>−</span>
       </button>
       <div className="ui-editable-list-row__fields">
-        {fields.map((field, index) =>
-          field.multiline ? (
-            <textarea
-              key={index}
-              className="ui-editable-list-row__field ui-editable-list-row__field--area"
-              value={field.value}
-              maxLength={field.maxLength}
-              placeholder={field.placeholder}
-              aria-label={field.ariaLabel}
-              onChange={(event) => field.onChange(event.target.value)}
-              onBlur={field.onBlur}
-            />
-          ) : (
-            <input
-              key={index}
-              ref={field.inputRef}
-              className="ui-editable-list-row__field"
-              type="text"
-              value={field.value}
-              maxLength={field.maxLength}
-              placeholder={field.placeholder}
-              aria-label={field.ariaLabel}
-              onChange={(event) => field.onChange(event.target.value)}
-              onBlur={field.onBlur}
-            />
-          ),
-        )}
+        {fields.map((field, index) => (
+          <AutoGrowTextarea key={index} {...field} />
+        ))}
       </div>
     </div>
   );

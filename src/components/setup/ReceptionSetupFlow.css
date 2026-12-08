@@ -121,16 +121,6 @@
   width: 100%;
 }
 
-.reception-setup__guide-step-title {
-  margin: 0;
-  padding: 0 4px;
-  font-size: var(--ui-subtitle-size);
-  line-height: var(--ui-subtitle-line);
-  font-weight: 600;
-  color: var(--ui-label);
-  text-align: left;
-}
-
 .reception-setup__number-inline {
   display: inline-flex;
   align-items: center;

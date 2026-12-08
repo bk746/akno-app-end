@@ -2,23 +2,30 @@
 
 .ui-list-group-wrap {
   width: min(100%, 360px);
-  margin-top: 16px;
+  margin-top: 0;
   text-align: left;
 }
 
-.ui-list-group-wrap:first-child {
-  margin-top: 0;
-}
-
 .ui-list-group__title {
-  margin: 0 0 6px;
+  margin: 24px 0 6px;
   padding: 0 4px;
   font-size: var(--ui-note-size);
   line-height: var(--ui-note-line);
   font-weight: 600;
-  color: var(--ui-secondary);
+  color: #6e6e73;
   text-transform: uppercase;
   letter-spacing: 0.02em;
+}
+
+.reception-setup__screen-body > [role="radiogroup"]:first-child .ui-list-group__title,
+.reception-setup__screen-body > .ui-list-group-wrap:first-child .ui-list-group__title,
+.reception-setup__list > .ui-list-group-wrap:first-child .ui-list-group__title,
+.reception-setup__list--guide > .reception-setup__guide-block:first-child .ui-list-group__title {
+  margin-top: 0;
+}
+
+.reception-setup__screen-body [role="radiogroup"] + [role="radiogroup"] {
+  margin-top: 24px;
 }
 
 .ui-list-group__footer {
