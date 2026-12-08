@@ -5,6 +5,10 @@ import { monthKey, usage } from "./_lib/limits.js"
 import { reportError } from "./_lib/monitoring.js"
 import { bridgeStreamUrl, connectStreamTwiml, dialNumberTwiml, sayHangup, signBridgeToken } from "./_lib/twilioVoice.js"
 import { forwardLoopRisk } from "../src/lib/voice/forward.js"
+import {
+  SILENT_CLIENT_CALL_SUMMARY,
+  isSilentClientCall,
+} from "../src/lib/voice/callSummary.js"
 
 /* update56 · Vrais appels : la réceptionniste IA (xAI Grok Voice) décroche sur le numéro Akno.
    L'artisan garde son portable. Selon le réglage, un renvoi GSM envoie les appels (tout de suite,
@@ -68,6 +72,46 @@ async function incoming(p: Record<string, string>, base: string) {
     // Après la fin du flux (le relais raccroche), rien d'autre : l'appel se termine.
 }
 
+async function patchSilentCallAfterEnd(
+  sb: ReturnType<typeof adminClient>,
+  artisanId: string,
+  callSid: string,
+) {
+  const { data: call } = await sb
+    .from("calls")
+    .select("id, resume, motif, transcript")
+    .eq("twilio_call_sid", callSid)
+    .maybeSingle()
+  if (!call?.id) return
+  if ((call.resume ?? "").trim() === SILENT_CLIENT_CALL_SUMMARY) return
+  const { data: artisan } = await sb
+    .from("artisans")
+    .select("message_accueil")
+    .eq("id", artisanId)
+    .maybeSingle()
+  const accueil =
+    typeof artisan?.message_accueil === "string" ? artisan.message_accueil : ""
+  if (
+    !isSilentClientCall({
+      transcript: call.transcript,
+      resume: call.resume,
+      motif: call.motif,
+      accueil,
+    })
+  ) {
+    return
+  }
+  await sb
+    .from("calls")
+    .update({
+      resume: SILENT_CLIENT_CALL_SUMMARY,
+      motif: SILENT_CLIENT_CALL_SUMMARY,
+      statut: "a_rappeler",
+      rappel_souhaite: true,
+    })
+    .eq("id", call.id)
+}
+
 async function status(p: Record<string, string>) {
   const st = p.CallStatus || ""
   if (!["completed", "busy", "no-answer", "failed", "canceled"].includes(st) || !p.CallSid) return
@@ -86,6 +130,7 @@ async function status(p: Record<string, string>) {
       resume: `Appel de ${p.From || "numéro masqué"} (${duration} s), sans informations recueillies par l'assistante. Rappelez le client.`,
     }).eq("id", data.id).is("resume", null)
   }
+  await patchSilentCallAfterEnd(sb, artisanId, p.CallSid)
 }
 
 export async function POST(request: Request) {

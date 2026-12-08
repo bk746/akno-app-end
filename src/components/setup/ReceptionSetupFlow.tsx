@@ -218,12 +218,6 @@ const STEPS: { id: StepId; title: string; subtitle: string }[] = [
     subtitle: "Ce qu'elle peut dire sur le devis, le déplacement et tes labels.",
   },
   {
-    id: "script",
-    title: "Ton script",
-    subtitle:
-      "Les consignes que l'IA suit pendant l'appel. Générez-les ou rédigez-les vous-même.",
-  },
-  {
     id: "urgence",
     title: "En cas d'urgence",
     subtitle: "Ce qu'elle fait, et ce qui compte comme une urgence.",
@@ -242,6 +236,12 @@ const STEPS: { id: StepId; title: string; subtitle: string }[] = [
     id: "prononciation",
     title: "Prononciation",
     subtitle: "Facultatif. Un mot, et comment elle doit le dire.",
+  },
+  {
+    id: "script",
+    title: "Ton script",
+    subtitle:
+      "Les consignes que l'IA suit pendant l'appel. Générez-les ou rédigez-les vous-même.",
   },
   {
     id: "mode",
@@ -801,12 +801,6 @@ export function ReceptionSetupFlow({
         : "",
       decennale === null ? "" : `Assurance décennale : ${decennale ? "oui" : "non"}.`,
       labels.length ? `Labels : ${labels.join(", ")}.` : "",
-      prons.some((item) => item.mot.trim() && item.dit.trim())
-        ? `Prononciation : ${prons
-            .filter((item) => item.mot.trim() && item.dit.trim())
-            .map((item) => `${item.mot.trim()} se dit ${item.dit.trim()}`)
-            .join(" ; ")}.`
-        : "",
       `Opérateur : ${OPERATOR_OPTIONS.find((item) => item.id === operatorId)?.label ?? "Orange"}.`,
       mode ? `Mode : ${MODE_OPTIONS.find((item) => item.id === mode)?.label ?? mode}.` : "",
     ]
@@ -818,23 +812,55 @@ export function ReceptionSetupFlow({
       message.trim() ? `Accueil : « ${message.trim().slice(0, 220)} »` : "",
       setupBrief,
     ].filter(Boolean);
+    const faqForApi = faq
+      .map((item) => ({
+        q: item.q.trim().slice(0, LIMITS.q),
+        r: item.r.trim().slice(0, LIMITS.r),
+      }))
+      .filter((item) => item.q && item.r)
+      .slice(0, LIMITS.faq);
+    const pronsForApi = prons
+      .map((item) => ({
+        mot: item.mot.trim().slice(0, LIMITS.mot),
+        dit: item.dit.trim().slice(0, LIMITS.dit),
+      }))
+      .filter(
+        (item) =>
+          item.mot.length >= 2 &&
+          item.dit.length > 0 &&
+          item.mot.toLowerCase() !== item.dit.toLowerCase(),
+      )
+      .slice(0, LIMITS.prononciations);
+    const urgencesText = urgences.trim().slice(0, LIMITS.urgences);
+    const interditsText = interdits.trim().slice(0, LIMITS.interdits);
+    const interditsForFiche = [
+      ...new Set([
+        ...(interditsText ? [interditsText] : []),
+        ...(profile?.interdits ?? []),
+      ]),
+    ];
     const res = await api("/api/devis", {
       action: "generate",
       mode: "reception_consignes",
       metier: profile?.label ?? "",
-      fiche: profile
-        ? {
-            services: profile.services,
-            questions: profile.questions,
-            urgences: profile.urgences,
-            interdits: profile.interdits,
-            ton: [profile.ton, setupBrief].filter(Boolean).join(" "),
-          }
-        : undefined,
+      fiche:
+        profile || urgencesText || interditsForFiche.length
+          ? {
+              services: profile?.services ?? serviceList,
+              questions: profile?.questions ?? questionList,
+              urgences: urgencesText || profile?.urgences || "",
+              interdits: interditsForFiche,
+              ton: [profile?.ton ?? "", setupBrief].filter(Boolean).join(" "),
+            }
+          : undefined,
       presentation: presentation.trim(),
       services: serviceList,
       zone: zone.trim(),
       questions: questionList,
+      urgences: urgencesText,
+      interdits: interditsText,
+      faq: faqForApi,
+      prononciations: pronsForApi,
       ton: tonParts.join(". "),
       message_accueil: message.trim(),
       voix: voiceMeta?.label ?? "",

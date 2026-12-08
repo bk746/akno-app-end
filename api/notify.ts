@@ -3,6 +3,10 @@ import { createClient } from "@supabase/supabase-js"
 import { adminClient, env } from "./_lib/mail.js"
 import { sendPushToArtisan, type PushPayload } from "./_lib/push.js"
 import { bridgeArtisan } from "./_lib/twilioVoice.js"
+import {
+  SILENT_CLIENT_CALL_SUMMARY,
+  isSilentClientCall,
+} from "../src/lib/voice/callSummary.js"
 
 type Json = Record<string, unknown>
 type ApiResult = { status: number; body: Json }
@@ -74,6 +78,49 @@ async function rdvTextForCall(body: Json, artisanId: string): Promise<string | n
   return null
 }
 
+async function patchSilentCallSummary(artisanId: string, callId: unknown) {
+  const id = Number(callId)
+  if (!Number.isFinite(id) || id <= 0) return
+  try {
+    const sb = adminClient()
+    const { data: call } = await sb
+      .from("calls")
+      .select("id, artisan_id, resume, motif, transcript")
+      .eq("id", id)
+      .maybeSingle()
+    if (!call || String(call.artisan_id) !== artisanId) return
+    if ((call.resume ?? "").trim() === SILENT_CLIENT_CALL_SUMMARY) return
+    const { data: artisan } = await sb
+      .from("artisans")
+      .select("message_accueil")
+      .eq("id", artisanId)
+      .maybeSingle()
+    const accueil =
+      typeof artisan?.message_accueil === "string" ? artisan.message_accueil : ""
+    if (
+      !isSilentClientCall({
+        transcript: call.transcript,
+        resume: call.resume,
+        motif: call.motif,
+        accueil,
+      })
+    ) {
+      return
+    }
+    await sb
+      .from("calls")
+      .update({
+        resume: SILENT_CLIENT_CALL_SUMMARY,
+        motif: SILENT_CLIENT_CALL_SUMMARY,
+        statut: "a_rappeler",
+        rappel_souhaite: true,
+      })
+      .eq("id", id)
+  } catch {
+    /* ne bloque pas la notification */
+  }
+}
+
 async function callPushPayload(body: Json, artisanId: string): Promise<PushPayload> {
   const parts: string[] = [`De ${callPartyLabel(body)}`]
 
@@ -124,6 +171,9 @@ export async function handleNotify(authorization?: string, body?: unknown, bridg
   const session = bridgeId ? { userId: bridgeId } : await authed(authorization)
   if ("status" in session) return session
   const input = (body && typeof body === "object" ? body : {}) as Json
+  if (String(input.type || "") === "call") {
+    await patchSilentCallSummary(session.userId, input.call_id)
+  }
   const payload = await payloadFrom(input, session.userId)
   if (!payload) return { status: 400, body: { error: "Type de notification inconnu." } }
   const result = await sendPushToArtisan(session.userId, payload)

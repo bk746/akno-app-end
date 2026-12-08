@@ -1,4 +1,9 @@
 import { formatPhonePairs } from "../components/ClientFiche/phone";
+import {
+  SILENT_CLIENT_CALL_SUMMARY,
+  displayCallSummary,
+  isSilentClientCall,
+} from "../lib/voice/callSummary";
 import { getAuthUser, supabase } from "../lib/supabase";
 import { parisDateTimeToIso } from "./appointments";
 
@@ -12,7 +17,7 @@ export type CallListRow = {
 };
 
 const CALLS_SELECT =
-  "id, nom_client, telephone_client, motif, resume, urgence, type_demande, statut, duration, rdv_date, rappel_souhaite, created_at, recording_url";
+  "id, nom_client, telephone_client, motif, resume, transcript, urgence, type_demande, statut, duration, rdv_date, rappel_souhaite, created_at, recording_url";
 
 const CALL_DETAIL_EXTRA =
   "besoin_detail, adresse, code_postal, ville, email_client, notes, transcript, rappel_creneau";
@@ -23,6 +28,7 @@ type CallDbRow = {
   telephone_client: string | null;
   motif: string | null;
   resume: string | null;
+  transcript: string | null;
   urgence: string | null;
   type_demande: string | null;
   statut: string | null;
@@ -59,6 +65,37 @@ export type CallDetail = CallListRow & {
 };
 
 let cachedCalls: CallListRow[] = [];
+let cachedMessageAccueil: string | undefined;
+
+async function ensureMessageAccueilForCalls(): Promise<string> {
+  if (cachedMessageAccueil !== undefined) return cachedMessageAccueil;
+  const user = await getAuthUser();
+  if (user?.id) {
+    const { data } = await supabase
+      .from("artisans")
+      .select("message_accueil")
+      .eq("id", user.id)
+      .maybeSingle();
+    cachedMessageAccueil =
+      typeof data?.message_accueil === "string" ? data.message_accueil.trim() : "";
+  } else {
+    cachedMessageAccueil = "";
+  }
+  return cachedMessageAccueil;
+}
+
+function listMotifFromRow(row: CallDbRow): string {
+  const accueil = cachedMessageAccueil ?? "";
+  if (isSilentClientCall({
+    transcript: row.transcript,
+    resume: row.resume,
+    motif: row.motif,
+    accueil,
+  })) {
+    return SILENT_CLIENT_CALL_SUMMARY;
+  }
+  return displayMotif(row.motif);
+}
 
 function matchListRowId(
   rows: CallListRow[],
@@ -253,7 +290,7 @@ export function mapCallRow(row: CallDbRow): CallListRow {
   return {
     id: row.id,
     name,
-    motif: displayMotif(row.motif),
+    motif: listMotifFromRow(row),
     time: formatCallTime(row.created_at),
     initials: hasClientName ? initialsFromLabel(name) : "#",
     recall: isRecallRow(row),
@@ -262,11 +299,17 @@ export function mapCallRow(row: CallDbRow): CallListRow {
 
 export function mapCallDetailRow(row: CallDbDetailRow): CallDetail {
   const list = mapCallRow(row);
-  const resume = (row.resume ?? "").trim();
   const besoinDetail = (row.besoin_detail ?? "").trim();
+  const resume = displayCallSummary({
+    transcript: row.transcript,
+    resume: row.resume,
+    motif: row.motif,
+    besoinDetail,
+    accueil: cachedMessageAccueil ?? "",
+  });
   return {
     ...list,
-    resume: resume || besoinDetail || list.motif,
+    resume,
     besoinDetail,
     phone: (row.telephone_client ?? "").trim(),
     email: (row.email_client ?? "").trim(),
@@ -281,6 +324,7 @@ export function mapCallDetailRow(row: CallDbDetailRow): CallDetail {
 }
 
 export async function fetchCallDetail(id: string): Promise<CallDetail | null> {
+  await ensureMessageAccueilForCalls();
   const { data, error } = await supabase
     .from("calls")
     .select(`${CALLS_SELECT}, ${CALL_DETAIL_EXTRA}`)
@@ -531,6 +575,7 @@ export async function updateCallRappelSouhaite(
 }
 
 export async function fetchCalls(): Promise<CallListRow[]> {
+  await ensureMessageAccueilForCalls();
   const { data, error } = await supabase
     .from("calls")
     .select(CALLS_SELECT)

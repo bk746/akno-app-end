@@ -302,6 +302,36 @@ function formatTradeSheet(raw: unknown): string {
   return blocks.join("\n\n")
 }
 
+function formatFaqBlock(raw: unknown): string {
+  if (!Array.isArray(raw)) return ""
+  return raw
+    .map((item) => {
+      if (!item || typeof item !== "object") return ""
+      const row = item as Record<string, unknown>
+      const q = String(row.q ?? "").trim()
+      const r = String(row.r ?? "").trim()
+      if (!q || !r) return ""
+      return `Q : ${q}\nR : ${r}`
+    })
+    .filter(Boolean)
+    .join("\n\n")
+}
+
+function formatPrononciationsBlock(raw: unknown): string {
+  if (!Array.isArray(raw)) return ""
+  return raw
+    .map((item) => {
+      if (!item || typeof item !== "object") return ""
+      const row = item as Record<string, unknown>
+      const mot = String(row.mot ?? "").trim()
+      const dit = String(row.dit ?? "").trim()
+      if (!mot || !dit) return ""
+      return `${mot} → ${dit}`
+    })
+    .filter(Boolean)
+    .join("\n")
+}
+
 async function receptionConsignesFromXai(input: {
   metier?: string
   fiche?: string
@@ -309,6 +339,10 @@ async function receptionConsignesFromXai(input: {
   services?: string
   zone?: string
   questions?: string
+  urgences?: string
+  interdits?: string
+  faq?: string
+  prononciations?: string
   ton?: string
   messageAccueil?: string
   voix?: string
@@ -322,6 +356,10 @@ async function receptionConsignesFromXai(input: {
     input.services ? `Prestations saisies :\n${input.services}` : "",
     input.zone ? `Zone d'intervention :\n${input.zone}` : "",
     input.questions ? `Questions à poser, dans cet ordre :\n${input.questions}` : "",
+    input.urgences ? `Urgences (consignes artisan) :\n${input.urgences}` : "",
+    input.interdits ? `À ne jamais dire / promesses interdites :\n${input.interdits}` : "",
+    input.faq ? `Questions fréquentes (réponses à réutiliser si le client les pose) :\n${input.faq}` : "",
+    input.prononciations ? `Prononciation (écrire ces mots comme indiqué à l'oral) :\n${input.prononciations}` : "",
     input.ton ? `Ton souhaité :\n${input.ton}` : "",
     input.messageAccueil ? `Message d'accueil :\n${input.messageAccueil}` : "",
     input.voix ? `Voix : ${input.voix}` : "",
@@ -390,6 +428,10 @@ async function handleGenerate(
     services,
     zone: String(body.zone || "").trim(),
     questions,
+    urgences: String(body.urgences || "").trim(),
+    interdits: String(body.interdits || "").trim(),
+    faq: formatFaqBlock(body.faq),
+    prononciations: formatPrononciationsBlock(body.prononciations),
     ton: String(body.ton || "").trim(),
     messageAccueil: String(body.message_accueil || body.messageAccueil || "").trim(),
     voix: String(body.voix || "").trim(),
