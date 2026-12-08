@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  BadgeCheck,
   Ban,
   Building2,
+  CalendarClock,
   Check,
   ChevronLeft,
   CircleHelp,
@@ -10,14 +12,16 @@ import {
   ListChecks,
   MessageSquare,
   Phone,
-  ShieldAlert,
   ScrollText,
+  ShieldAlert,
   Sparkles,
+  Volume2,
   Wrench,
 } from "lucide-react";
-import { api } from "../../lib/accountApi";
+import { api, useAccount } from "../../lib/accountApi";
 import { useReducedMotion } from "motion/react";
 import { supabase } from "../../lib/supabase";
+import { forwardSteps, type ForwardOperator } from "../../lib/voice/forward";
 import {
   LIMITS,
   suggestedDefaults,
@@ -37,12 +41,24 @@ import {
   saveReception,
   settingsFromReception,
   settingsToSavePatch,
+  type ReceptionUiMeta,
 } from "../../store/reception";
 import {
+  DEPLACEMENT_CHOICES,
+  DELAY_CHOICES,
+  GARANTIE_LABELS,
+  URGENCE_PLAGES,
+  formatDisponibilites,
+  parseDisponibilites,
   resolveTradeId,
   searchTradeProfiles,
   tradeProfile,
+  tradeSetupHints,
+  type DeplacementChoice,
+  type DelayChoice,
+  type GarantieLabel,
   type TradeId,
+  type UrgencePlage,
 } from "./tradeProfiles";
 import { VoicePreviewButton } from "./VoicePreviewButton";
 import "./ReceptionSetupFlow.css";
@@ -70,14 +86,80 @@ type StepId =
   | "voice"
   | "message"
   | "company"
+  | "horaires"
   | "services"
   | "questions"
+  | "rdv"
+  | "devis"
   | "script"
   | "urgence"
   | "interdits"
   | "faq"
+  | "prononciation"
   | "mode"
   | "done";
+
+const DAY_IDS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"] as const;
+type DayId = (typeof DAY_IDS)[number];
+const DAY_LABELS: Record<DayId, string> = {
+  lun: "Lundi",
+  mar: "Mardi",
+  mer: "Mercredi",
+  jeu: "Jeudi",
+  ven: "Vendredi",
+  sam: "Samedi",
+  dim: "Dimanche",
+};
+
+type DayHours = { id: DayId; open: boolean; start: string; end: string };
+
+function defaultHours(): DayHours[] {
+  return DAY_IDS.map((id) => ({
+    id,
+    open: id !== "sam" && id !== "dim",
+    start: "08:00",
+    end: "18:00",
+  }));
+}
+
+function parseHours(raw: Record<string, unknown> | null): DayHours[] | null {
+  if (!raw || DAY_IDS.every((id) => !(id in raw))) return null;
+  return DAY_IDS.map((id) => {
+    const value = raw[id];
+    if (Array.isArray(value) && value.length >= 2) {
+      const start = String(value[0] ?? "08:00");
+      const end = String(value[1] ?? "18:00");
+      return { id, open: true, start, end };
+    }
+    return { id, open: false, start: "08:00", end: "18:00" };
+  });
+}
+
+function serializeHours(days: DayHours[]): Record<DayId, [string, string] | null> {
+  const out = {} as Record<DayId, [string, string] | null>;
+  for (const day of days) {
+    out[day.id] = day.open ? [day.start || "08:00", day.end || "18:00"] : null;
+  }
+  return out;
+}
+
+function describeHours(days: DayHours[]): string {
+  return days
+    .map((day) =>
+      day.open
+        ? `${DAY_LABELS[day.id]} ${day.start.replace(":", " h ")}-${day.end.replace(":", " h ")}`
+        : `${DAY_LABELS[day.id]} fermé`,
+    )
+    .join(", ");
+}
+
+const OPERATOR_OPTIONS: { id: ForwardOperator | "autre"; label: string }[] = [
+  { id: "orange", label: "Orange" },
+  { id: "sfr", label: "SFR" },
+  { id: "bouygues", label: "Bouygues" },
+  { id: "free", label: "Free" },
+  { id: "autre", label: "Autre" },
+];
 
 const STEPS: { id: StepId; title: string; subtitle: string }[] = [
   {
@@ -102,6 +184,11 @@ const STEPS: { id: StepId; title: string; subtitle: string }[] = [
     subtitle: "En quelques mots, qui vous êtes et ce que vous faites.",
   },
   {
+    id: "horaires",
+    title: "Tes horaires",
+    subtitle: "Les jours où l'on peut te joindre, et à quelles heures.",
+  },
+  {
     id: "services",
     title: "Tes prestations",
     subtitle: "Ce qu'elle peut annoncer, et ta zone d'intervention.",
@@ -110,6 +197,16 @@ const STEPS: { id: StepId; title: string; subtitle: string }[] = [
     id: "questions",
     title: "Ce qu'elle demande",
     subtitle: "Les informations à recueillir avant de prendre le message.",
+  },
+  {
+    id: "rdv",
+    title: "Rendez-vous et délais",
+    subtitle: "Ce qu'elle propose, et sous quel délai.",
+  },
+  {
+    id: "devis",
+    title: "Devis et garanties",
+    subtitle: "Ce qu'elle peut dire sur le devis, le déplacement et tes labels.",
   },
   {
     id: "script",
@@ -131,6 +228,11 @@ const STEPS: { id: StepId; title: string; subtitle: string }[] = [
     id: "faq",
     title: "Questions fréquentes",
     subtitle: "Facultatif. Des réponses prêtes si le client les pose.",
+  },
+  {
+    id: "prononciation",
+    title: "Prononciation",
+    subtitle: "Facultatif. Un mot, et comment elle doit le dire.",
   },
   {
     id: "mode",
@@ -167,6 +269,7 @@ type ReceptionSetupFlowProps = {
 
 export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps) {
   const reduceMotion = useReducedMotion() ?? false;
+  const account = useAccount();
   const [step, setStep] = useState(0);
   const [voiceId, setVoiceId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
@@ -188,6 +291,21 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
   const [tradeFromAccount, setTradeFromAccount] = useState(false);
   const [tradeQuery, setTradeQuery] = useState("");
   const [artisanId, setArtisanId] = useState<string | null>(null);
+  const [hours, setHours] = useState<DayHours[]>(defaultHours);
+  const [mobile, setMobile] = useState("");
+  const [urgencePlage, setUrgencePlage] = useState<UrgencePlage | null>(null);
+  const [bookingMode, setBookingMode] = useState<"creneau" | "message" | null>(null);
+  const [delaiHabituel, setDelaiHabituel] = useState<DelayChoice | null>(null);
+  const [delaiUrgence, setDelaiUrgence] = useState<DelayChoice | null>(null);
+  const [disponibilitesSaved, setDisponibilitesSaved] = useState("");
+  const [devisGratuit, setDevisGratuit] = useState<boolean | null>(null);
+  const [deplacement, setDeplacement] = useState<DeplacementChoice | null>(null);
+  const [deplacementMontant, setDeplacementMontant] = useState("");
+  const [decennale, setDecennale] = useState<boolean | null>(null);
+  const [labels, setLabels] = useState<GarantieLabel[]>([]);
+  const [labelsTouched, setLabelsTouched] = useState(false);
+  const [prons, setProns] = useState<{ mot: string; dit: string }[]>([]);
+  const [operatorId, setOperatorId] = useState<ForwardOperator | "autre">("orange");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -204,11 +322,15 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
       let entreprise = "";
       let prenom = "";
       let metier = "";
+      let accountPhone = "";
+      let bookingOn: boolean | null = null;
       if (id) {
         setArtisanId(id);
         const { data } = await supabase
           .from("artisans")
-          .select("prenom, entreprise_nom, nom_entreprise, entreprise_metier")
+          .select(
+            "prenom, entreprise_nom, nom_entreprise, entreprise_metier, telephone, entreprise_telephone, booking_on",
+          )
           .eq("id", id)
           .maybeSingle();
         const row = data as {
@@ -216,10 +338,15 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
           entreprise_nom?: string | null;
           nom_entreprise?: string | null;
           entreprise_metier?: string | null;
+          telephone?: string | null;
+          entreprise_telephone?: string | null;
+          booking_on?: boolean | null;
         } | null;
         prenom = (row?.prenom ?? "").trim();
         entreprise = (row?.entreprise_nom || row?.nom_entreprise || "").trim();
         metier = (row?.entreprise_metier ?? "").trim();
+        accountPhone = (row?.telephone || row?.entreprise_telephone || "").trim();
+        bookingOn = typeof row?.booking_on === "boolean" ? row.booking_on : null;
       }
       if (!active) return;
       const loaded = await loadReception();
@@ -252,7 +379,8 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
       );
       setQuestions(savedQuestions.map((text) => ({ text, on: true })));
       const resolved = resolveTradeId(metier);
-      if (resolved) {
+      const setup = resolved ? tradeSetupHints(resolved) : null;
+      if (resolved && setup) {
         setTradeId(resolved);
         setTradeFromAccount(true);
         const profile = tradeProfile(resolved);
@@ -266,6 +394,60 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
         if (!savedInterdits) {
           setInterdits(profile.interdits.join(" ").slice(0, LIMITS.interdits));
         }
+      }
+      const extra = (loaded?.ui ?? {}) as Record<string, unknown>;
+      const savedDisp = (loaded?.config.disponibilites ?? "").trim();
+      const parsedDisp = parseDisponibilites(savedDisp);
+      if (parsedDisp) {
+        setDelaiHabituel(parsedDisp.habituel);
+        setDelaiUrgence(parsedDisp.urgence);
+      } else if (savedDisp) {
+        setDisponibilitesSaved(savedDisp.slice(0, LIMITS.disponibilites));
+      } else if (setup) {
+        setDelaiHabituel(setup.delaiHabituel);
+        setDelaiUrgence(setup.delaiUrgence);
+      }
+      const savedHours = parseHours(loaded?.horaires ?? null);
+      if (savedHours) setHours(savedHours);
+      const savedMobile = (loaded?.telephoneUrgence || accountPhone).trim();
+      if (savedMobile) setMobile(savedMobile);
+      const savedPlage = extra.urgencePlage;
+      if (savedPlage === "toujours" || savedPlage === "horaires" || savedPlage === "jamais_nuit") {
+        setUrgencePlage(savedPlage);
+      } else if (setup) setUrgencePlage(setup.urgencePlage);
+      if (bookingOn === true) setBookingMode("creneau");
+      else if (bookingOn === false) setBookingMode("message");
+      else if (setup) setBookingMode(setup.proposerCreneau ? "creneau" : "message");
+      if (typeof extra.devisGratuit === "boolean") setDevisGratuit(extra.devisGratuit);
+      else if (setup) setDevisGratuit(setup.devisGratuit);
+      if (extra.deplacement === "gratuit" || extra.deplacement === "payant" || extra.deplacement === "zone") {
+        setDeplacement(extra.deplacement);
+      } else if (setup) setDeplacement(setup.deplacement);
+      if (typeof extra.deplacementMontant === "string") setDeplacementMontant(extra.deplacementMontant);
+      if (typeof extra.assuranceDecennale === "boolean") setDecennale(extra.assuranceDecennale);
+      else if (setup) setDecennale(setup.assuranceDecennale);
+      if (Array.isArray(extra.labels) && extra.labels.length) {
+        setLabels(
+          extra.labels.filter((item): item is GarantieLabel =>
+            GARANTIE_LABELS.some((label) => label.id === item),
+          ),
+        );
+        setLabelsTouched(true);
+      } else if (setup) setLabels(setup.labels);
+      const savedProns = loaded?.config.prononciations ?? [];
+      if (savedProns.length) {
+        setProns(savedProns.map((item) => ({ mot: item.mot, dit: item.dit })));
+      } else if (entreprise) {
+        setProns([{ mot: entreprise.slice(0, LIMITS.mot), dit: "" }]);
+      }
+      if (extra.operatorExtra === "autre") setOperatorId("autre");
+      else if (
+        loaded?.config.operator === "sfr" ||
+        loaded?.config.operator === "bouygues" ||
+        loaded?.config.operator === "free" ||
+        loaded?.config.operator === "orange"
+      ) {
+        setOperatorId(loaded.config.operator);
       }
       const savedVoice = settings?.voix.voiceId ?? "";
       if (savedVoice === "3ixfadarbuwy") setVoiceId(savedVoice);
@@ -318,6 +500,7 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
   const skip = () => {
     if (current.id === "interdits") setInterdits("");
     if (current.id === "faq") setFaq([]);
+    if (current.id === "prononciation") setProns([]);
     advance();
   };
 
@@ -352,18 +535,33 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
       ...next,
       voix: { voiceId: voiceId as ReceptionVoiceId },
       statut: { ...next.statut, mode, iaRepondAuxAppels: true },
+      transfert: {
+        ...next.transfert,
+        numero:
+          urgenceAction === "transfert_portable"
+            ? mobile.trim()
+            : next.transfert.numero,
+      },
       script: {
         ...next.script,
         messageAccueil: message.trim().slice(0, MESSAGE_MAX),
         questions: cleanQuestions,
         urgence: urgenceAction,
         neJamaisDire: cleanInterdits,
+        peutPrendreRdv: bookingMode === "creneau",
+        peutPrendreMessage: true,
       },
     });
     const patch = settingsToSavePatch(merged, base);
+    const disponibilites = (
+      delaiHabituel && delaiUrgence
+        ? formatDisponibilites(delaiHabituel, delaiUrgence)
+        : disponibilitesSaved
+    ).slice(0, LIMITS.disponibilites);
     const config: ReceptionConfig = {
       ...base.config,
       ...patch.config,
+      operator: operatorId === "autre" ? base.config.operator || "orange" : operatorId,
       presentation: presentation.trim().slice(0, LIMITS.presentation),
       services: cleanServices,
       zone: zone.trim().slice(0, LIMITS.zone),
@@ -371,8 +569,47 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
       interdits: cleanInterdits,
       faq: cleanFaq,
       consignes: consignes.trim().slice(0, LIMITS.consignes),
+      disponibilites,
+      prononciations: prons
+        .map((item) => ({
+          mot: item.mot.trim().slice(0, LIMITS.mot),
+          dit: item.dit.trim().slice(0, LIMITS.dit),
+        }))
+        .filter(
+          (item) =>
+            item.mot.length >= 2 &&
+            item.dit.length > 0 &&
+            item.mot.toLowerCase() !== item.dit.toLowerCase(),
+        )
+        .slice(0, LIMITS.prononciations),
     };
-    const res = await saveReception({ ...patch, config }, base);
+    const ui = {
+      ...patch.ui,
+      urgencePlage,
+      devisGratuit,
+      deplacement,
+      deplacementMontant: deplacement === "payant" ? deplacementMontant.trim() : "",
+      assuranceDecennale: decennale,
+      labels,
+      operatorExtra: operatorId === "autre" ? "autre" : "",
+    } as ReceptionUiMeta;
+    const res = await saveReception(
+      {
+        ...patch,
+        config,
+        ui,
+        horaires: serializeHours(hours),
+        telephoneUrgence:
+          urgenceAction === "transfert_portable" ? mobile.trim() : patch.telephoneUrgence,
+      },
+      base,
+    );
+    if (res.ok && bookingMode) {
+      await api("/api/account", {
+        action: "booking_link",
+        booking_on: bookingMode === "creneau",
+      });
+    }
     setSaving(false);
     if (!res.ok) {
       setError(RECEPTION_SAVE_ERROR);
@@ -406,6 +643,15 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
     setInterdits((prev) =>
       prev.trim() ? prev : profile.interdits.join(" ").slice(0, LIMITS.interdits),
     );
+    const setup = tradeSetupHints(id);
+    setUrgencePlage((prev) => prev ?? setup.urgencePlage);
+    setBookingMode((prev) => prev ?? (setup.proposerCreneau ? "creneau" : "message"));
+    setDelaiHabituel((prev) => prev ?? setup.delaiHabituel);
+    setDelaiUrgence((prev) => prev ?? setup.delaiUrgence);
+    setDevisGratuit((prev) => prev ?? setup.devisGratuit);
+    setDeplacement((prev) => prev ?? setup.deplacement);
+    setDecennale((prev) => prev ?? setup.assuranceDecennale);
+    setLabels((prev) => (labelsTouched || prev.length ? prev : setup.labels));
     if (artisanId) {
       void supabase
         .from("artisans")
@@ -424,10 +670,43 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
       .map((item) => item.text.trim());
     const serviceList = services.map((nom) => nom.trim()).filter(Boolean);
     const profile = tradeId ? tradeProfile(tradeId) : null;
+    const setupBrief = [
+      `Horaires : ${describeHours(hours)}`,
+      urgenceAction === "transfert_portable"
+        ? `Urgence : transférer vers ${mobile.trim() || "le portable"}, plage ${URGENCE_PLAGES.find((item) => item.id === urgencePlage)?.label ?? "non précisée"}.`
+        : urgenceAction === "noter_notifier"
+          ? "Urgence : noter et notifier, sans transfert."
+          : "",
+      bookingMode === "creneau"
+        ? "Rendez-vous : proposer un créneau dans l'agenda."
+        : bookingMode === "message"
+          ? "Rendez-vous : prendre seulement le message."
+          : "",
+      delaiHabituel && delaiUrgence
+        ? formatDisponibilites(delaiHabituel, delaiUrgence)
+        : disponibilitesSaved,
+      devisGratuit === null ? "" : `Devis ${devisGratuit ? "gratuit" : "payant"}.`,
+      deplacement
+        ? `Déplacement : ${DEPLACEMENT_CHOICES.find((item) => item.id === deplacement)?.label ?? deplacement}${deplacement === "payant" && deplacementMontant.trim() ? ` (${deplacementMontant.trim()} €)` : ""}.`
+        : "",
+      decennale === null ? "" : `Assurance décennale : ${decennale ? "oui" : "non"}.`,
+      labels.length ? `Labels : ${labels.join(", ")}.` : "",
+      prons.some((item) => item.mot.trim() && item.dit.trim())
+        ? `Prononciation : ${prons
+            .filter((item) => item.mot.trim() && item.dit.trim())
+            .map((item) => `${item.mot.trim()} se dit ${item.dit.trim()}`)
+            .join(" ; ")}.`
+        : "",
+      `Opérateur : ${OPERATOR_OPTIONS.find((item) => item.id === operatorId)?.label ?? "Orange"}.`,
+      mode ? `Mode : ${MODE_OPTIONS.find((item) => item.id === mode)?.label ?? mode}.` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
     const tonParts = [
       profile?.ton ?? "",
       voiceMeta ? `Voix ${voiceMeta.label.toLowerCase()} (${voiceMeta.description})` : "",
       message.trim() ? `Accueil : « ${message.trim().slice(0, 220)} »` : "",
+      setupBrief,
     ].filter(Boolean);
     const res = await api("/api/devis", {
       action: "generate",
@@ -439,7 +718,7 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
             questions: profile.questions,
             urgences: profile.urgences,
             interdits: profile.interdits,
-            ton: profile.ton,
+            ton: [profile.ton, setupBrief].filter(Boolean).join(" "),
           }
         : undefined,
       presentation: presentation.trim(),
@@ -465,13 +744,17 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
     if (id === "voice") return <Sparkles {...common} />;
     if (id === "message") return <MessageSquare {...common} />;
     if (id === "company") return <Building2 {...common} />;
+    if (id === "horaires") return <Clock {...common} />;
     if (id === "services") return <Wrench {...common} />;
     if (id === "questions") return <ListChecks {...common} />;
+    if (id === "rdv") return <CalendarClock {...common} />;
+    if (id === "devis") return <BadgeCheck {...common} />;
     if (id === "script") return <ScrollText {...common} />;
     if (id === "urgence") return <ShieldAlert {...common} />;
     if (id === "interdits") return <Ban {...common} />;
     if (id === "faq") return <CircleHelp {...common} />;
-    if (id === "mode") return <Clock {...common} />;
+    if (id === "prononciation") return <Volume2 {...common} />;
+    if (id === "mode") return <Phone {...common} />;
     return null;
   };
 
@@ -655,6 +938,74 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
                   />
                 </>
               ) : null}
+              {meta.id === "horaires" ? (
+                <div className="reception-setup__list">
+                  {hours.map((day) => (
+                    <div className="reception-setup__day" key={day.id}>
+                      <span className="reception-setup__day-name">{DAY_LABELS[day.id]}</span>
+                      <label className="reception-setup__day-open">
+                        <input
+                          type="checkbox"
+                          checked={day.open}
+                          aria-label={`${DAY_LABELS[day.id]} ouvert`}
+                          onChange={(event) =>
+                            setHours((prev) =>
+                              prev.map((row) =>
+                                row.id === day.id ? { ...row, open: event.target.checked } : row,
+                              ),
+                            )
+                          }
+                        />
+                        {day.open ? "Ouvert" : "Fermé"}
+                      </label>
+                      <input
+                        className="reception-setup__time"
+                        type="time"
+                        aria-label={`${DAY_LABELS[day.id]} début`}
+                        value={day.start}
+                        disabled={!day.open}
+                        onChange={(event) =>
+                          setHours((prev) =>
+                            prev.map((row) =>
+                              row.id === day.id ? { ...row, start: event.target.value } : row,
+                            ),
+                          )
+                        }
+                      />
+                      <input
+                        className="reception-setup__time"
+                        type="time"
+                        aria-label={`${DAY_LABELS[day.id]} fin`}
+                        value={day.end}
+                        disabled={!day.open}
+                        onChange={(event) =>
+                          setHours((prev) =>
+                            prev.map((row) =>
+                              row.id === day.id ? { ...row, end: event.target.value } : row,
+                            ),
+                          )
+                        }
+                      />
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="reception-setup__add"
+                    onClick={() =>
+                      setHours((prev) =>
+                        prev.map((day) => ({
+                          ...day,
+                          open: prev[0]?.open ?? true,
+                          start: prev[0]?.start ?? "08:00",
+                          end: prev[0]?.end ?? "18:00",
+                        })),
+                      )
+                    }
+                  >
+                    Copier sur tous les jours
+                  </button>
+                </div>
+              ) : null}
               {meta.id === "services" ? (
                 <div className="reception-setup__list">
                   {services.map((nom, serviceIndex) => (
@@ -744,6 +1095,153 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
                   </button>
                 </div>
               ) : null}
+              {meta.id === "rdv" ? (
+                <div className="reception-setup__list">
+                  <div className="reception-setup__radios" role="radiogroup" aria-label="Rendez-vous">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={bookingMode === "creneau"}
+                      className={`reception-setup__radio${bookingMode === "creneau" ? " reception-setup__radio--on" : ""}`}
+                      onClick={() => setBookingMode("creneau")}
+                    >
+                      <span className="reception-setup__radio-mark" aria-hidden />
+                      Proposer un créneau dans mon agenda
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={bookingMode === "message"}
+                      className={`reception-setup__radio${bookingMode === "message" ? " reception-setup__radio--on" : ""}`}
+                      onClick={() => setBookingMode("message")}
+                    >
+                      <span className="reception-setup__radio-mark" aria-hidden />
+                      Prendre seulement le message
+                    </button>
+                  </div>
+                  <p className="reception-setup__section-label">Délai habituel</p>
+                  <div className="reception-setup__radios" role="radiogroup" aria-label="Délai habituel">
+                    {DELAY_CHOICES.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={delaiHabituel === option.id}
+                        className={`reception-setup__radio${delaiHabituel === option.id ? " reception-setup__radio--on" : ""}`}
+                        onClick={() => setDelaiHabituel(option.id)}
+                      >
+                        <span className="reception-setup__radio-mark" aria-hidden />
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="reception-setup__section-label">Délai pour une urgence</p>
+                  <div className="reception-setup__radios" role="radiogroup" aria-label="Délai urgence">
+                    {DELAY_CHOICES.map((option) => (
+                      <button
+                        key={`urg-${option.id}`}
+                        type="button"
+                        role="radio"
+                        aria-checked={delaiUrgence === option.id}
+                        className={`reception-setup__radio${delaiUrgence === option.id ? " reception-setup__radio--on" : ""}`}
+                        onClick={() => setDelaiUrgence(option.id)}
+                      >
+                        <span className="reception-setup__radio-mark" aria-hidden />
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              {meta.id === "devis" ? (
+                <div className="reception-setup__list">
+                  <p className="reception-setup__section-label">Devis gratuit</p>
+                  <div className="reception-setup__radios" role="radiogroup" aria-label="Devis gratuit">
+                    {[true, false].map((value) => (
+                      <button
+                        key={String(value)}
+                        type="button"
+                        role="radio"
+                        aria-checked={devisGratuit === value}
+                        className={`reception-setup__radio${devisGratuit === value ? " reception-setup__radio--on" : ""}`}
+                        onClick={() => setDevisGratuit(value)}
+                      >
+                        <span className="reception-setup__radio-mark" aria-hidden />
+                        {value ? "Oui" : "Non"}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="reception-setup__section-label">Déplacement</p>
+                  <div className="reception-setup__radios" role="radiogroup" aria-label="Déplacement">
+                    {DEPLACEMENT_CHOICES.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={deplacement === option.id}
+                        className={`reception-setup__radio${deplacement === option.id ? " reception-setup__radio--on" : ""}`}
+                        onClick={() => setDeplacement(option.id)}
+                      >
+                        <span className="reception-setup__radio-mark" aria-hidden />
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                  {deplacement === "payant" ? (
+                    <div className="reception-setup__chip">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        aria-label="Montant du déplacement"
+                        placeholder="Montant en euros"
+                        value={deplacementMontant}
+                        onChange={(event) => setDeplacementMontant(event.target.value.slice(0, 12))}
+                      />
+                    </div>
+                  ) : null}
+                  <p className="reception-setup__section-label">Assurance décennale</p>
+                  <div className="reception-setup__radios" role="radiogroup" aria-label="Assurance décennale">
+                    {[true, false].map((value) => (
+                      <button
+                        key={`dec-${String(value)}`}
+                        type="button"
+                        role="radio"
+                        aria-checked={decennale === value}
+                        className={`reception-setup__radio${decennale === value ? " reception-setup__radio--on" : ""}`}
+                        onClick={() => setDecennale(value)}
+                      >
+                        <span className="reception-setup__radio-mark" aria-hidden />
+                        {value ? "Oui" : "Non"}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="reception-setup__section-label">Labels</p>
+                  <div className="reception-setup__radios" role="group" aria-label="Labels">
+                    {GARANTIE_LABELS.map((option) => {
+                      const selected = labels.includes(option.id);
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          aria-pressed={selected}
+                          className={`reception-setup__radio${selected ? " reception-setup__radio--on" : ""}`}
+                          onClick={() => {
+                            setLabelsTouched(true);
+                            setLabels((prev) => {
+                              if (option.id === "aucun") return ["aucun"];
+                              const next = prev.filter((item) => item !== "aucun" && item !== option.id);
+                              return prev.includes(option.id) ? next : [...next, option.id];
+                            });
+                          }}
+                        >
+                          <span className="reception-setup__radio-mark" aria-hidden />
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
               {meta.id === "script" ? (
                 <div className="reception-setup__script">
                   {consignes.trim().length === 0 && !scriptGenerating ? (
@@ -816,6 +1314,37 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
                       );
                     })}
                   </div>
+                  {urgenceAction === "transfert_portable" ? (
+                    <>
+                      <label className="reception-setup__field">
+                        <span className="reception-setup__section-label">Portable</span>
+                        <input
+                          className="reception-setup__tel"
+                          type="tel"
+                          inputMode="tel"
+                          autoComplete="tel"
+                          aria-label="Numéro de portable"
+                          value={mobile}
+                          onChange={(event) => setMobile(event.target.value)}
+                        />
+                      </label>
+                      <div className="reception-setup__radios" role="radiogroup" aria-label="Plages où l'on peut te déranger">
+                        {URGENCE_PLAGES.map((option) => (
+                          <button
+                            key={option.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={urgencePlage === option.id}
+                            className={`reception-setup__radio${urgencePlage === option.id ? " reception-setup__radio--on" : ""}`}
+                            onClick={() => setUrgencePlage(option.id)}
+                          >
+                            <span className="reception-setup__radio-mark" aria-hidden />
+                            {option.label}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  ) : null}
                   <CountField
                     label="Ce qui compte comme une urgence"
                     value={urgences}
@@ -884,24 +1413,103 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
                   ) : null}
                 </div>
               ) : null}
-              {meta.id === "mode" ? (
-                <div className="reception-setup__radios" role="radiogroup" aria-label="Mode">
-                  {MODE_OPTIONS.map((option) => {
-                    const selected = mode === option.id;
-                    return (
+              {meta.id === "prononciation" ? (
+                <div className="reception-setup__list">
+                  {prons.map((item, pronIndex) => (
+                    <div className="reception-setup__pron" key={`pron-${pronIndex}`}>
+                      <input
+                        type="text"
+                        aria-label={`Mot ${pronIndex + 1}`}
+                        placeholder="Mot"
+                        value={item.mot}
+                        maxLength={LIMITS.mot}
+                        onChange={(event) =>
+                          setProns((prev) =>
+                            prev.map((row, rowIndex) =>
+                              rowIndex === pronIndex ? { ...row, mot: event.target.value } : row,
+                            ),
+                          )
+                        }
+                      />
+                      <input
+                        type="text"
+                        aria-label={`Comment dire le mot ${pronIndex + 1}`}
+                        placeholder="Comment le dire"
+                        value={item.dit}
+                        maxLength={LIMITS.dit}
+                        onChange={(event) =>
+                          setProns((prev) =>
+                            prev.map((row, rowIndex) =>
+                              rowIndex === pronIndex ? { ...row, dit: event.target.value } : row,
+                            ),
+                          )
+                        }
+                      />
                       <button
-                        key={option.id}
                         type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        className={`reception-setup__radio${selected ? " reception-setup__radio--on" : ""}`}
-                        onClick={() => setMode(option.id)}
+                        className="reception-setup__remove"
+                        aria-label={`Supprimer la ligne ${pronIndex + 1}`}
+                        onClick={() => setProns((prev) => prev.filter((_, rowIndex) => rowIndex !== pronIndex))}
                       >
-                        <span className="reception-setup__radio-mark" aria-hidden />
-                        {option.label}
+                        ×
                       </button>
-                    );
-                  })}
+                    </div>
+                  ))}
+                  {prons.length < LIMITS.prononciations ? (
+                    <button
+                      type="button"
+                      className="reception-setup__add"
+                      onClick={() => setProns((prev) => [...prev, { mot: "", dit: "" }])}
+                    >
+                      Ajouter un mot
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              {meta.id === "mode" ? (
+                <div className="reception-setup__list">
+                  <div className="reception-setup__radios" role="radiogroup" aria-label="Mode">
+                    {MODE_OPTIONS.map((option) => {
+                      const selected = mode === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          className={`reception-setup__radio${selected ? " reception-setup__radio--on" : ""}`}
+                          onClick={() => setMode(option.id)}
+                        >
+                          <span className="reception-setup__radio-mark" aria-hidden />
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="reception-setup__section-label">Opérateur</p>
+                  <div className="reception-setup__radios" role="radiogroup" aria-label="Opérateur">
+                    {OPERATOR_OPTIONS.map((option) => {
+                      const selected = operatorId === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          className={`reception-setup__radio${selected ? " reception-setup__radio--on" : ""}`}
+                          onClick={() => setOperatorId(option.id)}
+                        >
+                          <span className="reception-setup__radio-mark" aria-hidden />
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <ForwardGuide
+                    operatorId={operatorId}
+                    mode={mode}
+                    aknoNumber={account?.integrations.twilio_number ?? ""}
+                  />
                 </div>
               ) : null}
             </section>
@@ -909,7 +1517,7 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
         </div>
       </div>
       <footer className="reception-setup__footer">
-        {current.id === "interdits" || current.id === "faq" ? (
+        {current.id === "interdits" || current.id === "faq" || current.id === "prononciation" ? (
           <button type="button" className="reception-setup__skip" onClick={skip}>
             Passer
           </button>
@@ -930,6 +1538,53 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
       </footer>
     </div>,
     document.body,
+  );
+}
+
+function ForwardGuide({
+  operatorId,
+  mode,
+  aknoNumber,
+}: {
+  operatorId: ForwardOperator | "autre";
+  mode: ReceptionMode | null;
+  aknoNumber: string;
+}) {
+  const guideOperator: ForwardOperator = operatorId === "autre" ? "free" : operatorId;
+  const target = mode === "a_ma_place" ? "direct" : "fallback";
+  const steps = aknoNumber.trim()
+    ? forwardSteps(guideOperator, aknoNumber, "", target)
+    : [];
+  return (
+    <div className="reception-setup__guide">
+      <p className="reception-setup__section-label">Renvoi d&apos;appel</p>
+      {operatorId === "autre" ? (
+        <p className="reception-setup__guide-note">
+          Codes de la norme GSM, à adapter selon votre opérateur.
+        </p>
+      ) : null}
+      {steps.length === 0 ? (
+        <p className="reception-setup__guide-note">
+          Ton numéro Akno n&apos;est pas encore attribué. Le code à composer
+          apparaîtra ici dès qu&apos;il sera actif.
+        </p>
+      ) : (
+        steps.map((step) => (
+          <div className="reception-setup__guide-step" key={step.id}>
+            <p className="reception-setup__guide-label">{step.label}</p>
+            <p className="reception-setup__guide-hint">{step.hint}</p>
+            <p className="reception-setup__code">{step.code}</p>
+            <button
+              type="button"
+              className="reception-setup__add"
+              onClick={() => void navigator.clipboard?.writeText(step.code)}
+            >
+              Copier
+            </button>
+          </div>
+        ))
+      )}
+    </div>
   );
 }
 

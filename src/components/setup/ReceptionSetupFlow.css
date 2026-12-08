@@ -412,6 +412,115 @@
   text-align: left;
 }
 
+.reception-setup__day {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #fff;
+  box-sizing: border-box;
+}
+
+.reception-setup__day-name {
+  flex: 1;
+  min-width: 72px;
+  font-size: 17px;
+  color: #1c1c1e;
+}
+
+.reception-setup__day-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #636366;
+}
+
+.reception-setup__time,
+.reception-setup__tel {
+  border: none;
+  border-radius: 8px;
+  background: #f2f2f7;
+  font: inherit;
+  font-size: 15px;
+  color: #1c1c1e;
+  padding: 6px 8px;
+  box-sizing: border-box;
+}
+
+.reception-setup__time {
+  width: 96px;
+}
+
+.reception-setup__time:disabled {
+  opacity: 0.4;
+}
+
+.reception-setup__tel {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  font-size: 17px;
+}
+
+.reception-setup__section-label {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #636366;
+  text-align: left;
+}
+
+.reception-setup__pron {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.reception-setup__pron input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 17px;
+  color: #1c1c1e;
+}
+
+.reception-setup__guide {
+  text-align: left;
+}
+
+.reception-setup__guide-note,
+.reception-setup__guide-hint {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.35;
+  color: #636366;
+}
+
+.reception-setup__guide-label {
+  margin: 12px 0 4px;
+  font-size: 17px;
+  font-weight: 600;
+  color: #1c1c1e;
+}
+
+.reception-setup__code {
+  margin: 8px 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #1c1c1e;
+}
+
 .reception-setup__radios {
   width: min(100%, 360px);
   margin: 24px 0 0;

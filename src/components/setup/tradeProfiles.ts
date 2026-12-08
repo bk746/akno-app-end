@@ -598,3 +598,90 @@ export function searchTradeProfiles(query: string): TradeProfile[] {
     return label.includes(needle) || profile.id.includes(needle.replace(/ /g, ""));
   });
 }
+
+export const DELAY_CHOICES = [
+  { id: "24h", label: "Sous 24 h" },
+  { id: "48h", label: "Sous 48 h" },
+  { id: "1w", label: "Sous 1 semaine" },
+  { id: "2w", label: "Sous 2 semaines" },
+  { id: "variable", label: "Variable" },
+] as const;
+
+export type DelayChoice = (typeof DELAY_CHOICES)[number]["id"];
+
+export const URGENCE_PLAGES = [
+  { id: "toujours", label: "Toujours" },
+  { id: "horaires", label: "Pendant mes horaires" },
+  { id: "jamais_nuit", label: "Jamais la nuit" },
+] as const;
+
+export type UrgencePlage = (typeof URGENCE_PLAGES)[number]["id"];
+
+export const DEPLACEMENT_CHOICES = [
+  { id: "gratuit", label: "Gratuit" },
+  { id: "payant", label: "Payant" },
+  { id: "zone", label: "Gratuit dans la zone" },
+] as const;
+
+export type DeplacementChoice = (typeof DEPLACEMENT_CHOICES)[number]["id"];
+
+export const GARANTIE_LABELS = [
+  { id: "rge", label: "RGE" },
+  { id: "qualibat", label: "Qualibat" },
+  { id: "qualifelec", label: "Qualifelec" },
+  { id: "qualipac", label: "QualiPAC" },
+  { id: "handibat", label: "Handibat" },
+  { id: "aucun", label: "Aucun" },
+] as const;
+
+export type GarantieLabel = (typeof GARANTIE_LABELS)[number]["id"];
+
+export type TradeSetupHints = {
+  proposerCreneau: boolean;
+  delaiHabituel: DelayChoice;
+  delaiUrgence: DelayChoice;
+  urgencePlage: UrgencePlage;
+  devisGratuit: boolean;
+  deplacement: DeplacementChoice;
+  assuranceDecennale: boolean;
+  labels: GarantieLabel[];
+};
+
+const SETUP_HINTS: Record<TradeId, TradeSetupHints> = {
+  plombier: { proposerCreneau: false, delaiHabituel: "48h", delaiUrgence: "24h", urgencePlage: "toujours", devisGratuit: true, deplacement: "zone", assuranceDecennale: true, labels: ["rge"] },
+  chauffagiste: { proposerCreneau: false, delaiHabituel: "1w", delaiUrgence: "24h", urgencePlage: "toujours", devisGratuit: true, deplacement: "zone", assuranceDecennale: true, labels: ["rge", "qualipac"] },
+  electricien: { proposerCreneau: false, delaiHabituel: "1w", delaiUrgence: "24h", urgencePlage: "toujours", devisGratuit: true, deplacement: "zone", assuranceDecennale: true, labels: ["qualifelec"] },
+  menuisier: { proposerCreneau: true, delaiHabituel: "2w", delaiUrgence: "1w", urgencePlage: "horaires", devisGratuit: true, deplacement: "payant", assuranceDecennale: true, labels: ["aucun"] },
+  macon: { proposerCreneau: true, delaiHabituel: "2w", delaiUrgence: "48h", urgencePlage: "horaires", devisGratuit: true, deplacement: "zone", assuranceDecennale: true, labels: ["qualibat"] },
+  couvreur: { proposerCreneau: false, delaiHabituel: "1w", delaiUrgence: "24h", urgencePlage: "toujours", devisGratuit: true, deplacement: "zone", assuranceDecennale: true, labels: ["qualibat"] },
+  charpentier: { proposerCreneau: true, delaiHabituel: "2w", delaiUrgence: "48h", urgencePlage: "horaires", devisGratuit: true, deplacement: "zone", assuranceDecennale: true, labels: ["qualibat"] },
+  peintre: { proposerCreneau: true, delaiHabituel: "2w", delaiUrgence: "variable", urgencePlage: "horaires", devisGratuit: true, deplacement: "zone", assuranceDecennale: false, labels: ["aucun"] },
+  plaquiste: { proposerCreneau: true, delaiHabituel: "2w", delaiUrgence: "1w", urgencePlage: "horaires", devisGratuit: true, deplacement: "zone", assuranceDecennale: true, labels: ["rge"] },
+  carreleur: { proposerCreneau: true, delaiHabituel: "2w", delaiUrgence: "1w", urgencePlage: "horaires", devisGratuit: true, deplacement: "zone", assuranceDecennale: true, labels: ["aucun"] },
+  serrurier: { proposerCreneau: false, delaiHabituel: "48h", delaiUrgence: "24h", urgencePlage: "toujours", devisGratuit: false, deplacement: "payant", assuranceDecennale: false, labels: ["aucun"] },
+  vitrier: { proposerCreneau: false, delaiHabituel: "48h", delaiUrgence: "24h", urgencePlage: "toujours", devisGratuit: false, deplacement: "payant", assuranceDecennale: false, labels: ["aucun"] },
+  paysagiste: { proposerCreneau: true, delaiHabituel: "1w", delaiUrgence: "48h", urgencePlage: "horaires", devisGratuit: true, deplacement: "zone", assuranceDecennale: false, labels: ["aucun"] },
+  cuisiniste: { proposerCreneau: true, delaiHabituel: "2w", delaiUrgence: "variable", urgencePlage: "horaires", devisGratuit: true, deplacement: "gratuit", assuranceDecennale: true, labels: ["aucun"] },
+  facadier: { proposerCreneau: true, delaiHabituel: "2w", delaiUrgence: "1w", urgencePlage: "horaires", devisGratuit: true, deplacement: "zone", assuranceDecennale: true, labels: ["qualibat", "rge"] },
+  multiservice: { proposerCreneau: false, delaiHabituel: "variable", delaiUrgence: "48h", urgencePlage: "horaires", devisGratuit: true, deplacement: "payant", assuranceDecennale: false, labels: ["aucun"] },
+  autre: { proposerCreneau: false, delaiHabituel: "variable", delaiUrgence: "variable", urgencePlage: "horaires", devisGratuit: true, deplacement: "zone", assuranceDecennale: false, labels: ["aucun"] },
+};
+
+export function tradeSetupHints(id: TradeId): TradeSetupHints {
+  return SETUP_HINTS[id];
+}
+
+export function delayLabel(id: DelayChoice): string {
+  return DELAY_CHOICES.find((item) => item.id === id)?.label ?? id;
+}
+
+export function formatDisponibilites(habituel: DelayChoice, urgence: DelayChoice): string {
+  return `Délai habituel : ${delayLabel(habituel)}. Délai urgence : ${delayLabel(urgence)}.`;
+}
+
+export function parseDisponibilites(raw: string): { habituel: DelayChoice; urgence: DelayChoice } | null {
+  const hab = DELAY_CHOICES.find((item) => raw.includes(`Délai habituel : ${item.label}`));
+  const urg = DELAY_CHOICES.find((item) => raw.includes(`Délai urgence : ${item.label}`));
+  if (!hab || !urg) return null;
+  return { habituel: hab.id, urgence: urg.id };
+}
