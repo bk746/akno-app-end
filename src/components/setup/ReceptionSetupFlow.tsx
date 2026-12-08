@@ -75,16 +75,21 @@ import {
 import {
   defaultSetupHours,
   describeSetupHours,
+  hoursVaryByDay,
   parseSetupHours,
+  pickCommonHours,
   serializeSetupHours,
   SETUP_DAY_LABELS,
+  SETUP_DAY_PILL_LABELS,
   type SetupDayHours,
+  type SetupDayId,
 } from "./setupHours";
 import {
   isReceptionSetupPreview,
   markReceptionSetupResume,
 } from "./setupStatus";
 import {
+  DayPillStrip,
   EditableListRow,
   ListAddRow,
   ListGroup,
@@ -100,7 +105,7 @@ import {
   setupHapticLight,
   useSetupBackgroundSave,
 } from "./SetupFlowShell";
-import { VoicePreviewButton } from "./VoicePreviewButton";
+import { stopVoicePreview, useVoicePreview } from "./VoicePreviewButton";
 import { normalizePlanId, type PlanId } from "../../onboarding/plans";
 import "./ReceptionSetupFlow.css";
 
@@ -294,7 +299,8 @@ export function ReceptionSetupFlow({
   const [consignes, setConsignes] = useState("");
   const [scriptGenerating, setScriptGenerating] = useState(false);
   const [scriptGenError, setScriptGenError] = useState<string | null>(null);
-  const [previewVoiceId, setPreviewVoiceId] = useState<string | null>(null);
+  const { playingVoiceId, togglePreview } = useVoicePreview();
+  const [hoursPerDay, setHoursPerDay] = useState(false);
   const [tradeId, setTradeId] = useState<TradeId | null>(null);
   const [tradeFromAccount, setTradeFromAccount] = useState(false);
   const [tradeQuery, setTradeQuery] = useState("");
@@ -445,7 +451,10 @@ export function ReceptionSetupFlow({
         setDelaiUrgence(setup.delaiUrgence);
       }
       const savedHours = parseSetupHours(loaded?.horaires ?? null);
-      if (savedHours) setHours(savedHours);
+      if (savedHours) {
+        setHours(savedHours);
+        setHoursPerDay(hoursVaryByDay(savedHours));
+      }
       const savedMobile = (loaded?.telephoneUrgence || accountPhone).trim();
       if (savedMobile) setMobile(savedMobile);
       const savedPlage = extra.urgencePlage;
@@ -755,6 +764,41 @@ export function ReceptionSetupFlow({
     if (pronDraftIndex !== null) pronDraftRef.current?.focus();
   }, [pronDraftIndex, prons.length]);
 
+  useEffect(() => {
+    if (current.id !== "voice") stopVoicePreview();
+  }, [current.id]);
+
+  const onVoiceRowPress = (id: string) => {
+    setVoiceId(id);
+    togglePreview(id);
+  };
+
+  const toggleDayOpen = (dayId: SetupDayId) => {
+    setHours((prev) =>
+      prev.map((row) => (row.id === dayId ? { ...row, open: !row.open } : row)),
+    );
+  };
+
+  const onHoursPerDayChange = (enabled: boolean) => {
+    setHoursPerDay(enabled);
+    if (enabled) {
+      setHours((prev) => {
+        const { start, end } = pickCommonHours(prev);
+        return prev.map((row) => (row.open ? { ...row, start, end } : row));
+      });
+    }
+  };
+
+  const commonHours = pickCommonHours(hours);
+
+  const setCommonStart = (start: string) => {
+    setHours((prev) => prev.map((row) => (row.open ? { ...row, start } : row)));
+  };
+
+  const setCommonEnd = (end: string) => {
+    setHours((prev) => prev.map((row) => (row.open ? { ...row, end } : row)));
+  };
+
   const pruneEmptyService = (index: number) => {
     window.setTimeout(() => {
       setServices((prev) => {
@@ -1041,31 +1085,21 @@ export function ReceptionSetupFlow({
               ) : null}
               {current.id === "voice" ? (
                 <div className="reception-setup__list reception-setup__list--voices" role="radiogroup" aria-label="Voix">
-                  <ListGroup>
+                  <ListGroup footer="Touche une voix pour l'écouter.">
                     {VOICE_OPTIONS.map((option) => {
                       const selected = voiceId === option.id;
-                      const previewing = previewVoiceId === option.id;
+                      const previewing = playingVoiceId === option.id;
                       return (
                         <ListRow
                           key={option.id}
                           accessory="check"
                           selected={selected}
-                          onPress={() => setVoiceId(option.id)}
-                          trailing={
-                            <VoicePreviewButton
-                              voiceId={option.id}
-                              label={option.label}
-                              onPlayingChange={(playing) =>
-                                setPreviewVoiceId(playing ? option.id : null)
-                              }
-                            />
-                          }
+                          onPress={() => onVoiceRowPress(option.id)}
                         >
                           <span className="reception-setup__voice-title-row">
                             <span className="reception-setup__voice-name">{option.label}</span>
                             {previewing && !reduceMotion ? (
                               <span className="reception-setup__voice-wave" aria-hidden>
-                                <span />
                                 <span />
                                 <span />
                                 <span />
@@ -1131,69 +1165,109 @@ export function ReceptionSetupFlow({
               {current.id === "horaires" ? (
                 <div className="reception-setup__list">
                   <ListGroup>
-                    {hours.map((day) => (
-                      <ListRow
-                        key={day.id}
-                        accessory="switch"
-                        switchOn={day.open}
-                        switchAriaLabel={`${SETUP_DAY_LABELS[day.id]} ouvert`}
-                        onSwitchChange={(open) =>
-                          setHours((prev) =>
-                            prev.map((row) => (row.id === day.id ? { ...row, open } : row)),
-                          )
-                        }
-                      >
-                        <span className="ui-list-row__label">{SETUP_DAY_LABELS[day.id]}</span>
-                        {day.open ? (
-                          <div className="ui-list-row__day-times">
-                            <input
-                              className="ui-time-pill"
-                              type="time"
-                              aria-label={`${SETUP_DAY_LABELS[day.id]} début`}
-                              value={day.start}
-                              onClick={(event) => event.stopPropagation()}
-                              onChange={(event) =>
-                                setHours((prev) =>
-                                  prev.map((row) =>
-                                    row.id === day.id ? { ...row, start: event.target.value } : row,
-                                  ),
-                                )
-                              }
-                            />
-                            <input
-                              className="ui-time-pill"
-                              type="time"
-                              aria-label={`${SETUP_DAY_LABELS[day.id]} fin`}
-                              value={day.end}
-                              onClick={(event) => event.stopPropagation()}
-                              onChange={(event) =>
-                                setHours((prev) =>
-                                  prev.map((row) =>
-                                    row.id === day.id ? { ...row, end: event.target.value } : row,
-                                  ),
-                                )
-                              }
-                            />
-                          </div>
-                        ) : null}
-                      </ListRow>
-                    ))}
+                    <DayPillStrip
+                      items={hours.map((day) => ({
+                        id: day.id,
+                        label: SETUP_DAY_PILL_LABELS[day.id],
+                        on: day.open,
+                        ariaLabel: `${SETUP_DAY_LABELS[day.id]} ${day.open ? "ouvert" : "fermé"}`,
+                      }))}
+                      onToggle={(id) => toggleDayOpen(id as SetupDayId)}
+                    />
                   </ListGroup>
-                  <PrimaryButton
-                    variant="plain"
-                    onClick={() =>
-                      setHours((prev) =>
-                        prev.map((day) => ({
-                          ...day,
-                          open: prev[0]?.open ?? true,
-                          start: prev[0]?.start ?? "08:00",
-                          end: prev[0]?.end ?? "18:00",
-                        })),
-                      )
-                    }
-                  >
-                    Copier sur tous les jours
-                  </PrimaryButton>
+                  {hoursPerDay ? (
+                    <SetupCollapse show reduceMotion={reduceMotion}>
+                      <ListGroup>
+                        {hours.map((day) => (
+                          <ListRow
+                            key={day.id}
+                            accessory="switch"
+                            switchOn={day.open}
+                            switchAriaLabel={`${SETUP_DAY_LABELS[day.id]} ouvert`}
+                            onSwitchChange={(open) =>
+                              setHours((prev) =>
+                                prev.map((row) => (row.id === day.id ? { ...row, open } : row)),
+                              )
+                            }
+                          >
+                            <span className="ui-list-row__label">{SETUP_DAY_LABELS[day.id]}</span>
+                            {day.open ? (
+                              <div className="ui-list-row__day-times">
+                                <input
+                                  className="ui-time-pill"
+                                  type="time"
+                                  aria-label={`${SETUP_DAY_LABELS[day.id]} début`}
+                                  value={day.start}
+                                  onClick={(event) => event.stopPropagation()}
+                                  onChange={(event) =>
+                                    setHours((prev) =>
+                                      prev.map((row) =>
+                                        row.id === day.id
+                                          ? { ...row, start: event.target.value }
+                                          : row,
+                                      ),
+                                    )
+                                  }
+                                />
+                                <input
+                                  className="ui-time-pill"
+                                  type="time"
+                                  aria-label={`${SETUP_DAY_LABELS[day.id]} fin`}
+                                  value={day.end}
+                                  onClick={(event) => event.stopPropagation()}
+                                  onChange={(event) =>
+                                    setHours((prev) =>
+                                      prev.map((row) =>
+                                        row.id === day.id
+                                          ? { ...row, end: event.target.value }
+                                          : row,
+                                      ),
+                                    )
+                                  }
+                                />
+                              </div>
+                            ) : null}
+                          </ListRow>
+                        ))}
+                      </ListGroup>
+                    </SetupCollapse>
+                  ) : (
+                    <ListGroup>
+                      <ListRow
+                        label="De"
+                        value={
+                          <input
+                            className="ui-time-pill"
+                            type="time"
+                            aria-label="Heure de début pour les jours ouverts"
+                            value={commonHours.start}
+                            onChange={(event) => setCommonStart(event.target.value)}
+                          />
+                        }
+                      />
+                      <ListRow
+                        label="À"
+                        value={
+                          <input
+                            className="ui-time-pill"
+                            type="time"
+                            aria-label="Heure de fin pour les jours ouverts"
+                            value={commonHours.end}
+                            onChange={(event) => setCommonEnd(event.target.value)}
+                          />
+                        }
+                      />
+                    </ListGroup>
+                  )}
+                  <ListGroup>
+                    <ListRow
+                      label="Horaires différents selon les jours"
+                      accessory="switch"
+                      switchOn={hoursPerDay}
+                      switchAriaLabel="Horaires différents selon les jours"
+                      onSwitchChange={onHoursPerDayChange}
+                    />
+                  </ListGroup>
                 </div>
               ) : null}
               {current.id === "services" ? (

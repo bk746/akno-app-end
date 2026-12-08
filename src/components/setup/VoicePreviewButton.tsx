@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { motionTransitionStandard } from "../../lib/motion";
@@ -10,7 +10,75 @@ type ActivePreview = {
   stop: () => void;
 };
 
-let active: ActivePreview | null = null;
+let activePreview: ActivePreview | null = null;
+const playingListeners = new Set<(voiceId: string | null) => void>();
+
+function notifyPlaying(voiceId: string | null) {
+  playingListeners.forEach((listener) => listener(voiceId));
+}
+
+function stopActivePreview() {
+  if (!activePreview) return;
+  activePreview.stop();
+  activePreview = null;
+  notifyPlaying(null);
+}
+
+function startPreview(voiceId: string) {
+  if (activePreview?.voiceId === voiceId) return;
+
+  stopActivePreview();
+
+  const audio = new Audio(`/voices/${encodeURIComponent(voiceId)}.mp3`);
+  const stop = () => {
+    audio.pause();
+    audio.currentTime = 0;
+    if (activePreview?.audio === audio) {
+      activePreview = null;
+      notifyPlaying(null);
+    }
+  };
+
+  audio.addEventListener("ended", stop);
+  activePreview = { audio, voiceId, stop };
+  notifyPlaying(voiceId);
+
+  void audio.play().catch(() => {
+    stop();
+  });
+}
+
+export function toggleVoicePreview(voiceId: string) {
+  if (activePreview?.voiceId === voiceId) {
+    stopActivePreview();
+    return false;
+  }
+  startPreview(voiceId);
+  return true;
+}
+
+export function stopVoicePreview() {
+  stopActivePreview();
+}
+
+export function useVoicePreview() {
+  const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const listener = (voiceId: string | null) => setPlayingVoiceId(voiceId);
+    playingListeners.add(listener);
+    listener(activePreview?.voiceId ?? null);
+    return () => {
+      playingListeners.delete(listener);
+    };
+  }, []);
+
+  const togglePreview = useCallback((voiceId: string) => {
+    toggleVoicePreview(voiceId);
+  }, []);
+
+  return { playingVoiceId, togglePreview, stopPreview: stopActivePreview };
+}
 
 type VoicePreviewButtonProps = {
   voiceId: string;
@@ -24,108 +92,31 @@ export function VoicePreviewButton({
   onPlayingChange,
 }: VoicePreviewButtonProps) {
   const reduceMotion = useReducedMotion() ?? false;
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [ending, setEnding] = useState(false);
-  const endTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { playingVoiceId, togglePreview } = useVoicePreview();
+  const playing = playingVoiceId === voiceId;
 
   useEffect(() => {
     onPlayingChange?.(playing);
   }, [onPlayingChange, playing]);
 
-  useEffect(() => {
-    return () => {
-      if (endTimerRef.current) clearTimeout(endTimerRef.current);
-      if (active?.voiceId === voiceId) {
-        active.stop();
-        active = null;
-      }
-    };
-  }, [voiceId]);
-
-  const beginEndFade = () => {
-    setEnding(true);
-    if (endTimerRef.current) clearTimeout(endTimerRef.current);
-    endTimerRef.current = setTimeout(() => setEnding(false), 200);
-  };
-
-  const toggle = (event: { stopPropagation: () => void; preventDefault: () => void }) => {
+  const onClick = (event: { stopPropagation: () => void; preventDefault: () => void }) => {
     event.stopPropagation();
     event.preventDefault();
-
-    const current = audioRef.current;
-    if (playing && current) {
-      current.pause();
-      setPlaying(false);
-      setProgress(0);
-      beginEndFade();
-      return;
-    }
-
-    if (active && active.audio !== current) {
-      active.stop();
-      active = null;
-    }
-
-    const audio =
-      current ?? new Audio(`/voices/${encodeURIComponent(voiceId)}.mp3`);
-    if (!current) {
-      audioRef.current = audio;
-      audio.addEventListener("timeupdate", () => {
-        const ratio = audio.duration > 0 ? audio.currentTime / audio.duration : 0;
-        setProgress(Math.min(1, Math.max(0, ratio)));
-      });
-      audio.addEventListener("ended", () => {
-        setPlaying(false);
-        setProgress(0);
-        beginEndFade();
-        if (active?.audio === audio) active = null;
-      });
-    }
-
-    const stop = () => {
-      audio.pause();
-      audio.currentTime = 0;
-      setPlaying(false);
-      setProgress(0);
-      beginEndFade();
-    };
-    active = { audio, voiceId, stop };
-    setEnding(false);
-    setPlaying(true);
-    void audio.play().catch(() => {
-      stop();
-      if (active?.audio === audio) active = null;
-    });
+    togglePreview(voiceId);
   };
-
-  const radius = 17;
-  const circ = 2 * Math.PI * radius;
 
   return (
     <motion.button
       type="button"
-      className={`voice-preview${playing ? " voice-preview--on" : ""}${ending ? " voice-preview--ending" : ""}`}
+      className={`voice-preview${playing ? " voice-preview--on" : ""}`}
       aria-label={playing ? `Pause ${label}` : `Écouter ${label}`}
       aria-pressed={playing}
       whileTap={reduceMotion ? undefined : { scale: 0.97 }}
       transition={motionTransitionStandard(reduceMotion)}
       onPointerDown={(event) => event.stopPropagation()}
-      onClick={toggle}
+      onClick={onClick}
     >
       <span className="voice-preview__disc">
-        {playing ? (
-          <svg className="voice-preview__ring" viewBox="0 0 36 36" aria-hidden>
-            <circle
-              className="voice-preview__progress"
-              cx="18"
-              cy="18"
-              r={radius}
-              strokeDasharray={`${circ * progress} ${circ}`}
-            />
-          </svg>
-        ) : null}
         {playing ? (
           <Pause size={15} fill="currentColor" aria-hidden />
         ) : (

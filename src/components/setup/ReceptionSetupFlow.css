@@ -398,11 +398,6 @@
   animation-delay: 240ms;
 }
 
-.reception-setup__voice-wave span:nth-child(4) {
-  height: 13px;
-  animation-delay: 360ms;
-}
-
 @keyframes reception-setup-voice-wave {
   0%,
   100% {

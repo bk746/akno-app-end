@@ -11,6 +11,16 @@ export const SETUP_DAY_LABELS: Record<SetupDayId, string> = {
   dim: "Dimanche",
 };
 
+export const SETUP_DAY_PILL_LABELS: Record<SetupDayId, string> = {
+  lun: "L",
+  mar: "M",
+  mer: "M",
+  jeu: "J",
+  ven: "V",
+  sam: "S",
+  dim: "D",
+};
+
 export type SetupDayHours = { id: SetupDayId; open: boolean; start: string; end: string };
 
 export function defaultSetupHours(): SetupDayHours[] {
@@ -43,6 +53,23 @@ export function serializeSetupHours(
     out[day.id] = day.open ? [day.start || "08:00", day.end || "18:00"] : null;
   }
   return out;
+}
+
+export function pickCommonHours(days: SetupDayHours[]): { start: string; end: string } {
+  const open = days.filter((day) => day.open);
+  const ref = open[0];
+  return {
+    start: ref?.start || "08:00",
+    end: ref?.end || "18:00",
+  };
+}
+
+/** Horaires de début/fin différents entre jours ouverts. */
+export function hoursVaryByDay(days: SetupDayHours[]): boolean {
+  const open = days.filter((day) => day.open);
+  if (open.length <= 1) return false;
+  const { start, end } = open[0]!;
+  return open.some((day) => day.start !== start || day.end !== end);
 }
 
 export function describeSetupHours(days: SetupDayHours[]): string {
