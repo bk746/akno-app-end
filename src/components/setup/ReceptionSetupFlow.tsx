@@ -1,25 +1,41 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  Ban,
+  Building2,
   Check,
   ChevronLeft,
+  CircleHelp,
   Clock,
+  ListChecks,
   MessageSquare,
   Phone,
+  ShieldAlert,
   Sparkles,
+  Wrench,
 } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { supabase } from "../../lib/supabase";
 import {
+  LIMITS,
+  starterServices,
+  suggestedDefaults,
+  type Faq,
+  type ReceptionConfig,
+  type Service,
+} from "../../lib/voice/receptionist";
+import {
   cloneReceptionnisteSettings,
   type ReceptionMode,
+  type ReceptionUrgenceAction,
   type ReceptionVoiceId,
 } from "../../store/receptionniste";
 import {
   loadReception,
   RECEPTION_SAVE_ERROR,
-  saveReceptionFromSettings,
+  saveReception,
   settingsFromReception,
+  settingsToSavePatch,
 } from "../../store/reception";
 import { VoicePreviewButton } from "./VoicePreviewButton";
 import "./ReceptionSetupFlow.css";
@@ -37,26 +53,91 @@ const MODE_OPTIONS: { id: ReceptionMode; label: string }[] = [
   { id: "hors_horaires", label: "En dehors de mes horaires" },
 ];
 
-const STEP_META = [
+const URGENCE_OPTIONS: { id: ReceptionUrgenceAction; label: string }[] = [
+  { id: "transfert_portable", label: "Transférer vers mon portable" },
+  { id: "noter_notifier", label: "Noter et me notifier" },
+];
+
+const DEFAULT_QUESTIONS = [
+  "Nom",
+  "Téléphone",
+  "Adresse du chantier",
+  "Type de travaux",
+  "Urgence",
+];
+
+type StepId =
+  | "intro"
+  | "voice"
+  | "message"
+  | "company"
+  | "services"
+  | "questions"
+  | "urgence"
+  | "interdits"
+  | "faq"
+  | "mode"
+  | "done";
+
+const STEPS: { id: StepId; title: string; subtitle: string }[] = [
   {
+    id: "intro",
     title: "Ta réceptionniste IA",
     subtitle:
       "Quand tu es sur un chantier, elle décroche à ta place, prend le message et te l'envoie.",
   },
-  { title: "Choisis sa voix", subtitle: "Féminine ou masculine, comme dans les réglages." },
   {
+    id: "voice",
+    title: "Choisis sa voix",
+    subtitle: "Féminine ou masculine, comme dans les réglages.",
+  },
+  {
+    id: "message",
     title: "Son message d'accueil",
     subtitle: "Ce qu'elle dit en décrochant.",
   },
   {
+    id: "company",
+    title: "Ton entreprise",
+    subtitle: "En quelques mots, qui vous êtes et ce que vous faites.",
+  },
+  {
+    id: "services",
+    title: "Tes prestations",
+    subtitle: "Ce qu'elle peut annoncer, et ta zone d'intervention.",
+  },
+  {
+    id: "questions",
+    title: "Ce qu'elle demande",
+    subtitle: "Les informations à recueillir avant de prendre le message.",
+  },
+  {
+    id: "urgence",
+    title: "En cas d'urgence",
+    subtitle: "Ce qu'elle fait, et ce qui compte comme une urgence.",
+  },
+  {
+    id: "interdits",
+    title: "À ne jamais dire",
+    subtitle: "Facultatif. Une consigne qu'elle ne doit pas énoncer.",
+  },
+  {
+    id: "faq",
+    title: "Questions fréquentes",
+    subtitle: "Facultatif. Des réponses prêtes si le client les pose.",
+  },
+  {
+    id: "mode",
     title: "Quand doit-elle répondre ?",
     subtitle: "Le même choix que le mode des réglages.",
   },
   {
+    id: "done",
     title: "C'est prêt",
-    subtitle: "Ta réceptionniste est configurée. Tu pourras tout modifier dans Réglages.",
+    subtitle:
+      "Ta réceptionniste est configurée. Tu pourras tout modifier dans Réglages.",
   },
-] as const;
+];
 
 function hapticLight() {
   if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
@@ -83,9 +164,30 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
   const [step, setStep] = useState(0);
   const [voiceId, setVoiceId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [presentation, setPresentation] = useState("");
+  const [services, setServices] = useState<string[]>([]);
+  const [zone, setZone] = useState("");
+  const [questions, setQuestions] = useState(
+    DEFAULT_QUESTIONS.map((text) => ({ text, on: true })),
+  );
+  const [urgenceAction, setUrgenceAction] =
+    useState<ReceptionUrgenceAction | null>(null);
+  const [urgences, setUrgences] = useState("");
+  const [interdits, setInterdits] = useState(
+    "Ne jamais donner de prix ferme au téléphone",
+  );
+  const [faq, setFaq] = useState<Faq[]>([
+    {
+      q: "Quels sont vos délais ?",
+      r: "Nous vous rappelons pour confirmer un créneau.",
+    },
+  ]);
   const [mode, setMode] = useState<ReceptionMode | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const current = STEPS[step];
+  const last = STEPS.length - 1;
 
   useEffect(() => {
     let active = true;
@@ -96,21 +198,30 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
       const id = session?.user?.id;
       let entreprise = "";
       let prenom = "";
+      let metier = "";
       if (id) {
         const { data } = await supabase
           .from("artisans")
-          .select("prenom, entreprise_nom, nom_entreprise")
+          .select("prenom, entreprise_nom, nom_entreprise, entreprise_metier")
           .eq("id", id)
           .maybeSingle();
         const row = data as {
           prenom?: string | null;
           entreprise_nom?: string | null;
           nom_entreprise?: string | null;
+          entreprise_metier?: string | null;
         } | null;
         prenom = (row?.prenom ?? "").trim();
         entreprise = (row?.entreprise_nom || row?.nom_entreprise || "").trim();
+        metier = (row?.entreprise_metier ?? "").trim();
       }
-      if (active) setMessage(greeting(entreprise, prenom));
+      if (!active) return;
+      const hints = suggestedDefaults({ company: entreprise, metier });
+      setMessage(greeting(entreprise, prenom));
+      setPresentation(hints.presentation.slice(0, LIMITS.presentation));
+      setServices(starterServices(metier).map((item) => item.nom).slice(0, LIMITS.services));
+      setZone(hints.zone.slice(0, LIMITS.zone));
+      setUrgences(hints.urgences.slice(0, LIMITS.urgences));
     })();
     return () => {
       active = false;
@@ -118,25 +229,37 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
   }, []);
 
   const cta = useMemo(() => {
-    if (step === 0) return "Commencer";
-    if (step === 4) return "Terminé";
+    if (current.id === "intro") return "Commencer";
+    if (current.id === "done") return "Terminé";
     return "Continuer";
-  }, [step]);
+  }, [current.id]);
 
   const ctaDisabled =
     saving ||
-    (step === 1 && !voiceId) ||
-    (step === 2 && message.trim().length === 0) ||
-    (step === 3 && !mode);
+    (current.id === "voice" && !voiceId) ||
+    (current.id === "message" && message.trim().length === 0) ||
+    (current.id === "urgence" && !urgenceAction) ||
+    (current.id === "mode" && !mode);
 
   const goBack = () => {
     setError(null);
     if (step === 0) onClose();
-    else setStep((s) => s - 1);
+    else setStep((value) => value - 1);
+  };
+
+  const advance = () => {
+    hapticLight();
+    setStep((value) => Math.min(last, value + 1));
+  };
+
+  const skip = () => {
+    if (current.id === "interdits") setInterdits("");
+    if (current.id === "faq") setFaq([]);
+    advance();
   };
 
   const finish = async () => {
-    if (!voiceId || !mode) return;
+    if (!voiceId || !mode || !urgenceAction) return;
     setSaving(true);
     setError(null);
     const base = await loadReception();
@@ -146,13 +269,46 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
       return;
     }
     const next = settingsFromReception(base);
+    const cleanServices: Service[] = services
+      .map((nom) => nom.trim())
+      .filter(Boolean)
+      .slice(0, LIMITS.services)
+      .map((nom) => ({ nom: nom.slice(0, LIMITS.nom) }));
+    const cleanFaq: Faq[] = faq
+      .map((item) => ({
+        q: item.q.trim().slice(0, LIMITS.q),
+        r: item.r.trim().slice(0, LIMITS.r),
+      }))
+      .filter((item) => item.q && item.r)
+      .slice(0, LIMITS.faq);
+    const cleanQuestions = questions
+      .filter((item) => item.on && item.text.trim())
+      .map((item) => item.text.trim());
+    const cleanInterdits = interdits.trim().slice(0, LIMITS.interdits);
     const merged = cloneReceptionnisteSettings({
       ...next,
       voix: { voiceId: voiceId as ReceptionVoiceId },
       statut: { ...next.statut, mode, iaRepondAuxAppels: true },
-      script: { ...next.script, messageAccueil: message.trim().slice(0, MESSAGE_MAX) },
+      script: {
+        ...next.script,
+        messageAccueil: message.trim().slice(0, MESSAGE_MAX),
+        questions: cleanQuestions,
+        urgence: urgenceAction,
+        neJamaisDire: cleanInterdits,
+      },
     });
-    const res = await saveReceptionFromSettings(merged, base);
+    const patch = settingsToSavePatch(merged, base);
+    const config: ReceptionConfig = {
+      ...base.config,
+      ...patch.config,
+      presentation: presentation.trim().slice(0, LIMITS.presentation),
+      services: cleanServices,
+      zone: zone.trim().slice(0, LIMITS.zone),
+      urgences: urgences.trim().slice(0, LIMITS.urgences),
+      interdits: cleanInterdits,
+      faq: cleanFaq,
+    };
+    const res = await saveReception({ ...patch, config }, base);
     setSaving(false);
     if (!res.ok) {
       setError(RECEPTION_SAVE_ERROR);
@@ -164,21 +320,27 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
 
   const onPrimary = () => {
     if (ctaDisabled) return;
-    if (step < 4) {
-      hapticLight();
-      setStep((s) => s + 1);
+    if (current.id !== "done") {
+      advance();
       return;
     }
     void finish();
   };
 
-  const icon = [
-    <Phone key="p" className="reception-setup__icon" strokeWidth={1.6} aria-hidden />,
-    <Sparkles key="s" className="reception-setup__icon" strokeWidth={1.6} aria-hidden />,
-    <MessageSquare key="m" className="reception-setup__icon" strokeWidth={1.6} aria-hidden />,
-    <Clock key="c" className="reception-setup__icon" strokeWidth={1.6} aria-hidden />,
-    null,
-  ];
+  const iconFor = (id: StepId) => {
+    const common = { className: "reception-setup__icon", strokeWidth: 1.6, "aria-hidden": true as const };
+    if (id === "intro") return <Phone {...common} />;
+    if (id === "voice") return <Sparkles {...common} />;
+    if (id === "message") return <MessageSquare {...common} />;
+    if (id === "company") return <Building2 {...common} />;
+    if (id === "services") return <Wrench {...common} />;
+    if (id === "questions") return <ListChecks {...common} />;
+    if (id === "urgence") return <ShieldAlert {...common} />;
+    if (id === "interdits") return <Ban {...common} />;
+    if (id === "faq") return <CircleHelp {...common} />;
+    if (id === "mode") return <Clock {...common} />;
+    return null;
+  };
 
   return createPortal(
     <div
@@ -196,13 +358,23 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
         >
           <ChevronLeft size={28} strokeWidth={2.2} aria-hidden />
         </button>
-        <div className="reception-setup__dots" aria-hidden>
-          {STEP_META.map((_, i) => (
-            <span
-              key={i}
-              className={`reception-setup__dot${i === step ? " reception-setup__dot--on" : ""}`}
+        <div className="reception-setup__progress">
+          <p className="reception-setup__progress-label">
+            Étape {step + 1} sur {STEPS.length}
+          </p>
+          <div
+            className="reception-setup__progress-track"
+            role="progressbar"
+            aria-valuemin={1}
+            aria-valuemax={STEPS.length}
+            aria-valuenow={step + 1}
+            aria-label={`Étape ${step + 1} sur ${STEPS.length}`}
+          >
+            <div
+              className="reception-setup__progress-fill"
+              style={{ width: `${((step + 1) / STEPS.length) * 100}%` }}
             />
-          ))}
+          </div>
         </div>
       </header>
       <div className="reception-setup__viewport">
@@ -210,19 +382,19 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
           className="reception-setup__track"
           style={{ transform: `translateX(-${step * 100}%)` }}
         >
-          {STEP_META.map((meta, index) => (
+          {STEPS.map((meta, index) => (
             <section
-              key={meta.title}
+              key={meta.id}
               className="reception-setup__screen"
               aria-hidden={index !== step}
             >
-              {index === 4 ? (
+              {meta.id === "done" ? (
                 <svg className="reception-setup__check" viewBox="0 0 52 52" aria-hidden>
                   <circle cx="26" cy="26" r="24" />
                   <path d="M14 27l8 8 16-18" />
                 </svg>
               ) : (
-                icon[index]
+                iconFor(meta.id)
               )}
               <h2
                 id={index === step ? "reception-setup-title" : undefined}
@@ -231,7 +403,7 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
                 {meta.title}
               </h2>
               <p className="reception-setup__subtitle">{meta.subtitle}</p>
-              {index === 0 ? (
+              {meta.id === "intro" ? (
                 <ul className="reception-setup__features">
                   <li className="reception-setup__feature">
                     <Clock aria-hidden />
@@ -247,7 +419,7 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
                   </li>
                 </ul>
               ) : null}
-              {index === 1 ? (
+              {meta.id === "voice" ? (
                 <div className="reception-setup__voices" role="radiogroup" aria-label="Voix">
                   {VOICE_OPTIONS.map((option) => {
                     const selected = voiceId === option.id;
@@ -271,22 +443,200 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
                   })}
                 </div>
               ) : null}
-              {index === 2 ? (
-                <label className="reception-setup__field">
-                  <textarea
-                    className="reception-setup__textarea"
-                    aria-label="Message d'accueil"
-                    value={message}
-                    maxLength={MESSAGE_MAX}
-                    onChange={(e) => setMessage(e.target.value.slice(0, MESSAGE_MAX))}
-                    aria-describedby="reception-setup-count"
-                  />
-                  <p id="reception-setup-count" className="reception-setup__count">
-                    {message.length}/{MESSAGE_MAX}
-                  </p>
-                </label>
+              {meta.id === "message" ? (
+                <CountField
+                  label="Message d'accueil"
+                  value={message}
+                  max={MESSAGE_MAX}
+                  onChange={setMessage}
+                />
               ) : null}
-              {index === 3 ? (
+              {meta.id === "company" ? (
+                <CountField
+                  label="Présentation"
+                  value={presentation}
+                  max={LIMITS.presentation}
+                  onChange={setPresentation}
+                />
+              ) : null}
+              {meta.id === "services" ? (
+                <div className="reception-setup__list">
+                  {services.map((nom, serviceIndex) => (
+                    <div className="reception-setup__chip" key={`service-${serviceIndex}`}>
+                      <input
+                        type="text"
+                        aria-label={`Prestation ${serviceIndex + 1}`}
+                        value={nom}
+                        maxLength={LIMITS.nom}
+                        onChange={(event) =>
+                          setServices((prev) =>
+                            prev.map((item, itemIndex) =>
+                              itemIndex === serviceIndex ? event.target.value : item,
+                            ),
+                          )
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="reception-setup__remove"
+                        aria-label={`Supprimer la prestation ${serviceIndex + 1}`}
+                        onClick={() =>
+                          setServices((prev) => prev.filter((_, itemIndex) => itemIndex !== serviceIndex))
+                        }
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                  {services.length < LIMITS.services ? (
+                    <button
+                      type="button"
+                      className="reception-setup__add"
+                      onClick={() => setServices((prev) => [...prev, ""])}
+                    >
+                      Ajouter une prestation
+                    </button>
+                  ) : null}
+                  <CountField
+                    label="Zone d'intervention"
+                    value={zone}
+                    max={LIMITS.zone}
+                    onChange={setZone}
+                  />
+                </div>
+              ) : null}
+              {meta.id === "questions" ? (
+                <div className="reception-setup__list">
+                  {questions.map((item, questionIndex) => (
+                    <label className="reception-setup__chip" key={`question-${questionIndex}`}>
+                      <input
+                        type="checkbox"
+                        checked={item.on}
+                        aria-label={`Poser : ${item.text || "question"}`}
+                        onChange={(event) =>
+                          setQuestions((prev) =>
+                            prev.map((row, rowIndex) =>
+                              rowIndex === questionIndex
+                                ? { ...row, on: event.target.checked }
+                                : row,
+                            ),
+                          )
+                        }
+                      />
+                      <input
+                        type="text"
+                        value={item.text}
+                        aria-label={`Question ${questionIndex + 1}`}
+                        onChange={(event) =>
+                          setQuestions((prev) =>
+                            prev.map((row, rowIndex) =>
+                              rowIndex === questionIndex
+                                ? { ...row, text: event.target.value }
+                                : row,
+                            ),
+                          )
+                        }
+                      />
+                    </label>
+                  ))}
+                  <button
+                    type="button"
+                    className="reception-setup__add"
+                    onClick={() => setQuestions((prev) => [...prev, { text: "", on: true }])}
+                  >
+                    Ajouter une question
+                  </button>
+                </div>
+              ) : null}
+              {meta.id === "urgence" ? (
+                <>
+                  <div className="reception-setup__radios" role="radiogroup" aria-label="Urgence">
+                    {URGENCE_OPTIONS.map((option) => {
+                      const selected = urgenceAction === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          className={`reception-setup__radio${selected ? " reception-setup__radio--on" : ""}`}
+                          onClick={() => setUrgenceAction(option.id)}
+                        >
+                          <span className="reception-setup__radio-mark" aria-hidden />
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <CountField
+                    label="Ce qui compte comme une urgence"
+                    value={urgences}
+                    max={LIMITS.urgences}
+                    onChange={setUrgences}
+                  />
+                </>
+              ) : null}
+              {meta.id === "interdits" ? (
+                <CountField
+                  label="À ne jamais dire"
+                  value={interdits}
+                  max={LIMITS.interdits}
+                  onChange={setInterdits}
+                />
+              ) : null}
+              {meta.id === "faq" ? (
+                <div className="reception-setup__list">
+                  {faq.map((item, faqIndex) => (
+                    <div className="reception-setup__faq" key={`faq-${faqIndex}`}>
+                      <input
+                        className="reception-setup__faq-q"
+                        type="text"
+                        aria-label={`Question fréquente ${faqIndex + 1}`}
+                        value={item.q}
+                        maxLength={LIMITS.q}
+                        onChange={(event) =>
+                          setFaq((prev) =>
+                            prev.map((row, rowIndex) =>
+                              rowIndex === faqIndex ? { ...row, q: event.target.value } : row,
+                            ),
+                          )
+                        }
+                      />
+                      <textarea
+                        className="reception-setup__faq-r"
+                        aria-label={`Réponse ${faqIndex + 1}`}
+                        value={item.r}
+                        maxLength={LIMITS.r}
+                        onChange={(event) =>
+                          setFaq((prev) =>
+                            prev.map((row, rowIndex) =>
+                              rowIndex === faqIndex ? { ...row, r: event.target.value } : row,
+                            ),
+                          )
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="reception-setup__remove"
+                        aria-label={`Supprimer la question ${faqIndex + 1}`}
+                        onClick={() => setFaq((prev) => prev.filter((_, rowIndex) => rowIndex !== faqIndex))}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                  {faq.length < LIMITS.faq ? (
+                    <button
+                      type="button"
+                      className="reception-setup__add"
+                      onClick={() => setFaq((prev) => [...prev, { q: "", r: "" }])}
+                    >
+                      Ajouter une question
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              {meta.id === "mode" ? (
                 <div className="reception-setup__radios" role="radiogroup" aria-label="Mode">
                   {MODE_OPTIONS.map((option) => {
                     const selected = mode === option.id;
@@ -311,6 +661,11 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
         </div>
       </div>
       <footer className="reception-setup__footer">
+        {current.id === "interdits" || current.id === "faq" ? (
+          <button type="button" className="reception-setup__skip" onClick={skip}>
+            Passer
+          </button>
+        ) : null}
         <button
           type="button"
           className="reception-setup__cta"
@@ -327,5 +682,34 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
       </footer>
     </div>,
     document.body,
+  );
+}
+
+function CountField({
+  label,
+  value,
+  max,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  max: number;
+  onChange: (value: string) => void;
+}) {
+  const countId = `${label}-count`;
+  return (
+    <label className="reception-setup__field">
+      <textarea
+        className="reception-setup__textarea"
+        aria-label={label}
+        value={value}
+        maxLength={max}
+        onChange={(event) => onChange(event.target.value.slice(0, max))}
+        aria-describedby={countId}
+      />
+      <p id={countId} className="reception-setup__count">
+        {value.length}/{max}
+      </p>
+    </label>
   );
 }
