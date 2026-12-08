@@ -787,6 +787,10 @@
   box-sizing: border-box;
 }
 
+.reception-setup--keyboard-open .reception-setup__footer {
+  display: none;
+}
+
 .reception-setup__error {
   margin: 10px 0 0;
   font-size: 15px;

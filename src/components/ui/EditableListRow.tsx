@@ -63,6 +63,9 @@ function AutoGrowTextarea({
       value={value}
       maxLength={maxLength}
       placeholder={placeholder}
+      autoComplete="off"
+      autoCapitalize="sentences"
+      autoCorrect="on"
       aria-label={ariaLabel}
       onFocus={onFocus}
       onChange={(event) => onChange(event.target.value)}

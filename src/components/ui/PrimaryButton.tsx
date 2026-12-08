@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import "./PrimaryButton.css";
 
 type PrimaryButtonProps = {
-  variant?: "filled" | "plain";
+  variant?: "filled" | "plain" | "soft";
   loading?: boolean;
   destructive?: boolean;
   children: ReactNode;
@@ -25,6 +25,7 @@ export function PrimaryButton({
       className={[
         "ui-primary-button",
         variant === "plain" ? "ui-primary-button--plain" : "",
+        variant === "soft" ? "ui-primary-button--soft" : "",
         destructive ? "ui-primary-button--destructive" : "",
         className ?? "",
       ]

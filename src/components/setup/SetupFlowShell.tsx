@@ -318,7 +318,7 @@ export function SetupFlowShell({
 
   return createPortal(
     <motion.div
-      className={`reception-setup${reduceMotion ? " reception-setup--reduce" : ""}`}
+      className={`reception-setup${reduceMotion ? " reception-setup--reduce" : ""}${keyboardInset > 0 ? " reception-setup--keyboard-open" : ""}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}

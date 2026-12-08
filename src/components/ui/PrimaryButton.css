@@ -38,6 +38,11 @@
   font-weight: 600;
 }
 
+.ui-primary-button--soft {
+  background: rgba(0, 122, 255, 0.12);
+  color: var(--ui-accent);
+}
+
 .ui-primary-button--plain:active:not(:disabled) {
   opacity: 0.6;
 }

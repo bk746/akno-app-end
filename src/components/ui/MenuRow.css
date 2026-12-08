@@ -3,7 +3,7 @@
 .ui-menu-row {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   width: 100%;
   min-height: 44px;
@@ -28,22 +28,25 @@
 }
 
 .ui-menu-row__label {
-  flex-shrink: 0;
+  flex: 1 1 40%;
+  min-width: 0;
   font-size: var(--ui-body-size);
   line-height: var(--ui-body-line);
   color: var(--ui-label);
+  white-space: normal;
 }
 
 .ui-menu-row__value {
-  flex: 1;
-  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 58%;
+  margin-left: auto;
   font-size: var(--ui-body-size);
   line-height: var(--ui-body-line);
   color: var(--ui-secondary);
   text-align: right;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  word-break: break-word;
 }
 
 .ui-menu-row__value--placeholder {
@@ -53,6 +56,7 @@
 
 .ui-menu-row__chevrons {
   flex-shrink: 0;
+  align-self: center;
   display: flex;
   flex-direction: column;
   align-items: center;

@@ -16,6 +16,9 @@ type TextFieldProps = {
   type?: string;
   inputMode?: InputHTMLAttributes<HTMLInputElement>["inputMode"];
   autoComplete?: string;
+  autoCapitalize?: "off" | "none" | "on" | "sentences" | "words" | "characters";
+  autoCorrect?: string;
+  spellCheck?: boolean;
   ariaLabel?: string;
   onBlur?: () => void;
   inputRef?: Ref<HTMLInputElement>;
@@ -36,6 +39,9 @@ export function TextField({
   type = "text",
   inputMode,
   autoComplete,
+  autoCapitalize,
+  autoCorrect,
+  spellCheck,
   ariaLabel,
   onBlur,
   inputRef,
@@ -56,6 +62,10 @@ export function TextField({
               value={value}
               maxLength={maxLength}
               placeholder={placeholder}
+              autoComplete={autoComplete}
+              autoCapitalize={autoCapitalize}
+              autoCorrect={autoCorrect}
+              spellCheck={spellCheck}
               aria-label={ariaLabel ?? label}
               aria-invalid={error ? true : undefined}
               onChange={(event) => onChange(event.target.value)}
@@ -68,6 +78,9 @@ export function TextField({
               type={type}
               inputMode={inputMode}
               autoComplete={autoComplete}
+              autoCapitalize={autoCapitalize}
+              autoCorrect={autoCorrect}
+              spellCheck={spellCheck}
               value={value}
               maxLength={maxLength}
               placeholder={placeholder}

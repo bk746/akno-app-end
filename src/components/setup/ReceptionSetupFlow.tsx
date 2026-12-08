@@ -143,6 +143,14 @@ type FieldErrorKey =
 
 const TEST_AKNO_NUMBER = "01 23 45 67 89";
 
+const SETUP_DELAY_MENU_LABELS: Record<DelayChoice, string> = {
+  "24h": "24 h",
+  "48h": "48 h",
+  "1w": "1 semaine",
+  "2w": "2 semaines",
+  variable: "Variable",
+};
+
 const OPERATOR_OPTIONS: { id: ForwardOperator | "autre"; label: string }[] = [
   { id: "orange", label: "Orange" },
   { id: "sfr", label: "SFR" },
@@ -166,7 +174,7 @@ const STEPS: { id: StepId; title: string; subtitle: string }[] = [
   {
     id: "entreprise",
     title: "Ton entreprise",
-    subtitle: "Qui vous êtes, vos prestations et votre zone.",
+    subtitle: "Qui tu es, tes prestations et ta zone.",
   },
   {
     id: "horaires",
@@ -362,9 +370,11 @@ export function ReceptionSetupFlow({
       setQuestions(savedQuestions.map((text) => ({ text, on: true })));
       const resolved = resolveTradeId(metier);
       const setup = resolved ? tradeSetupHints(resolved) : null;
-      if (resolved && setup) {
+      if (resolved) {
         setTradeId(resolved);
-        setTradeFromAccount(true);
+        if (metier) setTradeFromAccount(true);
+      }
+      if (resolved && setup) {
         const profile = tradeProfile(resolved);
         if (!savedServices.length) {
           setServices(profile.services.slice(0, LIMITS.services));
@@ -809,6 +819,7 @@ export function ReceptionSetupFlow({
 
   const chooseTrade = (id: TradeId) => {
     setTradeId(id);
+    setTradeFromAccount(false);
     const profile = tradeProfile(id);
     setServices((prev) =>
       prev.some((item) => item.trim()) ? prev : profile.services.slice(0, LIMITS.services),
@@ -1161,17 +1172,19 @@ export function ReceptionSetupFlow({
               ) : null}
               {current.id === "horaires" ? (
                 <div className="reception-setup__list">
-                  <ListGroup>
-                    <DayPillStrip
-                      items={hours.map((day) => ({
-                        id: day.id,
-                        label: SETUP_DAY_PILL_LABELS[day.id],
-                        on: day.open,
-                        ariaLabel: `${SETUP_DAY_LABELS[day.id]} ${day.open ? "ouvert" : "fermé"}`,
-                      }))}
-                      onToggle={(id) => toggleDayOpen(id as SetupDayId)}
-                    />
-                  </ListGroup>
+                  {!hoursPerDay ? (
+                    <ListGroup>
+                      <DayPillStrip
+                        items={hours.map((day) => ({
+                          id: day.id,
+                          label: SETUP_DAY_PILL_LABELS[day.id],
+                          on: day.open,
+                          ariaLabel: `${SETUP_DAY_LABELS[day.id]} ${day.open ? "ouvert" : "fermé"}`,
+                        }))}
+                        onToggle={(id) => toggleDayOpen(id as SetupDayId)}
+                      />
+                    </ListGroup>
+                  ) : null}
                   {hoursPerDay ? (
                     <SetupCollapse show reduceMotion={reduceMotion}>
                       <ListGroup>
@@ -1328,7 +1341,7 @@ export function ReceptionSetupFlow({
                       ariaLabel="Délai habituel"
                       options={DELAY_CHOICES.map((option) => ({
                         value: option.id,
-                        label: option.label,
+                        label: SETUP_DELAY_MENU_LABELS[option.id],
                       }))}
                       onChange={(value) => setDelaiHabituel(value as DelayChoice)}
                     />
@@ -1341,7 +1354,7 @@ export function ReceptionSetupFlow({
                       ariaLabel="Délai pour une urgence"
                       options={DELAY_CHOICES.map((option) => ({
                         value: option.id,
-                        label: option.label,
+                        label: SETUP_DELAY_MENU_LABELS[option.id],
                       }))}
                       onChange={(value) => setDelaiUrgence(value as DelayChoice)}
                     />
@@ -1373,6 +1386,9 @@ export function ReceptionSetupFlow({
                       ariaLabel="Montant du déplacement"
                       placeholder="Montant en euros"
                       inputMode="decimal"
+                      autoComplete="off"
+                      autoCapitalize="sentences"
+                      autoCorrect="on"
                       value={deplacementMontant}
                       onChange={(value) => setDeplacementMontant(value.slice(0, 12))}
                     />
@@ -1398,10 +1414,11 @@ export function ReceptionSetupFlow({
                             setLabelsTouched(true);
                             setLabels((prev) => {
                               if (option.id === "aucun") return ["aucun"];
-                              const next = prev.filter(
-                                (item) => item !== "aucun" && item !== option.id,
-                              );
-                              return prev.includes(option.id) ? next : [...next, option.id];
+                              const withoutAucun = prev.filter((item) => item !== "aucun");
+                              if (withoutAucun.includes(option.id)) {
+                                return withoutAucun.filter((item) => item !== option.id);
+                              }
+                              return [...withoutAucun, option.id];
                             });
                           }}
                         />
@@ -1443,10 +1460,10 @@ export function ReceptionSetupFlow({
                     />
                     <ListGroup>
                       <MenuRow
-                        label="Plages où l'on peut te déranger"
+                        label="Te joindre"
                         value={urgencePlage}
                         placeholder="Choisir"
-                        ariaLabel="Plages où l'on peut te déranger"
+                        ariaLabel="Te joindre"
                         options={URGENCE_PLAGES.map((option) => ({
                           value: option.id,
                           label: option.label,
@@ -1497,28 +1514,7 @@ export function ReceptionSetupFlow({
                   </ListGroup>
                   {isLite && !testMode ? (
                     <PrimaryButton onClick={() => void openOffers()}>Voir les offres</PrimaryButton>
-                  ) : testMode || shownAknoNumber ? (
-                    <ListGroup
-                      title="Ton numéro Akno"
-                      footer={
-                        testMode
-                          ? "Numéro d’essai pour prévisualiser le parcours. Il ne reçoit pas de vrais appels."
-                          : undefined
-                      }
-                    >
-                      <ListRow
-                        label="Numéro"
-                        value={
-                          <span className="reception-setup__number-inline">
-                            {shownAknoNumber}
-                            {testMode ? (
-                              <span className="reception-setup__test">Test</span>
-                            ) : null}
-                          </span>
-                        }
-                      />
-                    </ListGroup>
-                  ) : (
+                  ) : !testMode && !shownAknoNumber ? (
                     <>
                       <PrimaryButton
                         disabled={provisionBusy}
@@ -1533,7 +1529,7 @@ export function ReceptionSetupFlow({
                         </p>
                       ) : null}
                     </>
-                  )}
+                  ) : null}
                   {provisionError ? (
                     <p className="reception-setup__script-error" role="alert">
                       {provisionError}
@@ -1544,6 +1540,11 @@ export function ReceptionSetupFlow({
                     mode={mode}
                     aknoNumber={shownAknoNumber}
                     testMode={testMode}
+                    testFooter={
+                      testMode
+                        ? "Numéro d’essai pour prévisualiser le parcours. Il ne reçoit pas de vrais appels."
+                        : undefined
+                    }
                   />
                 </div>
               ) : null}
@@ -1556,11 +1557,13 @@ function ForwardGuide({
   mode,
   aknoNumber,
   testMode,
+  testFooter,
 }: {
   operatorId: ForwardOperator | "autre";
   mode: ReceptionMode | null;
   aknoNumber: string;
   testMode?: boolean;
+  testFooter?: string;
 }) {
   const guideOperator: ForwardOperator = operatorId === "autre" ? "free" : operatorId;
   const target = mode === "a_ma_place" ? "direct" : "fallback";
@@ -1569,64 +1572,51 @@ function ForwardGuide({
     : [];
   const operatorNote =
     operatorId === "autre"
-      ? "Codes de la norme GSM, à adapter selon votre opérateur."
+      ? "Codes de la norme GSM, à adapter selon ton opérateur."
       : undefined;
+  const composeStep = steps.length ? steps[steps.length - 1]! : null;
+  const preludeStep = steps.length > 1 ? steps[0]! : null;
+  const groupFooter = [
+    preludeStep ? `${preludeStep.label} : ${preludeStep.code}` : null,
+    composeStep?.hint,
+    testFooter,
+    operatorNote,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
-  if (steps.length === 0) {
+  if (!composeStep) {
     return (
-      <div className="reception-setup__list">
-        <ListGroup footer={operatorNote}>
-          <ListRow
-            label="Numéro"
-            value={
-              aknoNumber ? (
-                <span className="reception-setup__number-inline">
-                  {aknoNumber}
-                  {testMode ? <span className="reception-setup__test">Test</span> : null}
-                </span>
-              ) : (
-                "—"
-              )
-            }
-          />
-        </ListGroup>
-        <p className="reception-setup__guide-note">
-          Ton numéro Akno n&apos;est pas encore attribué. Le code à composer
-          apparaîtra ici dès qu&apos;il sera actif.
-        </p>
-      </div>
+      <p className="reception-setup__guide-note">
+        {aknoNumber.trim()
+          ? "Le code à composer apparaîtra dès que le renvoi sera prêt."
+          : "Ton numéro Akno n'est pas encore attribué. Le code à composer apparaîtra ici dès qu'il sera actif."}
+      </p>
     );
   }
 
   return (
     <div className="reception-setup__list reception-setup__list--guide">
-      {steps.map((step, stepIndex) => (
-        <div className="reception-setup__guide-block" key={step.id}>
-          <ListGroup
-            title={step.label}
-            footer={[step.hint, stepIndex === 0 ? operatorNote : undefined]
-              .filter(Boolean)
-              .join(" ")}
-          >
-            <ListRow
-              label="Numéro"
-              value={
-                <span className="reception-setup__number-inline">
-                  {aknoNumber}
-                  {testMode ? <span className="reception-setup__test">Test</span> : null}
-                </span>
-              }
-            />
-            <ListRow
-              label="Code"
-              value={<span className="ui-code-value">{step.code}</span>}
-            />
-          </ListGroup>
-          <a className="reception-setup__composer-link" href={step.tel}>
-            <PrimaryButton>Composer</PrimaryButton>
-          </a>
-        </div>
-      ))}
+      <div className="reception-setup__guide-block">
+        <ListGroup title="Renvoi d'appel" footer={groupFooter || undefined}>
+          <ListRow
+            label="Numéro Akno"
+            value={
+              <span className="reception-setup__number-inline">
+                {aknoNumber}
+                {testMode ? <span className="reception-setup__test">Test</span> : null}
+              </span>
+            }
+          />
+          <ListRow
+            label="Code"
+            value={<span className="ui-code-value">{composeStep.code}</span>}
+          />
+        </ListGroup>
+        <a className="reception-setup__composer-link" href={composeStep.tel}>
+          <PrimaryButton variant="soft">Composer</PrimaryButton>
+        </a>
+      </div>
     </div>
   );
 }
@@ -1650,6 +1640,9 @@ function CountField({
       multiline
       showCount
       clearable={false}
+      autoComplete="off"
+      autoCapitalize="sentences"
+      autoCorrect="on"
       value={value}
       maxLength={max}
       error={error}
