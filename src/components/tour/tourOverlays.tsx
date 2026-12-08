@@ -66,15 +66,20 @@ export function PageTourOverlay({
   const total = steps.length;
   const isLast = stepIndex >= total - 1;
 
+  const skipStepForMissingTarget = useCallback(() => {
+    if (stepIndex < total - 1) onStepIndex(stepIndex + 1);
+    else onClose("complete");
+  }, [onClose, onStepIndex, stepIndex, total]);
+
   useLayoutEffect(() => {
     if (!open || !step) return;
+    setTargetEl(null);
     let cancelled = false;
     void (async () => {
       const el = await prepareTourStep(page, step);
       if (cancelled) return;
       if (!el || !isTargetUsable(el)) {
-        if (stepIndex < total - 1) onStepIndex(stepIndex + 1);
-        else onClose("complete");
+        skipStepForMissingTarget();
         return;
       }
       setTargetEl(el);
@@ -82,7 +87,7 @@ export function PageTourOverlay({
     return () => {
       cancelled = true;
     };
-  }, [open, stepIndex, step, total, onStepIndex, onClose, page]);
+  }, [open, stepIndex, step, page, skipStepForMissingTarget]);
 
   useEffect(() => {
     if (!open) setTargetEl(null);
@@ -108,6 +113,8 @@ export function PageTourOverlay({
       stepKey={stepIndex}
       targetEl={targetEl}
       showHole
+      skipOnMissingTarget
+      onMissingTarget={skipStepForMissingTarget}
     >
       {(ctx) => (
         <TourTipContent

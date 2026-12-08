@@ -3,6 +3,7 @@ import {
   type MissionStepDef,
 } from "./missionTypes";
 import type { TourPageId, TourSelector, TourStepDef } from "./tourSteps";
+import { waitForPageTourTarget } from "./tourTargetWait";
 
 const WAIT_POLL_MS = 40;
 export const TARGET_WAIT_MS = 1500;
@@ -88,6 +89,17 @@ function pickFirstUsable(
   return null;
 }
 
+function pickFirstVisible(
+  nodes: NodeListOf<HTMLElement> | HTMLElement[],
+): HTMLElement | null {
+  for (const node of nodes) {
+    if (!isVisible(node)) continue;
+    const rect = node.getBoundingClientRect();
+    if (rect.width >= 1 && rect.height >= 1) return node;
+  }
+  return null;
+}
+
 export type VisualViewportRect = {
   top: number;
   left: number;
@@ -113,7 +125,7 @@ export function visualViewportRect(): VisualViewportRect {
   };
 }
 
-function isCenterInVisualViewport(el: HTMLElement): boolean {
+export function isTargetCenterInVisualViewport(el: HTMLElement): boolean {
   const rect = el.getBoundingClientRect();
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
@@ -130,7 +142,7 @@ export function isTargetUsable(el: HTMLElement): boolean {
   if (!isVisible(el)) return false;
   const rect = el.getBoundingClientRect();
   if (rect.width < 1 || rect.height < 1) return false;
-  if (!isCenterInVisualViewport(el)) return false;
+  if (!isTargetCenterInVisualViewport(el)) return false;
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
   const stack = document.elementsFromPoint(cx, cy);
@@ -231,7 +243,7 @@ export async function dismissCompteOverlaysAndGoTo(
   await waitUntil(() => isPageVisible(page), TAB_PAGE_READY_MS);
 }
 
-function findAccountRow(label: string): HTMLElement | null {
+function collectAccountRows(label: string): HTMLElement[] {
   const matches: HTMLElement[] = [];
   for (const root of document.querySelectorAll<HTMLElement>(".account-page")) {
     for (const btn of root.querySelectorAll<HTMLElement>(".account-page__row")) {
@@ -241,7 +253,15 @@ function findAccountRow(label: string): HTMLElement | null {
       if (text === label) matches.push(btn);
     }
   }
-  return pickFirstUsable(matches);
+  return matches;
+}
+
+function findAccountRow(label: string): HTMLElement | null {
+  return pickFirstUsable(collectAccountRows(label));
+}
+
+function findAccountRowLoose(label: string): HTMLElement | null {
+  return pickFirstVisible(collectAccountRows(label));
 }
 
 function findTab(tablistAria: string, name: string): HTMLElement | null {
@@ -289,6 +309,68 @@ export function resolveTarget(
   return el;
 }
 
+function resolveTargetLooseOnPage(
+  page: TourPageId,
+  selector: TourSelector,
+): HTMLElement | null {
+  if (!isPageVisible(page)) return null;
+
+  switch (selector.type) {
+    case "data-tour": {
+      return pickFirstVisible(
+        document.querySelectorAll<HTMLElement>(
+          `[data-tour="${selector.value}"]`,
+        ),
+      );
+    }
+    case "aria":
+      return pickFirstVisible(
+        selector.inHeader
+          ? Array.from(
+              document.querySelectorAll<HTMLElement>(
+                ".app-pages > header.top-bar",
+              ),
+            ).flatMap((header) =>
+              Array.from(
+                header.querySelectorAll<HTMLElement>(
+                  `button[aria-label="${selector.value}"]`,
+                ),
+              ),
+            )
+          : document.querySelectorAll<HTMLElement>(
+              `[aria-label="${selector.value}"]`,
+            ),
+      );
+    case "css":
+      return pickFirstVisible(
+        document.querySelectorAll<HTMLElement>(selector.value),
+      );
+    case "tab": {
+      const matches: HTMLElement[] = [];
+      for (const list of document.querySelectorAll<HTMLElement>(
+        `[role="tablist"][aria-label="${selector.tablistAria}"]`,
+      )) {
+        for (const tab of list.querySelectorAll<HTMLElement>('[role="tab"]')) {
+          if (tab.textContent?.trim() === selector.name) matches.push(tab);
+        }
+      }
+      return pickFirstVisible(matches);
+    }
+    case "account-row":
+      return findAccountRowLoose(selector.label);
+    default:
+      return null;
+  }
+}
+
+/** Cible visible dans le DOM (sans test hit / viewport complet). */
+export function resolveTargetLoose(
+  page: TourPageId,
+  selector: TourSelector,
+): HTMLElement | null {
+  return resolveTargetLooseOnPage(page, selector);
+}
+
 export function targetElement(
   page: TourPageId,
   selector: TourSelector,
@@ -328,7 +410,7 @@ export async function prepareTourStep(
   if (step.prepare === "facturation-relances") {
     await prepareFacturationRelances();
   }
-  return waitForTarget(page, step.target, TARGET_WAIT_MS);
+  return waitForPageTourTarget(page, step.target);
 }
 
 export function leaveCompteTab() {

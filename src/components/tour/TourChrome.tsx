@@ -93,6 +93,9 @@ type TourSessionProps = {
   targetEl: HTMLElement | null;
   showHole: boolean;
   preferBubbleTop?: boolean;
+  /** Tours de page : passer l’étape au lieu d’afficher l’erreur. */
+  skipOnMissingTarget?: boolean;
+  onMissingTarget?: () => void;
   children: (ctx: {
     waiting: boolean;
     fallback: boolean;
@@ -112,6 +115,8 @@ export function TourSession({
   targetEl,
   showHole,
   preferBubbleTop = false,
+  skipOnMissingTarget = false,
+  onMissingTarget,
   children,
 }: TourSessionProps) {
   const floatingRef = useRef<HTMLDivElement>(null);
@@ -141,6 +146,7 @@ export function TourSession({
   const lastVvKickRef = useRef(0);
   const settlingRef = useRef(false);
   const targetRef = useRef<HTMLElement | null>(null);
+  const missingTargetFiredRef = useRef(false);
 
   const onContentResize = useCallback(() => {
     const el = contentRef.current;
@@ -167,6 +173,7 @@ export function TourSession({
     stableHoleRef.current = null;
     setFallback(false);
     setClipPath(undefined);
+    missingTargetFiredRef.current = false;
     stepAtRef.current = Date.now();
     lastVvKickRef.current = 0;
     if (!active) {
@@ -269,9 +276,16 @@ export function TourSession({
         !stableHoleRef.current &&
         showHole
       ) {
-        setFallback(true);
-        setClipPath(undefined);
-        setWaiting(false);
+        if (skipOnMissingTarget) {
+          if (!missingTargetFiredRef.current) {
+            missingTargetFiredRef.current = true;
+            onMissingTarget?.();
+          }
+        } else {
+          setFallback(true);
+          setClipPath(undefined);
+          setWaiting(false);
+        }
       }
 
       if (!fallback && goal && showHole) {
@@ -366,6 +380,8 @@ export function TourSession({
     veilOpacity,
     preferBubbleTop,
     remeasureTarget,
+    skipOnMissingTarget,
+    onMissingTarget,
   ]);
 
   const svgSize = bubbleSvgSize(contentW, contentH, arrowSide);
@@ -542,7 +558,7 @@ export function TourTipContent({
     return () => window.clearTimeout(id);
   }, [stepKey, contentKey, reduceMotion]);
 
-  if (fallback) {
+  if (fallback && mode === "mission") {
     return (
       <div className="guided-tour__fallback" role="dialog" aria-modal="true">
         <TourTipClose onClick={onClose} ariaLabel={closeAriaLabel} />
