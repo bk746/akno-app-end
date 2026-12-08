@@ -312,6 +312,24 @@
   font-size: 15px;
   line-height: 1.35;
   color: #6e6e73;
+}
+
+.reception-setup__done-note {
+  margin: 8px 0 0;
+  max-width: 340px;
+  font-size: 15px;
+  line-height: 1.35;
+  color: #6e6e73;
+}
+
+.reception-setup__field-error {
+  margin: 6px 0 0;
+  padding: 0 4px;
+  width: min(100%, 360px);
+  font-size: 13px;
+  line-height: 18px;
+  color: #ff3b30;
+  text-align: left;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;

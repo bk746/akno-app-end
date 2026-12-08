@@ -1,24 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  BadgeCheck,
-  Ban,
   Building2,
   CalendarClock,
   Check,
-  CircleHelp,
   Clock,
   ListChecks,
   MessageSquare,
   Phone,
-  ScrollText,
   ShieldAlert,
   Sparkles,
-  Volume2,
-  Wrench,
 } from "lucide-react";
 import { api, reloadAccount, useAccount } from "../../lib/accountApi";
-import { motion, useReducedMotion } from "motion/react";
-import { MOTION_FADE } from "../../lib/motion";
+import { useReducedMotion } from "motion/react";
 import { supabase } from "../../lib/supabase";
 import { forwardSteps, type ForwardOperator } from "../../lib/voice/forward";
 import {
@@ -103,6 +96,7 @@ import {
   SetupCollapse,
   SetupDoneCheck,
   SetupFlowShell,
+  scrollToFirstSetupFieldError,
   setupHapticLight,
   useSetupBackgroundSave,
 } from "./SetupFlowShell";
@@ -130,23 +124,22 @@ const URGENCE_OPTIONS: { id: ReceptionUrgenceAction; label: string }[] = [
 
 type StepId =
   | "intro"
+  | "accueil"
+  | "entreprise"
+  | "horaires"
+  | "appels"
+  | "urgence"
+  | "activation"
+  | "done";
+
+type FieldErrorKey =
   | "voice"
   | "message"
-  | "company"
-  | "horaires"
-  | "services"
-  | "questions"
-  | "rdv"
-  | "devis"
-  | "script"
+  | "metier"
   | "urgence"
-  | "interdits"
-  | "faq"
-  | "prononciation"
   | "mode"
   | "numero"
-  | "renvoi"
-  | "done";
+  | "mobile";
 
 const TEST_AKNO_NUMBER = "01 23 45 67 89";
 
@@ -166,19 +159,14 @@ const STEPS: { id: StepId; title: string; subtitle: string }[] = [
       "Quand tu es sur un chantier, elle décroche à ta place, prend le message et te l'envoie.",
   },
   {
-    id: "voice",
-    title: "Choisis sa voix",
-    subtitle: "Féminine ou masculine, comme dans les réglages.",
+    id: "accueil",
+    title: "Sa voix et son accueil",
+    subtitle: "Choisis sa voix et ce qu'elle dit en décrochant.",
   },
   {
-    id: "message",
-    title: "Son message d'accueil",
-    subtitle: "Ce qu'elle dit en décrochant.",
-  },
-  {
-    id: "company",
+    id: "entreprise",
     title: "Ton entreprise",
-    subtitle: "En quelques mots, qui vous êtes et ce que vous faites.",
+    subtitle: "Qui vous êtes, vos prestations et votre zone.",
   },
   {
     id: "horaires",
@@ -186,24 +174,9 @@ const STEPS: { id: StepId; title: string; subtitle: string }[] = [
     subtitle: "Les jours où l'on peut te joindre, et à quelles heures.",
   },
   {
-    id: "services",
-    title: "Tes prestations",
-    subtitle: "Ce qu'elle peut annoncer, et ta zone d'intervention.",
-  },
-  {
-    id: "questions",
-    title: "Ce qu'elle demande",
-    subtitle: "Les informations à recueillir avant de prendre le message.",
-  },
-  {
-    id: "rdv",
-    title: "Rendez-vous et délais",
-    subtitle: "Ce qu'elle propose, et sous quel délai.",
-  },
-  {
-    id: "devis",
-    title: "Devis et garanties",
-    subtitle: "Ce qu'elle peut dire sur le devis, le déplacement et tes labels.",
+    id: "appels",
+    title: "Les appels",
+    subtitle: "Ce qu'elle demande, les rendez-vous, les délais et les garanties.",
   },
   {
     id: "urgence",
@@ -211,46 +184,14 @@ const STEPS: { id: StepId; title: string; subtitle: string }[] = [
     subtitle: "Ce qu'elle fait, et ce qui compte comme une urgence.",
   },
   {
-    id: "interdits",
-    title: "À ne jamais dire",
-    subtitle: "Facultatif. Une consigne qu'elle ne doit pas énoncer.",
-  },
-  {
-    id: "faq",
-    title: "Questions fréquentes",
-    subtitle: "Facultatif. Des réponses prêtes si le client les pose.",
-  },
-  {
-    id: "prononciation",
-    title: "Prononciation",
-    subtitle: "Facultatif. Un mot, et comment elle doit le dire.",
-  },
-  {
-    id: "script",
-    title: "Ton script",
-    subtitle:
-      "Les consignes que l'IA suit pendant l'appel. Générez-les ou rédigez-les vous-même.",
-  },
-  {
-    id: "mode",
-    title: "Quand doit-elle répondre ?",
-    subtitle: "Le même choix que le mode des réglages.",
-  },
-  {
-    id: "numero",
-    title: "Ton numéro Akno",
-    subtitle: "Ce numéro reçoit les appels que tu renvoies vers ta réceptionniste.",
-  },
-  {
-    id: "renvoi",
-    title: "Renvoie tes appels",
-    subtitle: "Compose ce code depuis ton portable, avec le numéro Akno.",
+    id: "activation",
+    title: "Activation",
+    subtitle: "Quand elle répond, ton numéro Akno et le renvoi d'appels.",
   },
   {
     id: "done",
     title: "C'est prêt",
-    subtitle:
-      "Ta réceptionniste est configurée. Tu pourras tout modifier dans Réglages.",
+    subtitle: "Ta réceptionniste est configurée.",
   },
 ];
 
@@ -276,10 +217,9 @@ export function ReceptionSetupFlow({
 }: ReceptionSetupFlowProps) {
   const reduceMotion = useReducedMotion() ?? false;
   const account = useAccount();
-  const numeroStep = STEPS.findIndex((item) => item.id === "numero");
-  const renvoiStep = STEPS.findIndex((item) => item.id === "renvoi");
+  const activationStep = STEPS.findIndex((item) => item.id === "activation");
   const doneStep = STEPS.findIndex((item) => item.id === "done");
-  const [step, setStep] = useState(resumeAtNumber ? Math.max(0, numeroStep) : 0);
+  const [step, setStep] = useState(resumeAtNumber ? Math.max(0, activationStep) : 0);
   const [navDir, setNavDir] = useState(1);
   const [planId, setPlanId] = useState<PlanId | null>(null);
   const [provisionBusy, setProvisionBusy] = useState(false);
@@ -298,8 +238,7 @@ export function ReceptionSetupFlow({
   const [faq, setFaq] = useState<Faq[]>([]);
   const [mode, setMode] = useState<ReceptionMode | null>(null);
   const [consignes, setConsignes] = useState("");
-  const [scriptGenerating, setScriptGenerating] = useState(false);
-  const [scriptGenError, setScriptGenError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldErrorKey, string>>>({});
   const { playingVoiceId, togglePreview } = useVoicePreview();
   const [hoursPerDay, setHoursPerDay] = useState(false);
   const [tradeId, setTradeId] = useState<TradeId | null>(null);
@@ -521,21 +460,39 @@ export function ReceptionSetupFlow({
   const cta = useMemo(() => {
     if (current.id === "intro") return "Commencer";
     if (current.id === "done") return "Terminé";
-    if (current.id === "renvoi") return "C'est fait";
     return "Continuer";
   }, [current.id]);
 
-  const ctaDisabled =
-    (current.id === "voice" && !voiceId) ||
-    (current.id === "message" && message.trim().length === 0) ||
-    (current.id === "company" && !tradeId) ||
-    (current.id === "urgence" && !urgenceAction) ||
-    (current.id === "mode" && !mode) ||
-    (current.id === "numero" && !shownAknoNumber) ||
-    provisionBusy;
+  const ctaDisabled = provisionBusy;
+
+  const validateCurrentStep = (): boolean => {
+    const errors: Partial<Record<FieldErrorKey, string>> = {};
+    if (current.id === "accueil") {
+      if (!voiceId) errors.voice = "Choisis une voix.";
+      if (!message.trim()) errors.message = "Ajoute un message d'accueil.";
+    }
+    if (current.id === "entreprise") {
+      if (!tradeId) errors.metier = "Choisis un métier.";
+    }
+    if (current.id === "urgence") {
+      if (!urgenceAction) errors.urgence = "Choisis une action en cas d'urgence.";
+      if (urgenceAction === "transfert_portable" && !mobile.trim()) {
+        errors.mobile = "Indique ton numéro de portable.";
+      }
+    }
+    if (current.id === "activation") {
+      if (!mode) errors.mode = "Choisis quand elle doit répondre.";
+      if (!isLite && !testMode && !shownAknoNumber) {
+        errors.numero = "Obtiens ton numéro Akno pour continuer.";
+      }
+    }
+    setFieldErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
 
   const goBack = () => {
     setError(null);
+    setFieldErrors({});
     setBannerError(null);
     if (step === 0) onClose();
     else {
@@ -550,15 +507,9 @@ export function ReceptionSetupFlow({
     setStep((value) => Math.min(last, value + 1));
   };
 
-  const skip = () => {
-    if (current.id === "interdits") setInterdits("");
-    if (current.id === "faq") setFaq([]);
-    if (current.id === "prononciation") setProns([]);
-    advance();
-  };
-
   const finish = async (
     forwardApplied?: "direct" | "fallback",
+    consignesOverride?: string,
   ): Promise<boolean> => {
     if (!voiceId || !mode || !urgenceAction) return false;
     const configBefore = await readReceptionConfigBlob();
@@ -622,7 +573,7 @@ export function ReceptionSetupFlow({
       urgences: urgences.trim().slice(0, LIMITS.urgences),
       interdits: cleanInterdits,
       faq: cleanFaq,
-      consignes: consignes.trim().slice(0, LIMITS.consignes),
+      consignes: (consignesOverride ?? consignes).trim().slice(0, LIMITS.consignes),
       disponibilites,
       prononciations: prons
         .map((item) => ({
@@ -714,38 +665,43 @@ export function ReceptionSetupFlow({
 
   const onPrimary = () => {
     if (ctaDisabled) return;
-    if (current.id === "mode") {
-      setNavDir(1);
-      if (!testMode && realAknoNumber) setStep(renvoiStep);
-      else setStep(numeroStep);
-      setupHapticLight();
-      startSave(() => finish());
+    if (current.id === "intro") {
+      advance();
       return;
     }
-    if (current.id === "renvoi") {
+    if (current.id === "done") {
+      if (testMode && typeof window !== "undefined") {
+        const url = new URL(window.location.href);
+        if (url.searchParams.get("setup") === "reception") {
+          url.searchParams.delete("setup");
+          window.history.replaceState(
+            window.history.state,
+            "",
+            `${url.pathname}${url.search}${url.hash}`,
+          );
+        }
+      }
+      onSaved();
+      return;
+    }
+    if (!validateCurrentStep()) {
+      requestAnimationFrame(() => scrollToFirstSetupFieldError());
+      return;
+    }
+    setFieldErrors({});
+    if (current.id === "activation") {
       const applied = mode === "a_ma_place" ? "direct" : "fallback";
       setNavDir(1);
       setStep(doneStep);
       setupHapticLight();
-      startSave(() => finish(applied));
+      startSave(async () => {
+        const generated = await fetchGeneratedConsignes();
+        if (generated) setConsignes(generated);
+        return finish(applied, generated ?? undefined);
+      });
       return;
     }
-    if (current.id !== "done") {
-      advance();
-      return;
-    }
-    if (testMode && typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      if (url.searchParams.get("setup") === "reception") {
-        url.searchParams.delete("setup");
-        window.history.replaceState(
-          window.history.state,
-          "",
-          `${url.pathname}${url.search}${url.hash}`,
-        );
-      }
-    }
-    onSaved();
+    advance();
   };
 
   useEffect(() => {
@@ -765,7 +721,7 @@ export function ReceptionSetupFlow({
   }, [pronDraftIndex, prons.length]);
 
   useEffect(() => {
-    if (current.id !== "voice") stopVoicePreview();
+    if (current.id !== "accueil") stopVoicePreview();
   }, [current.id]);
 
   const onVoiceRowPress = (id: string) => {
@@ -883,10 +839,7 @@ export function ReceptionSetupFlow({
     }
   };
 
-  const generateScript = async () => {
-    if (scriptGenerating) return;
-    setScriptGenError(null);
-    setScriptGenerating(true);
+  const fetchGeneratedConsignes = async (): Promise<string | null> => {
     const voiceMeta = VOICE_OPTIONS.find((option) => option.id === voiceId);
     const questionList = questions
       .filter((item) => item.on && item.text.trim())
@@ -978,32 +931,21 @@ export function ReceptionSetupFlow({
       message_accueil: message.trim(),
       voix: voiceMeta?.label ?? "",
     });
-    setScriptGenerating(false);
     if (!res.ok || typeof res.consignes !== "string") {
-      setScriptGenError(res.error || "Génération impossible. Réessayez.");
-      return;
+      return null;
     }
-    setConsignes(res.consignes.slice(0, LIMITS.consignes));
-    setupHapticLight();
+    return res.consignes.slice(0, LIMITS.consignes);
   };
 
   const iconFor = (id: StepId) => {
     const common = { className: "reception-setup__icon", strokeWidth: 1.6, "aria-hidden": true as const };
     if (id === "intro") return <Phone {...common} />;
-    if (id === "voice") return <Sparkles {...common} />;
-    if (id === "message") return <MessageSquare {...common} />;
-    if (id === "company") return <Building2 {...common} />;
+    if (id === "accueil") return <Sparkles {...common} />;
+    if (id === "entreprise") return <Building2 {...common} />;
     if (id === "horaires") return <Clock {...common} />;
-    if (id === "services") return <Wrench {...common} />;
-    if (id === "questions") return <ListChecks {...common} />;
-    if (id === "rdv") return <CalendarClock {...common} />;
-    if (id === "devis") return <BadgeCheck {...common} />;
-    if (id === "script") return <ScrollText {...common} />;
+    if (id === "appels") return <CalendarClock {...common} />;
     if (id === "urgence") return <ShieldAlert {...common} />;
-    if (id === "interdits") return <Ban {...common} />;
-    if (id === "faq") return <CircleHelp {...common} />;
-    if (id === "prononciation") return <Volume2 {...common} />;
-    if (id === "mode" || id === "numero" || id === "renvoi") return <Phone {...common} />;
+    if (id === "activation") return <Phone {...common} />;
     return null;
   };
 
@@ -1015,21 +957,18 @@ export function ReceptionSetupFlow({
       navDir={navDir}
       onBack={goBack}
       titleId="reception-setup-title"
-      headerTrailing={
-        current.id === "interdits" || current.id === "faq" || current.id === "prononciation" ? (
-          <button type="button" className="reception-setup__skip" onClick={skip}>
-            Passer
-          </button>
-        ) : null
-      }
       saveBanner={
         bannerError
           ? {
               message: bannerError,
               onRetry: () => {
-                if (current.id === "renvoi" || step >= doneStep) {
+                if (current.id === "activation" || step >= doneStep) {
                   const applied = mode === "a_ma_place" ? "direct" : "fallback";
-                  startSave(() => finish(applied));
+                  startSave(async () => {
+                    const generated = await fetchGeneratedConsignes();
+                    if (generated) setConsignes(generated);
+                    return finish(applied, generated ?? undefined);
+                  });
                 } else {
                   startSave(() => finish());
                 }
@@ -1047,15 +986,26 @@ export function ReceptionSetupFlow({
         )
       }
       renderTitle={(stepItem) =>
-        stepItem.id === "numero" && isLite && !testMode
+        stepItem.id === "activation" && isLite && !testMode
           ? "Active ta réceptionniste"
           : stepItem.title
       }
-      renderSubtitle={(stepItem) =>
-        stepItem.id === "numero" && isLite && !testMode
-          ? "Ta configuration est enregistrée."
-          : stepItem.subtitle
-      }
+      renderSubtitle={(stepItem) => {
+        if (stepItem.id === "done") {
+          return (
+            <>
+              <span>{stepItem.subtitle}</span>
+              <p className="reception-setup__done-note">
+                Tu peux affiner son script, sa FAQ et la prononciation dans Réglages.
+              </p>
+            </>
+          );
+        }
+        if (stepItem.id === "activation" && isLite && !testMode) {
+          return "Ta configuration est enregistrée.";
+        }
+        return stepItem.subtitle;
+      }}
       footer={
         <>
           <PrimaryButton disabled={ctaDisabled} onClick={onPrimary}>
@@ -1085,9 +1035,13 @@ export function ReceptionSetupFlow({
                   </li>
                 </ul>
               ) : null}
-              {current.id === "voice" ? (
-                <div className="reception-setup__list reception-setup__list--voices" role="radiogroup" aria-label="Voix">
-                  <ListGroup footer="Touche une voix pour l'écouter.">
+              {current.id === "accueil" ? (
+                <div
+                  className="reception-setup__list reception-setup__list--voices"
+                  role="radiogroup"
+                  aria-label="Voix"
+                >
+                  <ListGroup title="Voix" footer="Touche une voix pour l'écouter.">
                     {VOICE_OPTIONS.map((option) => {
                       const selected = voiceId === option.id;
                       const previewing = playingVoiceId === option.id;
@@ -1113,17 +1067,21 @@ export function ReceptionSetupFlow({
                       );
                     })}
                   </ListGroup>
+                  {fieldErrors.voice ? (
+                    <p className="reception-setup__field-error" role="alert" aria-invalid="true">
+                      {fieldErrors.voice}
+                    </p>
+                  ) : null}
+                  <CountField
+                    label="Message d'accueil"
+                    value={message}
+                    max={MESSAGE_MAX}
+                    error={fieldErrors.message}
+                    onChange={setMessage}
+                  />
                 </div>
               ) : null}
-              {current.id === "message" ? (
-                <CountField
-                  label="Message d'accueil"
-                  value={message}
-                  max={MESSAGE_MAX}
-                  onChange={setMessage}
-                />
-              ) : null}
-              {current.id === "company" ? (
+              {current.id === "entreprise" ? (
                 <div className="reception-setup__list">
                   <ListGroup>
                     <MenuRow
@@ -1132,6 +1090,7 @@ export function ReceptionSetupFlow({
                       disabled={tradeFromAccount}
                       placeholder="Choisir"
                       ariaLabel="Métier"
+                      error={fieldErrors.metier}
                       options={TRADE_PROFILES.map((option) => ({
                         value: option.id,
                         label: option.label,
@@ -1139,11 +1098,64 @@ export function ReceptionSetupFlow({
                       onChange={(value) => chooseTrade(value as TradeId)}
                     />
                   </ListGroup>
+                  {fieldErrors.metier ? (
+                    <p className="reception-setup__field-error" role="alert">
+                      {fieldErrors.metier}
+                    </p>
+                  ) : null}
                   <CountField
                     label="Présentation"
                     value={presentation}
                     max={LIMITS.presentation}
                     onChange={setPresentation}
+                  />
+                  <ListGroup title="Prestations">
+                    {services.map((nom, serviceIndex) => {
+                      if (!nom.trim() && serviceDraftIndex !== serviceIndex) return null;
+                      return (
+                        <EditableListRow
+                          key={`service-${serviceIndex}`}
+                          deleteAriaLabel={`Supprimer la prestation ${serviceIndex + 1}`}
+                          onDelete={() =>
+                            setServices((prev) =>
+                              prev.filter((_, itemIndex) => itemIndex !== serviceIndex),
+                            )
+                          }
+                          fields={[
+                            {
+                              value: nom,
+                              maxLength: LIMITS.nom,
+                              ariaLabel: `Prestation ${serviceIndex + 1}`,
+                              inputRef:
+                                serviceDraftIndex === serviceIndex ? serviceDraftRef : undefined,
+                              onChange: (value) =>
+                                setServices((prev) =>
+                                  prev.map((item, itemIndex) =>
+                                    itemIndex === serviceIndex ? value : item,
+                                  ),
+                                ),
+                              onBlur: () => pruneEmptyService(serviceIndex),
+                            },
+                          ]}
+                        />
+                      );
+                    })}
+                    {services.length < LIMITS.services ? (
+                      <ListAddRow
+                        label="Ajouter une prestation"
+                        onPress={() => {
+                          const nextIndex = services.length;
+                          setServices((prev) => [...prev, ""]);
+                          setServiceDraftIndex(nextIndex);
+                        }}
+                      />
+                    ) : null}
+                  </ListGroup>
+                  <CountField
+                    label="Zone d'intervention"
+                    value={zone}
+                    max={LIMITS.zone}
+                    onChange={setZone}
                   />
                 </div>
               ) : null}
@@ -1255,61 +1267,9 @@ export function ReceptionSetupFlow({
                   </ListGroup>
                 </div>
               ) : null}
-              {current.id === "services" ? (
+              {current.id === "appels" ? (
                 <div className="reception-setup__list">
-                  <ListGroup>
-                    {services.map((nom, serviceIndex) => {
-                      if (!nom.trim() && serviceDraftIndex !== serviceIndex) return null;
-                      return (
-                        <EditableListRow
-                          key={`service-${serviceIndex}`}
-                          deleteAriaLabel={`Supprimer la prestation ${serviceIndex + 1}`}
-                          onDelete={() =>
-                            setServices((prev) =>
-                              prev.filter((_, itemIndex) => itemIndex !== serviceIndex),
-                            )
-                          }
-                          fields={[
-                            {
-                              value: nom,
-                              maxLength: LIMITS.nom,
-                              ariaLabel: `Prestation ${serviceIndex + 1}`,
-                              inputRef:
-                                serviceDraftIndex === serviceIndex ? serviceDraftRef : undefined,
-                              onChange: (value) =>
-                                setServices((prev) =>
-                                  prev.map((item, itemIndex) =>
-                                    itemIndex === serviceIndex ? value : item,
-                                  ),
-                                ),
-                              onBlur: () => pruneEmptyService(serviceIndex),
-                            },
-                          ]}
-                        />
-                      );
-                    })}
-                    {services.length < LIMITS.services ? (
-                      <ListAddRow
-                        label="Ajouter une prestation"
-                        onPress={() => {
-                          const nextIndex = services.length;
-                          setServices((prev) => [...prev, ""]);
-                          setServiceDraftIndex(nextIndex);
-                        }}
-                      />
-                    ) : null}
-                  </ListGroup>
-                  <CountField
-                    label="Zone d'intervention"
-                    value={zone}
-                    max={LIMITS.zone}
-                    onChange={setZone}
-                  />
-                </div>
-              ) : null}
-              {current.id === "questions" ? (
-                <div className="reception-setup__list">
-                  <ListGroup>
+                  <ListGroup title="Ce qu'elle demande">
                     {questions.map((item, questionIndex) => {
                       if (!item.text.trim() && questionDraftIndex !== questionIndex) return null;
                       return (
@@ -1348,11 +1308,8 @@ export function ReceptionSetupFlow({
                       }}
                     />
                   </ListGroup>
-                </div>
-              ) : null}
-              {current.id === "rdv" ? (
-                <div className="reception-setup__list">
                   <SetupCheckRows
+                    title="Rendez-vous"
                     ariaLabel="Rendez-vous"
                     options={["creneau", "message"] as const}
                     value={bookingMode}
@@ -1389,11 +1346,7 @@ export function ReceptionSetupFlow({
                       onChange={(value) => setDelaiUrgence(value as DelayChoice)}
                     />
                   </ListGroup>
-                </div>
-              ) : null}
-              {current.id === "devis" ? (
-                <div className="reception-setup__list">
-                  <ListGroup>
+                  <ListGroup title="Devis et garanties">
                     <ListRow
                       label="Devis gratuit"
                       accessory="switch"
@@ -1457,60 +1410,10 @@ export function ReceptionSetupFlow({
                   </div>
                 </div>
               ) : null}
-              {current.id === "script" ? (
-                <div className="reception-setup__list reception-setup__list--script">
-                  {consignes.trim().length === 0 && !scriptGenerating ? (
-                    <PrimaryButton onClick={() => void generateScript()}>
-                      <Sparkles size={18} strokeWidth={2.2} aria-hidden />
-                      Générer avec l&apos;IA
-                    </PrimaryButton>
-                  ) : null}
-                  {scriptGenerating ? (
-                    <label className="reception-setup__field reception-setup__field--script">
-                      <motion.textarea
-                        key="script-loading"
-                        className="reception-setup__textarea reception-setup__textarea--script reception-setup__textarea--shimmer"
-                        aria-label="Consignes pour l'IA"
-                        aria-busy
-                        readOnly
-                        placeholder="Génération en cours…"
-                        animate={{ opacity: 1 }}
-                        initial={{ opacity: 1 }}
-                      />
-                    </label>
-                  ) : consignes.trim().length > 0 ? (
-                    <TextField
-                      multiline
-                      minRows={8}
-                      showCount
-                      clearable={false}
-                      ariaLabel="Consignes pour l'IA"
-                      placeholder="Consignes pour la réceptionniste pendant l'appel"
-                      maxLength={LIMITS.consignes}
-                      value={consignes}
-                      onChange={(value) => setConsignes(value.slice(0, LIMITS.consignes))}
-                    />
-                  ) : null}
-                  {consignes.trim().length > 0 || scriptGenerating ? (
-                    <PrimaryButton
-                      variant="plain"
-                      disabled={scriptGenerating}
-                      loading={scriptGenerating}
-                      onClick={() => void generateScript()}
-                    >
-                      Régénérer
-                    </PrimaryButton>
-                  ) : null}
-                  {scriptGenError ? (
-                    <p className="reception-setup__script-error" role="alert">
-                      {scriptGenError}
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
               {current.id === "urgence" ? (
                 <div className="reception-setup__list">
                   <SetupCheckRows
+                    title="Action en cas d'urgence"
                     ariaLabel="Urgence"
                     options={URGENCE_OPTIONS.map((option) => option.id)}
                     value={urgenceAction}
@@ -1519,6 +1422,11 @@ export function ReceptionSetupFlow({
                       URGENCE_OPTIONS.find((option) => option.id === id)?.label ?? ""
                     }
                   />
+                  {fieldErrors.urgence ? (
+                    <p className="reception-setup__field-error" role="alert" aria-invalid="true">
+                      {fieldErrors.urgence}
+                    </p>
+                  ) : null}
                   <SetupCollapse
                     show={urgenceAction === "transfert_portable"}
                     reduceMotion={reduceMotion}
@@ -1530,6 +1438,7 @@ export function ReceptionSetupFlow({
                       autoComplete="tel"
                       ariaLabel="Numéro de portable"
                       value={mobile}
+                      error={fieldErrors.mobile}
                       onChange={setMobile}
                     />
                     <ListGroup>
@@ -1554,144 +1463,23 @@ export function ReceptionSetupFlow({
                   />
                 </div>
               ) : null}
-              {current.id === "interdits" ? (
-                <CountField
-                  label="À ne jamais dire"
-                  value={interdits}
-                  max={LIMITS.interdits}
-                  onChange={setInterdits}
-                />
-              ) : null}
-              {current.id === "faq" ? (
-                <div className="reception-setup__list">
-                  <ListGroup>
-                    {faq.map((item, faqIndex) => {
-                      if (!item.q.trim() && !item.r.trim() && faqDraftIndex !== faqIndex) {
-                        return null;
-                      }
-                      return (
-                        <EditableListRow
-                          key={`faq-${faqIndex}`}
-                          faq
-                          deleteAriaLabel={`Supprimer la question ${faqIndex + 1}`}
-                          onDelete={() =>
-                            setFaq((prev) => prev.filter((_, rowIndex) => rowIndex !== faqIndex))
-                          }
-                          fields={[
-                            {
-                              value: item.q,
-                              maxLength: LIMITS.q,
-                              placeholder: "Question",
-                              faqRole: "question",
-                              ariaLabel: `Question fréquente ${faqIndex + 1}`,
-                              inputRef: faqDraftIndex === faqIndex ? faqDraftRef : undefined,
-                              onChange: (value) =>
-                                setFaq((prev) =>
-                                  prev.map((row, rowIndex) =>
-                                    rowIndex === faqIndex ? { ...row, q: value } : row,
-                                  ),
-                                ),
-                              onBlur: () => pruneEmptyFaq(faqIndex),
-                            },
-                            {
-                              value: item.r,
-                              maxLength: LIMITS.r,
-                              placeholder: "Réponse",
-                              faqRole: "answer",
-                              ariaLabel: `Réponse ${faqIndex + 1}`,
-                              onChange: (value) =>
-                                setFaq((prev) =>
-                                  prev.map((row, rowIndex) =>
-                                    rowIndex === faqIndex ? { ...row, r: value } : row,
-                                  ),
-                                ),
-                              onBlur: () => pruneEmptyFaq(faqIndex),
-                            },
-                          ]}
-                        />
-                      );
-                    })}
-                    {faq.length < LIMITS.faq ? (
-                      <ListAddRow
-                        label="Ajouter une question"
-                        onPress={() => {
-                          const nextIndex = faq.length;
-                          setFaq((prev) => [...prev, { q: "", r: "" }]);
-                          setFaqDraftIndex(nextIndex);
-                        }}
-                      />
-                    ) : null}
-                  </ListGroup>
-                </div>
-              ) : null}
-              {current.id === "prononciation" ? (
-                <div className="reception-setup__list">
-                  <ListGroup>
-                    {prons.map((item, pronIndex) => {
-                      if (!item.mot.trim() && !item.dit.trim() && pronDraftIndex !== pronIndex) {
-                        return null;
-                      }
-                      return (
-                        <EditableListRow
-                          key={`pron-${pronIndex}`}
-                          deleteAriaLabel={`Supprimer la ligne ${pronIndex + 1}`}
-                          onDelete={() =>
-                            setProns((prev) => prev.filter((_, rowIndex) => rowIndex !== pronIndex))
-                          }
-                          fields={[
-                            {
-                              value: item.mot,
-                              maxLength: LIMITS.mot,
-                              placeholder: "Mot",
-                              ariaLabel: `Mot ${pronIndex + 1}`,
-                              inputRef: pronDraftIndex === pronIndex ? pronDraftRef : undefined,
-                              onChange: (value) =>
-                                setProns((prev) =>
-                                  prev.map((row, rowIndex) =>
-                                    rowIndex === pronIndex ? { ...row, mot: value } : row,
-                                  ),
-                                ),
-                              onBlur: () => pruneEmptyPron(pronIndex),
-                            },
-                            {
-                              value: item.dit,
-                              maxLength: LIMITS.dit,
-                              placeholder: "Se dit",
-                              ariaLabel: `Comment dire le mot ${pronIndex + 1}`,
-                              onChange: (value) =>
-                                setProns((prev) =>
-                                  prev.map((row, rowIndex) =>
-                                    rowIndex === pronIndex ? { ...row, dit: value } : row,
-                                  ),
-                                ),
-                              onBlur: () => pruneEmptyPron(pronIndex),
-                            },
-                          ]}
-                        />
-                      );
-                    })}
-                    {prons.length < LIMITS.prononciations ? (
-                      <ListAddRow
-                        label="Ajouter un mot"
-                        onPress={() => {
-                          const nextIndex = prons.length;
-                          setProns((prev) => [...prev, { mot: "", dit: "" }]);
-                          setPronDraftIndex(nextIndex);
-                        }}
-                      />
-                    ) : null}
-                  </ListGroup>
-                </div>
-              ) : null}
-              {current.id === "mode" ? (
+              {current.id === "activation" ? (
                 <div className="reception-setup__list">
                   <SetupCheckRows
+                    title="Quand doit-elle répondre ?"
                     ariaLabel="Mode"
                     options={MODE_OPTIONS.map((option) => option.id)}
                     value={mode}
                     onChange={setMode}
-                    formatLabel={(id) => MODE_OPTIONS.find((option) => option.id === id)?.label ?? ""}
+                    formatLabel={(id) =>
+                      MODE_OPTIONS.find((option) => option.id === id)?.label ?? ""
+                    }
                   />
+                  {fieldErrors.mode ? (
+                    <p className="reception-setup__field-error" role="alert" aria-invalid="true">
+                      {fieldErrors.mode}
+                    </p>
+                  ) : null}
                   <ListGroup>
                     <MenuRow
                       label="Opérateur"
@@ -1707,14 +1495,11 @@ export function ReceptionSetupFlow({
                       }
                     />
                   </ListGroup>
-                </div>
-              ) : null}
-              {current.id === "numero" ? (
-                <div className="reception-setup__list">
                   {isLite && !testMode ? (
                     <PrimaryButton onClick={() => void openOffers()}>Voir les offres</PrimaryButton>
                   ) : testMode || shownAknoNumber ? (
                     <ListGroup
+                      title="Ton numéro Akno"
                       footer={
                         testMode
                           ? "Numéro d’essai pour prévisualiser le parcours. Il ne reçoit pas de vrais appels."
@@ -1734,28 +1519,33 @@ export function ReceptionSetupFlow({
                       />
                     </ListGroup>
                   ) : (
-                    <PrimaryButton
-                      disabled={provisionBusy}
-                      loading={provisionBusy}
-                      onClick={() => void obtainNumber()}
-                    >
-                      Obtenir mon numéro
-                    </PrimaryButton>
+                    <>
+                      <PrimaryButton
+                        disabled={provisionBusy}
+                        loading={provisionBusy}
+                        onClick={() => void obtainNumber()}
+                      >
+                        Obtenir mon numéro
+                      </PrimaryButton>
+                      {fieldErrors.numero ? (
+                        <p className="reception-setup__field-error" role="alert" aria-invalid="true">
+                          {fieldErrors.numero}
+                        </p>
+                      ) : null}
+                    </>
                   )}
                   {provisionError ? (
                     <p className="reception-setup__script-error" role="alert">
                       {provisionError}
                     </p>
                   ) : null}
+                  <ForwardGuide
+                    operatorId={operatorId}
+                    mode={mode}
+                    aknoNumber={shownAknoNumber}
+                    testMode={testMode}
+                  />
                 </div>
-              ) : null}
-              {current.id === "renvoi" ? (
-                <ForwardGuide
-                  operatorId={operatorId}
-                  mode={mode}
-                  aknoNumber={shownAknoNumber}
-                  testMode={testMode}
-                />
               ) : null}
     </SetupFlowShell>
   );
@@ -1845,11 +1635,13 @@ function CountField({
   label,
   value,
   max,
+  error,
   onChange,
 }: {
   label: string;
   value: string;
   max: number;
+  error?: string;
   onChange: (value: string) => void;
 }) {
   return (
@@ -1860,6 +1652,7 @@ function CountField({
       clearable={false}
       value={value}
       maxLength={max}
+      error={error}
       onChange={(next) => onChange(next.slice(0, max))}
     />
   );

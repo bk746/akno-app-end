@@ -13,6 +13,7 @@ type MenuRowProps = {
   placeholder?: string;
   ariaLabel?: string;
   disabled?: boolean;
+  error?: string | null;
 };
 
 export function MenuRow({
@@ -23,12 +24,13 @@ export function MenuRow({
   placeholder = "Choisir",
   ariaLabel,
   disabled,
+  error,
 }: MenuRowProps) {
   const selected = options.find((option) => option.value === value);
   const display = selected?.label ?? placeholder;
 
   return (
-    <div className="ui-menu-row" data-disabled={disabled ? "" : undefined}>
+    <div className={`ui-menu-row${error ? " ui-menu-row--error" : ""}`} data-disabled={disabled ? "" : undefined}>
       <span className="ui-menu-row__label">{label}</span>
       <span className={`ui-menu-row__value${selected ? "" : " ui-menu-row__value--placeholder"}`}>
         {display}
@@ -42,6 +44,7 @@ export function MenuRow({
         value={value ?? ""}
         disabled={disabled}
         aria-label={ariaLabel ?? label}
+        aria-invalid={error ? true : undefined}
         onChange={(event) => {
           const next = event.target.value;
           if (next) onChange(next);

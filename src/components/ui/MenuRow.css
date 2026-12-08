@@ -111,3 +111,7 @@
 .ui-menu-row[data-disabled]:active {
   background: transparent;
 }
+
+.ui-menu-row--error .ui-menu-row__value {
+  color: var(--ui-danger);
+}
