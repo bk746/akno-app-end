@@ -167,21 +167,12 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
   const [presentation, setPresentation] = useState("");
   const [services, setServices] = useState<string[]>([]);
   const [zone, setZone] = useState("");
-  const [questions, setQuestions] = useState(
-    DEFAULT_QUESTIONS.map((text) => ({ text, on: true })),
-  );
+  const [questions, setQuestions] = useState<{ text: string; on: boolean }[]>([]);
   const [urgenceAction, setUrgenceAction] =
     useState<ReceptionUrgenceAction | null>(null);
   const [urgences, setUrgences] = useState("");
-  const [interdits, setInterdits] = useState(
-    "Ne jamais donner de prix ferme au téléphone",
-  );
-  const [faq, setFaq] = useState<Faq[]>([
-    {
-      q: "Quels sont vos délais ?",
-      r: "Nous vous rappelons pour confirmer un créneau.",
-    },
-  ]);
+  const [interdits, setInterdits] = useState("");
+  const [faq, setFaq] = useState<Faq[]>([]);
   const [mode, setMode] = useState<ReceptionMode | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -216,12 +207,64 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
         metier = (row?.entreprise_metier ?? "").trim();
       }
       if (!active) return;
+      const loaded = await loadReception();
+      if (!active) return;
       const hints = suggestedDefaults({ company: entreprise, metier });
-      setMessage(greeting(entreprise, prenom));
-      setPresentation(hints.presentation.slice(0, LIMITS.presentation));
-      setServices(starterServices(metier).map((item) => item.nom).slice(0, LIMITS.services));
-      setZone(hints.zone.slice(0, LIMITS.zone));
-      setUrgences(hints.urgences.slice(0, LIMITS.urgences));
+      const settings = loaded ? settingsFromReception(loaded) : null;
+      const savedMessage = loaded?.messageAccueil.trim() ?? "";
+      setMessage((savedMessage || greeting(entreprise, prenom)).slice(0, MESSAGE_MAX));
+      setPresentation(
+        (loaded?.config.presentation.trim() || hints.presentation).slice(0, LIMITS.presentation),
+      );
+      const savedServices = (loaded?.config.services ?? [])
+        .map((item) => item.nom.trim())
+        .filter(Boolean);
+      setServices(
+        (savedServices.length ? savedServices : starterServices(metier).map((item) => item.nom)).slice(
+          0,
+          LIMITS.services,
+        ),
+      );
+      setZone((loaded?.config.zone.trim() || hints.zone).slice(0, LIMITS.zone));
+      setUrgences((loaded?.config.urgences.trim() || hints.urgences).slice(0, LIMITS.urgences));
+      setInterdits(
+        (loaded?.config.interdits.trim() || "Ne jamais donner de prix ferme au téléphone").slice(
+          0,
+          LIMITS.interdits,
+        ),
+      );
+      const savedFaq = (loaded?.config.faq ?? []).filter((item) => item.q.trim() && item.r.trim());
+      setFaq(
+        savedFaq.length
+          ? savedFaq.slice(0, LIMITS.faq)
+          : [{ q: "Quels sont vos délais ?", r: "Nous vous rappelons pour confirmer un créneau." }],
+      );
+      const savedQuestions = (loaded?.ui.questions ?? []).filter(
+        (item): item is string => typeof item === "string" && item.trim().length > 0,
+      );
+      setQuestions(
+        (savedQuestions.length ? savedQuestions : DEFAULT_QUESTIONS).map((text) => ({
+          text,
+          on: true,
+        })),
+      );
+      const savedVoice = settings?.voix.voiceId ?? "";
+      if (savedVoice === "3ixfadarbuwy") setVoiceId(savedVoice);
+      else if (loaded?.config.voice.trim()) setVoiceId("ara");
+      const savedMode = loaded?.ui.mode;
+      if (
+        savedMode === "a_ma_place" ||
+        savedMode === "si_pas_decroche" ||
+        savedMode === "hors_horaires"
+      ) {
+        setMode(savedMode);
+      } else if (loaded?.config.pickup === "direct") {
+        setMode("a_ma_place");
+      }
+      const savedUrgence = loaded?.ui.urgence;
+      if (savedUrgence === "transfert_portable" || savedUrgence === "noter_notifier") {
+        setUrgenceAction(savedUrgence);
+      }
     })();
     return () => {
       active = false;
