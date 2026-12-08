@@ -61,17 +61,31 @@ export function SetupGate({ page }: SetupGateProps) {
   const [userId, setUserId] = useState<string | null>(null);
   const blockedRef = useRef(false);
   const rowRef = useRef<ArtisanSetupRow | null>(null);
+  const completedLocallyRef = useRef(false);
 
   const preview = isSetupPreview(userId, page);
   const resumeNumber = page === "reception" ? readReceptionSetupResume() : false;
   const meta = GATE_META[page as keyof typeof GATE_META] ?? null;
 
+  const markPageConfigured = useCallback(() => {
+    completedLocallyRef.current = true;
+    setConfigured(true);
+    setGateVisible(false);
+    setLeaving(false);
+  }, []);
+
   const applyRow = useCallback(
     (row: ArtisanSetupRow, uid: string | null) => {
       rowRef.current = row;
       const previewNow = isSetupPreview(uid, page);
-      setConfigured(isPageConfigured(page, row));
-      setGateVisible(shouldShowSetupGate(page, row, previewNow));
+      const configuredNow = isPageConfigured(page, row);
+      if (completedLocallyRef.current && configuredNow) {
+        completedLocallyRef.current = false;
+      }
+      const showGate =
+        !completedLocallyRef.current && shouldShowSetupGate(page, row, previewNow);
+      setConfigured(completedLocallyRef.current || configuredNow);
+      setGateVisible(showGate);
     },
     [page],
   );
@@ -201,6 +215,7 @@ export function SetupGate({ page }: SetupGateProps) {
           }}
           onSaved={() => {
             clearReceptionSetupResume();
+            markPageConfigured();
             setFlowOpen(false);
             void refresh();
           }}
@@ -210,6 +225,7 @@ export function SetupGate({ page }: SetupGateProps) {
         <AgendaSetupFlow
           onClose={() => setFlowOpen(false)}
           onSaved={() => {
+            markPageConfigured();
             setFlowOpen(false);
             void refresh();
           }}
@@ -219,6 +235,7 @@ export function SetupGate({ page }: SetupGateProps) {
         <FacturationSetupFlow
           onClose={() => setFlowOpen(false)}
           onSaved={() => {
+            markPageConfigured();
             setFlowOpen(false);
             void refresh();
           }}
@@ -228,6 +245,7 @@ export function SetupGate({ page }: SetupGateProps) {
         <ChantierSetupFlow
           onClose={() => setFlowOpen(false)}
           onSaved={() => {
+            markPageConfigured();
             setFlowOpen(false);
             void refresh();
           }}

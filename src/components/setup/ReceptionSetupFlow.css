@@ -10,6 +10,7 @@
 }
 
 .reception-setup__top {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -178,6 +179,7 @@
 }
 
 .reception-setup__save-banner {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -529,8 +531,7 @@
   color: #636366;
 }
 
-.reception-setup__time,
-.reception-setup__tel {
+.reception-setup__time {
   border: none;
   border-radius: 8px;
   background: #f2f2f7;
@@ -539,9 +540,6 @@
   color: #1c1c1e;
   padding: 6px 8px;
   box-sizing: border-box;
-}
-
-.reception-setup__time {
   width: 96px;
 }
 
@@ -549,11 +547,38 @@
   opacity: 0.4;
 }
 
-.reception-setup__tel {
+.reception-setup__field .reception-setup__tel {
   width: 100%;
   min-height: 44px;
   margin-top: 6px;
+  padding: 12px 14px;
+  border: none;
+  border-radius: 12px;
+  background: #fff;
+  font: inherit;
   font-size: 17px;
+  color: #1c1c1e;
+  box-sizing: border-box;
+}
+
+.reception-setup__field .reception-setup__tel:focus {
+  outline: 2px solid #007aff;
+  outline-offset: 0;
+}
+
+.reception-setup__field .reception-setup__tel:-webkit-autofill,
+.reception-setup__field .reception-setup__tel:-webkit-autofill:hover,
+.reception-setup__field .reception-setup__tel:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #fff inset;
+  box-shadow: 0 0 0 1000px #fff inset;
+}
+
+.reception-setup__field-error {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.25;
+  color: #ff3b30;
+  text-align: left;
 }
 
 .reception-setup__section-label {
@@ -786,7 +811,9 @@
 }
 
 .reception-setup__footer {
-  padding: 12px 20px calc(16px + env(safe-area-inset-bottom, 0px));
+  flex-shrink: 0;
+  padding: 12px 20px
+    calc(16px + env(safe-area-inset-bottom, 0px) + var(--setup-keyboard-inset, 0px));
   box-sizing: border-box;
 }
 

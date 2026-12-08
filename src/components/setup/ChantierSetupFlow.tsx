@@ -31,6 +31,7 @@ import {
   SetupDoneCheck,
   SetupFlowShell,
   SetupPressable,
+  scrollToFirstSetupFieldError,
   setupHapticLight,
   useSetupBackgroundSave,
 } from "./SetupFlowShell";
@@ -83,7 +84,9 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
   const [navDir, setNavDir] = useState(1);
   const [finishing, setFinishing] = useState(false);
   const { bannerError, startSave, waitForSave, setBannerError } = useSetupBackgroundSave(SAVE_ERROR);
-  const [error, setError] = useState<string | null>(null);
+  const [metierError, setMetierError] = useState<string | null>(null);
+  const [depotError, setDepotError] = useState<string | null>(null);
+  const [equipeError, setEquipeError] = useState<string | null>(null);
 
   const [tradeId, setTradeId] = useState<TradeId | null>(null);
   const [depot, setDepot] = useState("");
@@ -155,7 +158,9 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
   }, [current.id]);
 
   const goBack = () => {
-    setError(null);
+    setMetierError(null);
+    setDepotError(null);
+    setEquipeError(null);
     setBannerError(null);
     if (step === 0) onClose();
     else {
@@ -183,13 +188,14 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
   };
 
   const validateStep = (): boolean => {
-    setError(null);
+    setMetierError(null);
+    setDepotError(null);
     if (current.id === "metier" && !tradeId) {
-      setError("Choisis ton métier.");
+      setMetierError("Choisis ton métier.");
       return false;
     }
     if (current.id === "zone" && !depot.trim()) {
-      setError("Indique l'adresse de ton dépôt.");
+      setDepotError("Indique l'adresse de ton dépôt.");
       return false;
     }
     return true;
@@ -197,7 +203,10 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
 
   const onPrimary = () => {
     if (finishing) return;
-    if (!validateStep()) return;
+    if (!validateStep()) {
+      requestAnimationFrame(() => scrollToFirstSetupFieldError());
+      return;
+    }
 
     if (current.id === "premier") {
       advance();
@@ -221,10 +230,10 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
     const prenom = quickMember.prenom.trim();
     const role = quickMember.role.trim();
     if (!prenom || !role) {
-      setError("Prénom et rôle sont obligatoires.");
+      setEquipeError("Prénom et rôle sont obligatoires.");
       return;
     }
-    setError(null);
+    setEquipeError(null);
     setInviteHint(null);
     const r = await createEmploye({
       firstName: prenom,
@@ -240,7 +249,7 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
       notes: "",
     });
     if (!r.ok) {
-      setError(r.error);
+      setEquipeError(r.error);
       return;
     }
     setMembers((prev) => [...prev, r.member]);
@@ -250,7 +259,7 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
 
   const inviteMember = async (member: TeamMember) => {
     setInviteHint(null);
-    setError(null);
+    setEquipeError(null);
     const res = await api("/api/account", {
       action: "equipe_invite",
       employe_id: member.id,
@@ -352,31 +361,36 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
             >
               {finishing && current.id === "done" ? "Enregistrement…" : cta}
             </SetupPressable>
-            {error ? (
-              <p className="reception-setup__error" role="alert">
-                {error}
-              </p>
-            ) : null}
           </>
         }
       >
         {current.id === "metier" ? (
-          <div className="reception-setup__radios" role="radiogroup" aria-label="Métier">
-            {TRADE_PROFILES.map((option) => (
-              <SetupPressable
-                key={option.id}
-                type="button"
-                reduceMotion={reduceMotion}
-                role="radio"
-                aria-checked={tradeId === option.id}
-                className={`reception-setup__radio${tradeId === option.id ? " reception-setup__radio--on" : ""}`}
-                onClick={() => setTradeId(option.id)}
-              >
-                <span className="reception-setup__radio-mark" aria-hidden />
-                {option.label}
-              </SetupPressable>
-            ))}
-          </div>
+          <>
+            <div className="reception-setup__radios" role="radiogroup" aria-label="Métier">
+              {TRADE_PROFILES.map((option) => (
+                <SetupPressable
+                  key={option.id}
+                  type="button"
+                  reduceMotion={reduceMotion}
+                  role="radio"
+                  aria-checked={tradeId === option.id}
+                  className={`reception-setup__radio${tradeId === option.id ? " reception-setup__radio--on" : ""}`}
+                  onClick={() => {
+                    setTradeId(option.id);
+                    setMetierError(null);
+                  }}
+                >
+                  <span className="reception-setup__radio-mark" aria-hidden />
+                  {option.label}
+                </SetupPressable>
+              ))}
+            </div>
+            {metierError ? (
+              <p className="reception-setup__field-error" role="alert">
+                {metierError}
+              </p>
+            ) : null}
+          </>
         ) : null}
 
         {current.id === "zone" ? (
@@ -387,9 +401,18 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
                 className="reception-setup__tel"
                 type="text"
                 aria-label="Adresse du dépôt"
+                aria-invalid={depotError ? true : undefined}
                 value={depot}
-                onChange={(event) => setDepot(event.target.value)}
+                onChange={(event) => {
+                  setDepot(event.target.value);
+                  setDepotError(null);
+                }}
               />
+              {depotError ? (
+                <p className="reception-setup__field-error" role="alert">
+                  {depotError}
+                </p>
+              ) : null}
             </label>
             <p className="reception-setup__section-label">Rayon d&apos;intervention</p>
             <div className="reception-setup__radios" role="radiogroup" aria-label="Rayon">
@@ -477,6 +500,11 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
                 >
                   Ajouter à l&apos;équipe
                 </SetupPressable>
+                {equipeError ? (
+                  <p className="reception-setup__field-error" role="alert">
+                    {equipeError}
+                  </p>
+                ) : null}
                 {members.length > 0 ? (
                   <ul className="reception-setup__features">
                     {members.map((member) => (

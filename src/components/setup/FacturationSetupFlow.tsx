@@ -23,6 +23,7 @@ import {
   SetupDoneCheck,
   SetupFlowShell,
   SetupPressable,
+  scrollToFirstSetupFieldError,
   setupHapticLight,
   useSetupBackgroundSave,
 } from "./SetupFlowShell";
@@ -133,7 +134,7 @@ function SetupTextField({
         onChange={(event) => onChange(event.target.value)}
       />
       {error ? (
-        <p className="reception-setup__error" role="alert">
+        <p className="reception-setup__field-error" role="alert">
           {error}
         </p>
       ) : null}
@@ -175,8 +176,17 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   const [step, setStep] = useState(0);
   const [navDir, setNavDir] = useState(1);
   const [finishing, setFinishing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const { bannerError, startSave, waitForSave, setBannerError } = useSetupBackgroundSave(SAVE_ERROR);
+  const [entrepriseNomError, setEntrepriseNomError] = useState<string | null>(null);
+  const [formeError, setFormeError] = useState<string | null>(null);
+  const [adresseError, setAdresseError] = useState<string | null>(null);
+  const [cpVilleError, setCpVilleError] = useState<string | null>(null);
+  const [assuranceNomError, setAssuranceNomError] = useState<string | null>(null);
+  const [assuranceNumeroError, setAssuranceNumeroError] = useState<string | null>(null);
+  const [assuranceZoneError, setAssuranceZoneError] = useState<string | null>(null);
+  const [assuranceAdresseError, setAssuranceAdresseError] = useState<string | null>(null);
+  const [mediateurError, setMediateurError] = useState<string | null>(null);
+  const [relanceDelaisError, setRelanceDelaisError] = useState<string | null>(null);
 
   const [entrepriseNom, setEntrepriseNom] = useState("");
   const [forme, setForme] = useState<string | null>(null);
@@ -351,13 +361,35 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   });
 
   const validateCurrentStep = (): boolean => {
-    setError(null);
+    setEntrepriseNomError(null);
+    setFormeError(null);
+    setAdresseError(null);
+    setCpVilleError(null);
+    setAssuranceNomError(null);
+    setAssuranceNumeroError(null);
+    setAssuranceZoneError(null);
+    setAssuranceAdresseError(null);
+    setMediateurError(null);
+    setRelanceDelaisError(null);
     if (current.id === "entreprise") {
-      if (!entrepriseNom.trim() || !forme || !adresse.trim() || !cpVille.trim()) {
-        setError("Renseigne au minimum le nom, la forme, l'adresse et le code postal.");
-        return false;
+      let ok = true;
+      if (!entrepriseNom.trim()) {
+        setEntrepriseNomError("Renseigne la raison sociale.");
+        ok = false;
       }
-      return true;
+      if (!forme) {
+        setFormeError("Choisis une forme juridique.");
+        ok = false;
+      }
+      if (!adresse.trim()) {
+        setAdresseError("Renseigne l'adresse.");
+        ok = false;
+      }
+      if (!cpVille.trim()) {
+        setCpVilleError("Renseigne le code postal et la ville.");
+        ok = false;
+      }
+      return ok;
     }
     if (current.id === "identifiants") {
       const digits = parseSiretInput(siret);
@@ -379,16 +411,24 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
       return true;
     }
     if (current.id === "assurance") {
-      if (
-        !assuranceNom.trim() ||
-        !assuranceNumero.trim() ||
-        !assuranceZone.trim() ||
-        !assuranceAdresse.trim()
-      ) {
-        setError("Tous les champs d'assurance sont obligatoires.");
-        return false;
+      let ok = true;
+      if (!assuranceNom.trim()) {
+        setAssuranceNomError("Renseigne l'assureur.");
+        ok = false;
       }
-      return true;
+      if (!assuranceNumero.trim()) {
+        setAssuranceNumeroError("Renseigne le n° de contrat.");
+        ok = false;
+      }
+      if (!assuranceZone.trim()) {
+        setAssuranceZoneError("Renseigne la zone couverte.");
+        ok = false;
+      }
+      if (!assuranceAdresse.trim()) {
+        setAssuranceAdresseError("Renseigne l'adresse de l'assureur.");
+        ok = false;
+      }
+      return ok;
     }
     if (current.id === "paiement") {
       if (iban.trim()) {
@@ -403,14 +443,14 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
     }
     if (current.id === "devis") {
       if (!mediateur.trim()) {
-        setError("Le médiateur de la consommation est obligatoire pour les devis.");
+        setMediateurError("Le médiateur de la consommation est obligatoire pour les devis.");
         return false;
       }
       return true;
     }
     if (current.id === "relances") {
       if (relancesAuto && relanceDelais.length === 0) {
-        setError("Choisis au moins un délai de relance.");
+        setRelanceDelaisError("Choisis au moins un délai de relance.");
         return false;
       }
       return true;
@@ -419,7 +459,6 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   };
 
   const goBack = () => {
-    setError(null);
     setBannerError(null);
     if (step === 0) onClose();
     else {
@@ -443,7 +482,10 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
 
   const onPrimary = () => {
     if (finishing) return;
-    if (!validateCurrentStep()) return;
+    if (!validateCurrentStep()) {
+      requestAnimationFrame(() => scrollToFirstSetupFieldError());
+      return;
+    }
     if (current.id === "relances") {
       advance();
       startSave(() => persist());
@@ -535,11 +577,6 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
       >
         {finishing && current.id === "done" ? "Enregistrement…" : cta}
       </SetupPressable>
-      {error ? (
-        <p className="reception-setup__error" role="alert">
-          {error}
-        </p>
-      ) : null}
     </>
   );
 
@@ -569,7 +606,15 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
     >
       {current.id === "entreprise" ? (
         <div className="reception-setup__list">
-          <SetupTextField label="Raison sociale" value={entrepriseNom} onChange={setEntrepriseNom} />
+          <SetupTextField
+            label="Raison sociale"
+            value={entrepriseNom}
+            onChange={(value) => {
+              setEntrepriseNom(value);
+              setEntrepriseNomError(null);
+            }}
+            error={entrepriseNomError}
+          />
           <p className="reception-setup__section-label">Forme juridique</p>
           <div className="reception-setup__radios" role="radiogroup" aria-label="Forme juridique">
             {FORME_OPTIONS.map((option) => (
@@ -580,13 +625,21 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 role="radio"
                 aria-checked={forme === option}
                 className={`reception-setup__radio${forme === option ? " reception-setup__radio--on" : ""}`}
-                onClick={() => setForme(option)}
+                onClick={() => {
+                  setForme(option);
+                  setFormeError(null);
+                }}
               >
                 <span className="reception-setup__radio-mark" aria-hidden />
                 {option}
               </SetupPressable>
             ))}
           </div>
+          {formeError ? (
+            <p className="reception-setup__field-error" role="alert">
+              {formeError}
+            </p>
+          ) : null}
           <SetupCollapse show={Boolean(forme && !isEi)} reduceMotion={reduceMotion}>
             <SetupTextField
               label="Capital social"
@@ -595,8 +648,24 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
               placeholder="Ex. 1 000 €"
             />
           </SetupCollapse>
-          <SetupTextField label="Adresse" value={adresse} onChange={setAdresse} />
-          <SetupTextField label="Code postal et ville" value={cpVille} onChange={setCpVille} />
+          <SetupTextField
+            label="Adresse"
+            value={adresse}
+            onChange={(value) => {
+              setAdresse(value);
+              setAdresseError(null);
+            }}
+            error={adresseError}
+          />
+          <SetupTextField
+            label="Code postal et ville"
+            value={cpVille}
+            onChange={(value) => {
+              setCpVille(value);
+              setCpVilleError(null);
+            }}
+            error={cpVilleError}
+          />
           <SetupTextField
             label="Téléphone"
             value={telephone}
@@ -700,10 +769,42 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
 
       {current.id === "assurance" ? (
         <div className="reception-setup__list">
-          <SetupTextField label="Assureur" value={assuranceNom} onChange={setAssuranceNom} />
-          <SetupTextField label="N° de contrat" value={assuranceNumero} onChange={setAssuranceNumero} />
-          <SetupTextField label="Zone couverte" value={assuranceZone} onChange={setAssuranceZone} />
-          <SetupTextField label="Adresse de l'assureur" value={assuranceAdresse} onChange={setAssuranceAdresse} />
+          <SetupTextField
+            label="Assureur"
+            value={assuranceNom}
+            onChange={(value) => {
+              setAssuranceNom(value);
+              setAssuranceNomError(null);
+            }}
+            error={assuranceNomError}
+          />
+          <SetupTextField
+            label="N° de contrat"
+            value={assuranceNumero}
+            onChange={(value) => {
+              setAssuranceNumero(value);
+              setAssuranceNumeroError(null);
+            }}
+            error={assuranceNumeroError}
+          />
+          <SetupTextField
+            label="Zone couverte"
+            value={assuranceZone}
+            onChange={(value) => {
+              setAssuranceZone(value);
+              setAssuranceZoneError(null);
+            }}
+            error={assuranceZoneError}
+          />
+          <SetupTextField
+            label="Adresse de l'assureur"
+            value={assuranceAdresse}
+            onChange={(value) => {
+              setAssuranceAdresse(value);
+              setAssuranceAdresseError(null);
+            }}
+            error={assuranceAdresseError}
+          />
         </div>
       ) : null}
 
@@ -824,8 +925,12 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
           <SetupTextField
             label="Médiateur de la consommation"
             value={mediateur}
-            onChange={setMediateur}
+            onChange={(value) => {
+              setMediateur(value);
+              setMediateurError(null);
+            }}
             placeholder="Nom et coordonnées du médiateur"
+            error={mediateurError}
           />
           <p className="reception-setup__script-preview">
             Obligatoire pour les clients particuliers : indique comment les contacter en cas de litige.
@@ -868,7 +973,10 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                     reduceMotion={reduceMotion}
                     aria-pressed={on}
                     className={`reception-setup__radio${on ? " reception-setup__radio--on" : ""}`}
-                    onClick={() => toggleRelanceDelai(days)}
+                    onClick={() => {
+                      toggleRelanceDelai(days);
+                      setRelanceDelaisError(null);
+                    }}
                   >
                     <span className="reception-setup__radio-mark" aria-hidden />
                     J+{days}
@@ -876,6 +984,11 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 );
               })}
             </div>
+            {relanceDelaisError ? (
+              <p className="reception-setup__field-error" role="alert">
+                {relanceDelaisError}
+              </p>
+            ) : null}
           </SetupCollapse>
         </div>
       ) : null}

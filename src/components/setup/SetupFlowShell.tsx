@@ -1,4 +1,12 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, type HTMLMotionProps, type Transition } from "motion/react";
 import { ChevronLeft } from "lucide-react";
@@ -150,6 +158,22 @@ export function setupHapticLight() {
   }
 }
 
+export function scrollToFirstSetupFieldError() {
+  const screen = document.querySelector<HTMLElement>(".reception-setup__screen");
+  if (!screen) return;
+  const marked =
+    screen.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+    screen.querySelector<HTMLElement>(".reception-setup__field-error");
+  if (!marked) return;
+  const focusTarget =
+    marked.matches("input, textarea, select")
+      ? marked
+      : (marked.closest(".reception-setup__field")?.querySelector<HTMLElement>(
+          "input, textarea, select",
+        ) ?? marked);
+  focusTarget.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
 export function useSetupBackgroundSave(errorMessage: string) {
   const inflightRef = useRef<Promise<boolean> | null>(null);
   const lastSaveOkRef = useRef(true);
@@ -238,6 +262,8 @@ export function SetupFlowShell({
   const flowTransition = useMemo(() => setupFlowTransition(reduceMotion), [reduceMotion]);
 
   const screenRef = useRef<HTMLElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [keyboardInset, setKeyboardInset] = useState(0);
   const hasLeftFirstStep = useRef(false);
   const playIntroAppear = step === 0 && !hasLeftFirstStep.current;
 
@@ -248,6 +274,38 @@ export function SetupFlowShell({
   useEffect(() => {
     screenRef.current?.scrollTo(0, 0);
   }, [current.id]);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      setKeyboardInset(inset);
+    };
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    update();
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, []);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (!target.matches("input, textarea, select")) return;
+      target.scrollIntoView({
+        block: "center",
+        behavior: reduceMotion ? "auto" : "smooth",
+      });
+    };
+    viewport.addEventListener("focusin", onFocusIn);
+    return () => viewport.removeEventListener("focusin", onFocusIn);
+  }, [reduceMotion, current.id]);
 
   const appear = (index: number, extra = 0) =>
     playIntroAppear ? setupAppearProps(index, reduceMotion, extra) : {};
@@ -261,6 +319,7 @@ export function SetupFlowShell({
       initial={reduceMotion ? { opacity: 0 } : { y: "100%" }}
       animate={reduceMotion ? { opacity: 1 } : { y: 0 }}
       transition={flowTransition}
+      style={{ "--setup-keyboard-inset": `${keyboardInset}px` } as CSSProperties}
     >
       <header className="reception-setup__top">
         <SetupPressable
@@ -306,7 +365,7 @@ export function SetupFlowShell({
           </button>
         </div>
       ) : null}
-      <div className="reception-setup__viewport">
+      <div className="reception-setup__viewport" ref={viewportRef}>
         <AnimatePresence mode="sync" custom={navDir} initial={false}>
           <motion.section
             key={current.id}
