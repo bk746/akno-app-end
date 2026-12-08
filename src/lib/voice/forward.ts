@@ -64,15 +64,15 @@ export function forwardSteps(operator: ForwardOperator, dest: string, from: Forw
   if (from === to) return []
   const step = (id: string, label: string, hint: string, code: string): ForwardStep => ({ id, label, hint, code, tel: telHref(code) })
   const activate = to === "direct"
-    ? step("direct", "Composer le code", "Renvoi immédiat vers Akno. L'IA répond à votre place.", c.direct)
+    ? step("direct", "Composer le code", "Renvoi immédiat vers Akno. L'IA répond à ta place.", c.direct)
     : to === "fallback"
-      ? step("fallback", "Composer le code", `Votre portable sonne environ ${FORWARD_DELAY_SEC} s, puis l'IA prend la demande.`, c.fallback)
-      : step("off", "Composer le code", "Annule le renvoi. Votre portable sonne normalement, personne d'autre ne répond.", c.off)
+      ? step("fallback", "Composer le code", `Ton portable sonne environ ${FORWARD_DELAY_SEC} s, puis l'IA prend la demande.`, c.fallback)
+      : step("off", "Composer le code", "Annule le renvoi. Ton portable sonne normalement, personne d'autre ne répond.", c.off)
   if (to === "off") return [activate]
   if (!from || from === "off") return [activate]
   const cancel = from === "direct"
-    ? step("cancel", "D'abord annuler le renvoi immédiat", "Puis composez le code suivant.", c.cancelDirect)
-    : step("cancel", "D'abord annuler le renvoi si vous ne décrochez pas", "Puis composez le code suivant.", c.cancelFallback)
+    ? step("cancel", "D'abord annuler le renvoi immédiat", "Puis compose le code suivant.", c.cancelDirect)
+    : step("cancel", "D'abord annuler le renvoi si tu ne décroches pas", "Puis compose le code suivant.", c.cancelFallback)
   return [cancel, activate]
 }
 
