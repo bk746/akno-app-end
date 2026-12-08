@@ -11,9 +11,11 @@ import {
   MessageSquare,
   Phone,
   ShieldAlert,
+  ScrollText,
   Sparkles,
   Wrench,
 } from "lucide-react";
+import { api } from "../../lib/accountApi";
 import { useReducedMotion } from "motion/react";
 import { supabase } from "../../lib/supabase";
 import {
@@ -43,8 +45,8 @@ import "./ReceptionSetupFlow.css";
 const MESSAGE_MAX = 300;
 
 const VOICE_OPTIONS = [
-  { id: "ara", label: "Féminine" },
-  { id: "3ixfadarbuwy", label: "Masculine" },
+  { id: "ara", label: "Féminine", description: "Chaleureuse et posée" },
+  { id: "3ixfadarbuwy", label: "Masculine", description: "Grave et rassurante" },
 ] as const;
 
 const MODE_OPTIONS: { id: ReceptionMode; label: string }[] = [
@@ -73,6 +75,7 @@ type StepId =
   | "company"
   | "services"
   | "questions"
+  | "script"
   | "urgence"
   | "interdits"
   | "faq"
@@ -110,6 +113,12 @@ const STEPS: { id: StepId; title: string; subtitle: string }[] = [
     id: "questions",
     title: "Ce qu'elle demande",
     subtitle: "Les informations à recueillir avant de prendre le message.",
+  },
+  {
+    id: "script",
+    title: "Ton script",
+    subtitle:
+      "Les consignes que l'IA suit pendant l'appel. Générez-les ou rédigez-les vous-même.",
   },
   {
     id: "urgence",
@@ -174,6 +183,10 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
   const [interdits, setInterdits] = useState("");
   const [faq, setFaq] = useState<Faq[]>([]);
   const [mode, setMode] = useState<ReceptionMode | null>(null);
+  const [consignes, setConsignes] = useState("");
+  const [scriptGenerating, setScriptGenerating] = useState(false);
+  const [scriptGenError, setScriptGenError] = useState<string | null>(null);
+  const [previewVoiceId, setPreviewVoiceId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -226,6 +239,7 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
         ),
       );
       setZone((loaded?.config.zone.trim() || hints.zone).slice(0, LIMITS.zone));
+      setConsignes((loaded?.config.consignes.trim() ?? "").slice(0, LIMITS.consignes));
       setUrgences((loaded?.config.urgences.trim() || hints.urgences).slice(0, LIMITS.urgences));
       setInterdits(
         (loaded?.config.interdits.trim() || "Ne jamais donner de prix ferme au téléphone").slice(
@@ -350,6 +364,7 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
       urgences: urgences.trim().slice(0, LIMITS.urgences),
       interdits: cleanInterdits,
       faq: cleanFaq,
+      consignes: consignes.trim().slice(0, LIMITS.consignes),
     };
     const res = await saveReception({ ...patch, config }, base);
     setSaving(false);
@@ -370,6 +385,39 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
     void finish();
   };
 
+  const generateScript = async () => {
+    if (scriptGenerating) return;
+    setScriptGenError(null);
+    setScriptGenerating(true);
+    const voiceMeta = VOICE_OPTIONS.find((option) => option.id === voiceId);
+    const questionList = questions
+      .filter((item) => item.on && item.text.trim())
+      .map((item) => item.text.trim());
+    const serviceList = services.map((nom) => nom.trim()).filter(Boolean);
+    const tonParts = [
+      voiceMeta ? `Voix ${voiceMeta.label.toLowerCase()} (${voiceMeta.description})` : "",
+      message.trim() ? `Accueil : « ${message.trim().slice(0, 220)} »` : "",
+    ].filter(Boolean);
+    const res = await api("/api/devis", {
+      action: "generate",
+      mode: "reception_consignes",
+      presentation: presentation.trim(),
+      services: serviceList,
+      zone: zone.trim(),
+      questions: questionList,
+      ton: tonParts.join(". "),
+      message_accueil: message.trim(),
+      voix: voiceMeta?.label ?? "",
+    });
+    setScriptGenerating(false);
+    if (!res.ok || typeof res.consignes !== "string") {
+      setScriptGenError(res.error || "Génération impossible. Réessayez.");
+      return;
+    }
+    setConsignes(res.consignes.slice(0, LIMITS.consignes));
+    hapticLight();
+  };
+
   const iconFor = (id: StepId) => {
     const common = { className: "reception-setup__icon", strokeWidth: 1.6, "aria-hidden": true as const };
     if (id === "intro") return <Phone {...common} />;
@@ -378,6 +426,7 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
     if (id === "company") return <Building2 {...common} />;
     if (id === "services") return <Wrench {...common} />;
     if (id === "questions") return <ListChecks {...common} />;
+    if (id === "script") return <ScrollText {...common} />;
     if (id === "urgence") return <ShieldAlert {...common} />;
     if (id === "interdits") return <Ban {...common} />;
     if (id === "faq") return <CircleHelp {...common} />;
@@ -466,6 +515,7 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
                 <div className="reception-setup__voices" role="radiogroup" aria-label="Voix">
                   {VOICE_OPTIONS.map((option) => {
                     const selected = voiceId === option.id;
+                    const previewing = previewVoiceId === option.id;
                     return (
                       <div
                         key={option.id}
@@ -478,9 +528,26 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
                           className="reception-setup__voice-hit"
                           onClick={() => setVoiceId(option.id)}
                         >
-                          <span className="reception-setup__voice-name">{option.label}</span>
+                          <span className="reception-setup__voice-title-row">
+                            <span className="reception-setup__voice-name">{option.label}</span>
+                            {previewing && !reduceMotion ? (
+                              <span className="reception-setup__voice-wave" aria-hidden>
+                                <span />
+                                <span />
+                                <span />
+                                <span />
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="reception-setup__voice-meta">{option.description}</span>
                         </button>
-                        <VoicePreviewButton voiceId={option.id} label={option.label} />
+                        <VoicePreviewButton
+                          voiceId={option.id}
+                          label={option.label}
+                          onPlayingChange={(playing) =>
+                            setPreviewVoiceId(playing ? option.id : null)
+                          }
+                        />
                       </div>
                     );
                   })}
@@ -589,6 +656,58 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
                   >
                     Ajouter une question
                   </button>
+                </div>
+              ) : null}
+              {meta.id === "script" ? (
+                <div className="reception-setup__script">
+                  {consignes.trim().length === 0 && !scriptGenerating ? (
+                    <button
+                      type="button"
+                      className="reception-setup__ai"
+                      onClick={() => void generateScript()}
+                    >
+                      <Sparkles size={18} strokeWidth={2.2} aria-hidden />
+                      Générer avec l&apos;IA
+                    </button>
+                  ) : null}
+                  <label className="reception-setup__field reception-setup__field--script">
+                    <textarea
+                      className={`reception-setup__textarea reception-setup__textarea--script${scriptGenerating ? " reception-setup__textarea--loading" : ""}`}
+                      aria-label="Consignes pour l'IA"
+                      aria-busy={scriptGenerating}
+                      value={scriptGenerating ? "" : consignes}
+                      readOnly={scriptGenerating}
+                      placeholder={
+                        scriptGenerating
+                          ? "Génération en cours…"
+                          : "Consignes pour la réceptionniste pendant l'appel"
+                      }
+                      maxLength={LIMITS.consignes}
+                      onChange={(event) =>
+                        setConsignes(event.target.value.slice(0, LIMITS.consignes))
+                      }
+                    />
+                    {!scriptGenerating ? (
+                      <p className="reception-setup__count">
+                        {consignes.length}/{LIMITS.consignes}
+                      </p>
+                    ) : null}
+                  </label>
+                  {consignes.trim().length > 0 || scriptGenerating ? (
+                    <button
+                      type="button"
+                      className="reception-setup__ai reception-setup__ai--secondary"
+                      disabled={scriptGenerating}
+                      onClick={() => void generateScript()}
+                    >
+                      {scriptGenerating ? "Génération…" : "Régénérer"}
+                    </button>
+                  ) : null}
+                  {scriptGenError ? (
+                    <p className="reception-setup__script-error" role="alert">
+                      {scriptGenError}
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
               {meta.id === "urgence" ? (

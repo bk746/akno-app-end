@@ -13,21 +13,39 @@ let active: ActivePreview | null = null;
 type VoicePreviewButtonProps = {
   voiceId: string;
   label: string;
+  onPlayingChange?: (playing: boolean) => void;
 };
 
-export function VoicePreviewButton({ voiceId, label }: VoicePreviewButtonProps) {
+export function VoicePreviewButton({
+  voiceId,
+  label,
+  onPlayingChange,
+}: VoicePreviewButtonProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [ending, setEnding] = useState(false);
+  const endTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    onPlayingChange?.(playing);
+  }, [onPlayingChange, playing]);
 
   useEffect(() => {
     return () => {
+      if (endTimerRef.current) clearTimeout(endTimerRef.current);
       if (active?.voiceId === voiceId) {
         active.stop();
         active = null;
       }
     };
   }, [voiceId]);
+
+  const beginEndFade = () => {
+    setEnding(true);
+    if (endTimerRef.current) clearTimeout(endTimerRef.current);
+    endTimerRef.current = setTimeout(() => setEnding(false), 200);
+  };
 
   const toggle = (event: { stopPropagation: () => void; preventDefault: () => void }) => {
     event.stopPropagation();
@@ -37,6 +55,8 @@ export function VoicePreviewButton({ voiceId, label }: VoicePreviewButtonProps) 
     if (playing && current) {
       current.pause();
       setPlaying(false);
+      setProgress(0);
+      beginEndFade();
       return;
     }
 
@@ -56,6 +76,7 @@ export function VoicePreviewButton({ voiceId, label }: VoicePreviewButtonProps) 
       audio.addEventListener("ended", () => {
         setPlaying(false);
         setProgress(0);
+        beginEndFade();
         if (active?.audio === audio) active = null;
       });
     }
@@ -65,8 +86,10 @@ export function VoicePreviewButton({ voiceId, label }: VoicePreviewButtonProps) 
       audio.currentTime = 0;
       setPlaying(false);
       setProgress(0);
+      beginEndFade();
     };
     active = { audio, voiceId, stop };
+    setEnding(false);
     setPlaying(true);
     void audio.play().catch(() => {
       stop();
@@ -74,33 +97,36 @@ export function VoicePreviewButton({ voiceId, label }: VoicePreviewButtonProps) 
     });
   };
 
-  const radius = 18;
+  const radius = 17;
   const circ = 2 * Math.PI * radius;
 
   return (
     <button
       type="button"
-      className={`voice-preview${playing ? " voice-preview--on" : ""}`}
+      className={`voice-preview${playing ? " voice-preview--on" : ""}${ending ? " voice-preview--ending" : ""}`}
       aria-label={playing ? `Pause ${label}` : `Écouter ${label}`}
       aria-pressed={playing}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={toggle}
     >
-      <svg className="voice-preview__ring" viewBox="0 0 44 44" aria-hidden>
-        <circle className="voice-preview__track" cx="22" cy="22" r={radius} />
-        <circle
-          className="voice-preview__progress"
-          cx="22"
-          cy="22"
-          r={radius}
-          strokeDasharray={`${circ * progress} ${circ}`}
-        />
-      </svg>
-      {playing ? (
-        <Pause size={16} fill="currentColor" aria-hidden />
-      ) : (
-        <Play size={16} fill="currentColor" aria-hidden />
-      )}
+      <span className="voice-preview__disc">
+        {playing ? (
+          <svg className="voice-preview__ring" viewBox="0 0 36 36" aria-hidden>
+            <circle
+              className="voice-preview__progress"
+              cx="18"
+              cy="18"
+              r={radius}
+              strokeDasharray={`${circ * progress} ${circ}`}
+            />
+          </svg>
+        ) : null}
+        {playing ? (
+          <Pause size={15} fill="currentColor" aria-hidden />
+        ) : (
+          <Play size={15} fill="currentColor" aria-hidden />
+        )}
+      </span>
     </button>
   );
 }

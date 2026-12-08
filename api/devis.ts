@@ -274,6 +274,106 @@ async function draftFromXai(input: {
   return { error: lastError, status: 502 as const }
 }
 
+const RECEPTION_CONSIGNES_SYSTEM = `Tu rédiges les CONSIGNES PARTICULIÈRES pour une réceptionniste vocale IA d'un artisan du BTP en France.
+Le texte s'adresse à l'IA (impératif, concis). Pas de markdown, pas de titre, pas de guillemets.
+Maximum 1200 caractères au total.
+Couvre : ton et registre (vouvoiement sauf indication contraire), ce qu'elle peut dire sur l'entreprise et les prestations, les infos à recueillir, délais / rappel, limites (pas de prix ferme si pertinent), et rappels de sécurité si l'activité l'exige.
+N'invente pas de prestations absentes du contexte.`
+
+function clipConsignes(text: string): string {
+  return text.replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " ").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 1200)
+}
+
+async function receptionConsignesFromXai(input: {
+  presentation?: string
+  services?: string
+  zone?: string
+  questions?: string
+  ton?: string
+  messageAccueil?: string
+  voix?: string
+}) {
+  const apiKey = env("XAI_API_KEY")
+  if (!apiKey) return { error: "La clé XAI_API_KEY n'est pas encore configurée sur Vercel.", status: 503 as const }
+  const parts = [
+    input.presentation ? `Entreprise / présentation :\n${input.presentation}` : "",
+    input.services ? `Prestations :\n${input.services}` : "",
+    input.zone ? `Zone d'intervention :\n${input.zone}` : "",
+    input.questions ? `Questions à poser au client :\n${input.questions}` : "",
+    input.ton ? `Ton souhaité :\n${input.ton}` : "",
+    input.messageAccueil ? `Message d'accueil :\n${input.messageAccueil}` : "",
+    input.voix ? `Voix : ${input.voix}` : "",
+  ].filter(Boolean)
+  const models = [CHAT_MODEL(), "grok-4-fast-non-reasoning", "grok-4-latest", "grok-4"].filter((m, i, a) => m && a.indexOf(m) === i)
+  let lastError = "Impossible de générer le script pour le moment."
+  for (const model of models) {
+    const res = await fetch("https://api.x.ai/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        temperature: 0.45,
+        messages: [
+          { role: "system", content: RECEPTION_CONSIGNES_SYSTEM },
+          { role: "user", content: parts.join("\n\n") || "Rédige des consignes génériques pour une réceptionniste artisan BTP." },
+        ],
+      }),
+    })
+    if (!res.ok) {
+      lastError = res.status === 404
+        ? "Le modèle IA configuré est indisponible."
+        : "Impossible de générer le script pour le moment."
+      continue
+    }
+    const data = await res.json() as { choices?: { message?: { content?: string } }[] }
+    const content = clipConsignes(data.choices?.[0]?.message?.content || "")
+    if (!content) {
+      lastError = "Le modèle n'a pas renvoyé de texte exploitable."
+      continue
+    }
+    return { consignes: content }
+  }
+  return { error: lastError, status: 502 as const }
+}
+
+async function handleGenerate(
+  supabase: SupabaseClient,
+  userId: string,
+  body: Json,
+  ent: Entitlements,
+): Promise<ApiResult> {
+  const mode = String(body.mode || "")
+  if (mode !== "reception_consignes") return { status: 400, body: { error: "Mode inconnu." } }
+  if (!ent.access) return { status: 402, body: { error: upgradeError("reception", ent), code: "upgrade" } }
+  if (!can(ent, "reception")) return { status: 402, body: { error: upgradeError("reception", ent), code: "upgrade" } }
+  if (!await rateLimit(userId, "reception-script", 10)) {
+    return { status: 429, body: { error: "Trop de demandes d'affilée. Patientez une minute." } }
+  }
+  const services = Array.isArray(body.services)
+    ? (body.services as unknown[])
+        .map((s) => String(s).trim())
+        .filter(Boolean)
+        .join("\n")
+    : String(body.services || "").trim()
+  const questions = Array.isArray(body.questions)
+    ? (body.questions as unknown[])
+        .map((s) => String(s).trim())
+        .filter(Boolean)
+        .join("\n")
+    : String(body.questions || "").trim()
+  const generated = await receptionConsignesFromXai({
+    presentation: String(body.presentation || body.entreprise || "").trim(),
+    services,
+    zone: String(body.zone || "").trim(),
+    questions,
+    ton: String(body.ton || "").trim(),
+    messageAccueil: String(body.message_accueil || body.messageAccueil || "").trim(),
+    voix: String(body.voix || "").trim(),
+  })
+  if ("error" in generated) return { status: generated.status || 502, body: { error: generated.error } }
+  return { status: 200, body: { ok: true, consignes: generated.consignes } }
+}
+
 async function handleDraft(supabase: SupabaseClient, userId: string, body: Json, ent: Entitlements): Promise<ApiResult> {
   const callId = Number(body.call_id)
   if (!Number.isFinite(callId) || callId <= 0) return { status: 400, body: { error: "call_id manquant." } }
@@ -421,6 +521,7 @@ export async function handleDevis(authorization?: string, body?: unknown): Promi
     const ent = await loadEntitlements(supabase, userId)
     const action = String(input.action || "")
     if (action === "draft") return await handleDraft(supabase, userId, input, ent)
+    if (action === "generate") return await handleGenerate(supabase, userId, input, ent)
     if (!ent.access) return { status: 402, body: { error: upgradeError("devis", ent), code: "upgrade" } }
     if (action === "send") return await handleSend(supabase, userId, input)
     if (action === "send_sms") return await handleSendSms(supabase, userId, input, ent)

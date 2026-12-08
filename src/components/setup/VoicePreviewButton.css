@@ -7,37 +7,47 @@
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: rgba(120, 120, 128, 0.16);
+  background: transparent;
   color: #007aff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.voice-preview--on {
-  background: rgba(0, 122, 255, 0.14);
+.voice-preview__disc {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(0, 122, 255, 0.12);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 200ms ease;
+}
+
+.voice-preview--on .voice-preview__disc {
+  background: rgba(0, 122, 255, 0.12);
+}
+
+.voice-preview--ending .voice-preview__disc {
+  opacity: 0.72;
 }
 
 .voice-preview__ring {
   position: absolute;
   inset: 0;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   transform: rotate(-90deg);
+  pointer-events: none;
 }
 
-.voice-preview__track,
 .voice-preview__progress {
   fill: none;
-  stroke-width: 2.5;
-}
-
-.voice-preview__track {
-  stroke: rgba(60, 60, 67, 0.18);
-}
-
-.voice-preview__progress {
   stroke: #007aff;
+  stroke-width: 2;
   stroke-linecap: round;
 }
