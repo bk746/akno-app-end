@@ -175,8 +175,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   const fileRef = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState(0);
   const [navDir, setNavDir] = useState(1);
-  const [finishing, setFinishing] = useState(false);
-  const { bannerError, startSave, waitForSave, setBannerError } = useSetupBackgroundSave(SAVE_ERROR);
+  const { bannerError, startSave, setBannerError } = useSetupBackgroundSave(SAVE_ERROR);
   const [entrepriseNomError, setEntrepriseNomError] = useState<string | null>(null);
   const [formeError, setFormeError] = useState<string | null>(null);
   const [adresseError, setAdresseError] = useState<string | null>(null);
@@ -481,7 +480,6 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   };
 
   const onPrimary = () => {
-    if (finishing) return;
     if (!validateCurrentStep()) {
       requestAnimationFrame(() => scrollToFirstSetupFieldError());
       return;
@@ -492,13 +490,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
       return;
     }
     if (current.id === "done") {
-      void (async () => {
-        setFinishing(true);
-        const ok = await waitForSave();
-        setFinishing(false);
-        if (!ok) return;
-        onSaved();
-      })();
+      onSaved();
       return;
     }
     advance();
@@ -572,10 +564,9 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
         type="button"
         reduceMotion={reduceMotion}
         className="reception-setup__cta"
-        disabled={finishing && current.id === "done"}
         onClick={onPrimary}
       >
-        {finishing && current.id === "done" ? "Enregistrement…" : cta}
+        {cta}
       </SetupPressable>
     </>
   );

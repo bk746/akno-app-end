@@ -82,8 +82,7 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
   const reduceMotion = useReducedMotion() ?? false;
   const [step, setStep] = useState(0);
   const [navDir, setNavDir] = useState(1);
-  const [finishing, setFinishing] = useState(false);
-  const { bannerError, startSave, waitForSave, setBannerError } = useSetupBackgroundSave(SAVE_ERROR);
+  const { bannerError, startSave, setBannerError } = useSetupBackgroundSave(SAVE_ERROR);
   const [metierError, setMetierError] = useState<string | null>(null);
   const [depotError, setDepotError] = useState<string | null>(null);
   const [equipeError, setEquipeError] = useState<string | null>(null);
@@ -202,7 +201,6 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
   };
 
   const onPrimary = () => {
-    if (finishing) return;
     if (!validateStep()) {
       requestAnimationFrame(() => scrollToFirstSetupFieldError());
       return;
@@ -214,13 +212,7 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
       return;
     }
     if (current.id === "done") {
-      void (async () => {
-        setFinishing(true);
-        const ok = await waitForSave();
-        setFinishing(false);
-        if (!ok) return;
-        onSaved();
-      })();
+      onSaved();
       return;
     }
     advance();
@@ -356,10 +348,9 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
               type="button"
               reduceMotion={reduceMotion}
               className="reception-setup__cta"
-              disabled={finishing && current.id === "done"}
               onClick={onPrimary}
             >
-              {finishing && current.id === "done" ? "Enregistrement…" : cta}
+              {cta}
             </SetupPressable>
           </>
         }

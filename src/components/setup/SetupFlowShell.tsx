@@ -98,7 +98,7 @@ export function SetupPressable({
   return (
     <motion.button
       {...rest}
-      whileTap={reduceMotion ? undefined : { scale: 0.97 }}
+      whileTap={reduceMotion ? undefined : { opacity: 0.6 }}
       transition={motionTransitionStandard(reduceMotion)}
     >
       {children}
@@ -332,9 +332,6 @@ export function SetupFlowShell({
           <ChevronLeft size={28} strokeWidth={2.2} aria-hidden />
         </SetupPressable>
         <div className="reception-setup__progress">
-          <p className="reception-setup__progress-label">
-            Étape {step + 1} sur {steps.length}
-          </p>
           <div
             className="reception-setup__progress-track"
             role="progressbar"

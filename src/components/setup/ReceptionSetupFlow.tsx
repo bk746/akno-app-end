@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BadgeCheck,
   Ban,
@@ -307,10 +307,14 @@ export function ReceptionSetupFlow({
   const [labelsTouched, setLabelsTouched] = useState(false);
   const [prons, setProns] = useState<{ mot: string; dit: string }[]>([]);
   const [operatorId, setOperatorId] = useState<ForwardOperator | "autre">("orange");
-  const [finishing, setFinishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { bannerError, startSave, waitForSave, runSave, setBannerError } =
-    useSetupBackgroundSave(RECEPTION_SAVE_ERROR);
+  const { bannerError, startSave, runSave, setBannerError } = useSetupBackgroundSave(RECEPTION_SAVE_ERROR);
+  const [questionDraftIndex, setQuestionDraftIndex] = useState<number | null>(null);
+  const [faqDraftIndex, setFaqDraftIndex] = useState<number | null>(null);
+  const [pronDraftIndex, setPronDraftIndex] = useState<number | null>(null);
+  const questionDraftRef = useRef<HTMLInputElement>(null);
+  const faqDraftRef = useRef<HTMLInputElement>(null);
+  const pronDraftRef = useRef<HTMLInputElement>(null);
 
   const current = STEPS[step] ?? STEPS[0]!;
   const last = STEPS.length - 1;
@@ -504,7 +508,6 @@ export function ReceptionSetupFlow({
   }, [current.id]);
 
   const ctaDisabled =
-    (finishing && current.id === "done") ||
     (current.id === "voice" && !voiceId) ||
     (current.id === "message" && message.trim().length === 0) ||
     (current.id === "company" && !tradeId) ||
@@ -713,13 +716,58 @@ export function ReceptionSetupFlow({
       advance();
       return;
     }
-    void (async () => {
-      setFinishing(true);
-      const ok = await waitForSave();
-      setFinishing(false);
-      if (!ok) return;
-      onSaved();
-    })();
+    onSaved();
+  };
+
+  useEffect(() => {
+    if (questionDraftIndex !== null) questionDraftRef.current?.focus();
+  }, [questionDraftIndex, questions.length]);
+
+  useEffect(() => {
+    if (faqDraftIndex !== null) faqDraftRef.current?.focus();
+  }, [faqDraftIndex, faq.length]);
+
+  useEffect(() => {
+    if (pronDraftIndex !== null) pronDraftRef.current?.focus();
+  }, [pronDraftIndex, prons.length]);
+
+  const pruneEmptyQuestion = (index: number) => {
+    window.setTimeout(() => {
+      setQuestions((prev) => {
+        const row = prev[index];
+        if (row && !row.text.trim()) {
+          return prev.filter((_, rowIndex) => rowIndex !== index);
+        }
+        return prev;
+      });
+      setQuestionDraftIndex((current) => (current === index ? null : current));
+    }, 0);
+  };
+
+  const pruneEmptyFaq = (index: number) => {
+    window.setTimeout(() => {
+      setFaq((prev) => {
+        const row = prev[index];
+        if (row && !row.q.trim() && !row.r.trim()) {
+          return prev.filter((_, rowIndex) => rowIndex !== index);
+        }
+        return prev;
+      });
+      setFaqDraftIndex((current) => (current === index ? null : current));
+    }, 0);
+  };
+
+  const pruneEmptyPron = (index: number) => {
+    window.setTimeout(() => {
+      setProns((prev) => {
+        const row = prev[index];
+        if (row && !row.mot.trim() && !row.dit.trim()) {
+          return prev.filter((_, rowIndex) => rowIndex !== index);
+        }
+        return prev;
+      });
+      setPronDraftIndex((current) => (current === index ? null : current));
+    }, 0);
   };
 
   const chooseTrade = (id: TradeId) => {
@@ -939,7 +987,7 @@ export function ReceptionSetupFlow({
             disabled={ctaDisabled}
             onClick={onPrimary}
           >
-            {finishing && current.id === "done" ? "Enregistrement…" : cta}
+            {cta}
           </SetupPressable>
           {error ? (
             <p className="reception-setup__error" role="alert">
@@ -1194,42 +1242,54 @@ export function ReceptionSetupFlow({
               ) : null}
               {current.id === "questions" ? (
                 <div className="reception-setup__list">
-                  {questions.map((item, questionIndex) => (
-                    <label className="reception-setup__chip" key={`question-${questionIndex}`}>
-                      <input
-                        type="checkbox"
-                        checked={item.on}
-                        aria-label={`Poser : ${item.text || "question"}`}
-                        onChange={(event) =>
-                          setQuestions((prev) =>
-                            prev.map((row, rowIndex) =>
-                              rowIndex === questionIndex
-                                ? { ...row, on: event.target.checked }
-                                : row,
-                            ),
-                          )
-                        }
-                      />
-                      <input
-                        type="text"
-                        value={item.text}
-                        aria-label={`Question ${questionIndex + 1}`}
-                        onChange={(event) =>
-                          setQuestions((prev) =>
-                            prev.map((row, rowIndex) =>
-                              rowIndex === questionIndex
-                                ? { ...row, text: event.target.value }
-                                : row,
-                            ),
-                          )
-                        }
-                      />
-                    </label>
-                  ))}
+                  {questions.map((item, questionIndex) => {
+                    if (!item.text.trim() && questionDraftIndex !== questionIndex) return null;
+                    return (
+                      <label
+                        className={`reception-setup__chip${item.on ? " reception-setup__chip--on" : ""}`}
+                        key={`question-${questionIndex}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={item.on}
+                          aria-label={`Poser : ${item.text || "question"}`}
+                          onChange={(event) =>
+                            setQuestions((prev) =>
+                              prev.map((row, rowIndex) =>
+                                rowIndex === questionIndex
+                                  ? { ...row, on: event.target.checked }
+                                  : row,
+                              ),
+                            )
+                          }
+                        />
+                        <input
+                          type="text"
+                          ref={questionDraftIndex === questionIndex ? questionDraftRef : undefined}
+                          value={item.text}
+                          aria-label={`Question ${questionIndex + 1}`}
+                          onChange={(event) =>
+                            setQuestions((prev) =>
+                              prev.map((row, rowIndex) =>
+                                rowIndex === questionIndex
+                                  ? { ...row, text: event.target.value }
+                                  : row,
+                              ),
+                            )
+                          }
+                          onBlur={() => pruneEmptyQuestion(questionIndex)}
+                        />
+                      </label>
+                    );
+                  })}
                   <SetupPressable reduceMotion={reduceMotion}
                     type="button"
                     className="reception-setup__add"
-                    onClick={() => setQuestions((prev) => [...prev, { text: "", on: true }])}
+                    onClick={() => {
+                      const nextIndex = questions.length;
+                      setQuestions((prev) => [...prev, { text: "", on: true }]);
+                      setQuestionDraftIndex(nextIndex);
+                    }}
                   >
                     Ajouter une question
                   </SetupPressable>
@@ -1522,7 +1582,11 @@ export function ReceptionSetupFlow({
               {current.id === "faq" ? (
                 <motion.div className="reception-setup__list" layout={!reduceMotion}>
                   <AnimatePresence initial={false}>
-                  {faq.map((item, faqIndex) => (
+                  {faq.map((item, faqIndex) => {
+                    if (!item.q.trim() && !item.r.trim() && faqDraftIndex !== faqIndex) {
+                      return null;
+                    }
+                    return (
                     <motion.div
                       className="reception-setup__faq"
                       key={`faq-${faqIndex}`}
@@ -1537,6 +1601,7 @@ export function ReceptionSetupFlow({
                       }
                     >
                       <input
+                        ref={faqDraftIndex === faqIndex ? faqDraftRef : undefined}
                         className="reception-setup__faq-q"
                         type="text"
                         aria-label={`Question fréquente ${faqIndex + 1}`}
@@ -1549,6 +1614,7 @@ export function ReceptionSetupFlow({
                             ),
                           )
                         }
+                        onBlur={() => pruneEmptyFaq(faqIndex)}
                       />
                       <textarea
                         className="reception-setup__faq-r"
@@ -1562,6 +1628,7 @@ export function ReceptionSetupFlow({
                             ),
                           )
                         }
+                        onBlur={() => pruneEmptyFaq(faqIndex)}
                       />
                       <SetupPressable reduceMotion={reduceMotion}
                         type="button"
@@ -1572,13 +1639,18 @@ export function ReceptionSetupFlow({
                         ×
                       </SetupPressable>
                     </motion.div>
-                  ))}
+                    );
+                  })}
                   </AnimatePresence>
                   {faq.length < LIMITS.faq ? (
                     <SetupPressable reduceMotion={reduceMotion}
                       type="button"
                       className="reception-setup__add"
-                      onClick={() => setFaq((prev) => [...prev, { q: "", r: "" }])}
+                      onClick={() => {
+                        const nextIndex = faq.length;
+                        setFaq((prev) => [...prev, { q: "", r: "" }]);
+                        setFaqDraftIndex(nextIndex);
+                      }}
                     >
                       Ajouter une question
                     </SetupPressable>
@@ -1588,7 +1660,11 @@ export function ReceptionSetupFlow({
               {current.id === "prononciation" ? (
                 <motion.div className="reception-setup__list" layout={!reduceMotion}>
                   <AnimatePresence initial={false}>
-                  {prons.map((item, pronIndex) => (
+                  {prons.map((item, pronIndex) => {
+                    if (!item.mot.trim() && !item.dit.trim() && pronDraftIndex !== pronIndex) {
+                      return null;
+                    }
+                    return (
                     <motion.div
                       className="reception-setup__pron"
                       key={`pron-${pronIndex}`}
@@ -1603,6 +1679,7 @@ export function ReceptionSetupFlow({
                       }
                     >
                       <input
+                        ref={pronDraftIndex === pronIndex ? pronDraftRef : undefined}
                         type="text"
                         aria-label={`Mot ${pronIndex + 1}`}
                         placeholder="Mot"
@@ -1615,11 +1692,12 @@ export function ReceptionSetupFlow({
                             ),
                           )
                         }
+                        onBlur={() => pruneEmptyPron(pronIndex)}
                       />
                       <input
                         type="text"
                         aria-label={`Comment dire le mot ${pronIndex + 1}`}
-                        placeholder="Comment le dire"
+                        placeholder="Se dit"
                         value={item.dit}
                         maxLength={LIMITS.dit}
                         onChange={(event) =>
@@ -1629,6 +1707,7 @@ export function ReceptionSetupFlow({
                             ),
                           )
                         }
+                        onBlur={() => pruneEmptyPron(pronIndex)}
                       />
                       <SetupPressable reduceMotion={reduceMotion}
                         type="button"
@@ -1639,13 +1718,18 @@ export function ReceptionSetupFlow({
                         ×
                       </SetupPressable>
                     </motion.div>
-                  ))}
+                    );
+                  })}
                   </AnimatePresence>
                   {prons.length < LIMITS.prononciations ? (
                     <SetupPressable reduceMotion={reduceMotion}
                       type="button"
                       className="reception-setup__add"
-                      onClick={() => setProns((prev) => [...prev, { mot: "", dit: "" }])}
+                      onClick={() => {
+                        const nextIndex = prons.length;
+                        setProns((prev) => [...prev, { mot: "", dit: "" }]);
+                        setPronDraftIndex(nextIndex);
+                      }}
                     >
                       Ajouter un mot
                     </SetupPressable>

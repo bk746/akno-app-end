@@ -100,8 +100,7 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
   const [bookingUrl, setBookingUrl] = useState("");
   const [company, setCompany] = useState("");
   const [artisanId, setArtisanId] = useState<string | null>(null);
-  const [finishing, setFinishing] = useState(false);
-  const { bannerError, startSave, waitForSave, setBannerError } = useSetupBackgroundSave(SAVE_ERROR);
+  const { bannerError, startSave, setBannerError } = useSetupBackgroundSave(SAVE_ERROR);
   const [copyHint, setCopyHint] = useState<string | null>(null);
 
   const current = STEPS[step] ?? STEPS[0]!;
@@ -180,8 +179,7 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
     return "Continuer";
   }, [current.id]);
 
-  const ctaDisabled =
-    finishing || (current.id === "rendez-vous" && (!duree || trajet === null || !maxJour));
+  const ctaDisabled = current.id === "rendez-vous" && (!duree || trajet === null || !maxJour);
 
   const goBack = () => {
     setBannerError(null);
@@ -225,13 +223,7 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
       advance();
       return;
     }
-    void (async () => {
-      setFinishing(true);
-      const ok = await waitForSave();
-      setFinishing(false);
-      if (!ok) return;
-      onSaved();
-    })();
+    onSaved();
   };
 
   const iconFor = (id: StepId) => {
@@ -290,7 +282,7 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
             disabled={ctaDisabled}
             onClick={onPrimary}
           >
-            {finishing && current.id === "done" ? "Enregistrement…" : cta}
+            {cta}
           </SetupPressable>
         </>
       }
