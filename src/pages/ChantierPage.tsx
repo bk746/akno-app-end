@@ -45,6 +45,7 @@ import PlusIcon from "../assets/icons/plus.svg?react";
 import { PLAN_LIMITS, normalizePlanId, type PlanId } from "../onboarding/plans";
 import { supabase } from "../lib/supabase";
 import "../components/ChantierMap/ChantierMap.css";
+import { SetupGate } from "../components/setup/SetupGate";
 import "./ChantierPage.css";
 
 type LiteUpgradeSheetKind = "chantier_actif";
@@ -675,6 +676,7 @@ export function ChantierPage({ headerRef }: ChantierPageProps) {
   return (
     <ChantiersProvider>
       <ChantierPageContent headerRef={headerRef} />
+      <SetupGate page="chantier" />
     </ChantiersProvider>
   );
 }

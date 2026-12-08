@@ -1,5 +1,6 @@
 import { supabase } from "../../lib/supabase";
 import { agendaFromRaw } from "./agendaSetupSave";
+import { chantierFromRaw } from "./chantierSetupSave";
 import { facturationFromRaw } from "./facturationSetupSave";
 
 export type SetupPageId = "reception" | "agenda" | "chantier" | "facturation";
@@ -49,6 +50,10 @@ function dbText(value: unknown): string {
   return String(value).trim();
 }
 
+export function isChantierConfigured(row: ArtisanSetupRow): boolean {
+  return chantierFromRaw(row.reception_config)?.done === true;
+}
+
 export function isFacturationConfigured(row: ArtisanSetupRow): boolean {
   const nom = dbText(row.entreprise_nom) || dbText(row.nom_entreprise);
   const siret = dbText(row.entreprise_siret).replace(/\D/g, "");
@@ -71,6 +76,7 @@ export function isPageConfigured(
   if (page === "reception") return isReceptionConfigured(row);
   if (page === "agenda") return isAgendaConfigured(row);
   if (page === "facturation") return isFacturationConfigured(row);
+  if (page === "chantier") return isChantierConfigured(row);
   return true;
 }
 

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Calendar, FileText, Phone } from "lucide-react";
+import { Calendar, FileText, HardHat, Phone } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { MOTION_FADE, MOTION_SPRING_SOFT, motionTransitionSoft } from "../../lib/motion";
 import { supabase } from "../../lib/supabase";
 import { AgendaSetupFlow } from "./AgendaSetupFlow";
+import { ChantierSetupFlow } from "./ChantierSetupFlow";
 import { FacturationSetupFlow } from "./FacturationSetupFlow";
 import { ReceptionSetupFlow } from "./ReceptionSetupFlow";
 import {
@@ -24,7 +25,7 @@ type SetupGateProps = {
 };
 
 const GATE_META: Record<
-  Extract<SetupPageId, "reception" | "agenda" | "facturation">,
+  Extract<SetupPageId, "reception" | "agenda" | "chantier" | "facturation">,
   { Icon: typeof Phone; title: string; body: string }
 > = {
   reception: {
@@ -41,6 +42,11 @@ const GATE_META: Record<
     Icon: FileText,
     title: "Configure ta facturation",
     body: "Ton entreprise, tes devis conformes et tes relances. 5 minutes.",
+  },
+  chantier: {
+    Icon: HardHat,
+    title: "Configure tes chantiers",
+    body: "Ton métier, ta zone sur la carte et ton équipe. 3 minutes.",
   },
 };
 
@@ -122,7 +128,14 @@ export function SetupGate({ page }: SetupGateProps) {
     if (preview || resumeNumber) setFlowOpen(true);
   }, [preview, resumeNumber]);
 
-  if (page !== "reception" && page !== "agenda" && page !== "facturation") return null;
+  if (
+    page !== "reception" &&
+    page !== "agenda" &&
+    page !== "chantier" &&
+    page !== "facturation"
+  ) {
+    return null;
+  }
   if (!meta) return null;
 
   if (page === "agenda" && configured === false && !gateVisible && !preview && !flowOpen) {
@@ -204,6 +217,15 @@ export function SetupGate({ page }: SetupGateProps) {
       ) : null}
       {flowOpen && page === "facturation" ? (
         <FacturationSetupFlow
+          onClose={() => setFlowOpen(false)}
+          onSaved={() => {
+            setFlowOpen(false);
+            void refresh();
+          }}
+        />
+      ) : null}
+      {flowOpen && page === "chantier" ? (
+        <ChantierSetupFlow
           onClose={() => setFlowOpen(false)}
           onSaved={() => {
             setFlowOpen(false);
