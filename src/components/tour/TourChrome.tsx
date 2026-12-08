@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import type { LucideIcon } from "lucide-react";
 import {
   BUBBLE_ARROW_H,
@@ -14,6 +15,8 @@ import {
   ARROW_SIDE_FADE_MS,
   TARGET_FALLBACK_MS,
   VEIL_OPACITY,
+  KEYBOARD_GRACE_MS,
+  TOUR_Z_INDEX,
 } from "./tourConstants";
 import {
   buildBubblePath,
@@ -24,13 +27,15 @@ import {
 import { computeBubblePlacement, startAutoUpdate } from "./tourFloating";
 import {
   holesEqual,
-  measureHole,
   springHole,
   veilClipPath,
   type HoleMetrics,
 } from "./tourHole";
 import { springOpen, springStep } from "./tourMotion";
-import { createStabilityTracker, settleTargetAnimations } from "./tourTargetStability";
+import {
+  createStabilityTracker,
+  settleTargetAnimations,
+} from "./tourTargetStability";
 import { isTourChromeBusy } from "./tourNav";
 import { layoutViewportSize } from "./tourViewport";
 
@@ -41,6 +46,19 @@ const HIDDEN_HOLE: HoleMetrics = {
   height: 1,
   radius: 8,
 };
+
+function TourPortal({ children }: { children: ReactNode }) {
+  return createPortal(
+    <div
+      className="guided-tour"
+      style={{ zIndex: TOUR_Z_INDEX }}
+      aria-hidden={false}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
 
 export function TourTipClose({
   onClick,
@@ -74,6 +92,7 @@ type TourSessionProps = {
   stepKey: string | number;
   targetEl: HTMLElement | null;
   showHole: boolean;
+  preferBubbleTop?: boolean;
   children: (ctx: {
     waiting: boolean;
     fallback: boolean;
@@ -92,6 +111,7 @@ export function TourSession({
   stepKey,
   targetEl,
   showHole,
+  preferBubbleTop = false,
   children,
 }: TourSessionProps) {
   const floatingRef = useRef<HTMLDivElement>(null);
@@ -118,7 +138,9 @@ export function TourSession({
   const trackerRef = useRef(createStabilityTracker());
   const stepAtRef = useRef(Date.now());
   const lastTsRef = useRef(0);
-  const hasHoleRef = useRef(false);
+  const lastVvKickRef = useRef(0);
+  const settlingRef = useRef(false);
+  const targetRef = useRef<HTMLElement | null>(null);
 
   const onContentResize = useCallback(() => {
     const el = contentRef.current;
@@ -127,17 +149,34 @@ export function TourSession({
     setContentW(Math.ceil(el.scrollWidth));
   }, []);
 
+  const remeasureTarget = useCallback(async (el: HTMLElement) => {
+    if (settlingRef.current) return;
+    settlingRef.current = true;
+    trackerRef.current.reset();
+    stableHoleRef.current = null;
+    await settleTargetAnimations(el);
+    settlingRef.current = false;
+  }, []);
+
+  useEffect(() => {
+    targetRef.current = targetEl;
+  }, [targetEl]);
+
   useLayoutEffect(() => {
     trackerRef.current.reset();
     stableHoleRef.current = null;
     setFallback(false);
+    setClipPath(undefined);
     stepAtRef.current = Date.now();
+    lastVvKickRef.current = 0;
     if (!active) {
       setOpenProgress(0);
       setVeilOpacity(0);
-      hasHoleRef.current = false;
     }
-  }, [stepKey, active]);
+    if (active && targetEl) {
+      void remeasureTarget(targetEl);
+    }
+  }, [stepKey, active, targetEl, remeasureTarget]);
 
   useEffect(() => {
     const node = contentRef.current;
@@ -159,8 +198,7 @@ export function TourSession({
 
     let rafId = 0;
     let stopAuto: (() => void) | null = null;
-
-    const holeRef = () => animHoleRef.current;
+    let targetRo: ResizeObserver | null = null;
 
     const applyRing = (h: HoleMetrics) => {
       const ring = ringRef.current;
@@ -175,12 +213,14 @@ export function TourSession({
 
     const updateFloat = async () => {
       const floater = floatingRef.current;
-      if (!floater || fallback || !showHole || !stableHoleRef.current) return;
+      const refEl = targetRef.current;
+      if (!floater || fallback || !showHole || !refEl?.isConnected) return;
+      if (!stableHoleRef.current) return;
       const result = await computeBubblePlacement(
-        animHoleRef.current,
+        refEl,
         floater,
-        null,
         contentH,
+        { preferTop: preferBubbleTop },
       );
       goalPosRef.current = { x: result.x, y: result.y };
       const side = placementToArrowSide(result.placement);
@@ -207,22 +247,24 @@ export function TourSession({
       setVeilOpacity((v) =>
         reduceMotion ? VEIL_OPACITY : springOpen(v, VEIL_OPACITY, dt),
       );
-      setOpenProgress((p) =>
-        reduceMotion ? 1 : springOpen(p, 1, dt),
-      );
+      setOpenProgress((p) => (reduceMotion ? 1 : springOpen(p, 1, dt)));
 
       let goal: HoleMetrics | null = null;
-      if (targetEl?.isConnected && !isTourChromeBusy() && showHole) {
-        void settleTargetAnimations(targetEl);
-        goal = trackerRef.current.sample(targetEl);
+      const el = targetRef.current;
+      if (el?.isConnected && !isTourChromeBusy() && showHole && !settlingRef.current) {
+        goal = trackerRef.current.sample(el);
         if (goal) stableHoleRef.current = goal;
         else goal = stableHoleRef.current;
       } else if (stableHoleRef.current && showHole) {
         goal = stableHoleRef.current;
       }
 
+      const keyboardGrace =
+        Date.now() - lastVvKickRef.current < KEYBOARD_GRACE_MS;
+
       if (
         !fallback &&
+        !keyboardGrace &&
         Date.now() - stepAtRef.current > TARGET_FALLBACK_MS &&
         !stableHoleRef.current &&
         showHole
@@ -233,7 +275,6 @@ export function TourSession({
       }
 
       if (!fallback && goal && showHole) {
-        hasHoleRef.current = true;
         if (reduceMotion) animHoleRef.current = goal;
         else
           animHoleRef.current = springHole(
@@ -245,10 +286,11 @@ export function TourSession({
         const { width, height } = layoutViewportSize();
         setClipPath(veilClipPath(animHoleRef.current, width, height));
         applyRing(animHoleRef.current);
-        setWaiting(
-          hasHoleRef.current && !holesEqual(animHoleRef.current, goal, 1.2),
-        );
+        setWaiting(!holesEqual(animHoleRef.current, goal, 1.2));
         void updateFloat();
+      } else if (!fallback && showHole && !goal) {
+        setClipPath(undefined);
+        setWaiting(true);
       }
 
       const floater = floatingRef.current;
@@ -266,34 +308,52 @@ export function TourSession({
       }
 
       if (veilRef.current && !fallback) {
-        veilRef.current.style.opacity = String(reduceMotion ? VEIL_OPACITY : veilOpacity);
+        const showVeil = Boolean(goal && showHole);
+        veilRef.current.style.opacity = showVeil
+          ? String(reduceMotion ? VEIL_OPACITY : veilOpacity)
+          : "0";
       }
 
       rafId = requestAnimationFrame(frame);
     };
 
-    const vv = window.visualViewport;
-    const kick = () => {
+    const kickMeasure = () => {
       lastTsRef.current = 0;
+      const el = targetRef.current;
+      if (el?.isConnected) void remeasureTarget(el);
       void updateFloat();
     };
 
+    const onVvKick = () => {
+      lastVvKickRef.current = Date.now();
+      kickMeasure();
+    };
+
+    const vv = window.visualViewport;
     rafId = requestAnimationFrame(frame);
-    vv?.addEventListener("resize", kick);
-    vv?.addEventListener("scroll", kick);
+    window.addEventListener("resize", kickMeasure);
+    window.addEventListener("scroll", kickMeasure, true);
+    vv?.addEventListener("resize", onVvKick);
+    vv?.addEventListener("scroll", onVvKick);
 
     const floater = floatingRef.current;
-    if (floater && !fallback) {
-      stopAuto = startAutoUpdate(() => animHoleRef.current, floater, () => {
+    const refEl = targetRef.current;
+    if (floater && refEl) {
+      stopAuto = startAutoUpdate(refEl, floater, () => {
         void updateFloat();
       });
+      targetRo = new ResizeObserver(() => kickMeasure());
+      targetRo.observe(refEl);
     }
 
     return () => {
       cancelAnimationFrame(rafId);
-      vv?.removeEventListener("resize", kick);
-      vv?.removeEventListener("scroll", kick);
+      window.removeEventListener("resize", kickMeasure);
+      window.removeEventListener("scroll", kickMeasure, true);
+      vv?.removeEventListener("resize", onVvKick);
+      vv?.removeEventListener("scroll", onVvKick);
       stopAuto?.();
+      targetRo?.disconnect();
     };
   }, [
     active,
@@ -304,6 +364,8 @@ export function TourSession({
     showHole,
     fallback,
     veilOpacity,
+    preferBubbleTop,
+    remeasureTarget,
   ]);
 
   const svgSize = bubbleSvgSize(contentW, contentH, arrowSide);
@@ -314,13 +376,15 @@ export function TourSession({
 
   if (!active) return null;
 
+  const layout = layoutViewportSize();
+
   return (
-    <div className="guided-tour" aria-hidden={false}>
+    <TourPortal>
       <div
         ref={veilRef}
         className="guided-tour__veil"
         style={{
-          opacity: fallback ? VEIL_OPACITY : veilOpacity,
+          opacity: fallback ? VEIL_OPACITY : clipPath ? veilOpacity : 0,
           clipPath: fallback ? undefined : clipPath,
           WebkitClipPath: fallback ? undefined : clipPath,
         }}
@@ -328,8 +392,8 @@ export function TourSession({
       {!fallback && showHole && clipPath ? (
         <svg
           className="guided-tour__spotlight"
-          width={layoutViewportSize().width}
-          height={layoutViewportSize().height}
+          width={layout.width}
+          height={layout.height}
           aria-hidden
         >
           <rect
@@ -383,21 +447,18 @@ export function TourSession({
                     : arrowSide === "left"
                       ? 0
                       : 0,
-                left:
-                  arrowSide === "left"
-                    ? BUBBLE_ARROW_H
-                    : 0,
+                left: arrowSide === "left" ? BUBBLE_ARROW_H : 0,
               }}
             >
               {children({
-          waiting,
-          fallback,
-          contentRef,
-          onContentResize,
-          contentH,
-          contentW,
-          floatingRef,
-          openProgress,
+                waiting,
+                fallback,
+                contentRef,
+                onContentResize,
+                contentH,
+                contentW,
+                floatingRef,
+                openProgress,
               })}
             </div>
           </div>
@@ -414,7 +475,7 @@ export function TourSession({
             openProgress,
           })}
       </div>
-    </div>
+    </TourPortal>
   );
 }
 
@@ -555,6 +616,23 @@ export function TourTipContent({
             </div>
           </>
         ) : null}
+        {mode === "mission" && onNext ? (
+          <>
+            <hr className="guided-tour__tip-sep" />
+            <div className="guided-tour__tip-actions">
+              <span className="guided-tour__tip-progress">
+                {stepIndex + 1} sur {stepTotal}
+              </span>
+              <button
+                type="button"
+                className="guided-tour__text-action"
+                onClick={onNext}
+              >
+                Suivant
+              </button>
+            </div>
+          </>
+        ) : null}
         {mode === "mission" && missionHint ? (
           <p className="guided-tour__mission-hint">{missionHint}</p>
         ) : null}
@@ -571,14 +649,16 @@ export function TourScrimOnly({
   children: ReactNode;
 }) {
   return (
-    <div
-      className={`guided-tour guided-tour--scrim${reduceMotion ? " guided-tour--reduce-motion" : ""}`}
-    >
-      <div className="guided-tour__veil guided-tour__veil--solid" />
-      <div className="guided-tour__bubble-host guided-tour__bubble-host--center">
-        {children}
+    <TourPortal>
+      <div
+        className={`guided-tour--scrim${reduceMotion ? " guided-tour--reduce-motion" : ""}`}
+      >
+        <div className="guided-tour__veil guided-tour__veil--solid" />
+        <div className="guided-tour__bubble-host guided-tour__bubble-host--center">
+          {children}
+        </div>
       </div>
-    </div>
+    </TourPortal>
   );
 }
 

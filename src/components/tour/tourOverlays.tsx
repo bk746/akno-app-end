@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
 import { hapticTap } from "../ClientFiche/haptics";
 import { MISSION_STALL_MESSAGE, type MissionStepDef } from "./missionTypes";
 import {
@@ -14,7 +13,6 @@ import {
   type MissionId,
 } from "./tourMissions";
 import type { TourPageId, TourStepDef } from "./tourSteps";
-import { FIELD_IDLE_MS } from "./tourConstants";
 import {
   isMissionTabStepSatisfied,
   isTargetUsable,
@@ -36,9 +34,13 @@ type TourCloseReason = "complete" | "skip" | "abort";
 
 function missionHint(step: MissionStepDef): string {
   if (step.advance.kind === "field" || step.advance.kind === "field-price") {
-    return "Remplis le champ";
+    return "Remplis le champ, puis quitte le champ ou touche Suivant";
   }
   return "Touche l'élément en surbrillance";
+}
+
+function isMissionFieldStep(step: MissionStepDef): boolean {
+  return step.advance.kind === "field" || step.advance.kind === "field-price";
 }
 
 export function PageTourOverlay({
@@ -99,7 +101,7 @@ export function PageTourOverlay({
 
   if (!open || !step) return null;
 
-  return createPortal(
+  return (
     <TourSession
       active
       reduceMotion={reduceMotion}
@@ -126,8 +128,7 @@ export function PageTourOverlay({
           reduceMotion={reduceMotion}
         />
       )}
-    </TourSession>,
-    document.body,
+    </TourSession>
   );
 }
 
@@ -163,6 +164,7 @@ export function MissionTourOverlay({
   const total = steps.length;
   const isFirst = stepIndex === 0;
   const isLast = stepIndex >= total - 1;
+  const fieldStep = step ? isMissionFieldStep(step) : false;
 
   const advance = useCallback(() => {
     if (advancingRef.current || phase !== "steps") return;
@@ -174,6 +176,11 @@ export function MissionTourOverlay({
     if (isLast) onDone();
     else onStepIndex(stepIndex + 1);
   }, [isLast, onDone, onStepIndex, phase, stepIndex]);
+
+  const advanceFieldIfReady = useCallback(() => {
+    if (!step || !targetEl || !fieldStep) return;
+    if (missionFieldSatisfied(targetEl, step.advance)) advance();
+  }, [advance, fieldStep, step, targetEl]);
 
   useLayoutEffect(() => {
     if (!open || phase !== "steps" || !step) return;
@@ -224,42 +231,10 @@ export function MissionTourOverlay({
             "input, textarea",
           );
     if (!input) return;
-    const tryAdvanceIfFieldComplete = () => {
-      if (missionFieldSatisfied(targetEl, step.advance)) advance();
-    };
-    let idleTimer = 0;
-    const clearIdleTimer = () => {
-      if (idleTimer) {
-        window.clearTimeout(idleTimer);
-        idleTimer = 0;
-      }
-    };
-    const scheduleIdleAdvance = () => {
-      clearIdleTimer();
-      idleTimer = window.setTimeout(tryAdvanceIfFieldComplete, FIELD_IDLE_MS);
-    };
-    const onInput = () => {
-      if (!missionFieldSatisfied(targetEl, step.advance)) {
-        clearIdleTimer();
-        return;
-      }
-      scheduleIdleAdvance();
-    };
-    const onBlur = () => {
-      clearIdleTimer();
-      tryAdvanceIfFieldComplete();
-    };
-    input.addEventListener("input", onInput);
-    input.addEventListener("change", onInput);
+    const onBlur = () => advanceFieldIfReady();
     input.addEventListener("blur", onBlur);
-    if (missionFieldSatisfied(targetEl, step.advance)) scheduleIdleAdvance();
-    return () => {
-      clearIdleTimer();
-      input.removeEventListener("input", onInput);
-      input.removeEventListener("change", onInput);
-      input.removeEventListener("blur", onBlur);
-    };
-  }, [open, phase, targetEl, step, advance]);
+    return () => input.removeEventListener("blur", onBlur);
+  }, [open, phase, targetEl, step, advance, advanceFieldIfReady]);
 
   useEffect(() => {
     if (!open || phase !== "steps" || !step) return;
@@ -286,39 +261,38 @@ export function MissionTourOverlay({
   if (!open) return null;
 
   if (phase === "done") {
-    return createPortal(
+    return (
       <MissionDoneCelebration
         title={mission.doneTitle}
         body={mission.doneBody}
         reduceMotion={reduceMotion}
         onClose={onClose}
-      />,
-      document.body,
+      />
     );
   }
 
   if (!step) return null;
 
   if (stalled) {
-    return createPortal(
+    return (
       <TourScrimOnly reduceMotion={reduceMotion}>
         <div className="guided-tour__modal-card" role="dialog" aria-modal="true">
           <TourTipClose onClick={onClose} ariaLabel="Fermer la mission" />
           <h2 className="guided-tour__bubble-title">{step.title}</h2>
           <p className="guided-tour__bubble-body">{MISSION_STALL_MESSAGE}</p>
         </div>
-      </TourScrimOnly>,
-      document.body,
+      </TourScrimOnly>
     );
   }
 
-  return createPortal(
+  return (
     <TourSession
       active
       reduceMotion={reduceMotion}
       stepKey={stepIndex}
       targetEl={targetEl}
       showHole
+      preferBubbleTop={fieldStep}
     >
       {(ctx) => (
         <TourTipContent
@@ -330,6 +304,7 @@ export function MissionTourOverlay({
           stepTotal={total}
           onClose={onClose}
           closeAriaLabel="Fermer la mission"
+          onNext={fieldStep ? advanceFieldIfReady : undefined}
           missionIntro={
             isFirst
               ? `${total} étapes · touche les zones en surbrillance`
@@ -348,8 +323,7 @@ export function MissionTourOverlay({
           bodyId="guided-mission-body"
         />
       )}
-    </TourSession>,
-    document.body,
+    </TourSession>
   );
 }
 
@@ -370,7 +344,7 @@ export function MissionPrerequisiteOverlay({
     prerequisite.launchLabel ??
     (prerequisite.launchMissionId ? "Lancer la mission" : undefined);
 
-  return createPortal(
+  return (
     <TourScrimOnly reduceMotion={reduceMotion}>
       <div className="guided-tour__modal-card" role="dialog" aria-modal="true">
         <TourTipClose onClick={onClose} ariaLabel="Fermer" />
@@ -389,7 +363,6 @@ export function MissionPrerequisiteOverlay({
           </button>
         ) : null}
       </div>
-    </TourScrimOnly>,
-    document.body,
+    </TourScrimOnly>
   );
 }

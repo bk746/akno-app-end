@@ -1,15 +1,19 @@
 import {
-  arrow,
   autoUpdate,
   computePosition,
   flip,
   offset,
   shift,
   size,
+  type Middleware,
   type Placement,
 } from "@floating-ui/dom";
-import { BUBBLE_CORNER_R, BUBBLE_MAX_W, BUBBLE_OFFSET } from "./tourConstants";
-import type { HoleMetrics } from "./tourHole";
+import {
+  BUBBLE_MAX_W,
+  BUBBLE_OFFSET,
+  VIEWPORT_PAD,
+} from "./tourConstants";
+import { rectsOverlap, type HoleMetrics } from "./tourHole";
 import { shiftPaddingForViewport } from "./tourViewport";
 
 export type FloatingPlacement = {
@@ -21,51 +25,61 @@ export type FloatingPlacement = {
   maxWidth: number;
 };
 
-function virtualReference(hole: HoleMetrics) {
+function avoidReferenceOverlap(): Middleware {
   return {
-    getBoundingClientRect: () => {
-      const { top, left, width, height } = hole;
-      return {
-        x: left,
-        y: top,
-        width,
-        height,
-        top,
-        left,
-        right: left + width,
-        bottom: top + height,
-        toJSON: () => ({}),
+    name: "avoidReferenceOverlap",
+    fn({ x, y, rects, placement }) {
+      const ref = rects.reference;
+      const floating = {
+        x,
+        y,
+        width: rects.floating.width,
+        height: rects.floating.height,
       };
+      const reference = {
+        x: ref.x,
+        y: ref.y,
+        width: ref.width,
+        height: ref.height,
+      };
+      if (!rectsOverlap(floating, reference)) return {};
+      const topY = ref.y - rects.floating.height - BUBBLE_OFFSET;
+      return { y: topY, placement: "top" as Placement };
     },
-    contextElement: document.body,
   };
 }
 
 export async function computeBubblePlacement(
-  hole: HoleMetrics,
+  referenceEl: HTMLElement,
   floating: HTMLElement,
-  arrowEl: HTMLElement | null,
   contentHeight: number,
+  options?: { preferTop?: boolean },
 ): Promise<FloatingPlacement> {
   const padding = shiftPaddingForViewport();
+  const initialPlacement: Placement = options?.preferTop ? "top" : "bottom";
+
   const { x, y, placement, middlewareData } = await computePosition(
-    virtualReference(hole),
+    referenceEl,
     floating,
     {
-      strategy: "absolute",
-      placement: "bottom",
+      strategy: "fixed",
+      placement: initialPlacement,
       middleware: [
         offset(BUBBLE_OFFSET),
-        flip({ padding }),
+        flip({
+          fallbackPlacements: ["top", "bottom"],
+          padding: VIEWPORT_PAD,
+        }),
         shift({ padding }),
+        avoidReferenceOverlap(),
         size({
           padding,
           apply({ availableWidth, availableHeight, elements }) {
             const maxW = Math.min(
               BUBBLE_MAX_W,
-              Math.max(200, availableWidth),
+              Math.max(200, availableWidth - VIEWPORT_PAD * 2),
             );
-            const maxH = Math.max(120, availableHeight);
+            const maxH = Math.max(120, availableHeight - VIEWPORT_PAD);
             elements.floating.style.maxWidth = `${maxW}px`;
             elements.floating.style.maxHeight = `${maxH}px`;
             if (contentHeight > 0) {
@@ -73,14 +87,6 @@ export async function computeBubblePlacement(
             }
           },
         }),
-        ...(arrowEl
-          ? [
-              arrow({
-                element: arrowEl,
-                padding: BUBBLE_CORNER_R + 8,
-              }),
-            ]
-          : []),
       ],
     },
   );
@@ -101,15 +107,28 @@ export async function computeBubblePlacement(
 }
 
 export function startAutoUpdate(
-  getHole: () => HoleMetrics,
+  referenceEl: HTMLElement,
   floating: HTMLElement,
   onUpdate: () => void,
 ): () => void {
-  const ref = {
-    getBoundingClientRect: () =>
-      virtualReference(getHole()).getBoundingClientRect(),
-  };
-  return autoUpdate(ref, floating, onUpdate, {
+  return autoUpdate(referenceEl, floating, onUpdate, {
     animationFrame: true,
+    elementResize: true,
   });
+}
+
+export function holeToReferenceRect(hole: HoleMetrics) {
+  return {
+    getBoundingClientRect: () => ({
+      x: hole.left,
+      y: hole.top,
+      width: hole.width,
+      height: hole.height,
+      top: hole.top,
+      left: hole.left,
+      right: hole.left + hole.width,
+      bottom: hole.top + hole.height,
+      toJSON: () => ({}),
+    }),
+  };
 }

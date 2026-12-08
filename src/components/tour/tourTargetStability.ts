@@ -1,30 +1,21 @@
-import { ANIM_SETTLE_MS, STABLE_FRAMES } from "./tourConstants";
-import { holesEqual, measureHole, type HoleMetrics } from "./tourHole";
+import { STABLE_FRAMES, STABILITY_MS } from "./tourConstants";
+import { holesEqual, measureHoleForVeil, type HoleMetrics } from "./tourHole";
 import { isTourChromeBusy } from "./tourNav";
 
-function ancestorChain(el: HTMLElement): HTMLElement[] {
-  const list: HTMLElement[] = [];
-  let node: HTMLElement | null = el;
-  while (node) {
-    list.push(node);
-    node = node.parentElement;
+export async function settleTargetAnimations(
+  el: HTMLElement,
+  maxMs = STABILITY_MS,
+): Promise<void> {
+  let animations: Animation[] = [];
+  try {
+    animations = el.getAnimations({ subtree: true });
+  } catch {
+    return;
   }
-  return list;
-}
-
-export async function settleTargetAnimations(el: HTMLElement): Promise<void> {
-  const nodes = ancestorChain(el);
-  const animations = nodes.flatMap((node) => {
-    try {
-      return node.getAnimations({ subtree: false });
-    } catch {
-      return [];
-    }
-  });
   if (animations.length === 0) return;
   await Promise.race([
     Promise.allSettled(animations.map((a) => a.finished)),
-    new Promise<void>((r) => window.setTimeout(r, ANIM_SETTLE_MS)),
+    new Promise<void>((r) => window.setTimeout(r, maxMs)),
   ]);
 }
 
@@ -36,11 +27,13 @@ export type StabilityTracker = {
 export function createStabilityTracker(): StabilityTracker {
   let hits = 0;
   let last: HoleMetrics | null = null;
+  let startedAt = 0;
 
   return {
     reset() {
       hits = 0;
       last = null;
+      startedAt = Date.now();
     },
     sample(el: HTMLElement) {
       if (isTourChromeBusy()) {
@@ -48,7 +41,10 @@ export function createStabilityTracker(): StabilityTracker {
         last = null;
         return null;
       }
-      const measured = measureHole(el);
+      if (Date.now() - startedAt > STABILITY_MS) {
+        return measureHoleForVeil(el);
+      }
+      const measured = measureHoleForVeil(el);
       if (!measured) {
         hits = 0;
         last = null;

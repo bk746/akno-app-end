@@ -1,5 +1,5 @@
-import { HOLE_PAD, HOLE_EPS } from "./tourConstants";
-import { isTargetUsable } from "./tourNav";
+import { HOLE_EPS, HOLE_MARGIN, HOLE_RADIUS } from "./tourConstants";
+import { visualViewportRect } from "./tourNav";
 
 export type HoleMetrics = {
   top: number;
@@ -9,37 +9,46 @@ export type HoleMetrics = {
   radius: number;
 };
 
-function pxRadius(raw: string, ref: number): number {
-  const v = raw.trim().split(/\s+/)[0] ?? "0";
-  if (!v || v === "0") return 0;
-  if (v.endsWith("%")) return (ref * parseFloat(v)) / 100;
-  return parseFloat(v) || 0;
+function rectIntersectsVisualViewport(rect: DOMRect): boolean {
+  const vv = visualViewportRect();
+  const vvBottom = vv.top + vv.height;
+  const vvRight = vv.left + vv.width;
+  return (
+    rect.bottom > vv.top &&
+    rect.top < vvBottom &&
+    rect.right > vv.left &&
+    rect.left < vvRight
+  );
 }
 
-function borderRadiusPx(el: HTMLElement, w: number, h: number): number {
-  const cs = getComputedStyle(el);
-  const corners = [
-    pxRadius(cs.borderTopLeftRadius, h),
-    pxRadius(cs.borderTopRightRadius, h),
-    pxRadius(cs.borderBottomRightRadius, h),
-    pxRadius(cs.borderBottomLeftRadius, h),
-  ];
-  const r = Math.max(...corners, 0);
-  return Math.min(r + HOLE_PAD, w / 2, h / 2);
-}
-
-export function measureHole(el: HTMLElement): HoleMetrics | null {
-  if (!isTargetUsable(el)) return null;
+/** Rect de la cible en coords pour calque fixed (getBoundingClientRect + offset viewport si besoin). */
+export function targetClientRect(el: HTMLElement): DOMRect {
   const rect = el.getBoundingClientRect();
-  const width = rect.width + HOLE_PAD * 2;
-  const height = rect.height + HOLE_PAD * 2;
-  if (width < 1 || height < 1) return null;
+  const vv = window.visualViewport;
+  if (!vv) return rect;
+  return new DOMRect(
+    rect.left + vv.offsetLeft,
+    rect.top + vv.offsetTop,
+    rect.width,
+    rect.height,
+  );
+}
+
+export function measureHoleForVeil(el: HTMLElement): HoleMetrics | null {
+  const rect = el.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return null;
+  if (!rectIntersectsVisualViewport(rect)) return null;
+
+  const width = rect.width + HOLE_MARGIN * 2;
+  const height = rect.height + HOLE_MARGIN * 2;
+  const radius = Math.min(HOLE_RADIUS, width / 2, height / 2);
+
   return {
-    top: rect.top - HOLE_PAD,
-    left: rect.left - HOLE_PAD,
+    top: rect.top - HOLE_MARGIN,
+    left: rect.left - HOLE_MARGIN,
     width,
     height,
-    radius: borderRadiusPx(el, width, height),
+    radius,
   };
 }
 
@@ -109,4 +118,16 @@ export function springHole(
     height: step(current.height, target.height, dtMs),
     radius: step(current.radius, target.radius, dtMs),
   };
+}
+
+export function rectsOverlap(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+): boolean {
+  return !(
+    a.x + a.width <= b.x ||
+    b.x + b.width <= a.x ||
+    a.y + a.height <= b.y ||
+    b.y + b.height <= a.y
+  );
 }

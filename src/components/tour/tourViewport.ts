@@ -12,18 +12,18 @@ export function readSafeInsets() {
   };
 }
 
+/** Padding shift = visualViewport + 12 px (+ safe areas). */
 export function shiftPaddingForViewport() {
   const vv = visualViewportRect();
   const safe = readSafeInsets();
   const layoutH = window.innerHeight;
   const layoutW = window.innerWidth;
+  const pad = VIEWPORT_PAD;
   return {
-    top: vv.top + safe.top + VIEWPORT_PAD,
-    left: vv.left + safe.left + VIEWPORT_PAD,
-    right:
-      layoutW - vv.left - vv.width + safe.right + VIEWPORT_PAD,
-    bottom:
-      layoutH - vv.top - vv.height + safe.bottom + VIEWPORT_PAD,
+    top: vv.top + safe.top + pad,
+    left: vv.left + safe.left + pad,
+    right: layoutW - vv.left - vv.width + safe.right + pad,
+    bottom: layoutH - vv.top - vv.height + safe.bottom + pad,
   };
 }
 
@@ -31,5 +31,15 @@ export function layoutViewportSize() {
   return {
     width: window.innerWidth,
     height: window.innerHeight,
+  };
+}
+
+export function visualViewportBoundingRect() {
+  const vv = visualViewportRect();
+  return {
+    x: vv.left,
+    y: vv.top,
+    width: vv.width,
+    height: vv.height,
   };
 }

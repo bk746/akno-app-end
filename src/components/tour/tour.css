@@ -3,12 +3,12 @@
   --guided-tour-surface: rgba(44, 44, 46, 0.96);
   position: fixed;
   inset: 0;
-  z-index: 35000;
+  z-index: 2147483000;
   pointer-events: none;
 }
 
 .guided-tour__veil {
-  position: absolute;
+  position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.3);
   pointer-events: auto;
@@ -25,7 +25,7 @@
 }
 
 .guided-tour__spotlight {
-  position: absolute;
+  position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
@@ -37,7 +37,7 @@
 }
 
 .guided-tour__bubble-host {
-  position: absolute;
+  position: fixed;
   top: 0;
   left: 0;
   pointer-events: none;
