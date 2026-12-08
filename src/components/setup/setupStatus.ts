@@ -1,5 +1,6 @@
 import { supabase } from "../../lib/supabase";
 import { agendaFromRaw } from "./agendaSetupSave";
+import { facturationFromRaw } from "./facturationSetupSave";
 
 export type SetupPageId = "reception" | "agenda" | "chantier" | "facturation";
 
@@ -9,10 +10,15 @@ export type ArtisanSetupRow = {
   horaires?: unknown;
   agenda_sms?: boolean | null;
   booking_on?: boolean | null;
+  entreprise_nom?: string | null;
+  nom_entreprise?: string | null;
+  entreprise_siret?: string | null;
+  entreprise_adresse?: string | null;
+  entreprise_cp_ville?: string | null;
 };
 
 const SETUP_SELECT =
-  "reception_config, message_accueil, horaires, agenda_sms, booking_on";
+  "reception_config, message_accueil, horaires, agenda_sms, booking_on, entreprise_nom, nom_entreprise, entreprise_siret, entreprise_adresse, entreprise_cp_ville";
 
 function voiceFromRaw(raw: unknown): string {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "";
@@ -38,12 +44,33 @@ export function isAgendaConfigured(row: ArtisanSetupRow): boolean {
   return prefs?.done === true;
 }
 
+function dbText(value: unknown): string {
+  if (value == null) return "";
+  return String(value).trim();
+}
+
+export function isFacturationConfigured(row: ArtisanSetupRow): boolean {
+  const nom = dbText(row.entreprise_nom) || dbText(row.nom_entreprise);
+  const siret = dbText(row.entreprise_siret).replace(/\D/g, "");
+  const adresse = dbText(row.entreprise_adresse);
+  const cpVille = dbText(row.entreprise_cp_ville);
+  const done = facturationFromRaw(row.reception_config)?.done === true;
+  return (
+    nom.length > 0 &&
+    siret.length === 14 &&
+    adresse.length > 0 &&
+    cpVille.length > 0 &&
+    done
+  );
+}
+
 export function isPageConfigured(
   page: SetupPageId,
   row: ArtisanSetupRow,
 ): boolean {
   if (page === "reception") return isReceptionConfigured(row);
   if (page === "agenda") return isAgendaConfigured(row);
+  if (page === "facturation") return isFacturationConfigured(row);
   return true;
 }
 

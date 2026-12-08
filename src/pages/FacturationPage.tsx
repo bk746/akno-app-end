@@ -102,6 +102,7 @@ import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
 import "../components/BotHeader/BotHeader.css";
 import "./FacturationBot.css";
+import { SetupGate } from "../components/setup/SetupGate";
 import "./FacturationPage.css";
 import "../components/PushPage/PushPage.css";
 
@@ -2476,6 +2477,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
           },
         ]}
       />
+      <SetupGate page="facturation" />
     </>
   );
 }

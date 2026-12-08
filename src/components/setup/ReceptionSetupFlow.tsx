@@ -65,6 +65,10 @@ import {
   restoreAgendaOnReceptionConfig,
 } from "./agendaSetupSave";
 import {
+  facturationFromRaw,
+  restoreFacturationOnReceptionConfig,
+} from "./facturationSetupSave";
+import {
   defaultSetupHours,
   describeSetupHours,
   parseSetupHours,
@@ -532,6 +536,7 @@ export function ReceptionSetupFlow({
     setError(null);
     const configBefore = await readReceptionConfigBlob();
     const agendaSnap = agendaFromRaw(configBefore);
+    const facturationSnap = facturationFromRaw(configBefore);
     const base = await loadReception();
     if (!base) {
       setSaving(false);
@@ -642,6 +647,9 @@ export function ReceptionSetupFlow({
     }
     if (agendaSnap?.done) {
       await restoreAgendaOnReceptionConfig(agendaSnap);
+    }
+    if (facturationSnap?.done) {
+      await restoreFacturationOnReceptionConfig(facturationSnap);
     }
     setupHapticLight();
     return true;

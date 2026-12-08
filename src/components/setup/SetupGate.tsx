@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Calendar, Phone } from "lucide-react";
+import { Calendar, FileText, Phone } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { MOTION_FADE, MOTION_SPRING_SOFT, motionTransitionSoft } from "../../lib/motion";
 import { supabase } from "../../lib/supabase";
 import { AgendaSetupFlow } from "./AgendaSetupFlow";
+import { FacturationSetupFlow } from "./FacturationSetupFlow";
 import { ReceptionSetupFlow } from "./ReceptionSetupFlow";
 import {
   clearReceptionSetupResume,
@@ -23,7 +24,7 @@ type SetupGateProps = {
 };
 
 const GATE_META: Record<
-  Extract<SetupPageId, "reception" | "agenda">,
+  Extract<SetupPageId, "reception" | "agenda" | "facturation">,
   { Icon: typeof Phone; title: string; body: string }
 > = {
   reception: {
@@ -35,6 +36,11 @@ const GATE_META: Record<
     Icon: Calendar,
     title: "Configure ton agenda",
     body: "Tes horaires, tes rendez-vous et les rappels clients. 2 minutes.",
+  },
+  facturation: {
+    Icon: FileText,
+    title: "Configure ta facturation",
+    body: "Ton entreprise, tes devis conformes et tes relances. 5 minutes.",
   },
 };
 
@@ -52,8 +58,7 @@ export function SetupGate({ page }: SetupGateProps) {
 
   const preview = isSetupPreview(userId, page);
   const resumeNumber = page === "reception" ? readReceptionSetupResume() : false;
-  const meta =
-    page === "agenda" ? GATE_META.agenda : page === "reception" ? GATE_META.reception : null;
+  const meta = GATE_META[page as keyof typeof GATE_META] ?? null;
 
   const applyRow = useCallback(
     (row: ArtisanSetupRow, uid: string | null) => {
@@ -117,7 +122,7 @@ export function SetupGate({ page }: SetupGateProps) {
     if (preview || resumeNumber) setFlowOpen(true);
   }, [preview, resumeNumber]);
 
-  if (page !== "reception" && page !== "agenda") return null;
+  if (page !== "reception" && page !== "agenda" && page !== "facturation") return null;
   if (!meta) return null;
 
   if (page === "agenda" && configured === false && !gateVisible && !preview && !flowOpen) {
@@ -190,6 +195,15 @@ export function SetupGate({ page }: SetupGateProps) {
       ) : null}
       {flowOpen && page === "agenda" ? (
         <AgendaSetupFlow
+          onClose={() => setFlowOpen(false)}
+          onSaved={() => {
+            setFlowOpen(false);
+            void refresh();
+          }}
+        />
+      ) : null}
+      {flowOpen && page === "facturation" ? (
+        <FacturationSetupFlow
           onClose={() => setFlowOpen(false)}
           onSaved={() => {
             setFlowOpen(false);
