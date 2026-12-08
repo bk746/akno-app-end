@@ -1,0 +1,309 @@
+.reception-setup {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  background: #f2f2f7;
+  color: #1c1c1e;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+}
+
+.reception-setup__top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+  box-sizing: border-box;
+}
+
+.reception-setup__back {
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 22px;
+  background: transparent;
+  color: #007aff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.reception-setup__dots {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  gap: 8px;
+  padding-right: 44px;
+}
+
+.reception-setup__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(60, 60, 67, 0.28);
+}
+
+.reception-setup__dot--on {
+  background: #007aff;
+}
+
+.reception-setup__viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.reception-setup__track {
+  display: flex;
+  height: 100%;
+  transition: transform 350ms ease-out;
+}
+
+.reception-setup--reduce .reception-setup__track {
+  transition: none;
+}
+
+.reception-setup__screen {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 12px 24px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  overflow: auto;
+}
+
+.reception-setup__icon {
+  width: 64px;
+  height: 64px;
+  color: #007aff;
+  margin-bottom: 16px;
+}
+
+.reception-setup__title {
+  margin: 0 0 8px;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.reception-setup__subtitle {
+  margin: 0;
+  max-width: 340px;
+  font-size: 17px;
+  line-height: 1.3;
+  color: #636366;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.reception-setup__features {
+  width: min(100%, 360px);
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.reception-setup__feature {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 17px;
+  color: #1c1c1e;
+}
+
+.reception-setup__feature svg {
+  width: 22px;
+  height: 22px;
+  color: #007aff;
+  flex-shrink: 0;
+}
+
+.reception-setup__voices {
+  width: min(100%, 360px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+.reception-setup__voice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 72px;
+  margin: 0;
+  padding: 16px;
+  border-radius: 16px;
+  border: 2px solid transparent;
+  background: #fff;
+  text-align: left;
+  font-size: 20px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reception-setup__voice--on {
+  border-color: #007aff;
+}
+
+.reception-setup__play {
+  margin-left: auto;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(120, 120, 128, 0.16);
+  color: rgba(60, 60, 67, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.reception-setup__field {
+  width: min(100%, 360px);
+  margin-top: 24px;
+  text-align: left;
+}
+
+.reception-setup__textarea {
+  width: 100%;
+  min-height: 120px;
+  box-sizing: border-box;
+  padding: 14px;
+  border: none;
+  border-radius: 14px;
+  background: #fff;
+  font: inherit;
+  font-size: 17px;
+  resize: vertical;
+}
+
+.reception-setup__count {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #8e8e93;
+  text-align: right;
+}
+
+.reception-setup__radios {
+  width: min(100%, 360px);
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+  background: #fff;
+  border-radius: 14px;
+  overflow: hidden;
+  text-align: left;
+}
+
+.reception-setup__radio {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 50px;
+  margin: 0;
+  padding: 0 16px;
+  border: none;
+  border-bottom: 0.5px solid rgba(60, 60, 67, 0.18);
+  background: transparent;
+  font-size: 17px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.reception-setup__radio:last-child {
+  border-bottom: none;
+}
+
+.reception-setup__radio-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid rgba(60, 60, 67, 0.3);
+  box-sizing: border-box;
+}
+
+.reception-setup__radio--on .reception-setup__radio-mark {
+  border-color: #007aff;
+  background: radial-gradient(circle, #007aff 0 6px, transparent 7px);
+}
+
+.reception-setup__check {
+  width: 72px;
+  height: 72px;
+  margin-bottom: 16px;
+}
+
+.reception-setup__check circle {
+  fill: none;
+  stroke: #34c759;
+  stroke-width: 2;
+}
+
+.reception-setup__check path {
+  fill: none;
+  stroke: #34c759;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 40;
+  stroke-dashoffset: 40;
+  animation: reception-setup-check 450ms ease forwards 80ms;
+}
+
+.reception-setup--reduce .reception-setup__check path {
+  animation: none;
+  stroke-dashoffset: 0;
+}
+
+@keyframes reception-setup-check {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.reception-setup__footer {
+  padding: 12px 20px calc(16px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+}
+
+.reception-setup__cta {
+  width: 100%;
+  height: 50px;
+  border: none;
+  border-radius: 14px;
+  background: #007aff;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reception-setup__cta:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.reception-setup__error {
+  margin: 10px 0 0;
+  font-size: 15px;
+  color: #ff3b30;
+  text-align: center;
+}

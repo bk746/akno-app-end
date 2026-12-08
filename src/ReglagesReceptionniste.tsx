@@ -1097,7 +1097,7 @@ function ReglagesHome({
           </>
         ) : isLite ? (
           <p style={FOOTNOTE}>
-            La réceptionniste et un numéro dédié sont incluses avec Standard ou
+            La réceptionniste et un numéro dédié sont inclus avec Standard ou
             Pro.
           </p>
         ) : formattedAkno ? (

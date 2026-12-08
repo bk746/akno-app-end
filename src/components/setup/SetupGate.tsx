@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
-import { Mic, Phone } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Phone } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { supabase } from "../../lib/supabase";
-import { ReglagesReceptionniste } from "../../ReglagesReceptionniste";
-import { PushPage } from "../PushPage/PushPage";
+import { ReceptionSetupFlow } from "./ReceptionSetupFlow";
 import {
   fetchArtisanSetupRow,
   isPageConfigured,
@@ -19,8 +18,10 @@ type SetupGateProps = {
 export function SetupGate({ page }: SetupGateProps) {
   const reduceMotion = useReducedMotion() ?? false;
   const [configured, setConfigured] = useState<boolean | null>(null);
-  const [reglagesOpen, setReglagesOpen] = useState(false);
+  const [flowOpen, setFlowOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
+  const blockedRef = useRef(false);
 
   const applyRow = useCallback(
     (row: { reception_config: unknown; message_accueil: string | null }) => {
@@ -64,49 +65,63 @@ export function SetupGate({ page }: SetupGateProps) {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [refresh]);
 
-  if (configured !== false) return null;
+  useEffect(() => {
+    if (configured === false) blockedRef.current = true;
+    if (configured !== true || !blockedRef.current || reduceMotion) return;
+    setLeaving(true);
+    const id = window.setTimeout(() => setLeaving(false), 250);
+    return () => window.clearTimeout(id);
+  }, [configured, reduceMotion]);
+
+  const showGate = configured === false || leaving;
+  if (!showGate && !flowOpen) return null;
 
   return (
     <>
-      <div
-        className={`setup-gate${reduceMotion ? " setup-gate--reduce-motion" : " setup-gate--enter"}`}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="setup-gate-title"
-        aria-describedby="setup-gate-desc"
-      >
-        <div className="setup-gate__card">
-          <div className="setup-gate__icon-wrap" aria-hidden>
-            <Mic className="setup-gate__icon" strokeWidth={2} />
-            <Phone className="setup-gate__icon" strokeWidth={2} />
+      {showGate ? (
+        <div
+          className={`setup-gate${
+            leaving
+              ? " setup-gate--leave"
+              : reduceMotion
+                ? " setup-gate--reduce-motion"
+                : " setup-gate--enter"
+          }`}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="setup-gate-title"
+          aria-describedby="setup-gate-desc"
+        >
+          <div className="setup-gate__card">
+            <div className="setup-gate__icon-wrap" aria-hidden>
+              <Phone className="setup-gate__icon" strokeWidth={1.75} />
+            </div>
+            <h2 id="setup-gate-title" className="setup-gate__title">
+              Configure ta réceptionniste
+            </h2>
+            <p id="setup-gate-desc" className="setup-gate__body">
+              Choisis sa voix, son message d&apos;accueil et ses horaires. 2
+              minutes.
+            </p>
+            <button
+              type="button"
+              className="setup-gate__cta"
+              onClick={() => setFlowOpen(true)}
+            >
+              Commencer
+            </button>
           </div>
-          <h2 id="setup-gate-title" className="setup-gate__title">
-            Configure ta réceptionniste
-          </h2>
-          <p id="setup-gate-desc" className="setup-gate__body">
-            Choisis sa voix, son message d&apos;accueil et ses horaires. 2
-            minutes.
-          </p>
-          <button
-            type="button"
-            className="setup-gate__cta"
-            onClick={() => setReglagesOpen(true)}
-          >
-            Configurer
-          </button>
         </div>
-      </div>
-      <PushPage
-        open={reglagesOpen}
-        onClose={() => {
-          setReglagesOpen(false);
-          void refresh();
-        }}
-        title=""
-        transparentHeader
-      >
-        {reglagesOpen ? <ReglagesReceptionniste /> : null}
-      </PushPage>
+      ) : null}
+      {flowOpen ? (
+        <ReceptionSetupFlow
+          onClose={() => setFlowOpen(false)}
+          onSaved={() => {
+            setFlowOpen(false);
+            void refresh();
+          }}
+        />
+      ) : null}
     </>
   );
 }
