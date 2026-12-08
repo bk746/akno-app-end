@@ -274,17 +274,37 @@ async function draftFromXai(input: {
   return { error: lastError, status: 502 as const }
 }
 
-const RECEPTION_CONSIGNES_SYSTEM = `Tu rédiges les CONSIGNES PARTICULIÈRES pour une réceptionniste vocale IA d'un artisan du BTP en France.
-Le texte s'adresse à l'IA (impératif, concis). Pas de markdown, pas de titre, pas de guillemets.
-Maximum 1200 caractères au total.
-Couvre : ton et registre (vouvoiement sauf indication contraire), ce qu'elle peut dire sur l'entreprise et les prestations, les infos à recueillir, délais / rappel, limites (pas de prix ferme si pertinent), et rappels de sécurité si l'activité l'exige.
-N'invente pas de prestations absentes du contexte.`
+const RECEPTION_CONSIGNES_SYSTEM = `Tu rédiges un script de réceptionniste téléphonique en français, destiné à une IA qui décroche pour un artisan.
+Vouvoie toujours le client.
+Adapte le script au métier indiqué : comment se présenter, quelles questions poser et dans quel ordre, comment reconnaître une urgence et quoi faire, ce qu'il ne faut jamais promettre (prix, délais).
+Le texte s'adresse à l'IA, à l'impératif, sans markdown, sans titre, sans guillemets.
+1200 caractères maximum.
+N'invente pas de prestations absentes de la fiche métier ou de la saisie de l'artisan.`
 
 function clipConsignes(text: string): string {
   return text.replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " ").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 1200)
 }
 
+function formatTradeSheet(raw: unknown): string {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return ""
+  const sheet = raw as Record<string, unknown>
+  const linesOf = (value: unknown) =>
+    Array.isArray(value)
+      ? value.map((item) => String(item).trim()).filter(Boolean)
+      : []
+  const blocks = [
+    linesOf(sheet.services).length ? `Prestations types :\n- ${linesOf(sheet.services).join("\n- ")}` : "",
+    linesOf(sheet.questions).length ? `Questions types, dans cet ordre :\n- ${linesOf(sheet.questions).join("\n- ")}` : "",
+    String(sheet.urgences || "").trim() ? `Urgences :\n${String(sheet.urgences).trim()}` : "",
+    linesOf(sheet.interdits).length ? `À ne jamais dire :\n- ${linesOf(sheet.interdits).join("\n- ")}` : "",
+    String(sheet.ton || "").trim() ? `Ton conseillé :\n${String(sheet.ton).trim()}` : "",
+  ].filter(Boolean)
+  return blocks.join("\n\n")
+}
+
 async function receptionConsignesFromXai(input: {
+  metier?: string
+  fiche?: string
   presentation?: string
   services?: string
   zone?: string
@@ -296,10 +316,12 @@ async function receptionConsignesFromXai(input: {
   const apiKey = env("XAI_API_KEY")
   if (!apiKey) return { error: "La clé XAI_API_KEY n'est pas encore configurée sur Vercel.", status: 503 as const }
   const parts = [
+    input.metier ? `Métier : ${input.metier}` : "",
+    input.fiche ? `Fiche métier :\n${input.fiche}` : "",
     input.presentation ? `Entreprise / présentation :\n${input.presentation}` : "",
-    input.services ? `Prestations :\n${input.services}` : "",
+    input.services ? `Prestations saisies :\n${input.services}` : "",
     input.zone ? `Zone d'intervention :\n${input.zone}` : "",
-    input.questions ? `Questions à poser au client :\n${input.questions}` : "",
+    input.questions ? `Questions à poser, dans cet ordre :\n${input.questions}` : "",
     input.ton ? `Ton souhaité :\n${input.ton}` : "",
     input.messageAccueil ? `Message d'accueil :\n${input.messageAccueil}` : "",
     input.voix ? `Voix : ${input.voix}` : "",
@@ -362,6 +384,8 @@ async function handleGenerate(
         .join("\n")
     : String(body.questions || "").trim()
   const generated = await receptionConsignesFromXai({
+    metier: String(body.metier || "").trim(),
+    fiche: formatTradeSheet(body.fiche),
     presentation: String(body.presentation || body.entreprise || "").trim(),
     services,
     zone: String(body.zone || "").trim(),

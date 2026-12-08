@@ -20,7 +20,6 @@ import { useReducedMotion } from "motion/react";
 import { supabase } from "../../lib/supabase";
 import {
   LIMITS,
-  starterServices,
   suggestedDefaults,
   type Faq,
   type ReceptionConfig,
@@ -39,6 +38,12 @@ import {
   settingsFromReception,
   settingsToSavePatch,
 } from "../../store/reception";
+import {
+  resolveTradeId,
+  searchTradeProfiles,
+  tradeProfile,
+  type TradeId,
+} from "./tradeProfiles";
 import { VoicePreviewButton } from "./VoicePreviewButton";
 import "./ReceptionSetupFlow.css";
 
@@ -58,14 +63,6 @@ const MODE_OPTIONS: { id: ReceptionMode; label: string }[] = [
 const URGENCE_OPTIONS: { id: ReceptionUrgenceAction; label: string }[] = [
   { id: "transfert_portable", label: "Transférer vers mon portable" },
   { id: "noter_notifier", label: "Noter et me notifier" },
-];
-
-const DEFAULT_QUESTIONS = [
-  "Nom",
-  "Téléphone",
-  "Adresse du chantier",
-  "Type de travaux",
-  "Urgence",
 ];
 
 type StepId =
@@ -187,6 +184,10 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
   const [scriptGenerating, setScriptGenerating] = useState(false);
   const [scriptGenError, setScriptGenError] = useState<string | null>(null);
   const [previewVoiceId, setPreviewVoiceId] = useState<string | null>(null);
+  const [tradeId, setTradeId] = useState<TradeId | null>(null);
+  const [tradeFromAccount, setTradeFromAccount] = useState(false);
+  const [tradeQuery, setTradeQuery] = useState("");
+  const [artisanId, setArtisanId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -204,6 +205,7 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
       let prenom = "";
       let metier = "";
       if (id) {
+        setArtisanId(id);
         const { data } = await supabase
           .from("artisans")
           .select("prenom, entreprise_nom, nom_entreprise, entreprise_metier")
@@ -232,21 +234,13 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
       const savedServices = (loaded?.config.services ?? [])
         .map((item) => item.nom.trim())
         .filter(Boolean);
-      setServices(
-        (savedServices.length ? savedServices : starterServices(metier).map((item) => item.nom)).slice(
-          0,
-          LIMITS.services,
-        ),
-      );
+      const savedUrgences = (loaded?.config.urgences.trim() ?? "").slice(0, LIMITS.urgences);
+      const savedInterdits = (loaded?.config.interdits.trim() ?? "").slice(0, LIMITS.interdits);
+      setServices(savedServices.slice(0, LIMITS.services));
       setZone((loaded?.config.zone.trim() || hints.zone).slice(0, LIMITS.zone));
       setConsignes((loaded?.config.consignes.trim() ?? "").slice(0, LIMITS.consignes));
-      setUrgences((loaded?.config.urgences.trim() || hints.urgences).slice(0, LIMITS.urgences));
-      setInterdits(
-        (loaded?.config.interdits.trim() || "Ne jamais donner de prix ferme au téléphone").slice(
-          0,
-          LIMITS.interdits,
-        ),
-      );
+      setUrgences(savedUrgences);
+      setInterdits(savedInterdits);
       const savedFaq = (loaded?.config.faq ?? []).filter((item) => item.q.trim() && item.r.trim());
       setFaq(
         savedFaq.length
@@ -256,12 +250,23 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
       const savedQuestions = (loaded?.ui.questions ?? []).filter(
         (item): item is string => typeof item === "string" && item.trim().length > 0,
       );
-      setQuestions(
-        (savedQuestions.length ? savedQuestions : DEFAULT_QUESTIONS).map((text) => ({
-          text,
-          on: true,
-        })),
-      );
+      setQuestions(savedQuestions.map((text) => ({ text, on: true })));
+      const resolved = resolveTradeId(metier);
+      if (resolved) {
+        setTradeId(resolved);
+        setTradeFromAccount(true);
+        const profile = tradeProfile(resolved);
+        if (!savedServices.length) {
+          setServices(profile.services.slice(0, LIMITS.services));
+        }
+        if (!savedQuestions.length) {
+          setQuestions(profile.questions.map((text) => ({ text, on: true })));
+        }
+        if (!savedUrgences) setUrgences(profile.urgences.slice(0, LIMITS.urgences));
+        if (!savedInterdits) {
+          setInterdits(profile.interdits.join(" ").slice(0, LIMITS.interdits));
+        }
+      }
       const savedVoice = settings?.voix.voiceId ?? "";
       if (savedVoice === "3ixfadarbuwy") setVoiceId(savedVoice);
       else if (loaded?.config.voice.trim()) setVoiceId("ara");
@@ -295,6 +300,7 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
     saving ||
     (current.id === "voice" && !voiceId) ||
     (current.id === "message" && message.trim().length === 0) ||
+    (current.id === "company" && !tradeId) ||
     (current.id === "urgence" && !urgenceAction) ||
     (current.id === "mode" && !mode);
 
@@ -385,6 +391,29 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
     void finish();
   };
 
+  const chooseTrade = (id: TradeId) => {
+    setTradeId(id);
+    const profile = tradeProfile(id);
+    setServices((prev) =>
+      prev.some((item) => item.trim()) ? prev : profile.services.slice(0, LIMITS.services),
+    );
+    setQuestions((prev) =>
+      prev.some((item) => item.text.trim())
+        ? prev
+        : profile.questions.map((text) => ({ text, on: true })),
+    );
+    setUrgences((prev) => (prev.trim() ? prev : profile.urgences.slice(0, LIMITS.urgences)));
+    setInterdits((prev) =>
+      prev.trim() ? prev : profile.interdits.join(" ").slice(0, LIMITS.interdits),
+    );
+    if (artisanId) {
+      void supabase
+        .from("artisans")
+        .update({ entreprise_metier: profile.label })
+        .eq("id", artisanId);
+    }
+  };
+
   const generateScript = async () => {
     if (scriptGenerating) return;
     setScriptGenError(null);
@@ -394,13 +423,25 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
       .filter((item) => item.on && item.text.trim())
       .map((item) => item.text.trim());
     const serviceList = services.map((nom) => nom.trim()).filter(Boolean);
+    const profile = tradeId ? tradeProfile(tradeId) : null;
     const tonParts = [
+      profile?.ton ?? "",
       voiceMeta ? `Voix ${voiceMeta.label.toLowerCase()} (${voiceMeta.description})` : "",
       message.trim() ? `Accueil : « ${message.trim().slice(0, 220)} »` : "",
     ].filter(Boolean);
     const res = await api("/api/devis", {
       action: "generate",
       mode: "reception_consignes",
+      metier: profile?.label ?? "",
+      fiche: profile
+        ? {
+            services: profile.services,
+            questions: profile.questions,
+            urgences: profile.urgences,
+            interdits: profile.interdits,
+            ton: profile.ton,
+          }
+        : undefined,
       presentation: presentation.trim(),
       services: serviceList,
       zone: zone.trim(),
@@ -562,12 +603,57 @@ export function ReceptionSetupFlow({ onClose, onSaved }: ReceptionSetupFlowProps
                 />
               ) : null}
               {meta.id === "company" ? (
-                <CountField
-                  label="Présentation"
-                  value={presentation}
-                  max={LIMITS.presentation}
-                  onChange={setPresentation}
-                />
+                <>
+                  {tradeFromAccount && tradeId ? (
+                    <div className="reception-setup__list">
+                      <div className="reception-setup__chip">
+                        <span className="reception-setup__voice-name">
+                          {tradeProfile(tradeId).label}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="reception-setup__list">
+                      <div className="reception-setup__chip">
+                        <input
+                          type="search"
+                          aria-label="Rechercher un métier"
+                          placeholder="Rechercher un métier"
+                          value={tradeQuery}
+                          onChange={(event) => setTradeQuery(event.target.value)}
+                        />
+                      </div>
+                      <div
+                        className="reception-setup__radios"
+                        role="radiogroup"
+                        aria-label="Métier"
+                      >
+                        {searchTradeProfiles(tradeQuery).map((option) => {
+                          const selected = tradeId === option.id;
+                          return (
+                            <button
+                              key={option.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              className={`reception-setup__radio${selected ? " reception-setup__radio--on" : ""}`}
+                              onClick={() => chooseTrade(option.id)}
+                            >
+                              <span className="reception-setup__radio-mark" aria-hidden />
+                              {option.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  <CountField
+                    label="Présentation"
+                    value={presentation}
+                    max={LIMITS.presentation}
+                    onChange={setPresentation}
+                  />
+                </>
               ) : null}
               {meta.id === "services" ? (
                 <div className="reception-setup__list">
