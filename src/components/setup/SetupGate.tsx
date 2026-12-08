@@ -6,6 +6,7 @@ import { ReceptionSetupFlow } from "./ReceptionSetupFlow";
 import {
   fetchArtisanSetupRow,
   isPageConfigured,
+  isReceptionSetupPreview,
   subscribeArtisanSetup,
   type SetupPageId,
 } from "./setupStatus";
@@ -65,15 +66,21 @@ export function SetupGate({ page }: SetupGateProps) {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [refresh]);
 
+  const preview = isReceptionSetupPreview(userId);
+
   useEffect(() => {
     if (configured === false) blockedRef.current = true;
-    if (configured !== true || !blockedRef.current || reduceMotion) return;
+    if (configured !== true || preview || !blockedRef.current || reduceMotion) return;
     setLeaving(true);
     const id = window.setTimeout(() => setLeaving(false), 250);
     return () => window.clearTimeout(id);
-  }, [configured, reduceMotion]);
+  }, [configured, preview, reduceMotion]);
 
-  const showGate = configured === false || leaving;
+  useEffect(() => {
+    if (preview) setFlowOpen(true);
+  }, [preview]);
+
+  const showGate = preview || configured === false || leaving;
   if (!showGate && !flowOpen) return null;
 
   return (

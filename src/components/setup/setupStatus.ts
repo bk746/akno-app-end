@@ -83,3 +83,12 @@ export function subscribeArtisanSetup(
     void supabase.removeChannel(channel);
   };
 }
+
+/** Aperçu local : ?setup=reception, réservé à cet artisan. N'écrit rien en base. */
+export const SETUP_PREVIEW_USER_ID = "91b410bb-6d3a-4da1-82dc-be08a9ee82c5";
+
+export function isReceptionSetupPreview(userId: string | null | undefined): boolean {
+  if (userId !== SETUP_PREVIEW_USER_ID) return false;
+  if (typeof window === "undefined") return false;
+  return new URLSearchParams(window.location.search).get("setup") === "reception";
+}
