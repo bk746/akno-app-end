@@ -150,28 +150,40 @@ export function Reception({ headerRef }: ReceptionProps) {
   const [reglagesOpen, setReglagesOpen] = useState(false);
   const [topBarPill, setTopBarPill] = useState<HTMLElement | null>(null);
   const [calls, setCalls] = useState<CallListRow[]>([]);
+  const [callsReady, setCallsReady] = useState(false);
+  const listPrimedRef = useRef(false);
   const [segment, setSegment] = useState(0);
   const [selectedClient, setSelectedClient] = useState<{
     row: ClientLineData;
     recall: boolean;
   } | null>(null);
-  const [callsThisWeek, setCallsThisWeek] = useState(0);
+  const [callsThisWeek, setCallsThisWeek] = useState<number | undefined>(
+    undefined,
+  );
 
   useEffect(() => {
-    return subscribeCallsWeekCount(setCallsThisWeek);
+    return subscribeCallsWeekCount((count) => {
+      setCallsThisWeek(count);
+    });
   }, []);
 
   useEffect(() => {
     let active = true;
+    listPrimedRef.current = false;
+    setCallsReady(false);
     void fetchCalls().then((rows) => {
-      if (active) setCalls(rows);
+      if (!active || rows === null) return;
+      setCalls(rows);
+      setCallsReady(true);
+      listPrimedRef.current = true;
     });
     const unsub = subscribeCallsInserts((call) => {
-      if (!active) return;
+      if (!active || !listPrimedRef.current) return;
       setCalls((prev) => mergeCallAtHead(prev, call));
     });
     return () => {
       active = false;
+      listPrimedRef.current = false;
       unsub();
     };
   }, []);
@@ -231,7 +243,7 @@ export function Reception({ headerRef }: ReceptionProps) {
         title={segment === 0 ? "Récents" : "À rappeler"}
         headerRef={headerRef}
       >
-        {listItems.length === 0 ? (
+        {!callsReady ? null : listItems.length === 0 ? (
           <FacturationSheetEmpty
             {...(calls.length === 0
               ? sheetEmptyPresets.receptionRecent

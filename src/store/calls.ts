@@ -37,6 +37,8 @@ type CallDbRow = {
   rappel_souhaite: boolean | null;
   created_at: string;
   recording_url: string | null;
+  artisan_id?: string;
+  source?: string | null;
 };
 
 type CallDbDetailRow = CallDbRow & {
@@ -393,8 +395,8 @@ function addDaysYmd(ymd: string, delta: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
-/** Lundi 00:00 Europe/Paris → ISO UTC (borne incluse pour created_at). */
-function mondayStartParisIso(): string {
+/** Lundi (date Paris) de la semaine courante. */
+function mondayParisYmd(): string {
   const today = parisYmd();
   const wd = new Intl.DateTimeFormat("en-US", {
     timeZone: "Europe/Paris",
@@ -410,8 +412,57 @@ function mondayStartParisIso(): string {
     Sun: 6,
   };
   const since = daysSinceMonday[wd] ?? 0;
-  const mondayYmd = addDaysYmd(today, -since);
-  return parisDateTimeToIso(mondayYmd, "00:00").toISOString();
+  return addDaysYmd(today, -since);
+}
+
+/** Lundi 00:00 Europe/Paris → ISO UTC (borne incluse pour created_at). */
+function mondayStartParisIso(): string {
+  return parisDateTimeToIso(mondayParisYmd(), "00:00").toISOString();
+}
+
+function isQuickNoteSource(source: string | null | undefined): boolean {
+  return (source ?? "").toLowerCase() === "note";
+}
+
+const WEEK_CALL_COUNT_KEY = "akno:calls-week-count";
+
+type WeekCountCache = { weekMonday: string; count: number };
+
+let lastWeekCountCache: (WeekCountCache & { userId: string }) | null = null;
+
+function readWeekCountCache(userId: string): number | undefined {
+  const weekMonday = mondayParisYmd();
+  if (
+    lastWeekCountCache?.userId === userId &&
+    lastWeekCountCache.weekMonday === weekMonday
+  ) {
+    return lastWeekCountCache.count;
+  }
+  try {
+    const raw = localStorage.getItem(`${WEEK_CALL_COUNT_KEY}:${userId}`);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as WeekCountCache;
+    if (parsed.weekMonday !== weekMonday || typeof parsed.count !== "number") {
+      return undefined;
+    }
+    lastWeekCountCache = { userId, ...parsed };
+    return parsed.count;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeWeekCountCache(userId: string, count: number): void {
+  const weekMonday = mondayParisYmd();
+  lastWeekCountCache = { userId, weekMonday, count };
+  try {
+    localStorage.setItem(
+      `${WEEK_CALL_COUNT_KEY}:${userId}`,
+      JSON.stringify({ weekMonday, count }),
+    );
+  } catch {
+    /* quota / mode privé */
+  }
 }
 
 const weekCallCountListeners = new Set<(count: number) => void>();
@@ -421,13 +472,30 @@ function publishWeekCallCount(count: number): void {
 }
 
 function refreshWeekCallCount(): void {
-  void countCallsThisWeek().then(publishWeekCallCount);
+  void countCallsThisWeek().then((count) => {
+    if (count !== null) publishWeekCallCount(count);
+  });
+}
+
+let weekCountAuthSubscribed = false;
+
+function ensureWeekCountAuthRefresh(): void {
+  if (weekCountAuthSubscribed || typeof window === "undefined") return;
+  weekCountAuthSubscribed = true;
+  supabase.auth.onAuthStateChange(() => {
+    cachedCalls = [];
+    cachedMessageAccueil = undefined;
+    lastWeekCountCache = null;
+    void countCallsThisWeek().then((count) => {
+      if (count !== null) publishWeekCallCount(count);
+    });
+  });
 }
 
 /** Appels artisan depuis lundi 00:00 (Paris), hors notes rapides (source « note »). */
-export async function countCallsThisWeek(): Promise<number> {
+export async function countCallsThisWeek(): Promise<number | null> {
   const user = await getAuthUser();
-  if (!user) return 0;
+  if (!user) return null;
 
   const since = mondayStartParisIso();
   const { count, error } = await supabase
@@ -439,24 +507,42 @@ export async function countCallsThisWeek(): Promise<number> {
 
   if (error) {
     console.error("[calls] countCallsThisWeek", error.message);
-    return 0;
+    return null;
   }
-  return count ?? 0;
+  const n = count ?? 0;
+  writeWeekCountCache(user.id, n);
+  return n;
+}
+
+/** Dernière valeur hebdo persistée (même semaine Paris), pour éviter un faux 0 au montage. */
+export function peekWeekCallCountCache(userId: string): number | undefined {
+  return readWeekCountCache(userId);
 }
 
 /** Compteur semaine + rafraîchissement sur le canal Realtime des appels. */
 export function subscribeCallsWeekCount(
   onCount: (count: number) => void,
 ): () => void {
+  ensureWeekCountAuthRefresh();
   weekCallCountListeners.add(onCount);
-  void countCallsThisWeek().then(onCount);
+  void (async () => {
+    const user = await getAuthUser();
+    if (user) {
+      const cached = readWeekCountCache(user.id);
+      if (cached !== undefined) onCount(cached);
+    }
+    const fresh = await countCallsThisWeek();
+    if (fresh !== null) onCount(fresh);
+  })();
   return () => {
     weekCallCountListeners.delete(onCount);
   };
 }
 
 export async function hasAnyCallInList(): Promise<boolean> {
-  const rows = cachedCalls.length > 0 ? cachedCalls : await fetchCalls();
+  if (cachedCalls.length > 0) return true;
+  const rows = await fetchCalls();
+  if (rows === null) return false;
   return rows.length > 0;
 }
 
@@ -574,17 +660,21 @@ export async function updateCallRappelSouhaite(
   return { ok: true, recall: mapped.recall };
 }
 
-export async function fetchCalls(): Promise<CallListRow[]> {
+export async function fetchCalls(): Promise<CallListRow[] | null> {
+  const user = await getAuthUser();
+  if (!user) return null;
+
   await ensureMessageAccueilForCalls();
   const { data, error } = await supabase
     .from("calls")
     .select(CALLS_SELECT)
+    .eq("artisan_id", user.id)
     .order("created_at", { ascending: false })
     .limit(100);
 
   if (error) {
     console.error("[calls] fetchCalls", error.message);
-    return [];
+    return null;
   }
   const rows = (data as CallDbRow[] | null)?.map(mapCallRow) ?? [];
   cachedCalls = rows;
@@ -603,10 +693,15 @@ export function subscribeCallsInserts(
 ): () => void {
   const onRow = (row: CallDbRow) => {
     if (!row?.id) return;
-    const mapped = mapCallRow(row);
-    applyCallListRow(mapped);
-    onInsert(mapped);
-    refreshWeekCallCount();
+    void getAuthUser().then((user) => {
+      if (!user) return;
+      if (row.artisan_id && row.artisan_id !== user.id) return;
+      if (isQuickNoteSource(row.source)) return;
+      const mapped = mapCallRow(row);
+      applyCallListRow(mapped);
+      onInsert(mapped);
+      refreshWeekCallCount();
+    });
   };
 
   const channel = supabase

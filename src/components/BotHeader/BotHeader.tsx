@@ -13,7 +13,7 @@ export type BotHeaderProps = {
   image: string;
   status: BotHeaderStatus;
   label: string;
-  value: number;
+  value?: number;
   caption: string;
 };
 
@@ -44,7 +44,7 @@ export function BotHeader({
           {label} · {status}
         </span>
       </p>
-      <p className="bot-header__value">{value}</p>
+      <p className="bot-header__value">{value ?? "\u00a0"}</p>
       <p className="bot-header__caption">{caption}</p>
     </section>
   );
