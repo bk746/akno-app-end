@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -20,14 +21,16 @@ import {
 } from "lucide-react";
 import {
   applyChantierReglages,
+  cloneChantierReglages,
   defaultMemberPrefs,
+  DEFAULT_CHANTIER_REGLAGES,
   GARANTIE_NOTIFY_LABEL,
   MEMBER_ROLE_LABEL,
   newChecklistItemId,
   newStatutId,
   PHOTO_QUALITY_LABEL,
-  readChantierReglages,
   STATUS_COLOR_PRESETS,
+  useChantierReglages,
   type ChantierMemberRole,
   type ChantierReglages,
   type ChantierStatusItem,
@@ -55,6 +58,7 @@ import {
   SettingsNavRow,
   SwitchRow,
   useReglagesScroll,
+  ValidationErrors,
 } from "./components/Facturation/ReglageChamp";
 import {
   ReglagesInternalNavHost,
@@ -65,6 +69,7 @@ import {
 type PickAnchor = { top: number; left: number; width: number };
 
 const SWIPE_DELETE_W = 76;
+const SAVE_ERROR = "Enregistrement impossible, réessaie.";
 
 function ReglagesValuePickMenu({
   anchor,
@@ -871,9 +876,15 @@ function ReglagesChecklistScreen({
 function ReglagesHome({
   settings,
   onSettingsChange,
+  onCancel,
+  onSave,
+  saveError,
 }: {
   settings: ChantierReglages;
   onSettingsChange: (next: ChantierReglages) => void;
+  onCancel: () => void;
+  onSave: () => void;
+  saveError: string | null;
 }) {
   const nav = useReglagesNav();
   const { scrollRef, scrollProgress } = useReglagesScroll();
@@ -937,16 +948,17 @@ function ReglagesHome({
       <ReglagesSubNav
         title="Réglages"
         scrollProgress={scrollProgress}
-        editing={false}
-        showEditControls={false}
+        editing
+        showEditControls
         onEdit={() => {}}
-        onCancel={() => {}}
-        onSave={() => {}}
+        onCancel={onCancel}
+        onSave={onSave}
       />
       <div ref={scrollRef} style={SCROLL}>
         <ReglagesLargeTitle opacity={Math.max(0, 1 - scrollProgress)}>
           Réglages
         </ReglagesLargeTitle>
+        <ValidationErrors messages={saveError ? [saveError] : []} />
 
         <p style={SECTION_TITLE}>Suivi</p>
         <section style={CARD}>
@@ -1131,10 +1143,48 @@ function ReglagesHome({
 }
 
 export function ReglagesChantier() {
-  const [settings, setSettings] = useState(() => readChantierReglages());
+  const { reglages, ready, save } = useChantierReglages();
+  const { members } = useTeam();
+  const [settings, setSettings] = useState(() =>
+    cloneChantierReglages(DEFAULT_CHANTIER_REGLAGES),
+  );
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!ready) return;
+    setSettings(cloneChantierReglages(reglages));
+    setSaveError(null);
+  }, [ready, reglages]);
+
+  const handleCancel = useCallback(() => {
+    setSettings(cloneChantierReglages(reglages));
+    setSaveError(null);
+  }, [reglages]);
+
+  const handleSave = useCallback(() => {
+    if (saving) return;
+    setSaving(true);
+    setSaveError(null);
+    void (async () => {
+      const ok = await save(
+        settings,
+        new Set(members.map((member) => member.id)),
+      );
+      setSaving(false);
+      if (!ok) setSaveError(SAVE_ERROR);
+    })();
+  }, [members, save, saving, settings]);
+
   return (
     <ReglagesInternalNavHost>
-      <ReglagesHome settings={settings} onSettingsChange={setSettings} />
+      <ReglagesHome
+        settings={settings}
+        onSettingsChange={setSettings}
+        onCancel={handleCancel}
+        onSave={handleSave}
+        saveError={saveError}
+      />
     </ReglagesInternalNavHost>
   );
 }

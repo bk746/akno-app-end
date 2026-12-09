@@ -1,3 +1,7 @@
+import { useEffect, useState } from "react";
+import { readReceptionConfigBlob } from "../components/setup/agendaSetupSave";
+import { supabase } from "../lib/supabase";
+
 export type ChantierStatusItem = {
   id: string;
   name: string;
@@ -70,6 +74,10 @@ export type ChantierReglages = {
 };
 
 export const CHANTIER_REGLAGES_STORAGE_KEY = "akno.chantier.reglages.v1";
+
+export const CHANTIER_REGLAGES_CHANGED_EVENT = "akno-chantier-reglages-changed";
+
+const LEGACY_STORAGE_KEY = CHANTIER_REGLAGES_STORAGE_KEY;
 
 export const STATUS_COLOR_PRESETS = [
   "#007AFF",
@@ -177,25 +185,217 @@ function migrate(raw: unknown): ChantierReglages | null {
   }
 }
 
-export function readChantierReglages(): ChantierReglages {
+function storageKeyForUser(userId: string): string {
+  return `${CHANTIER_REGLAGES_STORAGE_KEY}:${userId}`;
+}
+
+function readLocalCache(userId: string): ChantierReglages | null {
+  if (typeof window === "undefined") return null;
   try {
-    const raw = localStorage.getItem(CHANTIER_REGLAGES_STORAGE_KEY);
-    if (!raw) return cloneChantierReglages(DEFAULT_CHANTIER_REGLAGES);
-    return (
-      migrate(JSON.parse(raw)) ??
-      cloneChantierReglages(DEFAULT_CHANTIER_REGLAGES)
-    );
+    const scoped = localStorage.getItem(storageKeyForUser(userId));
+    if (scoped) {
+      return migrate(JSON.parse(scoped)) ?? null;
+    }
+    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (!legacy) return null;
+    const migrated = migrate(JSON.parse(legacy));
+    if (migrated) {
+      writeLocalCache(userId, migrated);
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
+    }
+    return migrated;
   } catch {
-    return cloneChantierReglages(DEFAULT_CHANTIER_REGLAGES);
+    return null;
   }
 }
 
-export function saveChantierReglages(settings: ChantierReglages): void {
+function writeLocalCache(userId: string, settings: ChantierReglages): void {
+  if (typeof window === "undefined") return;
   try {
-    localStorage.setItem(CHANTIER_REGLAGES_STORAGE_KEY, JSON.stringify(settings));
+    localStorage.setItem(
+      storageKeyForUser(userId),
+      JSON.stringify(settings),
+    );
   } catch {
     /* quota */
   }
+}
+
+export function pruneMembresReglages(
+  settings: ChantierReglages,
+  validEmployeIds: Set<string>,
+): ChantierReglages {
+  const membres: Record<string, MemberChantierPrefs> = {};
+  for (const [id, prefs] of Object.entries(settings.equipe.membres)) {
+    if (validEmployeIds.has(id)) membres[id] = prefs;
+  }
+  return {
+    ...settings,
+    equipe: { membres },
+  };
+}
+
+async function saveChantierReglagesRemote(
+  userId: string,
+  settings: ChantierReglages,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const prev = await readReceptionConfigBlob();
+  const { error } = await supabase
+    .from("artisans")
+    .update({
+      reception_config: { ...prev, chantier_reglages: settings },
+    })
+    .eq("id", userId);
+  if (error) return { ok: false, error: error.message || "save_failed" };
+  return { ok: true };
+}
+
+type ChantierReglagesStoreState = {
+  settings: ChantierReglages;
+  ready: boolean;
+  userId: string | null;
+};
+
+let hydrateGeneration = 0;
+
+const chantierReglagesStore: ChantierReglagesStoreState = {
+  settings: cloneChantierReglages(DEFAULT_CHANTIER_REGLAGES),
+  ready: false,
+  userId: null,
+};
+
+const chantierReglagesListeners = new Set<() => void>();
+
+function publishChantierReglages(): void {
+  chantierReglagesListeners.forEach((fn) => fn());
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(CHANTIER_REGLAGES_CHANGED_EVENT));
+  }
+}
+
+function setChantierReglagesState(
+  patch: Partial<ChantierReglagesStoreState>,
+): void {
+  Object.assign(chantierReglagesStore, patch);
+  publishChantierReglages();
+}
+
+async function hydrateChantierReglages(userId: string | null): Promise<void> {
+  const gen = ++hydrateGeneration;
+  if (!userId) {
+    if (gen !== hydrateGeneration) return;
+    setChantierReglagesState({
+      settings: cloneChantierReglages(DEFAULT_CHANTIER_REGLAGES),
+      ready: true,
+      userId: null,
+    });
+    return;
+  }
+
+  const local = readLocalCache(userId);
+  const blob = await readReceptionConfigBlob();
+  if (gen !== hydrateGeneration) return;
+
+  const hasRemote = Object.prototype.hasOwnProperty.call(
+    blob,
+    "chantier_reglages",
+  );
+  const remoteParsed = hasRemote
+    ? migrate(blob.chantier_reglages)
+    : null;
+
+  if (remoteParsed) {
+    writeLocalCache(userId, remoteParsed);
+    setChantierReglagesState({
+      settings: remoteParsed,
+      ready: true,
+      userId,
+    });
+    return;
+  }
+
+  if (local) {
+    const pushed = await saveChantierReglagesRemote(userId, local);
+    if (gen !== hydrateGeneration) return;
+    if (!pushed.ok) {
+      setChantierReglagesState({ settings: local, ready: true, userId });
+      return;
+    }
+    setChantierReglagesState({ settings: local, ready: true, userId });
+    return;
+  }
+
+  const defaults = cloneChantierReglages(DEFAULT_CHANTIER_REGLAGES);
+  setChantierReglagesState({ settings: defaults, ready: true, userId });
+}
+
+if (typeof window !== "undefined") {
+  void supabase.auth.getSession().then(({ data: { session } }) => {
+    void hydrateChantierReglages(session?.user?.id ?? null);
+  });
+  supabase.auth.onAuthStateChange((_event, session) => {
+    void hydrateChantierReglages(session?.user?.id ?? null);
+  });
+}
+
+export function readChantierReglages(): ChantierReglages {
+  return cloneChantierReglages(chantierReglagesStore.settings);
+}
+
+export function saveChantierReglages(settings: ChantierReglages): void {
+  const cloned = cloneChantierReglages(settings);
+  setChantierReglagesState({ settings: cloned });
+  const userId = chantierReglagesStore.userId;
+  if (userId) writeLocalCache(userId, cloned);
+}
+
+export async function saveChantierReglagesToServer(
+  settings: ChantierReglages,
+  validEmployeIds: Set<string>,
+): Promise<boolean> {
+  const userId = chantierReglagesStore.userId;
+  if (!userId) return false;
+  const pruned = pruneMembresReglages(
+    cloneChantierReglages(settings),
+    validEmployeIds,
+  );
+  const remote = await saveChantierReglagesRemote(userId, pruned);
+  if (!remote.ok) return false;
+  writeLocalCache(userId, pruned);
+  setChantierReglagesState({ settings: pruned });
+  return true;
+}
+
+export function useChantierReglages(): {
+  reglages: ChantierReglages;
+  ready: boolean;
+  save: (
+    settings: ChantierReglages,
+    validEmployeIds: Set<string>,
+  ) => Promise<boolean>;
+} {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const onChange = () => tick((n) => n + 1);
+    chantierReglagesListeners.add(onChange);
+    const onWindow = () => onChange();
+    window.addEventListener(CHANTIER_REGLAGES_CHANGED_EVENT, onWindow);
+    if (!chantierReglagesStore.ready) {
+      void supabase.auth.getSession().then(({ data: { session } }) => {
+        void hydrateChantierReglages(session?.user?.id ?? null);
+      });
+    }
+    return () => {
+      chantierReglagesListeners.delete(onChange);
+      window.removeEventListener(CHANTIER_REGLAGES_CHANGED_EVENT, onWindow);
+    };
+  }, []);
+
+  return {
+    reglages: chantierReglagesStore.settings,
+    ready: chantierReglagesStore.ready,
+    save: saveChantierReglagesToServer,
+  };
 }
 
 export function cloneChantierReglages(
