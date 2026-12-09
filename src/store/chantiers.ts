@@ -9,7 +9,10 @@ import {
   type ReactNode,
 } from "react";
 import { getAuthUser, supabase } from "../lib/supabase";
-import { chantierPhotoUploadSettings } from "./chantierReglages";
+import {
+  chantierPhotoUploadSettings,
+  readChantierReglages,
+} from "./chantierReglages";
 
 const STORAGE_KEY = "akno-chantiers";
 const CHANTIERS_BUCKET = "chantiers";
@@ -93,6 +96,8 @@ export type ChantierDocument = {
   status: ChantierDocumentStatus;
 };
 
+export type ChantierPhotoPhase = "avant" | "pendant" | "apres";
+
 export type ChantierPhoto = {
   id: string;
   /** ISO 8601 */
@@ -100,7 +105,7 @@ export type ChantierPhoto = {
   /** URL signée (affichage). */
   dataUrl: string;
   path?: string;
-  phase?: "avant" | "pendant" | "apres";
+  phase?: ChantierPhotoPhase;
 };
 
 type ChantierInput = Omit<
@@ -215,6 +220,10 @@ function normalizePhotos(raw: unknown): ChantierPhoto[] {
             id: p.id ?? newPhotoId(),
             date: p.date ?? fallbackDate,
             dataUrl: p.dataUrl,
+            phase:
+              p.phase === "avant" || p.phase === "apres" || p.phase === "pendant"
+                ? p.phase
+                : "pendant",
           },
         ];
       }
@@ -242,9 +251,33 @@ function withCompatFields(raw: ChantierInput): Chantier {
 
 export type AddPhotosResult = "ok" | "upload_failed";
 
+export type MarkChantierDoneResult = "ok" | "missing_avant_apres";
+
+export function chantierHasAvantApresPhotos(
+  chantier: Pick<Chantier, "photos">,
+): boolean {
+  let avant = false;
+  let apres = false;
+  for (const p of chantier.photos) {
+    const phase = p.phase ?? "pendant";
+    if (phase === "avant") avant = true;
+    if (phase === "apres") apres = true;
+  }
+  return avant && apres;
+}
+
 type ChantiersContextValue = {
   chantiers: Chantier[];
-  addPhotos: (chantierId: string, files: File[]) => Promise<AddPhotosResult>;
+  addPhotos: (
+    chantierId: string,
+    files: File[],
+    phase: ChantierPhotoPhase,
+  ) => Promise<AddPhotosResult>;
+  updatePhotoPhase: (
+    chantierId: string,
+    photoId: string,
+    phase: ChantierPhotoPhase,
+  ) => Promise<boolean>;
   addChantier: (input: NewChantierInput) => Chantier;
   /** Insertion Supabase + équipe + état local (sans placeholder optimiste). */
   addChantierAsync: (
@@ -272,8 +305,8 @@ type ChantiersContextValue = {
   deleteChantier: (chantierId: string) => void;
   /** Bascule l’épingle favori (liste Chantier). */
   toggleChantierFavorite: (chantierId: string) => void;
-  /** Passe le chantier en Terminé (100 %). */
-  markChantierDone: (chantierId: string) => void;
+  /** Passe le chantier en Terminé (100 %) si les photos obligatoires sont présentes. */
+  markChantierDone: (chantierId: string) => MarkChantierDoneResult;
 };
 
 export type ChantierEditPatch = Omit<NewChantierInput, never>;
@@ -918,7 +951,11 @@ function useChantiersState(): ChantiersContextValue {
   );
 
   const addPhotos = useCallback(
-    async (chantierId: string, files: File[]): Promise<AddPhotosResult> => {
+    async (
+      chantierId: string,
+      files: File[],
+      phase: ChantierPhotoPhase,
+    ): Promise<AddPhotosResult> => {
       if (files.length === 0) return "ok";
       const user = await getAuthUser();
       if (!user) return "upload_failed";
@@ -932,7 +969,7 @@ function useChantiersState(): ChantiersContextValue {
           chantier_id: chantierId,
           artisan_id: user.id,
           path: uploaded.path,
-          phase: "pendant",
+          phase,
         });
         if (error) {
           await removeStoragePaths([uploaded.path]);
@@ -944,7 +981,7 @@ function useChantiersState(): ChantiersContextValue {
           date: new Date().toISOString(),
           dataUrl: url,
           path: uploaded.path,
-          phase: "pendant",
+          phase,
         });
       }
       setChantiers((prev) =>
@@ -955,6 +992,38 @@ function useChantiersState(): ChantiersContextValue {
         ),
       );
       return "ok";
+    },
+    [],
+  );
+
+  const updatePhotoPhase = useCallback(
+    async (
+      chantierId: string,
+      photoId: string,
+      phase: ChantierPhotoPhase,
+    ): Promise<boolean> => {
+      const user = await getAuthUser();
+      if (!user) return false;
+      const { error } = await supabase
+        .from("chantier_photos")
+        .update({ phase })
+        .eq("id", photoId)
+        .eq("chantier_id", chantierId)
+        .eq("artisan_id", user.id);
+      if (error) return false;
+      setChantiers((prev) =>
+        prev.map((c) =>
+          c.id === chantierId
+            ? {
+                ...c,
+                photos: c.photos.map((p) =>
+                  p.id === photoId ? { ...p, phase } : p,
+                ),
+              }
+            : c,
+        ),
+      );
+      return true;
     },
     [],
   );
@@ -1146,31 +1215,55 @@ function useChantiersState(): ChantiersContextValue {
     );
   }, []);
 
-  const markChantierDone = useCallback((chantierId: string) => {
-    setChantiers((prev) =>
-      prev.map((c) =>
-        c.id !== chantierId || c.status === "Terminé"
-          ? c
-          : {
-              ...c,
-              status: "Terminé",
-              progress: 100,
-              history: [
-                ...c.history,
-                {
-                  id: newPhotoId(),
-                  date: new Date().toISOString(),
-                  text: "Marqué terminé",
-                },
-              ],
-            },
-      ),
-    );
-  }, []);
+  const markChantierDone = useCallback(
+    (chantierId: string): MarkChantierDoneResult => {
+      const target = rawChantiers.find((c) => c.id === chantierId);
+      if (!target || getStatus(target) === "Terminé") return "ok";
+      if (
+        readChantierReglages().photos.avantApresObligatoires &&
+        !chantierHasAvantApresPhotos(target)
+      ) {
+        return "missing_avant_apres";
+      }
+      setChantiers((prev) =>
+        prev.map((c) =>
+          c.id !== chantierId
+            ? c
+            : {
+                ...c,
+                status: "Terminé",
+                progress: 100,
+                history: [
+                  ...c.history,
+                  {
+                    id: newPhotoId(),
+                    date: new Date().toISOString(),
+                    text: "Marqué terminé",
+                  },
+                ],
+              },
+        ),
+      );
+      void getAuthUser().then((user) => {
+        if (!user) return;
+        void supabase
+          .from("chantiers")
+          .update({
+            status: uiStatusToDb("Terminé"),
+            termine_at: new Date().toISOString(),
+          })
+          .eq("id", chantierId)
+          .eq("artisan_id", user.id);
+      });
+      return "ok";
+    },
+    [rawChantiers],
+  );
 
   return {
     chantiers,
     addPhotos,
+    updatePhotoPhase,
     addChantier,
     addChantierAsync,
     extendChantier,

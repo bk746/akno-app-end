@@ -43,7 +43,9 @@ import {
   type ChantierDocument,
   type ChantierDocumentStatus,
   type ChantierPhoto,
+  type ChantierPhotoPhase,
 } from "../../store/chantiers";
+import { readChantierReglages } from "../../store/chantierReglages";
 import {
   memberFullName,
   memberInitials,
@@ -204,6 +206,152 @@ function DeleteActionSheet({
     document.body,
   );
 }
+
+function ListActionSheet({
+  ariaLabel,
+  heading,
+  message,
+  actions,
+  onCancel,
+}: {
+  ariaLabel: string;
+  heading?: string;
+  message?: string;
+  actions: {
+    label: string;
+    onSelect: () => void;
+    destructive?: boolean;
+    emphasized?: boolean;
+  }[];
+  onCancel: () => void;
+}) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setShown(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  const groupBase: CSSProperties = {
+    borderRadius: 14,
+    background: "rgba(255, 255, 255, 0.96)",
+    overflow: "hidden",
+  };
+  const actionBtn: CSSProperties = {
+    display: "block",
+    width: "100%",
+    height: 57,
+    margin: 0,
+    padding: 0,
+    border: "none",
+    background: "transparent",
+    fontFamily: "inherit",
+    fontSize: 20,
+    cursor: "pointer",
+    WebkitTapHighlightColor: "transparent",
+  };
+  return createPortal(
+    <div
+      role="presentation"
+      onClick={onCancel}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 10000,
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "flex-end",
+        padding: "0 8px calc(8px + env(safe-area-inset-bottom, 0px))",
+        background: shown ? "rgba(0, 0, 0, 0.3)" : "rgba(0, 0, 0, 0)",
+        transition: "background 0.25s ease",
+      }}
+    >
+      <div
+        role="alertdialog"
+        aria-label={ariaLabel}
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+          transform: shown ? "translateY(0)" : "translateY(110%)",
+          transition: "transform 0.32s cubic-bezier(0.32, 0.72, 0, 1)",
+        }}
+      >
+        <div style={groupBase}>
+          {heading || message ? (
+            <div
+              style={{
+                borderBottom: "0.5px solid rgba(60, 60, 67, 0.2)",
+              }}
+            >
+              {heading ? (
+                <p
+                  style={{
+                    margin: 0,
+                    padding: "14px 16px 0",
+                    textAlign: "center",
+                    fontSize: 13,
+                    lineHeight: 1.3,
+                    color: "#8E8E93",
+                  }}
+                >
+                  {heading}
+                </p>
+              ) : null}
+              {message ? (
+                <p
+                  style={{
+                    margin: 0,
+                    padding: heading ? "8px 16px 14px" : "14px 16px",
+                    textAlign: "center",
+                    fontSize: 13,
+                    lineHeight: 1.3,
+                    color: "#8E8E93",
+                  }}
+                >
+                  {message}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {actions.map((action, index) => (
+            <button
+              key={action.label}
+              type="button"
+              onClick={action.onSelect}
+              style={{
+                ...actionBtn,
+                color: action.destructive ? "#FF3B30" : "#007AFF",
+                fontWeight: action.emphasized ? 600 : 400,
+                borderTop:
+                  heading || message || index > 0
+                    ? "0.5px solid rgba(60, 60, 67, 0.2)"
+                    : undefined,
+              }}
+            >
+              {action.label}
+            </button>
+          ))}
+        </div>
+        <div style={groupBase}>
+          <button
+            type="button"
+            onClick={onCancel}
+            style={{ ...actionBtn, color: "#007AFF", fontWeight: 600 }}
+          >
+            Annuler
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+const PHOTO_PHASE_GROUPS: { phase: ChantierPhotoPhase; label: string }[] = [
+  { phase: "avant", label: "Avant travaux" },
+  { phase: "pendant", label: "Pendant" },
+  { phase: "apres", label: "Après travaux" },
+];
 
 function openMaps(address: string) {
   const q = encodeURIComponent(address.trim());
@@ -871,6 +1019,7 @@ export function ChantierFiche({
   const {
     chantiers,
     addPhotos,
+    updatePhotoPhase,
     extendChantier,
     markChantierDone,
     updateChantier,
@@ -901,6 +1050,17 @@ export function ChantierFiche({
   }, [embeddedInSheet]);
   const [uploadFailed, setUploadFailed] = useState(false);
   const uploadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [pendingUploadFiles, setPendingUploadFiles] = useState<File[] | null>(
+    null,
+  );
+  const [phaseSheetOpen, setPhaseSheetOpen] = useState(false);
+  const [phaseChangePhotoId, setPhaseChangePhotoId] = useState<string | null>(
+    null,
+  );
+  const [photoActionId, setPhotoActionId] = useState<string | null>(null);
+  const [missingPhotosOpen, setMissingPhotosOpen] = useState(false);
+  const avantApresObligatoires =
+    readChantierReglages().photos.avantApresObligatoires;
 
   const openPhotoPicker = useCallback(() => {
     photoInputRef.current?.click();
@@ -919,27 +1079,65 @@ export function ChantierFiche({
     [],
   );
 
-  const handlePhotoFiles = useCallback(
-    async (files: FileList | null) => {
-      const list = Array.from(files ?? []).filter((f) =>
-        f.type.startsWith("image/"),
-      );
-      if (photoInputRef.current) photoInputRef.current.value = "";
-      if (list.length === 0) return;
-      const result = await addPhotos(c.id, list);
-      if (result === "upload_failed") {
-        showUploadFailed();
+  const handlePhotoFiles = useCallback((files: FileList | null) => {
+    const list = Array.from(files ?? []).filter((f) =>
+      f.type.startsWith("image/"),
+    );
+    if (photoInputRef.current) photoInputRef.current.value = "";
+    if (list.length === 0) return;
+    setPendingUploadFiles(list);
+    setPhaseSheetOpen(true);
+  }, []);
+
+  const closePhaseSheet = useCallback(() => {
+    setPhaseSheetOpen(false);
+    setPendingUploadFiles(null);
+    setPhaseChangePhotoId(null);
+  }, []);
+
+  const applyPhotoPhase = useCallback(
+    async (phase: ChantierPhotoPhase) => {
+      setPhaseSheetOpen(false);
+      if (pendingUploadFiles) {
+        const list = pendingUploadFiles;
+        setPendingUploadFiles(null);
+        const result = await addPhotos(c.id, list, phase);
+        if (result === "upload_failed") {
+          showUploadFailed();
+          return;
+        }
+        requestAnimationFrame(() => {
+          photosSectionRef.current?.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+          });
+        });
         return;
       }
-      requestAnimationFrame(() => {
-        photosSectionRef.current?.scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
-      });
+      if (phaseChangePhotoId) {
+        const photoId = phaseChangePhotoId;
+        setPhaseChangePhotoId(null);
+        await updatePhotoPhase(c.id, photoId, phase);
+      }
     },
-    [addPhotos, c.id, showUploadFailed],
+    [
+      addPhotos,
+      c.id,
+      pendingUploadFiles,
+      phaseChangePhotoId,
+      showUploadFailed,
+      updatePhotoPhase,
+    ],
   );
+
+  const handleMarkDone = useCallback(() => {
+    const result = markChantierDone(c.id);
+    if (result === "missing_avant_apres") {
+      setMissingPhotosOpen(true);
+      return;
+    }
+    setPickerOpen(false);
+  }, [c.id, markChantierDone]);
 
   const handleEditSave = useCallback(
     async (draft: NewChantierDraft) => {
@@ -1326,10 +1524,7 @@ export function ChantierFiche({
               <MapsPill
                 icon={<FileText size={17} strokeWidth={2.2} aria-hidden />}
                 label="Marquer terminé"
-                onClick={() => {
-                  markChantierDone(c.id);
-                  setPickerOpen(false);
-                }}
+                onClick={handleMarkDone}
               />
             </>
           ) : null}
@@ -1521,6 +1716,8 @@ export function ChantierFiche({
               photos={photos}
               onAddClick={openPhotoPicker}
               uploadFailed={uploadFailed}
+              avantApresObligatoires={avantApresObligatoires}
+              onPhotoLongPress={(photoId) => setPhotoActionId(photoId)}
             />
           </MapsSection>
         ) : (
@@ -1529,6 +1726,8 @@ export function ChantierFiche({
             photos={photos}
             onAddClick={openPhotoPicker}
             uploadFailed={uploadFailed}
+            avantApresObligatoires={avantApresObligatoires}
+            onPhotoLongPress={(photoId) => setPhotoActionId(photoId)}
           />
         )}
         {embeddedInSheet ? (
@@ -1614,6 +1813,52 @@ export function ChantierFiche({
           title={c.title}
           onConfirm={handleDelete}
           onCancel={() => setDeleteOpen(false)}
+        />
+      ) : null}
+      {phaseSheetOpen ? (
+        <ListActionSheet
+          ariaLabel="Phase de la photo"
+          actions={PHOTO_PHASE_GROUPS.map(({ label, phase }) => ({
+            label,
+            onSelect: () => {
+              void applyPhotoPhase(phase);
+            },
+          }))}
+          onCancel={closePhaseSheet}
+        />
+      ) : null}
+      {photoActionId ? (
+        <ListActionSheet
+          ariaLabel="Photo"
+          actions={[
+            {
+              label: "Changer de phase",
+              onSelect: () => {
+                setPhaseChangePhotoId(photoActionId);
+                setPhotoActionId(null);
+                setPhaseSheetOpen(true);
+              },
+            },
+          ]}
+          onCancel={() => setPhotoActionId(null)}
+        />
+      ) : null}
+      {missingPhotosOpen ? (
+        <ListActionSheet
+          ariaLabel="Photos manquantes"
+          heading="Photos manquantes"
+          message="Ajoute au moins une photo avant et une photo après travaux."
+          actions={[
+            {
+              label: "Ajouter une photo",
+              emphasized: true,
+              onSelect: () => {
+                setMissingPhotosOpen(false);
+                openPhotoPicker();
+              },
+            },
+          ]}
+          onCancel={() => setMissingPhotosOpen(false)}
         />
       ) : null}
     </div>
@@ -2064,11 +2309,57 @@ function JournalSection({
   );
 }
 
+function PhotoGridCell({
+  photo,
+  index,
+  onLongPress,
+}: {
+  photo: ChantierPhoto;
+  index: number;
+  onLongPress: () => void;
+}) {
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearTimer = () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  return (
+    <img
+      src={photo.dataUrl}
+      alt={`Photo ${index + 1}`}
+      draggable={false}
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerDown={() => {
+        clearTimer();
+        timerRef.current = setTimeout(() => {
+          onLongPress();
+        }, 500);
+      }}
+      onPointerUp={clearTimer}
+      onPointerLeave={clearTimer}
+      onPointerCancel={clearTimer}
+      style={{
+        display: "block",
+        width: "100%",
+        aspectRatio: "1 / 1",
+        objectFit: "cover",
+        borderRadius: 12,
+        background: "#F2F2F7",
+      }}
+    />
+  );
+}
+
 function PhotosSection({
   sectionRef,
   photos,
   onAddClick,
   uploadFailed,
+  avantApresObligatoires,
+  onPhotoLongPress,
   mapsLayout,
   hideTitle,
 }: {
@@ -2076,12 +2367,36 @@ function PhotosSection({
   photos: ChantierPhoto[];
   onAddClick: () => void;
   uploadFailed: boolean;
+  avantApresObligatoires: boolean;
+  onPhotoLongPress: (photoId: string) => void;
   mapsLayout?: boolean;
   hideTitle?: boolean;
 }) {
   const titleStyle: CSSProperties = mapsLayout
     ? { margin: 0, fontSize: 15, fontWeight: 600, color: "#000" }
     : sectionTitle;
+  const photosByPhase = useMemo(() => {
+    const map: Record<ChantierPhotoPhase, ChantierPhoto[]> = {
+      avant: [],
+      pendant: [],
+      apres: [],
+    };
+    for (const photo of photos) {
+      const phase = photo.phase ?? "pendant";
+      map[phase].push(photo);
+    }
+    return map;
+  }, [photos]);
+
+  const showGrouped =
+    photos.length > 0 ||
+    avantApresObligatoires;
+
+  const gridStyle: CSSProperties = {
+    display: "grid",
+    gridTemplateColumns: "repeat(3, 1fr)",
+    gap: 8,
+  };
 
   return (
     <section ref={sectionRef} style={{ marginBottom: mapsLayout ? 0 : undefined }}>
@@ -2134,7 +2449,7 @@ function PhotosSection({
         </p>
       ) : null}
 
-      {photos.length === 0 ? (
+      {!showGrouped ? (
         mapsLayout ? (
           <p className="chantier-fiche-empty-line">Aucune photo</p>
         ) : (
@@ -2156,28 +2471,46 @@ function PhotosSection({
           </div>
         )
       ) : (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(3, 1fr)",
-            gap: 8,
-          }}
-        >
-          {photos.map((photo, i) => (
-            <img
-              key={photo.id}
-              src={photo.dataUrl}
-              alt={`Photo ${i + 1}`}
-              style={{
-                display: "block",
-                width: "100%",
-                aspectRatio: "1 / 1",
-                objectFit: "cover",
-                borderRadius: 12,
-                background: "#F2F2F7",
-              }}
-            />
-          ))}
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          {PHOTO_PHASE_GROUPS.map(({ phase, label }) => {
+            const groupPhotos = photosByPhase[phase];
+            const isEmpty = groupPhotos.length === 0;
+            if (isEmpty) {
+              if (phase === "pendant") return null;
+              if (!avantApresObligatoires) return null;
+              return (
+                <div key={phase}>
+                  {mapsLayout ? (
+                    <h3 className="chantier-fiche-maps-section__title">
+                      {label}
+                    </h3>
+                  ) : (
+                    <h4 style={{ ...sectionTitle, margin: "0 0 8px" }}>{label}</h4>
+                  )}
+                  <p className="chantier-fiche-empty-line">Aucune photo</p>
+                </div>
+              );
+            }
+            return (
+              <div key={phase}>
+                {mapsLayout ? (
+                  <h3 className="chantier-fiche-maps-section__title">{label}</h3>
+                ) : (
+                  <h4 style={{ ...sectionTitle, margin: "0 0 8px" }}>{label}</h4>
+                )}
+                <div style={gridStyle}>
+                  {groupPhotos.map((photo, i) => (
+                    <PhotoGridCell
+                      key={photo.id}
+                      photo={photo}
+                      index={i}
+                      onLongPress={() => onPhotoLongPress(photo.id)}
+                    />
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
     </section>
