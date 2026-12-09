@@ -1,5 +1,6 @@
 import { MapPin } from "lucide-react";
 import { memberInitials, useTeam } from "../../store/team";
+import { appointmentCardTypeLabel } from "../../store/appointments";
 
 export type WeekAppointmentType = "devis" | "chantier" | "depannage";
 
@@ -12,6 +13,7 @@ export type WeekAppointment = {
   address: string;
   type: WeekAppointmentType;
   employeeId?: string | null;
+  bookingSource?: string | null;
 };
 
 export const WEEK_TYPE_COLOR: Record<WeekAppointmentType, string> = {
@@ -96,7 +98,7 @@ export function WeekAppointmentCard({
             background: `color-mix(in srgb, ${color} 14%, transparent)`,
           }}
         >
-          {WEEK_TYPE_LABEL[rdv.type]}
+          {appointmentCardTypeLabel(rdv.type, rdv.bookingSource)}
         </span>
       </div>
     </li>

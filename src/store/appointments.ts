@@ -14,7 +14,23 @@ export type AgendaAppointment = {
   employeeId: string | null;
   notes: string;
   callId?: string | null;
+  bookingSource?: string | null;
 };
+
+const APPOINTMENT_TYPE_LABEL: Record<AppointmentType, string> = {
+  devis: "Devis",
+  chantier: "Chantier",
+  depannage: "Dépannage",
+};
+
+/** Libellé du badge type sur les cartes agenda (ex. réservation publique → « En ligne »). */
+export function appointmentCardTypeLabel(
+  type: AppointmentType,
+  bookingSource?: string | null,
+): string {
+  if ((bookingSource ?? "").toLowerCase() === "public") return "En ligne";
+  return APPOINTMENT_TYPE_LABEL[type];
+}
 
 export type AgendaAppointmentDraft = Omit<AgendaAppointment, "id" | "callId">;
 
@@ -38,7 +54,7 @@ export type UpdateAppointmentPatch = Partial<CreateAppointmentInput>;
 const TZ = "Europe/Paris";
 
 const APPOINTMENT_SELECT =
-  "id, title, client, telephone_client, start, end, adresse, ville, notes, kind, status, call_id, devis_id, chantier_id, employe_id";
+  "id, title, client, telephone_client, start, end, adresse, ville, notes, kind, status, call_id, devis_id, chantier_id, employe_id, booking_source";
 
 export type AppointmentDbRow = {
   id: string | number;
@@ -56,6 +72,7 @@ export type AppointmentDbRow = {
   devis_id: string | null;
   chantier_id: string | null;
   employe_id: string | null;
+  booking_source?: string | null;
 };
 
 function pad2(n: number): string {
@@ -214,6 +231,7 @@ export function mapAppointmentRow(row: AppointmentDbRow): AgendaAppointment | nu
     employeeId: row.employe_id ? String(row.employe_id) : null,
     notes: (row.notes ?? "").trim(),
     callId,
+    bookingSource: row.booking_source ?? null,
   };
 }
 

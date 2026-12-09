@@ -140,6 +140,7 @@ export function AgendaWeek({ weekOffset, onWeekOffsetChange }: AgendaWeekProps) 
         address: rdv.address,
         type: rdv.type,
         employeeId: rdv.employeeId,
+        bookingSource: rdv.bookingSource,
       });
       map.set(rdv.date, list);
     }

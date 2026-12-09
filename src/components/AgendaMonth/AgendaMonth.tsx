@@ -169,6 +169,7 @@ export function AgendaMonth({ onPickDay: _onPickDay }: AgendaMonthProps) {
         address: rdv.address,
         type: rdv.type,
         employeeId: rdv.employeeId,
+        bookingSource: rdv.bookingSource,
       });
       map.set(key, list);
     }

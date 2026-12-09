@@ -2,6 +2,7 @@ import { nativeCors } from "./_lib/http.js"
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { adminClient } from "./_lib/mail.js"
 import { sendAptSms, confirmSmsText, companyOf as companyOfSms, artisanSmsOn } from "./_lib/agendaSms.js"
+import { notifyArtisan } from "./_lib/push.js"
 import { bridgeArtisan } from "./_lib/twilioVoice.js"
 
 type Json = Record<string, unknown>
@@ -61,6 +62,22 @@ function formatParisLabel(iso: string) {
   return new Date(iso).toLocaleString("fr-FR", {
     timeZone: TZ, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
   })
+}
+
+function formatHourFr(iso: string) {
+  const p = parisParts(new Date(iso))
+  if (p.minute === 0) return `${p.hour} h`
+  return `${p.hour} h ${pad(p.minute)}`
+}
+
+function publicBookPushBody(client: string, startIso: string) {
+  const day = new Date(startIso).toLocaleDateString("fr-FR", {
+    timeZone: TZ,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  })
+  return `${client} · ${day} à ${formatHourFr(startIso)}`
 }
 
 function slotView(startIso: string, endIso?: string): BookingSlot {
@@ -798,6 +815,21 @@ async function handlePublicBooking(input: BookInput & SlotsInput & { action?: st
   }
   const result = await internalBook(admin, artisanId, { ...input, source: "public" } as BookInput)
   if (!result.ok) return { status: 409, body: result }
+  if (result.appointment_id && result.start) {
+    const clientName = (input.client || "Client").trim() || "Client"
+    try {
+      await notifyArtisan(
+        artisanId,
+        {
+          title: "Nouveau rendez-vous",
+          body: publicBookPushBody(clientName, result.start),
+          url: "/agenda",
+          tag: `rdv-${result.appointment_id}`,
+        },
+        1,
+      )
+    } catch { /* push facultatif */ }
+  }
   return { status: 200, body: { ...result, company } }
 }
 

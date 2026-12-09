@@ -40,11 +40,11 @@ function hourLabel(iso: string) {
 }
 
 export async function artisanSmsOn(sb: SupabaseClient, artisanId: string) {
-  const { data } = await sb.from("artisans").select("sms_enabled, sms_sender, entreprise_nom, nom_entreprise, entreprise_telephone, telephone, agenda_sms").eq("id", artisanId).maybeSingle()
-  const a = (data || null) as { sms_enabled?: boolean; sms_sender?: string | null; entreprise_nom?: string | null; nom_entreprise?: string | null; entreprise_telephone?: string | null; telephone?: string | null; agenda_sms?: boolean | null } | null
+  const { data } = await sb.from("artisans").select("sms_sender, entreprise_nom, nom_entreprise, entreprise_telephone, telephone, agenda_sms").eq("id", artisanId).maybeSingle()
+  const a = (data || null) as { sms_sender?: string | null; entreprise_nom?: string | null; nom_entreprise?: string | null; entreprise_telephone?: string | null; telephone?: string | null; agenda_sms?: boolean | null } | null
   if (!a) return { on: false as const, artisan: null }
   // agenda_sms : si la colonne n'est pas encore là, on laisse le comportement historique (activé)
-  const on = a.agenda_sms !== false && a.sms_enabled !== false
+  const on = a.agenda_sms !== false
   return { on, artisan: a }
 }
 

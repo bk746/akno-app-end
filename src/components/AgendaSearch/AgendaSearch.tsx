@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MapPin, Search, X } from "lucide-react";
 import { useAgenda, type AgendaAppointment, type AgendaTask } from "../../store/agenda";
+import { appointmentCardTypeLabel } from "../../store/appointments";
 import { memberInitials, useTeam } from "../../store/team";
 import "../AgendaDay/AgendaDay.css";
 import "./AgendaSearch.css";
@@ -9,12 +10,6 @@ const TYPE_COLOR: Record<AgendaAppointment["type"], string> = {
   devis: "#007AFF",
   chantier: "#FF9500",
   depannage: "#FF3B30",
-};
-
-const TYPE_LABEL: Record<AgendaAppointment["type"], string> = {
-  devis: "Devis",
-  chantier: "Chantier",
-  depannage: "Dépannage",
 };
 
 function normalize(s: string) {
@@ -184,7 +179,7 @@ function AgendaSearchResults({
                             background: `color-mix(in srgb, ${color} 14%, transparent)`,
                           }}
                         >
-                          {TYPE_LABEL[rdv.type]}
+                          {appointmentCardTypeLabel(rdv.type, rdv.bookingSource)}
                         </span>
                       </div>
                     </button>

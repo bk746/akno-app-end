@@ -1,5 +1,6 @@
 import { MapPin } from "lucide-react";
 import { memberInitials, useTeam } from "../../store/team";
+import { appointmentCardTypeLabel } from "../../store/appointments";
 
 export type MonthAppointmentType = "devis" | "chantier" | "depannage";
 
@@ -12,6 +13,7 @@ export type MonthAppointment = {
   address: string;
   type: MonthAppointmentType;
   employeeId?: string | null;
+  bookingSource?: string | null;
 };
 
 export const MONTH_TYPE_COLOR: Record<MonthAppointmentType, string> = {
@@ -96,7 +98,7 @@ export function MonthAppointmentCard({
             background: `color-mix(in srgb, ${color} 14%, transparent)`,
           }}
         >
-          {MONTH_TYPE_LABEL[rdv.type]}
+          {appointmentCardTypeLabel(rdv.type, rdv.bookingSource)}
         </span>
       </div>
     </li>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MapPin } from "lucide-react";
 import { useAgenda } from "../../store/agenda";
+import { appointmentCardTypeLabel } from "../../store/appointments";
 import { memberInitials, useTeam } from "../../store/team";
 import { useOpenAppointmentFiche } from "../AppointmentFiche/AppointmentFiche";
 import {
@@ -46,12 +47,6 @@ const TYPE_COLOR: Record<AppointmentType, string> = {
   devis: "#007AFF",
   chantier: "#FF9500",
   depannage: "#FF3B30",
-};
-
-const TYPE_LABEL: Record<AppointmentType, string> = {
-  devis: "Devis",
-  chantier: "Chantier",
-  depannage: "Dépannage",
 };
 
 function startOfWeekMonday(anchor: Date, weekOffset: number): Date {
@@ -343,7 +338,7 @@ export function AgendaDay({
                         background: `color-mix(in srgb, ${color} 14%, transparent)`,
                       }}
                     >
-                      {TYPE_LABEL[rdv.type]}
+                      {appointmentCardTypeLabel(rdv.type, rdv.bookingSource)}
                     </span>
                   </div>
                 </li>
