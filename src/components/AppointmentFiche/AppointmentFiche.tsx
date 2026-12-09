@@ -26,6 +26,7 @@ import {
   type AgendaAppointment,
   type AppointmentType,
 } from "../../store/agenda";
+import { formatPhonePairs } from "../ClientFiche/phone";
 import { appointmentCardTypeLabel } from "../../store/appointments";
 import {
   memberFullName,
@@ -117,6 +118,9 @@ export function AppointmentFiche({
   const [tab, setTab] = useState<Tab>("det");
   const color = TYPE_COLOR[a.type];
   const addr = a.address.trim();
+  const phoneRaw = (a.clientPhone ?? "").trim();
+  const phoneDisplay = formatPhonePairs(phoneRaw) || phoneRaw;
+  const emailRaw = (a.clientEmail ?? "").trim();
   const subject = a.subject.trim();
   const notes = a.notes.trim();
   const assignee = a.employeeId
@@ -125,8 +129,14 @@ export function AppointmentFiche({
 
   const noop = () => {};
 
+  const dial = phoneRaw
+    ? () => {
+        window.location.href = `tel:${phoneRaw.replace(/\s/g, "")}`;
+      }
+    : undefined;
+
   const acts: FAct[] = [
-    { I: Phone, l: "Appeler", dis: true },
+    { I: Phone, l: "Appeler", on: dial, dis: !phoneRaw },
     {
       I: Navigation,
       l: "Itinéraire",
@@ -160,19 +170,48 @@ export function AppointmentFiche({
     ) : (
       <>
         <DBlk>
+          {(() => {
+            let first = true;
+            const takeFirst = () => {
+              const f = first;
+              first = false;
+              return f;
+            };
+            return (
+              <>
           {addr ? (
             <DRow
-              first
+              first={takeFirst()}
               l="Adresse"
               v={addr}
               on={() => openMaps(addr)}
             />
           ) : (
-            <EmptyFieldRow first label="Adresse" />
+            <EmptyFieldRow first={takeFirst()} label="Adresse" />
           )}
+          {phoneRaw ? (
+            <DRow
+              first={takeFirst()}
+              l="Téléphone"
+              v={phoneDisplay}
+              on={() => {
+                window.location.href = `tel:${phoneRaw.replace(/\s/g, "")}`;
+              }}
+            />
+          ) : null}
+          {emailRaw ? (
+            <DRow
+              first={takeFirst()}
+              l="Email"
+              v={emailRaw}
+              on={() => {
+                window.location.href = `mailto:${emailRaw}`;
+              }}
+            />
+          ) : null}
           {subject ? (
             <DRow
-              first={!addr}
+              first={takeFirst()}
               l="Objet"
               v={subject}
               on={noop}
@@ -180,7 +219,7 @@ export function AppointmentFiche({
           ) : null}
           {assignee ? (
             <DRow
-              first={!addr && !subject}
+              first={takeFirst()}
               l="Salarié attribué"
               v={
                 <span className="appt-fiche__employee-row">
@@ -200,11 +239,14 @@ export function AppointmentFiche({
             />
           ) : (
             <EmptyFieldRow
-              first={!addr && !subject}
+              first={takeFirst()}
               label="Salarié attribué"
               value="Aucun"
             />
           )}
+              </>
+            );
+          })()}
         </DBlk>
         <DBlk>
           <div className="cf-notes">

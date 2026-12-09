@@ -15,6 +15,8 @@ export type AgendaAppointment = {
   notes: string;
   callId?: string | null;
   bookingSource?: string | null;
+  clientPhone?: string | null;
+  clientEmail?: string | null;
 };
 
 const APPOINTMENT_TYPE_LABEL: Record<AppointmentType, string> = {
@@ -54,13 +56,14 @@ export type UpdateAppointmentPatch = Partial<CreateAppointmentInput>;
 const TZ = "Europe/Paris";
 
 const APPOINTMENT_SELECT =
-  "id, title, client, telephone_client, start, end, adresse, ville, notes, kind, status, call_id, devis_id, chantier_id, employe_id, booking_source";
+  "id, title, client, telephone_client, email_client, start, end, adresse, ville, notes, kind, status, call_id, devis_id, chantier_id, employe_id, booking_source";
 
 export type AppointmentDbRow = {
   id: string | number;
   title: string | null;
   client: string | null;
   telephone_client: string | null;
+  email_client: string | null;
   start: string;
   end: string;
   adresse: string | null;
@@ -232,6 +235,8 @@ export function mapAppointmentRow(row: AppointmentDbRow): AgendaAppointment | nu
     notes: (row.notes ?? "").trim(),
     callId,
     bookingSource: row.booking_source ?? null,
+    clientPhone: (row.telephone_client ?? "").trim() || null,
+    clientEmail: (row.email_client ?? "").trim() || null,
   };
 }
 
