@@ -88,6 +88,8 @@ export type Chantier = {
   checklist: ChantierChecklistItem[];
   /** Statut choisi dans les Réglages. `null` = automatique selon les dates. */
   statutId: string | null;
+  /** Envoi du rapport de fin de chantier. */
+  rapportEnvoyeAt: string | null;
   /** Épinglé en tête de la liste Chantier. */
   favori?: boolean;
 };
@@ -143,6 +145,7 @@ type ChantierInput = Omit<
   | "pointages"
   | "checklist"
   | "statutId"
+  | "rapportEnvoyeAt"
 > &
   Partial<
     Pick<
@@ -156,6 +159,7 @@ type ChantierInput = Omit<
       | "pointages"
       | "checklist"
       | "statutId"
+      | "rapportEnvoyeAt"
     >
   >;
 
@@ -354,6 +358,8 @@ function withCompatFields(raw: ChantierInput): Chantier {
       typeof raw.statutId === "string" && raw.statutId.trim()
         ? raw.statutId
         : null,
+    rapportEnvoyeAt:
+      typeof raw.rapportEnvoyeAt === "string" ? raw.rapportEnvoyeAt : null,
     documents: Array.isArray(raw.documents) ? raw.documents : [],
     favori: Boolean(raw.favori),
   };
@@ -436,6 +442,7 @@ type ChantiersContextValue = {
     chantierId: string,
     statutId: string | null,
   ) => MarkChantierDoneResult | "failed";
+  noteRapportEnvoye: (chantierId: string, at: string) => void;
   seedChantierDefaultChecklist: (
     chantierId: string,
   ) => Promise<ChecklistMutationResult>;
@@ -648,6 +655,10 @@ function mapChantierFromDb(
       row.statut_id === null || row.statut_id === undefined
         ? null
         : String(row.statut_id),
+    rapportEnvoyeAt:
+      row.rapport_envoye_at === null || row.rapport_envoye_at === undefined
+        ? null
+        : String(row.rapport_envoye_at),
   });
 }
 
@@ -1021,7 +1032,7 @@ async function fetchChantiersFromSupabase(): Promise<Chantier[]> {
     supabase
       .from("chantiers")
       .select(
-        "id, title, client_nom, client_telephone, address, lat, lng, status, notes, start_date, end_date, statut_id",
+        "id, title, client_nom, client_telephone, address, lat, lng, status, notes, start_date, end_date, statut_id, rapport_envoye_at",
       )
       .eq("artisan_id", user.id)
       .order("created_at", { ascending: false }),
@@ -1511,6 +1522,14 @@ function useChantiersState(): ChantiersContextValue {
     [markChantierDone, rawChantiers],
   );
 
+  const noteRapportEnvoye = useCallback((chantierId: string, at: string) => {
+    setChantiers((prev) =>
+      prev.map((c) =>
+        c.id === chantierId ? { ...c, rapportEnvoyeAt: at } : c,
+      ),
+    );
+  }, []);
+
   const seedChantierDefaultChecklist = useCallback(
     async (chantierId: string): Promise<ChecklistMutationResult> => {
       const user = await getAuthUser();
@@ -1682,6 +1701,7 @@ function useChantiersState(): ChantiersContextValue {
     extendChantier,
     markChantierDone,
     setChantierStatut,
+    noteRapportEnvoye,
     updateChantier,
     addJournalEntry,
     deleteJournalEntry,

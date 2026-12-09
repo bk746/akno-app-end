@@ -1,4 +1,4 @@
-import { adminClient, appUrl, env } from "./_lib/mail.js"
+import { adminClient, appUrl, chantierRapportEmailHtml, env, replyToFor, sendResend } from "./_lib/mail.js"
 import { authed, header, isResult, parseBody, type ApiResult, type Headers, type Json, type Req, type Res, nativeCors } from "./_lib/http.js"
 import { billingEnabled, can, loadEntitlements, PLAN_LABEL, TRIAL_DAYS, upgradeError, type PlanId } from "./_lib/plans.js"
 import { consume, dayKey, monthKey, rateLimit } from "./_lib/limits.js"
@@ -501,6 +501,52 @@ export async function handleAccount(authorization?: string, body?: unknown, head
       try { admin = adminClient() } catch { return { status: 503, body: { error: "Enregistrement impossible pour le moment." } } }
       const r = await submitRegulatory(admin, userId, input as { company?: string; siret?: string; address?: string; city?: string; postal?: string; representative?: string; email?: string })
       return r.ok ? { status: 200, body: { ok: true, status: r.status } } : { status: 400, body: { error: r.error } }
+    }
+    if (action === "chantier_rapport") {
+      const chantierId = String(input.chantier_id || "").trim()
+      const email = String(input.email || "").trim()
+      const pdf = String(input.pdf_base64 || "").replace(/\s/g, "")
+      if (!chantierId) return { status: 400, body: { error: "Chantier introuvable." } }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return { status: 400, body: { error: "Adresse e-mail invalide." } }
+      }
+      if (!pdf || pdf.length < 100) return { status: 400, body: { error: "PDF manquant." } }
+      const { data: chantier } = await supabase
+        .from("chantiers")
+        .select("id, artisan_id, title, client_nom")
+        .eq("id", chantierId)
+        .eq("artisan_id", userId)
+        .maybeSingle()
+      if (!chantier) return { status: 404, body: { error: "Chantier introuvable." } }
+      const { data: artisan } = await supabase
+        .from("artisans")
+        .select("email, entreprise_email, entreprise_nom, nom_entreprise")
+        .eq("id", userId)
+        .maybeSingle()
+      const company = String(artisan?.entreprise_nom || artisan?.nom_entreprise || "Votre entreprise").trim()
+      const replyTo = replyToFor(undefined, String(artisan?.entreprise_email || artisan?.email || ""))
+      const title = String(chantier.title || "").trim()
+      const mailed = await sendResend({
+        to: email,
+        subject: `Rapport de fin de chantier – ${company}`,
+        html: chantierRapportEmailHtml({
+          client: String(chantier.client_nom || "").trim() || undefined,
+          title: title || undefined,
+          company,
+        }),
+        company,
+        replyTo,
+        attachments: [{ filename: "rapport-fin-de-chantier.pdf", content: pdf }],
+      })
+      if (!mailed.ok) return { status: 502, body: { error: mailed.error } }
+      const sentAt = new Date().toISOString()
+      const { error } = await supabase
+        .from("chantiers")
+        .update({ rapport_envoye_at: sentAt })
+        .eq("id", chantierId)
+        .eq("artisan_id", userId)
+      if (error) return { status: 500, body: { error: "Enregistrement impossible." } }
+      return { status: 200, body: { ok: true, rapport_envoye_at: sentAt, email } }
     }
     return { status: 400, body: { error: "Action inconnue." } }
   } catch (e) {

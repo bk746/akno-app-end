@@ -60,6 +60,12 @@ import {
   readChantierReglages,
   useChantierReglages,
 } from "../../store/chantierReglages";
+import { supabase } from "../../lib/supabase";
+import { api } from "../../lib/accountApi";
+import {
+  makeChantierRapportPdf,
+  rapportPdfBase64,
+} from "../../lib/chantierRapportPdf";
 import {
   formatPointageDayShort,
   formatPointageDuration,
@@ -1080,6 +1086,7 @@ export function ChantierFiche({
     addChecklistItem,
     deleteChecklistItem,
     setChantierStatut,
+    noteRapportEnvoye,
   } = useChantiers();
   const { reglages: chantierReglagesLive } = useChantierReglages();
   const [editOpen, setEditOpen] = useState(false);
@@ -1131,6 +1138,8 @@ export function ChantierFiche({
   const [checklistDoneOpen, setChecklistDoneOpen] = useState(false);
   const [checklistSaveFailed, setChecklistSaveFailed] = useState(false);
   const [statusSheetOpen, setStatusSheetOpen] = useState(false);
+  const [rapportOpen, setRapportOpen] = useState(false);
+  const [rapportNotice, setRapportNotice] = useState<string | null>(null);
   const checklistFailTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -1223,6 +1232,12 @@ export function ChantierFiche({
     [],
   );
 
+  const offerRapport = useCallback(() => {
+    if (!readChantierReglages().finChantier.rapportClient) return;
+    setRapportNotice(null);
+    setRapportOpen(true);
+  }, []);
+
   const handleMarkDone = useCallback(() => {
     const result = markChantierDone(c.id);
     if (result === "missing_avant_apres") {
@@ -1234,7 +1249,8 @@ export function ChantierFiche({
       return;
     }
     setPickerOpen(false);
-  }, [c.id, markChantierDone]);
+    offerRapport();
+  }, [c.id, markChantierDone, offerRapport]);
 
   const uncheckedChecklist = uncheckedChecklistCount(c.checklist);
 
@@ -1648,6 +1664,30 @@ export function ChantierFiche({
               .join(" · ")}
           </span>
         </p>
+        {rapportNotice ? (
+          <p
+            role="status"
+            style={{
+              margin: "8px 0 0",
+              fontSize: 15,
+              lineHeight: 1.3,
+              color: rapportNotice.startsWith("Envoi") ? "#FF3B30" : "#34C759",
+            }}
+          >
+            {rapportNotice}
+          </p>
+        ) : null}
+        {displayedStatus.finished ? (
+          <button
+            type="button"
+            onClick={() => setRapportOpen(true)}
+            style={{ ...pillBtn, marginTop: 10 }}
+          >
+            {c.rapportEnvoyeAt
+              ? `Renvoyer le rapport · envoyé le ${new Date(c.rapportEnvoyeAt).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}`
+              : "Envoyer le rapport"}
+          </button>
+        ) : null}
 
         <div
           style={{
@@ -2036,6 +2076,26 @@ export function ChantierFiche({
           />
         ) : null}
       </ModalSheet>
+      <ModalSheet
+        open={rapportOpen}
+        onClose={() => setRapportOpen(false)}
+        title=""
+        headerBackground="#F2F2F7"
+      >
+        {rapportOpen ? (
+          <RapportSheet
+            chantier={c}
+            members={members}
+            statusName={displayedStatus.name}
+            onClose={() => setRapportOpen(false)}
+            onResult={(message, at) => {
+              setRapportNotice(message);
+              if (at) noteRapportEnvoye(c.id, at);
+              if (!message.startsWith("Envoi")) setRapportOpen(false);
+            }}
+          />
+        ) : null}
+      </ModalSheet>
       {deleteOpen ? (
         <DeleteActionSheet
           title={c.title}
@@ -2058,7 +2118,11 @@ export function ChantierFiche({
                   setMissingPhotosOpen(true);
                   return;
                 }
-                if (result === "missing_checklist") setChecklistDoneOpen(true);
+                if (result === "missing_checklist") {
+                  setChecklistDoneOpen(true);
+                  return;
+                }
+                if (result === "ok" && !displayedStatus.finished) offerRapport();
               },
             })),
             {
@@ -2138,6 +2202,7 @@ export function ChantierFiche({
                   return;
                 }
                 setPickerOpen(false);
+                offerRapport();
               },
             },
           ]}
@@ -2954,6 +3019,219 @@ function ChecklistRow({
         }}
       >
         <Row value={item.label} leading={leading} />
+      </div>
+    </div>
+  );
+}
+
+function chantierClientMeta(notes: string): {
+  clientId?: string;
+  devisId?: string;
+} {
+  const m = notes.match(/<!--akno-chantier-meta:([^>]+)-->/);
+  if (!m?.[1]) return {};
+  try {
+    return JSON.parse(decodeURIComponent(m[1])) as {
+      clientId?: string;
+      devisId?: string;
+    };
+  } catch {
+    return {};
+  }
+}
+
+function stripChantierMetaNotes(notes: string) {
+  return notes.replace(/<!--akno-chantier-meta:[^>]+-->\n?/g, "").trim();
+}
+
+function validEmail(value: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
+function RapportSheet({
+  chantier,
+  members,
+  statusName,
+  onClose,
+  onResult,
+}: {
+  chantier: Chantier;
+  members: TeamMember[];
+  statusName: string;
+  onClose: () => void;
+  onResult: (message: string, sentAt?: string) => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [sending, setSending] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const contenu = readChantierReglages().finChantier.rapportContenu;
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const meta = chantierClientMeta(chantier.notes);
+      if (meta.clientId) {
+        const { data } = await supabase
+          .from("client_fiches")
+          .select("email")
+          .eq("id", meta.clientId)
+          .maybeSingle();
+        const found = String((data as { email?: string } | null)?.email ?? "").trim();
+        if (active && found) {
+          setEmail(found);
+          return;
+        }
+      }
+      if (meta.devisId) {
+        const { data } = await supabase
+          .from("devis")
+          .select("client_email")
+          .eq("id", meta.devisId)
+          .maybeSingle();
+        const found = String(
+          (data as { client_email?: string } | null)?.client_email ?? "",
+        ).trim();
+        if (active && found) setEmail(found);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [chantier.notes]);
+
+  const buildPdf = async () => {
+    const byPerson = new Map<string, number>();
+    for (const row of chantier.pointages) {
+      const name =
+        row.employeId === null
+          ? "Moi"
+          : memberFullName(
+              members.find((m) => m.id === row.employeId) ?? {
+                firstName: "Ancien",
+                lastName: "membre",
+              },
+            );
+      byPerson.set(name, (byPerson.get(name) ?? 0) + row.minutes);
+    }
+    return makeChantierRapportPdf({
+      title: chantier.title,
+      client: chantier.client,
+      address: chantier.address || chantier.adresse,
+      phone: chantier.phone,
+      startDate: chantier.startDate,
+      endDate: chantier.endDate,
+      statusName,
+      notes: stripChantierMetaNotes(chantier.notes),
+      include: contenu,
+      photos: chantier.photos.map((photo) => ({
+        phase: photo.phase ?? "pendant",
+        src: photo.dataUrl,
+      })),
+      hours: [...byPerson.entries()].map(([name, minutes]) => ({
+        name,
+        minutes,
+      })),
+      journal: chantier.journal.map((entry) => ({
+        date: entry.date,
+        text: entry.text,
+      })),
+      checklist: chantier.checklist.map((item) => ({
+        label: item.label,
+        fait: item.fait,
+      })),
+    });
+  };
+
+  const preview = async () => {
+    if (previewing) return;
+    setPreviewing(true);
+    try {
+      const pdf = await buildPdf();
+      const url = URL.createObjectURL(pdf.output("blob"));
+      window.open(url, "_blank", "noopener,noreferrer");
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
+  const send = async () => {
+    if (!validEmail(email) || sending) return;
+    setSending(true);
+    try {
+      const pdf = await buildPdf();
+      const res = await api("/api/account", {
+        action: "chantier_rapport",
+        chantier_id: chantier.id,
+        email: email.trim(),
+        pdf_base64: rapportPdfBase64(pdf),
+      });
+      if (!res.ok) {
+        onResult("Envoi impossible, réessaie.");
+        return;
+      }
+      const at =
+        typeof res.rapport_envoye_at === "string"
+          ? res.rapport_envoye_at
+          : new Date().toISOString();
+      onResult(`Rapport envoyé à ${email.trim()}`, at);
+    } catch {
+      onResult("Envoi impossible, réessaie.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="chantier-form">
+      <header className="chantier-form__nav">
+        <button
+          type="button"
+          className="chantier-form__nav-btn chantier-form__nav-btn--cancel"
+          onClick={onClose}
+        >
+          Plus tard
+        </button>
+        <h1 className="chantier-form__nav-title">Envoyer le rapport au client ?</h1>
+        <button
+          type="button"
+          className="chantier-form__nav-btn chantier-form__nav-btn--save"
+          disabled={!validEmail(email) || sending}
+          onClick={() => void send()}
+        >
+          {sending ? "Envoi…" : "Envoyer"}
+        </button>
+      </header>
+      <div className="chantier-form__scroll">
+        <section className="chantier-form__group">
+          <button
+            type="button"
+            className="chantier-form__row chantier-form__row--nav"
+            onClick={() => void preview()}
+          >
+            <span className="chantier-form__label">
+              {previewing ? "Préparation…" : "Aperçu"}
+            </span>
+            <ChevronRight
+              className="chantier-form__chevron"
+              size={17}
+              strokeWidth={2.2}
+              aria-hidden
+            />
+          </button>
+          <label className="chantier-form__row">
+            <span className="chantier-form__label">Email</span>
+            <input
+              type="email"
+              inputMode="email"
+              className="chantier-form__field"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="client@email.fr"
+              autoComplete="email"
+            />
+          </label>
+        </section>
       </div>
     </div>
   );

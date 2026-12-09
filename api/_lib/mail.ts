@@ -92,6 +92,19 @@ function ctaBlock(acceptUrl: string, company: string) {
 <p style="color:#555;font-size:14px">Vous pouvez aussi <a href="${escapeHtml(acceptUrl)}" style="color:#0E8F8F">consulter le devis</a> et le refuser en ligne, ou répondre à cet e-mail pour échanger avec ${escapeHtml(company)}.</p>`
 }
 
+export function chantierRapportEmailHtml(input: {
+  client?: string
+  title?: string
+  company: string
+}) {
+  const who = input.client ? ` ${escapeHtml(input.client)}` : ""
+  const about = input.title ? ` « ${escapeHtml(input.title)} »` : ""
+  return `<p>Bonjour${who},</p>
+<p>Veuillez trouver ci-joint le rapport de fin de chantier${about}.</p>
+<p>Nous restons à votre disposition pour toute question : il vous suffit de répondre à cet e-mail.</p>
+<p>Cordialement,<br/>${escapeHtml(input.company)}</p>`
+}
+
 export function devisEmailHtml(input: { client?: string; numero: string; objet?: string; company: string; acceptUrl: string }) {
   const who = input.client ? ` ${escapeHtml(input.client)}` : ""
   return `<p>Bonjour${who},</p>
