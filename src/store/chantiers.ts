@@ -14,6 +14,15 @@ import {
   readChantierReglages,
 } from "./chantierReglages";
 import {
+  deleteChecklistItemRemote,
+  fetchChantierChecklistMap,
+  insertChecklistItem,
+  seedDefaultChecklistForChantier,
+  uncheckedChecklistCount,
+  updateChecklistItemDone,
+  type ChantierChecklistItem,
+} from "./checklist";
+import {
   deleteChantierPointageRemote,
   fetchChantierPointagesMap,
   insertChantierPointage,
@@ -22,6 +31,7 @@ import {
   type PointageSaveInput,
 } from "./pointages";
 
+export type { ChantierChecklistItem } from "./checklist";
 export type { ChantierPointage, PointageSaveInput } from "./pointages";
 
 const STORAGE_KEY = "akno-chantiers";
@@ -75,6 +85,7 @@ export type Chantier = {
   history: ChantierEvent[];
   journal: JournalEntry[];
   pointages: ChantierPointage[];
+  checklist: ChantierChecklistItem[];
   /** Épinglé en tête de la liste Chantier. */
   favori?: boolean;
 };
@@ -128,6 +139,7 @@ type ChantierInput = Omit<
   | "history"
   | "journal"
   | "pointages"
+  | "checklist"
 > &
   Partial<
     Pick<
@@ -139,6 +151,7 @@ type ChantierInput = Omit<
       | "history"
       | "journal"
       | "pointages"
+      | "checklist"
     >
   >;
 
@@ -268,6 +281,7 @@ function withCompatFields(raw: ChantierInput): Chantier {
     history: Array.isArray(raw.history) ? raw.history : [],
     journal: Array.isArray(raw.journal) ? raw.journal : [],
     pointages: Array.isArray(raw.pointages) ? raw.pointages : [],
+    checklist: Array.isArray(raw.checklist) ? raw.checklist : [],
     documents: Array.isArray(raw.documents) ? raw.documents : [],
     favori: Boolean(raw.favori),
   };
@@ -277,7 +291,16 @@ export type AddPhotosResult = "ok" | "upload_failed";
 
 export type PointageSaveResult = "ok" | "failed";
 
-export type MarkChantierDoneResult = "ok" | "missing_avant_apres";
+export type ChecklistMutationResult = "ok" | "failed";
+
+export type MarkChantierDoneResult =
+  | "ok"
+  | "missing_avant_apres"
+  | "missing_checklist";
+
+export type MarkChantierDoneOptions = {
+  ignoreChecklist?: boolean;
+};
 
 export function chantierHasAvantApresPhotos(
   chantier: Pick<Chantier, "photos">,
@@ -332,7 +355,25 @@ type ChantiersContextValue = {
   /** Bascule l’épingle favori (liste Chantier). */
   toggleChantierFavorite: (chantierId: string) => void;
   /** Passe le chantier en Terminé (100 %) si les photos obligatoires sont présentes. */
-  markChantierDone: (chantierId: string) => MarkChantierDoneResult;
+  markChantierDone: (
+    chantierId: string,
+    options?: MarkChantierDoneOptions,
+  ) => MarkChantierDoneResult;
+  seedChantierDefaultChecklist: (
+    chantierId: string,
+  ) => Promise<ChecklistMutationResult>;
+  toggleChecklistItem: (
+    chantierId: string,
+    itemId: string,
+  ) => Promise<ChecklistMutationResult>;
+  addChecklistItem: (
+    chantierId: string,
+    label: string,
+  ) => Promise<ChecklistMutationResult>;
+  deleteChecklistItem: (
+    chantierId: string,
+    itemId: string,
+  ) => Promise<void>;
   savePointage: (
     chantierId: string,
     input: PointageSaveInput,
@@ -451,6 +492,8 @@ async function insertChantierRemote(
       return { ok: false, error: insErr.message };
     }
   }
+
+  await seedDefaultChecklistForChantier(chantierId, user.id);
 
   return { ok: true, id: chantierId };
 }
@@ -862,6 +905,7 @@ function stripMediaForStorage(c: Chantier): Chantier {
     photos: [],
     journal: c.journal.map(({ id, date, text }) => ({ id, date, text })),
     pointages: [],
+    checklist: [],
   };
 }
 
@@ -870,6 +914,7 @@ function mergeRemoteChantiers(
   prev: Chantier[],
   media: Map<string, ChantierMediaBundle>,
   pointages: Map<string, ChantierPointage[]>,
+  checklist: Map<string, ChantierChecklistItem[]>,
 ): Chantier[] {
   const prevById = new Map(prev.map((c) => [c.id, c]));
   return remote.map((r) => {
@@ -880,6 +925,7 @@ function mergeRemoteChantiers(
       photos: m?.photos ?? [],
       journal: m?.journal ?? [],
       pointages: pointages.get(r.id) ?? p?.pointages ?? [],
+      checklist: checklist.get(r.id) ?? p?.checklist ?? [],
       history: p?.history ?? r.history ?? [],
       documents: p?.documents ?? r.documents ?? [],
       favori: p?.favori ?? r.favori,
@@ -958,20 +1004,21 @@ function useChantiersState(): ChantiersContextValue {
       const user = await getAuthUser();
       if (!user) {
         setChantiers((prev) =>
-          mergeRemoteChantiers(remote, prev, new Map(), new Map()),
+          mergeRemoteChantiers(remote, prev, new Map(), new Map(), new Map()),
         );
         return;
       }
       const remoteIds = new Set(remote.map((c) => c.id));
       await migrateLocalMediaToSupabase(user.id, localSnapshot, remoteIds);
       const ids = remote.map((c) => c.id);
-      const [media, pointagesMap] = await Promise.all([
+      const [media, pointagesMap, checklistMap] = await Promise.all([
         fetchChantierMedia(user.id, ids),
         fetchChantierPointagesMap(user.id, ids),
+        fetchChantierChecklistMap(user.id, ids),
       ]);
       if (!active) return;
       setChantiers((prev) =>
-        mergeRemoteChantiers(remote, prev, media, pointagesMap),
+        mergeRemoteChantiers(remote, prev, media, pointagesMap, checklistMap),
       );
     })();
     return () => {
@@ -1075,7 +1122,15 @@ function useChantiersState(): ChantiersContextValue {
     ): Promise<AddChantierResult> => {
       const remote = await insertChantierRemote(input, coords);
       if (!remote.ok) return remote;
-      const created = buildChantierFromInput(input, remote.id, coords);
+      const user = await getAuthUser();
+      const seeded =
+        user && remote.id
+          ? await seedDefaultChecklistForChantier(remote.id, user.id)
+          : null;
+      const created = withCompatFields({
+        ...buildChantierFromInput(input, remote.id, coords),
+        checklist: seeded ?? [],
+      });
       setChantiers((prev) => [...prev, created]);
       return { ok: true, chantier: created };
     },
@@ -1256,7 +1311,10 @@ function useChantiersState(): ChantiersContextValue {
   }, []);
 
   const markChantierDone = useCallback(
-    (chantierId: string): MarkChantierDoneResult => {
+    (
+      chantierId: string,
+      options?: MarkChantierDoneOptions,
+    ): MarkChantierDoneResult => {
       const target = rawChantiers.find((c) => c.id === chantierId);
       if (!target || getStatus(target) === "Terminé") return "ok";
       if (
@@ -1264,6 +1322,13 @@ function useChantiersState(): ChantiersContextValue {
         !chantierHasAvantApresPhotos(target)
       ) {
         return "missing_avant_apres";
+      }
+      if (
+        !options?.ignoreChecklist &&
+        target.checklist.length > 0 &&
+        uncheckedChecklistCount(target.checklist) > 0
+      ) {
+        return "missing_checklist";
       }
       setChantiers((prev) =>
         prev.map((c) =>
@@ -1298,6 +1363,125 @@ function useChantiersState(): ChantiersContextValue {
       return "ok";
     },
     [rawChantiers],
+  );
+
+  const seedChantierDefaultChecklist = useCallback(
+    async (chantierId: string): Promise<ChecklistMutationResult> => {
+      const user = await getAuthUser();
+      if (!user) return "failed";
+      const seeded = await seedDefaultChecklistForChantier(chantierId, user.id);
+      if (seeded === null) return "failed";
+      setChantiers((prev) =>
+        prev.map((c) =>
+          c.id === chantierId ? { ...c, checklist: seeded } : c,
+        ),
+      );
+      return "ok";
+    },
+    [],
+  );
+
+  const toggleChecklistItem = useCallback(
+    async (
+      chantierId: string,
+      itemId: string,
+    ): Promise<ChecklistMutationResult> => {
+      const chantier = rawChantiers.find((c) => c.id === chantierId);
+      const item = chantier?.checklist.find((i) => i.id === itemId);
+      if (!item) return "failed";
+      const nextDone = !item.fait;
+      setChantiers((prev) =>
+        prev.map((c) =>
+          c.id !== chantierId
+            ? c
+            : {
+                ...c,
+                checklist: c.checklist.map((i) =>
+                  i.id === itemId
+                    ? {
+                        ...i,
+                        fait: nextDone,
+                        faitAt: nextDone ? new Date().toISOString() : null,
+                      }
+                    : i,
+                ),
+              },
+        ),
+      );
+      const result = await updateChecklistItemDone(
+        chantierId,
+        itemId,
+        nextDone,
+      );
+      if (!result.ok) {
+        setChantiers((prev) =>
+          prev.map((c) =>
+            c.id !== chantierId
+              ? c
+              : {
+                  ...c,
+                  checklist: c.checklist.map((i) =>
+                    i.id === itemId ? item : i,
+                  ),
+                },
+          ),
+        );
+        return "failed";
+      }
+      const saved = result.item;
+      setChantiers((prev) =>
+        prev.map((c) =>
+          c.id !== chantierId
+            ? c
+            : {
+                ...c,
+                checklist: c.checklist.map((i) =>
+                  i.id === itemId ? saved : i,
+                ),
+              },
+        ),
+      );
+      return "ok";
+    },
+    [rawChantiers],
+  );
+
+  const addChecklistItem = useCallback(
+    async (
+      chantierId: string,
+      label: string,
+    ): Promise<ChecklistMutationResult> => {
+      const chantier = rawChantiers.find((c) => c.id === chantierId);
+      const position = chantier?.checklist.length ?? 0;
+      const result = await insertChecklistItem(chantierId, label, position);
+      if (!result.ok) return "failed";
+      setChantiers((prev) =>
+        prev.map((c) =>
+          c.id === chantierId
+            ? { ...c, checklist: [...c.checklist, result.item] }
+            : c,
+        ),
+      );
+      return "ok";
+    },
+    [rawChantiers],
+  );
+
+  const deleteChecklistItem = useCallback(
+    async (chantierId: string, itemId: string) => {
+      setChantiers((prev) =>
+        prev.map((c) =>
+          c.id === chantierId
+            ? {
+                ...c,
+                checklist: c.checklist.filter((i) => i.id !== itemId),
+              }
+            : c,
+        ),
+      );
+      await deleteChecklistItemRemote(chantierId, itemId);
+    },
+    [],
   );
 
   const savePointage = useCallback(
@@ -1358,6 +1542,10 @@ function useChantiersState(): ChantiersContextValue {
     toggleChantierFavorite,
     savePointage,
     deletePointage,
+    seedChantierDefaultChecklist,
+    toggleChecklistItem,
+    addChecklistItem,
+    deleteChecklistItem,
   };
 }
 

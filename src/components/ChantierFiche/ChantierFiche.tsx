@@ -32,8 +32,12 @@ import {
   Share,
   User,
   Calendar,
+  Check,
+  Circle,
   X,
 } from "lucide-react";
+import { ReglageChamp } from "../Facturation/ReglageChamp";
+import { hapticTap } from "../ClientFiche/haptics";
 import {
   CHANTIER_STATUS_COLOR,
   getStatus,
@@ -47,7 +51,9 @@ import {
   type ChantierPhotoPhase,
   type ChantierPointage,
   type PointageSaveInput,
+  type ChantierChecklistItem,
 } from "../../store/chantiers";
+import { checklistProgress, uncheckedChecklistCount } from "../../store/checklist";
 import { readChantierReglages } from "../../store/chantierReglages";
 import {
   formatPointageDayShort,
@@ -1048,6 +1054,10 @@ export function ChantierFiche({
     deleteJournalEntry,
     savePointage,
     deletePointage,
+    seedChantierDefaultChecklist,
+    toggleChecklistItem,
+    addChecklistItem,
+    deleteChecklistItem,
   } = useChantiers();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -1089,6 +1099,12 @@ export function ChantierFiche({
     null,
   );
   const [pointageDeleteId, setPointageDeleteId] = useState<string | null>(null);
+  const [checklistDeleteId, setChecklistDeleteId] = useState<string | null>(null);
+  const [checklistDoneOpen, setChecklistDoneOpen] = useState(false);
+  const [checklistSaveFailed, setChecklistSaveFailed] = useState(false);
+  const checklistFailTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
 
   const openPhotoPicker = useCallback(() => {
     photoInputRef.current?.click();
@@ -1158,14 +1174,65 @@ export function ChantierFiche({
     ],
   );
 
+  const showChecklistSaveFailed = useCallback(() => {
+    setChecklistSaveFailed(true);
+    if (checklistFailTimerRef.current) {
+      clearTimeout(checklistFailTimerRef.current);
+    }
+    checklistFailTimerRef.current = setTimeout(
+      () => setChecklistSaveFailed(false),
+      3200,
+    );
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (checklistFailTimerRef.current) {
+        clearTimeout(checklistFailTimerRef.current);
+      }
+    },
+    [],
+  );
+
   const handleMarkDone = useCallback(() => {
     const result = markChantierDone(c.id);
     if (result === "missing_avant_apres") {
       setMissingPhotosOpen(true);
       return;
     }
+    if (result === "missing_checklist") {
+      setChecklistDoneOpen(true);
+      return;
+    }
     setPickerOpen(false);
   }, [c.id, markChantierDone]);
+
+  const uncheckedChecklist = uncheckedChecklistCount(c.checklist);
+
+  const handleChecklistToggle = useCallback(
+    async (itemId: string) => {
+      const result = await toggleChecklistItem(c.id, itemId);
+      if (result === "failed") {
+        showChecklistSaveFailed();
+        return;
+      }
+      void hapticTap("light");
+    },
+    [c.id, showChecklistSaveFailed, toggleChecklistItem],
+  );
+
+  const handleChecklistAdd = useCallback(
+    async (label: string) => {
+      const result = await addChecklistItem(c.id, label);
+      if (result === "failed") showChecklistSaveFailed();
+    },
+    [addChecklistItem, c.id, showChecklistSaveFailed],
+  );
+
+  const handleSeedChecklist = useCallback(async () => {
+    const result = await seedChantierDefaultChecklist(c.id);
+    if (result === "failed") showChecklistSaveFailed();
+  }, [c.id, seedChantierDefaultChecklist, showChecklistSaveFailed]);
 
   const handleEditSave = useCallback(
     async (draft: NewChantierDraft) => {
@@ -1287,6 +1354,18 @@ export function ChantierFiche({
       return onTeam ? memberFullName(onTeam) : "Ancien membre";
     },
     [members],
+  );
+
+  const checklistSection = (
+    <ChecklistSection
+      items={c.checklist}
+      mapsLayout={embeddedInSheet}
+      saveFailed={checklistSaveFailed}
+      onSeedDefault={() => void handleSeedChecklist()}
+      onToggle={(id) => void handleChecklistToggle(id)}
+      onAdd={(label) => void handleChecklistAdd(label)}
+      onRequestDelete={setChecklistDeleteId}
+    />
   );
 
   const hoursSection = pointageHeuresEnabled ? (
@@ -1666,6 +1745,7 @@ export function ChantierFiche({
         {detailsSection}
         {teamSection}
         {hoursSection}
+        {checklistSection}
 
         {embeddedInSheet ? (
           <MapsSection title="Notes">
@@ -1927,6 +2007,50 @@ export function ChantierFiche({
             },
           ]}
           onCancel={() => setPhotoActionId(null)}
+        />
+      ) : null}
+      {checklistDeleteId ? (
+        <ListActionSheet
+          ariaLabel="Supprimer l'élément"
+          heading="Supprimer cet élément ?"
+          actions={[
+            {
+              label: "Supprimer",
+              destructive: true,
+              onSelect: () => {
+                const id = checklistDeleteId;
+                setChecklistDeleteId(null);
+                void deleteChecklistItem(c.id, id);
+              },
+            },
+          ]}
+          onCancel={() => setChecklistDeleteId(null)}
+        />
+      ) : null}
+      {checklistDoneOpen ? (
+        <ListActionSheet
+          ariaLabel="Checklist incomplète"
+          message={
+            uncheckedChecklist === 1
+              ? "1 élément de la checklist n'est pas coché."
+              : `${uncheckedChecklist} éléments de la checklist ne sont pas cochés.`
+          }
+          actions={[
+            {
+              label: "Terminer quand même",
+              emphasized: true,
+              onSelect: () => {
+                setChecklistDoneOpen(false);
+                const result = markChantierDone(c.id, { ignoreChecklist: true });
+                if (result === "missing_avant_apres") {
+                  setMissingPhotosOpen(true);
+                  return;
+                }
+                setPickerOpen(false);
+              },
+            },
+          ]}
+          onCancel={() => setChecklistDoneOpen(false)}
         />
       ) : null}
       {pointageDeleteId ? (
@@ -2463,6 +2587,287 @@ function PointageSheet({
   );
 }
 
+const SWIPE_DELETE_PX = 90;
+
+function ChecklistSection({
+  items,
+  mapsLayout,
+  saveFailed,
+  onSeedDefault,
+  onToggle,
+  onAdd,
+  onRequestDelete,
+}: {
+  items: ChantierChecklistItem[];
+  mapsLayout?: boolean;
+  saveFailed: boolean;
+  onSeedDefault: () => void;
+  onToggle: (id: string) => void;
+  onAdd: (label: string) => void;
+  onRequestDelete: (id: string) => void;
+}) {
+  const { done, total } = checklistProgress(items);
+  const [draft, setDraft] = useState("");
+  const title =
+    total > 0 ? `Checklist ${done}/${total}` : "Checklist";
+  const seedPill: CSSProperties = {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    width: mapsLayout ? "100%" : "calc(100% - 64px)",
+    margin: mapsLayout ? "0" : "8px 32px 0",
+    height: 44,
+    padding: "0 14px",
+    border: "none",
+    borderRadius: 12,
+    background: "#FFFFFF",
+    color: "#007AFF",
+    fontFamily: "inherit",
+    fontSize: 17,
+    fontWeight: 600,
+    cursor: "pointer",
+    WebkitTapHighlightColor: "transparent",
+  };
+
+  const failAlert = saveFailed ? (
+    <p
+      role="alert"
+      style={{
+        margin: "8px 0 0",
+        fontSize: 15,
+        lineHeight: 1.3,
+        color: "#FF3B30",
+        textAlign: "center",
+      }}
+    >
+      Enregistrement impossible, réessaie.
+    </p>
+  ) : null;
+
+  const addRow = (
+    <div style={mapsLayout ? undefined : groupStyle}>
+      <ReglageChamp
+        label="Nouvel élément"
+        value={draft}
+        editing
+        onChange={setDraft}
+        last
+        placeholder=""
+      />
+    </div>
+  );
+
+  const commitDraft = () => {
+    const t = draft.trim();
+    if (!t) return;
+    onAdd(t);
+    setDraft("");
+  };
+
+  const body =
+    total === 0 ? (
+      <>
+        <button type="button" style={seedPill} onClick={onSeedDefault}>
+          Ajouter la checklist par défaut
+        </button>
+        {failAlert}
+      </>
+    ) : null;
+
+  const addItemButton =
+    total > 0 ? (
+      <button
+        type="button"
+        onClick={commitDraft}
+        style={{
+          display: "block",
+          width: mapsLayout ? "100%" : "calc(100% - 64px)",
+          margin: mapsLayout ? "16px 0 0" : "8px 32px 0",
+          padding: "12px 16px",
+          border: "none",
+          borderRadius: 12,
+          background: "#007AFF",
+          color: "#FFFFFF",
+          fontFamily: "inherit",
+          fontSize: 17,
+          fontWeight: 600,
+          cursor: "pointer",
+          WebkitTapHighlightColor: "transparent",
+        }}
+      >
+        Ajouter
+      </button>
+    ) : null;
+
+  return mapsLayout ? (
+    <MapsSection title={title}>
+      {total === 0 ? body : (
+        <>
+          {items.map((item, i) => (
+            <ChecklistRow
+              key={item.id}
+              item={item}
+              last={i === items.length - 1}
+              mapsLayout
+              onToggle={() => onToggle(item.id)}
+              onRequestDelete={() => onRequestDelete(item.id)}
+            />
+          ))}
+          {addRow}
+          {addItemButton}
+          {failAlert}
+        </>
+      )}
+    </MapsSection>
+  ) : (
+    <>
+      <p style={{ ...groupLabel, margin: "20px 32px 6px" }}>{title}</p>
+      {total === 0 ? (
+        body
+      ) : (
+        <>
+          <div style={groupStyle}>
+            {items.map((item, i) => (
+              <ChecklistRow
+                key={item.id}
+                item={item}
+                last={i === items.length - 1}
+                onToggle={() => onToggle(item.id)}
+                onRequestDelete={() => onRequestDelete(item.id)}
+              />
+            ))}
+          </div>
+          {addRow}
+          {addItemButton}
+          {failAlert}
+        </>
+      )}
+    </>
+  );
+}
+
+function ChecklistRow({
+  item,
+  last,
+  mapsLayout,
+  onToggle,
+  onRequestDelete,
+}: {
+  item: ChantierChecklistItem;
+  last: boolean;
+  mapsLayout?: boolean;
+  onToggle: () => void;
+  onRequestDelete: () => void;
+}) {
+  const [dx, setDx] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const startRef = useRef<{ x: number; y: number } | null>(null);
+  const lockedRef = useRef(false);
+  const movedRef = useRef(false);
+
+  const leading = item.fait ? (
+    <Check
+      className="chantier-form__team-check"
+      size={20}
+      strokeWidth={2.5}
+      aria-hidden
+    />
+  ) : (
+    <Circle size={20} strokeWidth={2} color="#C7C7CC" aria-hidden />
+  );
+
+  const end = () => {
+    const wasSwipe = movedRef.current;
+    startRef.current = null;
+    lockedRef.current = false;
+    setDragging(false);
+    movedRef.current = false;
+    if (dx <= -SWIPE_DELETE_PX) {
+      setDx(0);
+      onRequestDelete();
+    } else {
+      setDx(0);
+      if (!wasSwipe) onToggle();
+    }
+  };
+
+  return (
+    <div
+      style={{
+        position: "relative",
+        overflow: "hidden",
+        background: "#FF3B30",
+        maxHeight: 600,
+      }}
+    >
+      <span
+        aria-hidden
+        style={{
+          position: "absolute",
+          top: 0,
+          right: 20,
+          bottom: 0,
+          display: "flex",
+          alignItems: "center",
+          color: "#FFFFFF",
+          fontSize: 17,
+          fontWeight: 600,
+        }}
+      >
+        Supprimer
+      </span>
+      <div
+        className={
+          mapsLayout && !last ? "chantier-fiche-journal-row" : undefined
+        }
+        onPointerDown={(e) => {
+          startRef.current = { x: e.clientX, y: e.clientY };
+          lockedRef.current = false;
+          movedRef.current = false;
+        }}
+        onPointerMove={(e) => {
+          const st = startRef.current;
+          if (!st) return;
+          const mx = e.clientX - st.x;
+          const my = e.clientY - st.y;
+          if (!lockedRef.current) {
+            if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my)) {
+              lockedRef.current = true;
+              setDragging(true);
+              movedRef.current = true;
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } else if (Math.abs(my) > 8) {
+              startRef.current = null;
+              return;
+            } else {
+              return;
+            }
+          }
+          setDx(Math.min(0, mx));
+        }}
+        onPointerUp={end}
+        onPointerCancel={end}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          padding: mapsLayout ? "12px 16px" : "11px 16px",
+          background: "#FFFFFF",
+          borderBottom:
+            mapsLayout || last ? "none" : FICHE_SEPARATOR,
+          transform: `translateX(${dx}px)`,
+          transition: dragging
+            ? "none"
+            : "transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
+          touchAction: "pan-y",
+        }}
+      >
+        <Row value={item.label} leading={leading} />
+      </div>
+    </div>
+  );
+}
+
 function formatJournalDate(iso: string) {
   const d = new Date(iso);
   const day = d.toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
@@ -2472,8 +2877,6 @@ function formatJournalDate(iso: string) {
   });
   return `${day}, ${time}`;
 }
-
-const SWIPE_DELETE_PX = 90;
 
 function JournalRow({
   entry,
