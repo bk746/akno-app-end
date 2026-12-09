@@ -1,22 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bell, CalendarClock, Clock, Globe, Link2 } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { useReducedMotion } from "motion/react";
 import { api } from "../../lib/accountApi";
 import { supabase } from "../../lib/supabase";
+import { normalizePlanId, type PlanId } from "../../onboarding/plans";
 import {
   agendaFromRaw,
+  DEFAULT_AGENDA_DELAI,
+  DEFAULT_AGENDA_PAUSE,
   saveAgendaSetup,
+  type AgendaDelai,
   type AgendaDuree,
+  type AgendaPause,
   type AgendaTrajet,
 } from "./agendaSetupSave";
-import {
-  defaultSetupHours,
-  parseSetupHours,
-  SETUP_DAY_LABELS,
-  type SetupDayHours,
-} from "./setupHours";
+import { defaultSetupHours, parseSetupHours, type SetupDayHours } from "./setupHours";
+import { SetupHoursEditor } from "./SetupHoursEditor";
 import { isSetupPreview } from "./setupStatus";
-import { ListGroup, ListRow, PrimaryButton, TextField } from "../ui";
+import { ListGroup, ListRow, PrimaryButton } from "../ui";
 import {
   SetupCheckRows,
   SetupCollapse,
@@ -26,6 +27,19 @@ import {
   useSetupBackgroundSave,
 } from "./SetupFlowShell";
 import "./ReceptionSetupFlow.css";
+
+function roundSetupTime(value: string): string {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value);
+  if (!match) return value;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return value;
+  let total = Math.round((hours * 60 + minutes) / 15) * 15;
+  if (total >= 24 * 60) total = 23 * 60 + 45;
+  const roundedHours = Math.floor(total / 60);
+  const roundedMinutes = total % 60;
+  return `${String(roundedHours).padStart(2, "0")}:${String(roundedMinutes).padStart(2, "0")}`;
+}
 
 const DUREE_OPTIONS: { id: AgendaDuree; label: string }[] = [
   { id: 30, label: "30 min" },
@@ -43,11 +57,17 @@ const TRAJET_OPTIONS: { id: AgendaTrajet; label: string }[] = [
 
 const MAX_JOUR_OPTIONS = [4, 6, 8, 10, 12] as const;
 
+const DELAI_OPTIONS: { id: AgendaDelai; label: string }[] = [
+  { id: "2h", label: "2 h" },
+  { id: "lendemain", label: "Le lendemain" },
+  { id: "48h", label: "48 h" },
+];
+
 const STEPS = [
   {
     id: "horaires",
     title: "Tes horaires",
-    subtitle: "Les jours où tu es disponible pour les rendez-vous.",
+    subtitle: "Les jours et heures où tu acceptes des rendez-vous.",
   },
   {
     id: "rendez-vous",
@@ -93,10 +113,13 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
   const [step, setStep] = useState(0);
   const [navDir, setNavDir] = useState(1);
   const [hours, setHours] = useState<SetupDayHours[]>(defaultSetupHours);
+  const [pause, setPause] = useState<AgendaPause>(DEFAULT_AGENDA_PAUSE);
   const [duree, setDuree] = useState<AgendaDuree | null>(60);
   const [trajet, setTrajet] = useState<AgendaTrajet | null>(30);
   const [maxJour, setMaxJour] = useState<number | null>(6);
+  const [delai, setDelai] = useState<AgendaDelai>(DEFAULT_AGENDA_DELAI);
   const [agendaSms, setAgendaSms] = useState(true);
+  const [planId, setPlanId] = useState<PlanId | null>(null);
   const [bookingOn, setBookingOn] = useState(false);
   const [bookingUrl, setBookingUrl] = useState("");
   const [company, setCompany] = useState("");
@@ -107,6 +130,7 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
   const current = STEPS[step] ?? STEPS[0]!;
   const last = STEPS.length - 1;
   const testMode = isSetupPreview(artisanId, "agenda");
+  const isLite = planId === "lite";
 
   useEffect(() => {
     let active = true;
@@ -117,6 +141,7 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
       const id = session?.user?.id ?? null;
       if (!active) return;
       setArtisanId(id);
+      setPlanId(normalizePlanId(session?.user?.user_metadata?.plan));
       if (!id) return;
 
       const { data } = await supabase
@@ -155,6 +180,8 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
         setDuree(prefs.duree);
         setTrajet(prefs.trajet);
         setMaxJour(prefs.max_jour);
+        setDelai(prefs.delai);
+        setPause(prefs.pause);
       }
 
       if (row.booking_token && typeof window !== "undefined") {
@@ -180,7 +207,8 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
     return "Continuer";
   }, [current.id]);
 
-  const ctaDisabled = current.id === "rendez-vous" && (!duree || trajet === null || !maxJour);
+  const ctaDisabled =
+    current.id === "rendez-vous" && (!duree || trajet === null || !maxJour || !delai);
 
   const goBack = () => {
     setBannerError(null);
@@ -199,11 +227,19 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
 
   const finish = async (): Promise<boolean> => {
     if (!duree || trajet === null || !maxJour) return false;
+    const sms = isLite ? false : agendaSms;
     const res = await saveAgendaSetup({
       hours,
-      agendaSms,
+      agendaSms: sms,
       bookingOn,
-      prefs: { duree, trajet, max_jour: maxJour, done: true },
+      prefs: {
+        duree,
+        trajet,
+        max_jour: maxJour,
+        delai,
+        pause,
+        done: true,
+      },
       skipBookingApi: testMode,
     });
     if (!res.ok) return false;
@@ -226,6 +262,18 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
     }
     onSaved();
   };
+
+  useEffect(() => {
+    const root = document.querySelector<HTMLElement>(".reception-setup");
+    if (!root) return;
+    const on = current.id === "done";
+    root.classList.toggle("reception-setup--done-step", on);
+    return () => root.classList.remove("reception-setup--done-step");
+  }, [current.id, step]);
+
+  useEffect(() => {
+    if (isLite) setAgendaSms(false);
+  }, [isLite]);
 
   const iconFor = (id: StepId) => {
     const common = {
@@ -284,73 +332,67 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
     >
       {current.id === "horaires" ? (
         <div className="reception-setup__list">
-          {hours.map((day) => (
-            <div className="reception-setup__day" key={day.id}>
-              <span className="reception-setup__day-name">{SETUP_DAY_LABELS[day.id]}</span>
-              <label className="reception-setup__day-open">
-                <input
-                  type="checkbox"
-                  checked={day.open}
-                  aria-label={`${SETUP_DAY_LABELS[day.id]} ouvert`}
-                  onChange={(event) =>
-                    setHours((prev) =>
-                      prev.map((row) =>
-                        row.id === day.id ? { ...row, open: event.target.checked } : row,
-                      ),
-                    )
-                  }
-                />
-                {day.open ? "Ouvert" : "Fermé"}
-              </label>
-              <SetupCollapse show={day.open} reduceMotion={reduceMotion}>
-                <motion.div className="reception-setup__day-times" layout={!reduceMotion}>
+          <SetupHoursEditor hours={hours} onChange={setHours} reduceMotion={reduceMotion} />
+          <ListGroup>
+            <ListRow
+              label="Pause déjeuner"
+              accessory="switch"
+              switchOn={pause.on}
+              switchAriaLabel="Pause déjeuner"
+              onSwitchChange={(on) => setPause((prev) => ({ ...prev, on }))}
+            />
+          </ListGroup>
+          <SetupCollapse show={pause.on} reduceMotion={reduceMotion}>
+            <ListGroup>
+              <ListRow
+                label="De"
+                value={
                   <input
-                    className="reception-setup__time"
+                    className="ui-time-pill"
                     type="time"
-                    aria-label={`${SETUP_DAY_LABELS[day.id]} début`}
-                    value={day.start}
+                    aria-label="Début de la pause déjeuner"
+                    value={pause.start}
                     onChange={(event) =>
-                      setHours((prev) =>
-                        prev.map((row) =>
-                          row.id === day.id ? { ...row, start: event.target.value } : row,
-                        ),
-                      )
+                      setPause((prev) => ({
+                        ...prev,
+                        start: roundSetupTime(event.target.value),
+                      }))
                     }
                   />
+                }
+              />
+              <ListRow
+                label="À"
+                value={
                   <input
-                    className="reception-setup__time"
+                    className="ui-time-pill"
                     type="time"
-                    aria-label={`${SETUP_DAY_LABELS[day.id]} fin`}
-                    value={day.end}
+                    aria-label="Fin de la pause déjeuner"
+                    value={pause.end}
                     onChange={(event) =>
-                      setHours((prev) =>
-                        prev.map((row) =>
-                          row.id === day.id ? { ...row, end: event.target.value } : row,
-                        ),
-                      )
+                      setPause((prev) => ({
+                        ...prev,
+                        end: roundSetupTime(event.target.value),
+                      }))
                     }
                   />
-                </motion.div>
-              </SetupCollapse>
-            </div>
-          ))}
-          <PrimaryButton variant="plain" onClick={() =>
-              setHours((prev) =>
-                prev.map((day) => ({
-                  ...day,
-                  open: prev[0]?.open ?? true,
-                  start: prev[0]?.start ?? "08:00",
-                  end: prev[0]?.end ?? "18:00",
-                })),
-              )
-            }>
-            Copier sur tous les jours
-          </PrimaryButton>
+                }
+              />
+            </ListGroup>
+          </SetupCollapse>
         </div>
       ) : null}
 
       {current.id === "rendez-vous" ? (
         <div className="reception-setup__list">
+          <SetupCheckRows
+            title="Délai minimum avant un rendez-vous"
+            ariaLabel="Délai minimum avant un rendez-vous"
+            options={DELAI_OPTIONS.map((option) => option.id)}
+            value={delai}
+            onChange={setDelai}
+            formatLabel={(id) => DELAI_OPTIONS.find((option) => option.id === id)?.label ?? ""}
+          />
           <SetupCheckRows
             title="Durée par défaut"
             ariaLabel="Durée par défaut"
@@ -380,17 +422,40 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
 
       {current.id === "rappels" ? (
         <div className="reception-setup__list">
-          <SetupCheckRows
-            ariaLabel="SMS de rappel"
-            options={[true, false] as const}
-            value={agendaSms}
-            onChange={setAgendaSms}
-            formatLabel={(on) =>
-              on ? "Activer les SMS la veille" : "Ne pas envoyer de SMS"
-            }
-          />
-          <p className="reception-setup__section-label">Aperçu du message</p>
-          <p className="reception-setup__script-preview">{smsPreview(company, agendaSms)}</p>
+          {isLite ? (
+            <>
+              <ListGroup>
+                <ListRow
+                  label="Activer les SMS la veille"
+                  accessory="check"
+                  selected={false}
+                />
+                <ListRow
+                  label="Ne pas envoyer de SMS"
+                  accessory="check"
+                  selected
+                />
+              </ListGroup>
+              <p className="reception-setup__section-label">Inclus dans l'offre Standard.</p>
+              <p className="reception-setup__script-preview">
+                {smsPreview(company, false)}
+              </p>
+            </>
+          ) : (
+            <>
+              <SetupCheckRows
+                ariaLabel="SMS de rappel"
+                options={[true, false] as const}
+                value={agendaSms}
+                onChange={setAgendaSms}
+                formatLabel={(on) =>
+                  on ? "Activer les SMS la veille" : "Ne pas envoyer de SMS"
+                }
+              />
+              <p className="reception-setup__section-label">Aperçu du message</p>
+              <p className="reception-setup__script-preview">{smsPreview(company, agendaSms)}</p>
+            </>
+          )}
         </div>
       ) : null}
 

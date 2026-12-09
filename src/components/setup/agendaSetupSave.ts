@@ -4,13 +4,47 @@ import { serializeSetupHours, type SetupDayHours } from "./setupHours";
 
 export type AgendaDuree = 30 | 60 | 90 | 120;
 export type AgendaTrajet = 0 | 15 | 30 | 45;
+export type AgendaDelai = "2h" | "lendemain" | "48h";
+
+export type AgendaPause = {
+  on: boolean;
+  start: string;
+  end: string;
+};
+
+export const DEFAULT_AGENDA_PAUSE: AgendaPause = {
+  on: true,
+  start: "12:00",
+  end: "13:30",
+};
+
+export const DEFAULT_AGENDA_DELAI: AgendaDelai = "lendemain";
 
 export type AgendaSetupPrefs = {
   duree: AgendaDuree;
   trajet: AgendaTrajet;
   max_jour: number;
+  delai: AgendaDelai;
+  pause: AgendaPause;
   done?: boolean;
 };
+
+function parsePause(raw: unknown): AgendaPause {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return DEFAULT_AGENDA_PAUSE;
+  const o = raw as Record<string, unknown>;
+  const start = typeof o.start === "string" ? o.start : DEFAULT_AGENDA_PAUSE.start;
+  const end = typeof o.end === "string" ? o.end : DEFAULT_AGENDA_PAUSE.end;
+  return {
+    on: o.on !== false,
+    start,
+    end,
+  };
+}
+
+function parseDelai(raw: unknown): AgendaDelai {
+  if (raw === "2h" || raw === "lendemain" || raw === "48h") return raw;
+  return DEFAULT_AGENDA_DELAI;
+}
 
 export function agendaFromRaw(raw: unknown): AgendaSetupPrefs | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -27,6 +61,8 @@ export function agendaFromRaw(raw: unknown): AgendaSetupPrefs | null {
     duree: duree as AgendaDuree,
     trajet: trajet as AgendaTrajet,
     max_jour: Math.min(24, Math.max(1, Math.round(max_jour))),
+    delai: parseDelai(o.delai),
+    pause: parsePause(o.pause),
     done: o.done === true,
   };
 }

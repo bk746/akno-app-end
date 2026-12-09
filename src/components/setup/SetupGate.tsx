@@ -244,6 +244,7 @@ export function SetupGate({ page }: SetupGateProps) {
         <AgendaSetupFlow
           onClose={() => setFlowOpen(false)}
           onSaved={() => {
+            clearSetupQueryFromUrl("agenda");
             markPageConfigured();
             setFlowOpen(false);
             void refresh();
