@@ -9,8 +9,13 @@ import {
   type ReactNode,
 } from "react";
 import { getAuthUser, supabase } from "../lib/supabase";
+import { chantierPhotoUploadSettings } from "./chantierReglages";
 
 const STORAGE_KEY = "akno-chantiers";
+const CHANTIERS_BUCKET = "chantiers";
+const SIGNED_URL_TTL_SEC = 3600;
+const MEDIA_MIGRATED_ITEMS_KEY = (userId: string) =>
+  `akno-chantiers-media-items:${userId}`;
 
 export type ChantierStatus =
   | "En cours"
@@ -65,8 +70,10 @@ export type JournalEntry = {
   /** ISO 8601 (date et heure de la note) */
   date: string;
   text: string;
-  /** Photo redimensionnée (data URL), optionnelle. */
+  /** URL signée pour affichage. */
   photo?: string;
+  /** Chemin Storage (suppression). */
+  photoPath?: string;
 };
 
 export type ChantierEvent = {
@@ -90,7 +97,10 @@ export type ChantierPhoto = {
   id: string;
   /** ISO 8601 */
   date: string;
+  /** URL signée (affichage). */
   dataUrl: string;
+  path?: string;
+  phase?: "avant" | "pendant" | "apres";
 };
 
 type ChantierInput = Omit<
@@ -178,6 +188,12 @@ function newPhotoId() {
     : `photo-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    value,
+  );
+}
+
 function normalizePhotos(raw: unknown): ChantierPhoto[] {
   if (!Array.isArray(raw)) return [];
   const fallbackDate = new Date().toISOString();
@@ -224,11 +240,11 @@ function withCompatFields(raw: ChantierInput): Chantier {
   };
 }
 
-export type AddPhotosResult = "ok" | "storage_full";
+export type AddPhotosResult = "ok" | "upload_failed";
 
 type ChantiersContextValue = {
   chantiers: Chantier[];
-  addPhotos: (chantierId: string, dataUrls: string[]) => AddPhotosResult;
+  addPhotos: (chantierId: string, files: File[]) => Promise<AddPhotosResult>;
   addChantier: (input: NewChantierInput) => Chantier;
   /** Insertion Supabase + équipe + état local (sans placeholder optimiste). */
   addChantierAsync: (
@@ -245,10 +261,13 @@ type ChantiersContextValue = {
   /** Ajoute une note au journal (date et heure = maintenant). */
   addJournalEntry: (
     chantierId: string,
-    entry: { text: string; photo?: string },
-  ) => AddPhotosResult;
+    entry: { text: string; photoFile?: File },
+  ) => Promise<AddPhotosResult>;
   /** Supprime une note du journal. */
-  deleteJournalEntry: (chantierId: string, entryId: string) => void;
+  deleteJournalEntry: (
+    chantierId: string,
+    entryId: string,
+  ) => Promise<void>;
   /** Supprime définitivement le chantier. */
   deleteChantier: (chantierId: string) => void;
   /** Bascule l’épingle favori (liste Chantier). */
@@ -443,6 +462,363 @@ function mapChantierFromDb(
   });
 }
 
+const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
+
+function storagePathForChantier(
+  artisanId: string,
+  chantierId: string,
+  fileId: string,
+): string {
+  return `${artisanId}/${chantierId}/${fileId}.jpg`;
+}
+
+async function compressImageFile(file: File): Promise<Blob> {
+  const { maxEdge, quality } = chantierPhotoUploadSettings();
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
+  const w = Math.max(1, Math.round(bitmap.width * scale));
+  const h = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    bitmap.close();
+    return file;
+  }
+  ctx.drawImage(bitmap, 0, 0, w, h);
+  bitmap.close();
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/jpeg", quality),
+  );
+  return blob ?? file;
+}
+
+function dataUrlToBlob(dataUrl: string): Blob | null {
+  const parts = dataUrl.split(",");
+  if (parts.length < 2) return null;
+  const mime = parts[0]?.match(/:(.*?);/)?.[1] ?? "image/jpeg";
+  try {
+    const bin = atob(parts[1] ?? "");
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  } catch {
+    return null;
+  }
+}
+
+async function signedUrlForPath(path: string): Promise<string | null> {
+  const cached = signedUrlCache.get(path);
+  if (cached && cached.expiresAt > Date.now() + 60_000) return cached.url;
+  const { data, error } = await supabase.storage
+    .from(CHANTIERS_BUCKET)
+    .createSignedUrl(path, SIGNED_URL_TTL_SEC);
+  if (error || !data?.signedUrl) return null;
+  signedUrlCache.set(path, {
+    url: data.signedUrl,
+    expiresAt: Date.now() + SIGNED_URL_TTL_SEC * 1000,
+  });
+  return data.signedUrl;
+}
+
+async function signedUrlsForPaths(
+  paths: string[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const pending: string[] = [];
+  for (const path of paths) {
+    const cached = signedUrlCache.get(path);
+    if (cached && cached.expiresAt > Date.now() + 60_000) {
+      out.set(path, cached.url);
+    } else {
+      pending.push(path);
+    }
+  }
+  if (pending.length === 0) return out;
+  const { data, error } = await supabase.storage
+    .from(CHANTIERS_BUCKET)
+    .createSignedUrls(pending, SIGNED_URL_TTL_SEC);
+  if (error || !data) return out;
+  for (const row of data) {
+    const path = row.path;
+    if (!path || !row.signedUrl || row.error) continue;
+    out.set(path, row.signedUrl);
+    signedUrlCache.set(path, {
+      url: row.signedUrl,
+      expiresAt: Date.now() + SIGNED_URL_TTL_SEC * 1000,
+    });
+  }
+  return out;
+}
+
+async function uploadChantierImage(
+  artisanId: string,
+  chantierId: string,
+  blob: Blob,
+  fileId?: string,
+): Promise<{ ok: true; path: string; id: string } | { ok: false }> {
+  const id =
+    fileId && isUuid(fileId)
+      ? fileId
+      : typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : newPhotoId();
+  const path = storagePathForChantier(artisanId, chantierId, id);
+  const { error } = await supabase.storage
+    .from(CHANTIERS_BUCKET)
+    .upload(path, blob, {
+      contentType: "image/jpeg",
+      upsert: false,
+    });
+  if (error) return { ok: false };
+  return { ok: true, path, id };
+}
+
+async function removeStoragePaths(paths: string[]): Promise<void> {
+  if (paths.length === 0) return;
+  await supabase.storage.from(CHANTIERS_BUCKET).remove(paths);
+  for (const p of paths) signedUrlCache.delete(p);
+}
+
+type ChantierMediaBundle = { photos: ChantierPhoto[]; journal: JournalEntry[] };
+
+async function fetchChantierMedia(
+  artisanId: string,
+  chantierIds: string[],
+): Promise<Map<string, ChantierMediaBundle>> {
+  const map = new Map<string, ChantierMediaBundle>();
+  if (chantierIds.length === 0) return map;
+  for (const id of chantierIds) {
+    map.set(id, { photos: [], journal: [] });
+  }
+  const [photoRes, journalRes] = await Promise.all([
+    supabase
+      .from("chantier_photos")
+      .select("id, chantier_id, path, phase, created_at")
+      .eq("artisan_id", artisanId)
+      .in("chantier_id", chantierIds)
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("chantier_journal")
+      .select("id, chantier_id, texte, photo_path, created_at")
+      .eq("artisan_id", artisanId)
+      .in("chantier_id", chantierIds)
+      .order("created_at", { ascending: false }),
+  ]);
+  const photoPaths: string[] = [];
+  const journalPaths: string[] = [];
+  for (const row of photoRes.data ?? []) {
+    const p = String((row as { path: string }).path ?? "");
+    if (p) photoPaths.push(p);
+  }
+  for (const row of journalRes.data ?? []) {
+    const p = (row as { photo_path: string | null }).photo_path;
+    if (p) journalPaths.push(p);
+  }
+  const signed = await signedUrlsForPaths([...photoPaths, ...journalPaths]);
+
+  for (const row of photoRes.data ?? []) {
+    const r = row as {
+      id: string;
+      chantier_id: string;
+      path: string;
+      phase: string | null;
+      created_at: string;
+    };
+    const cid = String(r.chantier_id);
+    const bundle = map.get(cid);
+    if (!bundle) continue;
+    const url = signed.get(r.path) ?? "";
+    bundle.photos.push({
+      id: String(r.id),
+      date: r.created_at,
+      dataUrl: url,
+      path: r.path,
+      phase:
+        r.phase === "avant" || r.phase === "apres" || r.phase === "pendant"
+          ? r.phase
+          : "pendant",
+    });
+  }
+  for (const row of journalRes.data ?? []) {
+    const r = row as {
+      id: string;
+      chantier_id: string;
+      texte: string;
+      photo_path: string | null;
+      created_at: string;
+    };
+    const cid = String(r.chantier_id);
+    const bundle = map.get(cid);
+    if (!bundle) continue;
+    const photoPath = r.photo_path ?? undefined;
+    bundle.journal.push({
+      id: String(r.id),
+      date: r.created_at,
+      text: String(r.texte ?? ""),
+      ...(photoPath
+        ? {
+            photoPath,
+            photo: signed.get(photoPath) ?? "",
+          }
+        : {}),
+    });
+  }
+  return map;
+}
+
+function readMigratedMediaKeys(userId: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(MEDIA_MIGRATED_ITEMS_KEY(userId));
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((x) => typeof x === "string") as string[]);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeMigratedMediaKeys(userId: string, keys: Set<string>): void {
+  try {
+    localStorage.setItem(
+      MEDIA_MIGRATED_ITEMS_KEY(userId),
+      JSON.stringify([...keys]),
+    );
+  } catch {
+    /* quota */
+  }
+}
+
+function mediaMigrationKey(
+  kind: "p" | "j",
+  chantierId: string,
+  itemId: string,
+): string {
+  return `${kind}:${chantierId}:${itemId}`;
+}
+
+async function migrateLocalMediaToSupabase(
+  userId: string,
+  localChantiers: Chantier[],
+  remoteIds: Set<string>,
+): Promise<void> {
+  const migrated = readMigratedMediaKeys(userId);
+  let dirty = false;
+
+  for (const c of localChantiers) {
+    if (!remoteIds.has(c.id)) continue;
+
+    for (const photo of c.photos) {
+      const key = mediaMigrationKey("p", c.id, photo.id);
+      if (migrated.has(key)) continue;
+      if (!photo.dataUrl?.startsWith("data:")) {
+        migrated.add(key);
+        dirty = true;
+        continue;
+      }
+      const blob = dataUrlToBlob(photo.dataUrl);
+      if (!blob) {
+        migrated.add(key);
+        dirty = true;
+        continue;
+      }
+      const uploaded = await uploadChantierImage(
+        userId,
+        c.id,
+        blob,
+        isUuid(photo.id) ? photo.id : undefined,
+      );
+      if (!uploaded.ok) continue;
+      const { error } = await supabase.from("chantier_photos").insert({
+        id: uploaded.id,
+        chantier_id: c.id,
+        artisan_id: userId,
+        path: uploaded.path,
+        phase: photo.phase ?? "pendant",
+        created_at: photo.date || new Date().toISOString(),
+      });
+      if (error) {
+        if (error.code === "23505") {
+          migrated.add(key);
+          dirty = true;
+        }
+        continue;
+      }
+      migrated.add(key);
+      dirty = true;
+    }
+
+    for (const entry of c.journal) {
+      const key = mediaMigrationKey("j", c.id, entry.id);
+      if (migrated.has(key)) continue;
+      let photoPath: string | null = null;
+      if (entry.photo?.startsWith("data:")) {
+        const blob = dataUrlToBlob(entry.photo);
+        if (blob) {
+          const uploaded = await uploadChantierImage(
+            userId,
+            c.id,
+            blob,
+            isUuid(entry.id) ? entry.id : undefined,
+          );
+          if (!uploaded.ok) continue;
+          photoPath = uploaded.path;
+        }
+      }
+      const rowId = isUuid(entry.id) ? entry.id : newPhotoId();
+      const { error } = await supabase.from("chantier_journal").insert({
+        id: rowId,
+        chantier_id: c.id,
+        artisan_id: userId,
+        texte: entry.text,
+        photo_path: photoPath,
+        created_at: entry.date || new Date().toISOString(),
+      });
+      if (error) {
+        if (error.code === "23505") {
+          migrated.add(key);
+          dirty = true;
+        }
+        continue;
+      }
+      migrated.add(key);
+      dirty = true;
+    }
+  }
+
+  if (dirty) writeMigratedMediaKeys(userId, migrated);
+}
+
+function stripMediaForStorage(c: Chantier): Chantier {
+  return {
+    ...c,
+    photos: [],
+    journal: c.journal.map(({ id, date, text }) => ({ id, date, text })),
+  };
+}
+
+function mergeRemoteChantiers(
+  remote: Chantier[],
+  prev: Chantier[],
+  media: Map<string, ChantierMediaBundle>,
+): Chantier[] {
+  const prevById = new Map(prev.map((c) => [c.id, c]));
+  return remote.map((r) => {
+    const p = prevById.get(r.id);
+    const m = media.get(r.id);
+    return withCompatFields({
+      ...r,
+      photos: m?.photos ?? [],
+      journal: m?.journal ?? [],
+      history: p?.history ?? r.history ?? [],
+      documents: p?.documents ?? r.documents ?? [],
+      favori: p?.favori ?? r.favori,
+    });
+  });
+}
+
 async function fetchChantiersFromSupabase(): Promise<Chantier[]> {
   const user = await getAuthUser();
   if (!user) return [];
@@ -486,7 +862,7 @@ function writeStorage(items: Chantier[]): boolean {
   try {
     localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify(items.map((c) => withCompatFields(c))),
+      JSON.stringify(items.map((c) => stripMediaForStorage(withCompatFields(c)))),
     );
     return true;
   } catch (e) {
@@ -507,10 +883,24 @@ function useChantiersState(): ChantiersContextValue {
 
   useEffect(() => {
     let active = true;
-    void fetchChantiersFromSupabase().then((remote) => {
+    void (async () => {
+      const localSnapshot = readStorage();
+      const remote = await fetchChantiersFromSupabase();
       if (!active || remote.length === 0) return;
-      setChantiers(remote);
-    });
+      const user = await getAuthUser();
+      if (!user) {
+        setChantiers((prev) => mergeRemoteChantiers(remote, prev, new Map()));
+        return;
+      }
+      const remoteIds = new Set(remote.map((c) => c.id));
+      await migrateLocalMediaToSupabase(user.id, localSnapshot, remoteIds);
+      const media = await fetchChantierMedia(
+        user.id,
+        remote.map((c) => c.id),
+      );
+      if (!active) return;
+      setChantiers((prev) => mergeRemoteChantiers(remote, prev, media));
+    })();
     return () => {
       active = false;
     };
@@ -528,27 +918,43 @@ function useChantiersState(): ChantiersContextValue {
   );
 
   const addPhotos = useCallback(
-    (chantierId: string, dataUrls: string[]): AddPhotosResult => {
-      if (dataUrls.length === 0) return "ok";
-      const stamped: ChantierPhoto[] = dataUrls.map((dataUrl) => ({
-        id: newPhotoId(),
-        date: new Date().toISOString(),
-        dataUrl,
-      }));
-      let result: AddPhotosResult = "ok";
-      setChantiers((prev) => {
-        const next = prev.map((c) =>
-          c.id === chantierId
-            ? { ...c, photos: [...c.photos, ...stamped] }
-            : c,
-        );
-        if (!writeStorage(next)) {
-          result = "storage_full";
-          return prev;
+    async (chantierId: string, files: File[]): Promise<AddPhotosResult> => {
+      if (files.length === 0) return "ok";
+      const user = await getAuthUser();
+      if (!user) return "upload_failed";
+      const created: ChantierPhoto[] = [];
+      for (const file of files) {
+        const blob = await compressImageFile(file);
+        const uploaded = await uploadChantierImage(user.id, chantierId, blob);
+        if (!uploaded.ok) return "upload_failed";
+        const { error } = await supabase.from("chantier_photos").insert({
+          id: uploaded.id,
+          chantier_id: chantierId,
+          artisan_id: user.id,
+          path: uploaded.path,
+          phase: "pendant",
+        });
+        if (error) {
+          await removeStoragePaths([uploaded.path]);
+          return "upload_failed";
         }
-        return next;
-      });
-      return result;
+        const url = (await signedUrlForPath(uploaded.path)) ?? "";
+        created.push({
+          id: uploaded.id,
+          date: new Date().toISOString(),
+          dataUrl: url,
+          path: uploaded.path,
+          phase: "pendant",
+        });
+      }
+      setChantiers((prev) =>
+        prev.map((c) =>
+          c.id === chantierId
+            ? { ...c, photos: [...c.photos, ...created] }
+            : c,
+        ),
+      );
+      return "ok";
     },
     [],
   );
@@ -646,43 +1052,84 @@ function useChantiersState(): ChantiersContextValue {
   );
 
   const addJournalEntry = useCallback(
-    (
+    async (
       chantierId: string,
-      entry: { text: string; photo?: string },
-    ): AddPhotosResult => {
-      const created: JournalEntry = {
-        id: newPhotoId(),
-        date: new Date().toISOString(),
-        text: entry.text,
-        ...(entry.photo ? { photo: entry.photo } : {}),
-      };
-      let result: AddPhotosResult = "ok";
-      setChantiers((prev) => {
-        const next = prev.map((c) =>
-          c.id === chantierId
-            ? { ...c, journal: [...c.journal, created] }
-            : c,
-        );
-        if (!writeStorage(next)) {
-          result = "storage_full";
-          return prev;
-        }
-        return next;
+      entry: { text: string; photoFile?: File },
+    ): Promise<AddPhotosResult> => {
+      const user = await getAuthUser();
+      if (!user) return "upload_failed";
+      const text = entry.text.trim();
+      if (!text && !entry.photoFile) return "upload_failed";
+
+      let photoPath: string | null = null;
+      if (entry.photoFile) {
+        const blob = await compressImageFile(entry.photoFile);
+        const uploaded = await uploadChantierImage(user.id, chantierId, blob);
+        if (!uploaded.ok) return "upload_failed";
+        photoPath = uploaded.path;
+      }
+
+      const rowId =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : newPhotoId();
+      const { error } = await supabase.from("chantier_journal").insert({
+        id: rowId,
+        chantier_id: chantierId,
+        artisan_id: user.id,
+        texte: text || " ",
+        photo_path: photoPath,
       });
-      return result;
+      if (error) {
+        if (photoPath) await removeStoragePaths([photoPath]);
+        return "upload_failed";
+      }
+
+      const photoUrl = photoPath
+        ? ((await signedUrlForPath(photoPath)) ?? "")
+        : undefined;
+      const created: JournalEntry = {
+        id: rowId,
+        date: new Date().toISOString(),
+        text: text || " ",
+        ...(photoUrl && photoPath
+          ? { photo: photoUrl, photoPath }
+          : {}),
+      };
+      setChantiers((prev) =>
+        prev.map((c) =>
+          c.id === chantierId
+            ? { ...c, journal: [created, ...c.journal] }
+            : c,
+        ),
+      );
+      return "ok";
     },
     [],
   );
 
   const deleteJournalEntry = useCallback(
-    (chantierId: string, entryId: string) => {
-      setChantiers((prev) =>
-        prev.map((c) =>
+    async (chantierId: string, entryId: string) => {
+      const user = await getAuthUser();
+      let photoPath: string | undefined;
+      setChantiers((prev) => {
+        const chantier = prev.find((c) => c.id === chantierId);
+        const entry = chantier?.journal.find((e) => e.id === entryId);
+        photoPath = entry?.photoPath;
+        return prev.map((c) =>
           c.id === chantierId
             ? { ...c, journal: c.journal.filter((e) => e.id !== entryId) }
             : c,
-        ),
-      );
+        );
+      });
+      if (!user) return;
+      if (photoPath) await removeStoragePaths([photoPath]);
+      await supabase
+        .from("chantier_journal")
+        .delete()
+        .eq("id", entryId)
+        .eq("chantier_id", chantierId)
+        .eq("artisan_id", user.id);
     },
     [],
   );

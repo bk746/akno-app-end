@@ -444,3 +444,13 @@ export function defaultMemberPrefs(
     hourlyRate: teamHourly?.trim() ?? "",
   };
 }
+
+/** Paramètres d’upload photos chantier (Réglages → qualité). */
+export function chantierPhotoUploadSettings(): {
+  maxEdge: number;
+  quality: number;
+} {
+  const qualite = readChantierReglages().photos.qualite;
+  if (qualite === "haute") return { maxEdge: 2560, quality: 0.92 };
+  return { maxEdge: 1600, quality: 0.8 };
+}

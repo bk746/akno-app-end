@@ -899,22 +899,22 @@ export function ChantierFiche({
     scrollHost.classList.add("chantier-fiche-sheet-scroll-host");
     return () => scrollHost.classList.remove("chantier-fiche-sheet-scroll-host");
   }, [embeddedInSheet]);
-  const [storageFull, setStorageFull] = useState(false);
-  const storageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [uploadFailed, setUploadFailed] = useState(false);
+  const uploadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const openPhotoPicker = useCallback(() => {
     photoInputRef.current?.click();
   }, []);
 
-  const showStorageFull = useCallback(() => {
-    setStorageFull(true);
-    if (storageTimerRef.current) clearTimeout(storageTimerRef.current);
-    storageTimerRef.current = setTimeout(() => setStorageFull(false), 3200);
+  const showUploadFailed = useCallback(() => {
+    setUploadFailed(true);
+    if (uploadTimerRef.current) clearTimeout(uploadTimerRef.current);
+    uploadTimerRef.current = setTimeout(() => setUploadFailed(false), 3200);
   }, []);
 
   useEffect(
     () => () => {
-      if (storageTimerRef.current) clearTimeout(storageTimerRef.current);
+      if (uploadTimerRef.current) clearTimeout(uploadTimerRef.current);
     },
     [],
   );
@@ -926,10 +926,9 @@ export function ChantierFiche({
       );
       if (photoInputRef.current) photoInputRef.current.value = "";
       if (list.length === 0) return;
-      const urls = await Promise.all(list.map(photoToDataUrl));
-      const result = addPhotos(c.id, urls);
-      if (result === "storage_full") {
-        showStorageFull();
+      const result = await addPhotos(c.id, list);
+      if (result === "upload_failed") {
+        showUploadFailed();
         return;
       }
       requestAnimationFrame(() => {
@@ -939,7 +938,7 @@ export function ChantierFiche({
         });
       });
     },
-    [addPhotos, c.id, showStorageFull],
+    [addPhotos, c.id, showUploadFailed],
   );
 
   const handleEditSave = useCallback(
@@ -1499,14 +1498,18 @@ export function ChantierFiche({
               hideTitle
               entries={c.journal}
               onAdd={(entry) => addJournalEntry(c.id, entry)}
-              onDelete={(id) => deleteJournalEntry(c.id, id)}
+              onDelete={(id) => {
+                void deleteJournalEntry(c.id, id);
+              }}
             />
           </MapsSection>
         ) : (
           <JournalSection
             entries={c.journal}
             onAdd={(entry) => addJournalEntry(c.id, entry)}
-            onDelete={(id) => deleteJournalEntry(c.id, id)}
+            onDelete={(id) => {
+              void deleteJournalEntry(c.id, id);
+            }}
           />
         )}
         {embeddedInSheet ? (
@@ -1517,7 +1520,7 @@ export function ChantierFiche({
               sectionRef={photosSectionRef}
               photos={photos}
               onAddClick={openPhotoPicker}
-              storageFull={storageFull}
+              uploadFailed={uploadFailed}
             />
           </MapsSection>
         ) : (
@@ -1525,7 +1528,7 @@ export function ChantierFiche({
             sectionRef={photosSectionRef}
             photos={photos}
             onAddClick={openPhotoPicker}
-            storageFull={storageFull}
+            uploadFailed={uploadFailed}
           />
         )}
         {embeddedInSheet ? (
@@ -1625,43 +1628,6 @@ const sectionTitle: CSSProperties = {
   lineHeight: 1.2,
   color: "#000",
 };
-
-const PHOTO_MAX_EDGE_PX = 1600;
-const PHOTO_JPEG_QUALITY = 0.8;
-
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
-}
-
-/** Réduit la photo pour tenir dans le localStorage du store chantiers. */
-async function photoToDataUrl(file: File): Promise<string> {
-  const original = await readFileAsDataUrl(file);
-  try {
-    const img = new Image();
-    img.src = original;
-    await img.decode();
-    const scale = Math.min(
-      1,
-      PHOTO_MAX_EDGE_PX / Math.max(img.naturalWidth, img.naturalHeight),
-    );
-    const w = Math.round(img.naturalWidth * scale);
-    const h = Math.round(img.naturalHeight * scale);
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return original;
-    ctx.drawImage(img, 0, 0, w, h);
-    return canvas.toDataURL("image/jpeg", PHOTO_JPEG_QUALITY);
-  } catch {
-    return original;
-  }
-}
 
 function formatJournalDate(iso: string) {
   const d = new Date(iso);
@@ -1824,15 +1790,19 @@ function JournalSection({
   hideTitle,
 }: {
   entries: JournalEntry[];
-  onAdd: (entry: { text: string; photo?: string }) => "ok" | "storage_full";
+  onAdd: (entry: {
+    text: string;
+    photoFile?: File;
+  }) => Promise<"ok" | "upload_failed">;
   onDelete: (id: string) => void;
   mapsLayout?: boolean;
   hideTitle?: boolean;
 }) {
   const [composing, setComposing] = useState(false);
   const [text, setText] = useState("");
-  const [photo, setPhoto] = useState<string | null>(null);
-  const [full, setFull] = useState(false);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -1844,23 +1814,27 @@ function JournalSection({
   const close = () => {
     setComposing(false);
     setText("");
-    setPhoto(null);
-    setFull(false);
+    setPhotoFile(null);
+    if (photoPreview) URL.revokeObjectURL(photoPreview);
+    setPhotoPreview(null);
+    setUploadError(false);
   };
 
-  const canSave = text.trim().length > 0 || photo !== null;
+  const canSave = text.trim().length > 0 || photoFile !== null;
 
   const save = () => {
     if (!canSave) return;
-    const result = onAdd({
-      text: text.trim(),
-      ...(photo ? { photo } : {}),
-    });
-    if (result === "storage_full") {
-      setFull(true);
-      return;
-    }
-    close();
+    void (async () => {
+      const result = await onAdd({
+        text: text.trim(),
+        ...(photoFile ? { photoFile } : {}),
+      });
+      if (result === "upload_failed") {
+        setUploadError(true);
+        return;
+      }
+      close();
+    })();
   };
 
   const smallPill: CSSProperties = {
@@ -1947,18 +1921,19 @@ function JournalSection({
             type="file"
             accept="image/*"
             hidden
-            onChange={async (e) => {
+            onChange={(e) => {
               const f = e.target.files?.[0];
               e.target.value = "";
-              if (f && f.type.startsWith("image/")) {
-                setPhoto(await photoToDataUrl(f));
-              }
+              if (!f || !f.type.startsWith("image/")) return;
+              if (photoPreview) URL.revokeObjectURL(photoPreview);
+              setPhotoFile(f);
+              setPhotoPreview(URL.createObjectURL(f));
             }}
           />
-          {photo ? (
+          {photoPreview ? (
             <div style={{ position: "relative", width: 72, marginTop: 8 }}>
               <img
-                src={photo}
+                src={photoPreview}
                 alt=""
                 style={{
                   display: "block",
@@ -1971,7 +1946,11 @@ function JournalSection({
               <button
                 type="button"
                 aria-label="Retirer la photo"
-                onClick={() => setPhoto(null)}
+                onClick={() => {
+                  if (photoPreview) URL.revokeObjectURL(photoPreview);
+                  setPhotoPreview(null);
+                  setPhotoFile(null);
+                }}
                 style={{
                   position: "absolute",
                   top: -6,
@@ -1992,9 +1971,9 @@ function JournalSection({
               </button>
             </div>
           ) : null}
-          {full ? (
+          {uploadError ? (
             <p role="alert" style={{ margin: "8px 0 0", fontSize: 15, color: "#FF3B30" }}>
-              Stockage plein
+              Envoi impossible, réessaie.
             </p>
           ) : null}
           <div
@@ -2089,14 +2068,14 @@ function PhotosSection({
   sectionRef,
   photos,
   onAddClick,
-  storageFull,
+  uploadFailed,
   mapsLayout,
   hideTitle,
 }: {
   sectionRef: RefObject<HTMLElement | null>;
   photos: ChantierPhoto[];
   onAddClick: () => void;
-  storageFull: boolean;
+  uploadFailed: boolean;
   mapsLayout?: boolean;
   hideTitle?: boolean;
 }) {
@@ -2140,7 +2119,7 @@ function PhotosSection({
         </button>
       </div>
 
-      {storageFull ? (
+      {uploadFailed ? (
         <p
           role="alert"
           style={{
@@ -2151,7 +2130,7 @@ function PhotosSection({
             textAlign: "center",
           }}
         >
-          Stockage plein
+          Envoi impossible, réessaie.
         </p>
       ) : null}
 
