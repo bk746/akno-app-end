@@ -121,7 +121,7 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
   const [delai, setDelai] = useState<AgendaDelai>(DEFAULT_AGENDA_DELAI);
   const [agendaSms, setAgendaSms] = useState(true);
   const [planId, setPlanId] = useState<PlanId | null>(null);
-  const [bookingOn, setBookingOn] = useState(true);
+  const [bookingOn, setBookingOn] = useState(false);
   const [bookingUrl, setBookingUrl] = useState("");
   const [company, setCompany] = useState("");
   const { bannerError, startSave, setBannerError } = useSetupBackgroundSave(SAVE_ERROR);
@@ -175,7 +175,8 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
         );
         setHours(parsedHours ?? defaultSetupHours());
         if (typeof row.agenda_sms === "boolean") setAgendaSms(row.agenda_sms);
-        if (typeof row.booking_on === "boolean") setBookingOn(row.booking_on);
+        if (row.booking_on === true) setBookingOn(true);
+        else setBookingOn(false);
 
         const prefs = agendaFromRaw(row.reception_config);
         if (prefs) {

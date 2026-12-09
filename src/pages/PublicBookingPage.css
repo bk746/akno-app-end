@@ -7,6 +7,7 @@
   --pb-skel: rgba(120, 120, 128, 0.16);
   --pb-pill-off: rgba(120, 120, 128, 0.12);
   --pb-footer-bg: rgba(242, 242, 247, 0.92);
+  --pb-separator: rgba(60, 60, 67, 0.18);
   color-scheme: light dark;
   min-height: 100%;
   min-height: 100dvh;
@@ -28,14 +29,23 @@
     --pb-skel: rgba(120, 120, 128, 0.24);
     --pb-pill-off: rgba(120, 120, 128, 0.22);
     --pb-footer-bg: rgba(0, 0, 0, 0.88);
+    --pb-separator: rgba(84, 84, 88, 0.65);
   }
+}
+
+.public-booking--with-footer {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
 }
 
 .public-booking__scroll {
   box-sizing: border-box;
+  width: 100%;
   max-width: 480px;
   margin: 0 auto;
-  padding: max(12px, env(safe-area-inset-top)) 16px 120px;
+  padding: max(12px, env(safe-area-inset-top)) 20px 24px;
+  flex: 1;
 }
 
 .public-booking__scroll--form {
@@ -45,9 +55,10 @@
 .public-booking--status {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   justify-content: center;
-  padding: 24px 20px calc(20px + env(safe-area-inset-bottom));
+  min-height: 100dvh;
+  padding: 24px 0 0;
 }
 
 .public-booking__status {
@@ -91,12 +102,13 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: 8px 8px 20px;
+  padding: 8px 0 0;
+  margin-bottom: 24px;
 }
 
 .public-booking__avatar {
-  width: 56px;
-  height: 56px;
+  width: 64px;
+  height: 64px;
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -132,12 +144,16 @@
   max-width: 320px;
 }
 
+.public-booking__days-wrap {
+  margin: 0 -20px;
+  padding: 0 20px;
+}
+
 .public-booking__days {
   display: flex;
   gap: 8px;
   overflow-x: auto;
-  padding: 4px 2px 16px;
-  margin: 0 -2px;
+  padding: 0 0 16px;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
 }
@@ -148,18 +164,33 @@
 
 .public-booking__day-pill {
   flex: 0 0 auto;
-  min-width: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 52px;
   min-height: 44px;
-  padding: 8px 12px;
+  padding: 6px 10px;
   border: none;
   border-radius: 12px;
   background: var(--pb-card);
   color: var(--pb-label);
   font: inherit;
-  font-size: 15px;
-  line-height: 18px;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+
+.public-booking__day-pill-week {
+  font-size: 11px;
+  line-height: 13px;
+  color: var(--pb-secondary);
+}
+
+.public-booking__day-pill-num {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 20px;
 }
 
 .public-booking__day-pill--selected {
@@ -167,17 +198,33 @@
   color: #fff;
 }
 
-.public-booking__day-pill--disabled {
-  opacity: 0.38;
-  cursor: default;
-  pointer-events: none;
-  background: var(--pb-pill-off);
+.public-booking__day-pill--selected .public-booking__day-pill-week {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.public-booking__slot-section {
+  margin-top: 8px;
+}
+
+.public-booking__slot-section:first-of-type {
+  margin-top: 0;
+}
+
+.public-booking__slot-section-title {
+  margin: 0 0 8px;
+  padding: 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--pb-secondary);
 }
 
 .public-booking__slots {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  gap: 10px;
 }
 
 .public-booking__slot-btn {
@@ -215,12 +262,60 @@
   color: #ff3b30;
 }
 
-.public-booking__form-back {
+.public-booking__nav-back {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  margin: 0 0 4px;
-  padding: 0;
+  margin: 0 0 8px;
+  padding: 0 4px 0 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 17px;
+  color: var(--pb-accent);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.public-booking__recap-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 20px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--pb-card);
+}
+
+.public-booking__recap-icon {
+  flex-shrink: 0;
+  color: var(--pb-accent);
+}
+
+.public-booking__recap-body {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.public-booking__recap-date {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.public-booking__recap-meta {
+  margin: 2px 0 0;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--pb-secondary);
+}
+
+.public-booking__recap-edit {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 4px;
   border: none;
   background: none;
   font: inherit;
@@ -229,20 +324,37 @@
   cursor: pointer;
 }
 
-.public-booking__recap {
-  margin: 0 0 16px;
-  padding: 14px 16px;
+.public-booking__field-group {
+  overflow: hidden;
   border-radius: 12px;
   background: var(--pb-card);
-  font-size: 17px;
-  font-weight: 600;
-  text-align: center;
 }
 
-.public-booking__form-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.public-booking__field-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 0;
+  padding: 11px 16px;
+  border: none;
+  border-bottom: 0.5px solid var(--pb-separator, rgba(60, 60, 67, 0.18));
+  background: transparent;
+  font: inherit;
+  font-size: 17px;
+  line-height: 22px;
+  color: var(--pb-label);
+  border-radius: 0;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.public-booking__field-input:last-child {
+  border-bottom: none;
+}
+
+.public-booking__field-input::placeholder {
+  color: var(--pb-secondary);
 }
 
 .public-booking__form-bar {
@@ -332,11 +444,16 @@
 }
 
 .public-booking__brand {
-  margin: 40px 0 8px;
+  margin: 0;
   text-align: center;
   font-size: 12px;
   line-height: 16px;
   color: var(--pb-secondary);
+}
+
+.public-booking__brand--fixed {
+  flex-shrink: 0;
+  padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
 }
 
 .public-booking__skel {
@@ -358,9 +475,13 @@
   border-radius: 12px;
 }
 
+.public-booking__submit:disabled {
+  opacity: 0.4;
+}
+
 .public-booking__skel-avatar {
-  width: 56px;
-  height: 56px;
+  width: 64px;
+  height: 64px;
   border-radius: 50%;
   margin: 8px auto 12px;
 }
