@@ -184,6 +184,53 @@ function icsUtc(iso: string): string {
   return new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
 }
 
+const ICS_VTIMEZONE_PARIS = [
+  "BEGIN:VTIMEZONE",
+  "TZID:Europe/Paris",
+  "BEGIN:DAYLIGHT",
+  "TZOFFSETFROM:+0100",
+  "TZOFFSETTO:+0200",
+  "TZNAME:CEST",
+  "DTSTART:19700329T020000",
+  "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU",
+  "END:DAYLIGHT",
+  "BEGIN:STANDARD",
+  "TZOFFSETFROM:+0200",
+  "TZOFFSETTO:+0100",
+  "TZNAME:CET",
+  "DTSTART:19701025T030000",
+  "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU",
+  "END:STANDARD",
+  "END:VTIMEZONE",
+].join("\r\n");
+
+function parisIcsLocal(iso: string): string {
+  const fmt = new Intl.DateTimeFormat("en-GB", {
+    timeZone: TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const parts = Object.fromEntries(
+    fmt
+      .formatToParts(new Date(iso))
+      .filter((p) => p.type !== "literal")
+      .map((p) => [p.type, p.value]),
+  );
+  return `${parts.year}${parts.month}${parts.day}T${parts.hour}${parts.minute}00`;
+}
+
+/** Jour précédent le RDV à 18 h, heure de Paris (rappel veille). */
+function parisEve18Local(startIso: string): string {
+  const ymd = new Date(startIso).toLocaleDateString("en-CA", { timeZone: TZ });
+  const prev = addDaysYmd(ymd, -1);
+  const compact = prev.replace(/-/g, "");
+  return `${compact}T180000`;
+}
+
 function downloadIcs(booking: ConfirmedBooking) {
   const title = `RDV ${booking.company}`;
   const body = [
@@ -191,13 +238,24 @@ function downloadIcs(booking: ConfirmedBooking) {
     "VERSION:2.0",
     "PRODID:-//Akno//FR",
     "CALSCALE:GREGORIAN",
+    ICS_VTIMEZONE_PARIS,
     "BEGIN:VEVENT",
     `UID:${booking.startIso}@akno`,
     `DTSTAMP:${icsUtc(new Date().toISOString())}`,
-    `DTSTART:${icsUtc(booking.startIso)}`,
-    `DTEND:${icsUtc(booking.endIso)}`,
+    `DTSTART;TZID=Europe/Paris:${parisIcsLocal(booking.startIso)}`,
+    `DTEND;TZID=Europe/Paris:${parisIcsLocal(booking.endIso)}`,
     `SUMMARY:${icsEscape(title)}`,
     `LOCATION:${icsEscape(booking.adresse)}`,
+    "BEGIN:VALARM",
+    "ACTION:DISPLAY",
+    "DESCRIPTION:Rappel rendez-vous",
+    `TRIGGER;VALUE=DATE-TIME;TZID=Europe/Paris:${parisEve18Local(booking.startIso)}`,
+    "END:VALARM",
+    "BEGIN:VALARM",
+    "ACTION:DISPLAY",
+    "DESCRIPTION:Rappel rendez-vous",
+    "TRIGGER:-PT1H",
+    "END:VALARM",
     "END:VEVENT",
     "END:VCALENDAR",
   ].join("\r\n");

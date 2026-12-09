@@ -769,17 +769,17 @@ async function publicPhoneBookedToday(
   const to = parisDay(addDaysYmd(today, 1), 0, 0).toISOString()
   const { data, error } = await admin
     .from("appointments")
-    .select("telephone_client, booking_source")
+    .select("telephone_client")
     .eq("artisan_id", artisanId)
-    .gte("start", from)
-    .lt("start", to)
-    .limit(200)
+    .eq("booking_source", "public")
+    .gte("created_at", from)
+    .lt("created_at", to)
+    .limit(50)
+  if (error && /column|booking_source|created_at/i.test(error.message || "")) return false
   if (error) return false
-  return (data || []).some(row => {
-    const src = String((row as { booking_source?: string }).booking_source || "")
-    if (src && src !== "public") return false
-    return toE164(String((row as { telephone_client?: string }).telephone_client || "")) === e164
-  })
+  return (data || []).some(row =>
+    toE164(String((row as { telephone_client?: string }).telephone_client || "")) === e164,
+  )
 }
 
 async function assertPublicBookAllowed(admin: SupabaseClient, artisanId: string, telephone?: string) {

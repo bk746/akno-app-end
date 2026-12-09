@@ -26,6 +26,7 @@ import {
   type AgendaAppointment,
   type AppointmentType,
 } from "../../store/agenda";
+import { appointmentCardTypeLabel } from "../../store/appointments";
 import {
   memberFullName,
   memberInitials,
@@ -39,12 +40,6 @@ const TYPE_COLOR: Record<AppointmentType, string> = {
   devis: "#007AFF",
   chantier: "#FF9500",
   depannage: "#FF3B30",
-};
-
-const TYPE_LABEL: Record<AppointmentType, string> = {
-  devis: "Devis",
-  chantier: "Chantier",
-  depannage: "Dépannage",
 };
 
 function formatAppointmentDate(iso: string) {
@@ -151,7 +146,7 @@ export function AppointmentFiche({
           background: `color-mix(in srgb, ${color} 18%, transparent)`,
         }}
       >
-        {TYPE_LABEL[a.type]}
+        {appointmentCardTypeLabel(a.type, a.bookingSource)}
       </span>
       <span className="cf-status-muted">
         {formatAppointmentDate(a.date)} · {a.start} – {a.end}
