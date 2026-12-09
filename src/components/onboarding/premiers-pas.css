@@ -10,7 +10,7 @@
   align-items: center;
   gap: 10px;
   transform: translateX(-50%);
-  bottom: var(--premiers-pas-pill-bottom, calc(74px + env(safe-area-inset-bottom, 0px)));
+  bottom: calc(max(8px, env(safe-area-inset-bottom, 0px) - 4px) + 58px + 12px);
   max-width: calc(100vw - 32px);
   margin: 0;
   padding: 8px 14px 8px 10px;

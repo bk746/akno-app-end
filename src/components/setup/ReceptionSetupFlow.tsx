@@ -332,8 +332,9 @@ export function ReceptionSetupFlow({
   const [hoursPerDay, setHoursPerDay] = useState(false);
   const [tradeId, setTradeId] = useState<TradeId | null>(null);
   const [savedMetierLabel, setSavedMetierLabel] = useState<string | null>(null);
-  const [tradeFromAccount, setTradeFromAccount] = useState(false);
   const [artisanId, setArtisanId] = useState<string | null>(null);
+  const artisanIdRef = useRef<string | null>(null);
+  const setupLoadGenRef = useRef(0);
   const [hours, setHours] = useState<SetupDayHours[]>(defaultSetupHours);
   const [mobile, setMobile] = useState("");
   const [urgencePlage, setUrgencePlage] = useState<UrgencePlage | null>(null);
@@ -385,7 +386,11 @@ export function ReceptionSetupFlow({
   }, []);
 
   useEffect(() => {
-    let active = true;
+    artisanIdRef.current = artisanId;
+  }, [artisanId]);
+
+  useEffect(() => {
+    const loadGen = ++setupLoadGenRef.current;
     void (async () => {
       const {
         data: { session },
@@ -397,14 +402,18 @@ export function ReceptionSetupFlow({
       let accountPhone = "";
       let bookingOn: boolean | null = null;
       if (id) {
+        artisanIdRef.current = id;
         setArtisanId(id);
-        const { data } = await supabase
+        const { data, error: artisanError } = await supabase
           .from("artisans")
           .select(
             "prenom, entreprise_nom, nom_entreprise, entreprise_metier, telephone, entreprise_telephone, booking_on",
           )
           .eq("id", id)
           .maybeSingle();
+        if (artisanError) {
+          console.error("[ReceptionSetupFlow] load artisan row failed", artisanError);
+        }
         const row = data as {
           prenom?: string | null;
           entreprise_nom?: string | null;
@@ -420,9 +429,9 @@ export function ReceptionSetupFlow({
         accountPhone = (row?.telephone || row?.entreprise_telephone || "").trim();
         bookingOn = typeof row?.booking_on === "boolean" ? row.booking_on : null;
       }
-      if (!active) return;
+      if (loadGen !== setupLoadGenRef.current) return;
       const loaded = await loadReception();
-      if (!active) return;
+      if (loadGen !== setupLoadGenRef.current) return;
       const hints = suggestedDefaults({ company: entreprise, metier });
       const settings = loaded ? settingsFromReception(loaded) : null;
       const savedMessage = loaded?.messageAccueil.trim() ?? "";
@@ -455,8 +464,15 @@ export function ReceptionSetupFlow({
       if (resolved) {
         setTradeId(resolved);
         setSavedMetierLabel(null);
-        if (metier) setTradeFromAccount(true);
+        setTradeFromAccount(Boolean(metier));
+        setFieldErrors((prev) => {
+          if (!prev.metier) return prev;
+          const next = { ...prev };
+          delete next.metier;
+          return next;
+        });
       } else if (metier) {
+        setTradeId(null);
         setSavedMetierLabel(metier);
       }
       if (resolved && setup) {
@@ -552,9 +568,6 @@ export function ReceptionSetupFlow({
         setUrgenceAction(savedUrgence);
       }
     })();
-    return () => {
-      active = false;
-    };
   }, []);
 
   const cta = useMemo(() => {
@@ -716,6 +729,12 @@ export function ReceptionSetupFlow({
       });
     }
     if (!res.ok) return false;
+    const metierLabelToSave = tradeId
+      ? tradeProfile(tradeId).label
+      : savedMetierLabel?.trim() ?? "";
+    if (metierLabelToSave) {
+      await persistEntrepriseMetier(metierLabelToSave);
+    }
     if (agendaSnap?.done) {
       await restoreAgendaOnReceptionConfig(agendaSnap);
     }
@@ -826,7 +845,7 @@ export function ReceptionSetupFlow({
 
   const onVoiceRowPress = (id: string) => {
     setVoiceId(id);
-    togglePreview(id);
+    togglePreview(id, message);
   };
 
   const toggleDayOpen = (dayId: SetupDayId) => {
@@ -881,6 +900,21 @@ export function ReceptionSetupFlow({
 
   const metierMenuValue =
     tradeId ?? (savedMetierLabel ? METIER_SAVED_VALUE : null);
+  const metierValueLabel =
+    (tradeId ? tradeProfile(tradeId).label : null) ?? savedMetierLabel;
+
+  const persistEntrepriseMetier = async (label: string) => {
+    const uid = artisanIdRef.current;
+    const trimmed = label.trim();
+    if (!uid || !trimmed) return;
+    const { error } = await supabase
+      .from("artisans")
+      .update({ entreprise_metier: trimmed })
+      .eq("id", uid);
+    if (error) {
+      console.error("[ReceptionSetupFlow] entreprise_metier update failed", error);
+    }
+  };
 
   const pruneEmptyService = (index: number) => {
     window.setTimeout(() => {
@@ -966,17 +1000,7 @@ export function ReceptionSetupFlow({
     setDeplacement((prev) => prev ?? setup.deplacement);
     setDecennale((prev) => prev ?? setup.assuranceDecennale);
     setLabels((prev) => (labelsTouched || prev.length ? prev : setup.labels));
-    if (artisanId) {
-      void (async () => {
-        const { error } = await supabase
-          .from("artisans")
-          .update({ entreprise_metier: profile.label })
-          .eq("id", artisanId);
-        if (error) {
-          console.error("[ReceptionSetupFlow] entreprise_metier update failed", error);
-        }
-      })();
-    }
+    void persistEntrepriseMetier(profile.label);
   };
 
   const fetchGeneratedConsignes = async (): Promise<string | null> => {
@@ -1229,7 +1253,7 @@ export function ReceptionSetupFlow({
                     <MenuRow
                       label="Métier"
                       value={metierMenuValue}
-                      disabled={tradeFromAccount}
+                      valueLabel={metierValueLabel}
                       placeholder="Choisir"
                       ariaLabel="Métier"
                       error={fieldErrors.metier}

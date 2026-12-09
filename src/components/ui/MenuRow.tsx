@@ -15,6 +15,8 @@ type MenuRowProps = {
   ariaLabel?: string;
   disabled?: boolean;
   error?: string | null;
+  /** Libellé affiché si la valeur est absente des options (valeur contrôlée). */
+  valueLabel?: string | null;
 };
 
 export function MenuRow({
@@ -26,11 +28,16 @@ export function MenuRow({
   ariaLabel,
   disabled,
   error,
+  valueLabel,
 }: MenuRowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const [focusWithin, setFocusWithin] = useState(false);
   const selected = options.find((option) => option.value === value);
-  const display = selected?.label ?? placeholder;
+  const hasValue = Boolean(value && value.length > 0);
+  const resolvedLabel =
+    selected?.label ?? (hasValue ? valueLabel?.trim() : undefined);
+  const display = resolvedLabel || placeholder;
+  const showPlaceholderStyle = !resolvedLabel;
 
   return (
     <div
@@ -45,7 +52,9 @@ export function MenuRow({
       data-disabled={disabled ? "" : undefined}
     >
       <span className="ui-menu-row__label">{label}</span>
-      <span className={`ui-menu-row__value${selected ? "" : " ui-menu-row__value--placeholder"}`}>
+      <span
+        className={`ui-menu-row__value${showPlaceholderStyle ? " ui-menu-row__value--placeholder" : ""}`}
+      >
         {display}
       </span>
       <span className="ui-menu-row__chevrons" aria-hidden>
@@ -54,7 +63,7 @@ export function MenuRow({
       </span>
       <select
         className="ui-menu-row__select"
-        value={value ?? ""}
+        value={hasValue ? value! : ""}
         disabled={disabled}
         aria-label={ariaLabel ?? label}
         aria-invalid={error ? true : undefined}
