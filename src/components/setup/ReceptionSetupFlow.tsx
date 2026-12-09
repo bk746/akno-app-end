@@ -111,6 +111,8 @@ import { stopVoicePreview, useVoicePreview } from "./VoicePreviewButton";
 import { normalizePlanId, type PlanId } from "../../onboarding/plans";
 import "./ReceptionSetupFlow.css";
 
+const PREMIERS_PAS_STEP_DONE = "akno-premiers-pas-step-done";
+
 const MESSAGE_MAX = 300;
 
 const VOICE_OPTIONS = [
@@ -799,6 +801,11 @@ export function ReceptionSetupFlow({
           );
         }
       }
+      window.dispatchEvent(
+        new CustomEvent(PREMIERS_PAS_STEP_DONE, {
+          detail: { step: "receptionniste" },
+        }),
+      );
       onSaved();
       return;
     }
@@ -841,6 +848,36 @@ export function ReceptionSetupFlow({
   useEffect(() => {
     if (current.id !== "accueil") stopVoicePreview();
   }, [current.id]);
+
+  useEffect(() => {
+    const root = document.querySelector<HTMLElement>(".reception-setup");
+    const screen = root?.querySelector<HTMLElement>(".reception-setup__screen");
+    const stack = root?.querySelector<HTMLElement>(".reception-setup__screen-stack");
+    if (!screen || !stack) return;
+
+    if (current.id !== "done") return;
+
+    const prevScreen = {
+      justifyContent: screen.style.justifyContent,
+      overflow: screen.style.overflow,
+    };
+    const prevStack = {
+      margin: stack.style.margin,
+      flex: stack.style.flex,
+    };
+
+    screen.style.justifyContent = "center";
+    screen.style.overflow = "hidden";
+    stack.style.margin = "0";
+    stack.style.flex = "0 1 auto";
+
+    return () => {
+      screen.style.justifyContent = prevScreen.justifyContent;
+      screen.style.overflow = prevScreen.overflow;
+      stack.style.margin = prevStack.margin;
+      stack.style.flex = prevStack.flex;
+    };
+  }, [current.id, step]);
 
   const onVoiceRowPress = (id: string) => {
     setVoiceId(id);

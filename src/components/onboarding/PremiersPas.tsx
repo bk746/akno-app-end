@@ -25,6 +25,15 @@ const STEP_LABELS: Record<PremiersPasStepId, string> = {
 };
 
 const PREMIERS_PAS_NAV = "akno-premiers-pas-nav";
+const PREMIERS_PAS_STEP_DONE = "akno-premiers-pas-step-done";
+
+const SETUP_QUERY_PAGES = new Set(["reception", "agenda", "chantier", "facturation"]);
+
+function isSetupConfigurationActive(): boolean {
+  if (document.querySelector(".reception-setup")) return true;
+  const setup = new URL(window.location.href).searchParams.get("setup");
+  return !!setup && SETUP_QUERY_PAGES.has(setup);
+}
 
 function isReceptionTabActive(): boolean {
   const active = document.querySelector(
@@ -114,6 +123,7 @@ export function PremiersPasHost() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   const [onReception, setOnReception] = useState(false);
+  const [setupActive, setSetupActive] = useState(false);
   const [popStep, setPopStep] = useState<PremiersPasStepId | null>(null);
   const prevFlagsRef = useRef<PremiersPasFlags | null>(null);
   const bravoAutoRef = useRef(false);
@@ -192,6 +202,38 @@ export function PremiersPasHost() {
     return () => clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    const tick = () => setSetupActive(isSetupConfigurationActive());
+    tick();
+    const id = window.setInterval(tick, 200);
+    const obs = new MutationObserver(tick);
+    obs.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("popstate", tick);
+    return () => {
+      clearInterval(id);
+      obs.disconnect();
+      window.removeEventListener("popstate", tick);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onStepDone = (event: Event) => {
+      const step = (event as CustomEvent<{ step?: PremiersPasStepId }>).detail?.step;
+      if (!step) return;
+      setFlags((prev) => {
+        if (!prev || prev[step]) return prev;
+        const next = { ...prev, [step]: true };
+        prevFlagsRef.current = next;
+        setPopStep(step);
+        void hapticTap("light");
+        window.setTimeout(() => setPopStep(null), 280);
+        return next;
+      });
+    };
+    window.addEventListener(PREMIERS_PAS_STEP_DONE, onStepDone);
+    return () => window.removeEventListener(PREMIERS_PAS_STEP_DONE, onStepDone);
+  }, []);
+
   const done = flags ? countDone(flags) : 0;
   const total = PREMIERS_PAS_ORDER.length;
   const allDone = done >= total;
@@ -204,6 +246,7 @@ export function PremiersPasHost() {
     !allDone &&
     !tourOpen &&
     onReception &&
+    !setupActive &&
     !panelOpen;
 
   const closePanel = () => {

@@ -1,14 +1,11 @@
 .premiers-pas-host {
-  position: fixed;
-  inset: 0;
-  z-index: 2147483001;
   pointer-events: none;
 }
 
 .premiers-pas-pill {
   position: fixed;
   left: 50%;
-  z-index: 1;
+  z-index: 24000;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -64,7 +61,7 @@
 .premiers-pas-panel {
   position: fixed;
   inset: 0;
-  z-index: 2147483010;
+  z-index: 29900;
   display: flex;
   flex-direction: column;
   background: #f2f2f7;
