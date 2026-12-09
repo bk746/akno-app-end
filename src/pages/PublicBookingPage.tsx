@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { Calendar } from "lucide-react";
-import { PrimaryButton } from "../components/ui";
 import { setupHapticLight } from "../components/setup/SetupFlowShell";
 import "./PublicBookingPage.css";
 
@@ -34,8 +33,6 @@ type ConfirmedBooking = {
   whenLabel: string;
   company: string;
   adresse: string;
-  startIso: string;
-  endIso: string;
 };
 
 type PublicBookingPageProps = {
@@ -174,98 +171,6 @@ function groupSlotsByDay(slots: BookingSlot[]): Map<string, BookingSlot[]> {
     map.set(key, list);
   }
   return map;
-}
-
-function icsEscape(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
-}
-
-function icsUtc(iso: string): string {
-  return new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
-}
-
-const ICS_VTIMEZONE_PARIS = [
-  "BEGIN:VTIMEZONE",
-  "TZID:Europe/Paris",
-  "BEGIN:DAYLIGHT",
-  "TZOFFSETFROM:+0100",
-  "TZOFFSETTO:+0200",
-  "TZNAME:CEST",
-  "DTSTART:19700329T020000",
-  "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU",
-  "END:DAYLIGHT",
-  "BEGIN:STANDARD",
-  "TZOFFSETFROM:+0200",
-  "TZOFFSETTO:+0100",
-  "TZNAME:CET",
-  "DTSTART:19701025T030000",
-  "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU",
-  "END:STANDARD",
-  "END:VTIMEZONE",
-].join("\r\n");
-
-function parisIcsLocal(iso: string): string {
-  const fmt = new Intl.DateTimeFormat("en-GB", {
-    timeZone: TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
-  const parts = Object.fromEntries(
-    fmt
-      .formatToParts(new Date(iso))
-      .filter((p) => p.type !== "literal")
-      .map((p) => [p.type, p.value]),
-  );
-  return `${parts.year}${parts.month}${parts.day}T${parts.hour}${parts.minute}00`;
-}
-
-/** Jour précédent le RDV à 18 h, heure de Paris (rappel veille). */
-function parisEve18Local(startIso: string): string {
-  const ymd = new Date(startIso).toLocaleDateString("en-CA", { timeZone: TZ });
-  const prev = addDaysYmd(ymd, -1);
-  const compact = prev.replace(/-/g, "");
-  return `${compact}T180000`;
-}
-
-function downloadIcs(booking: ConfirmedBooking) {
-  const title = `RDV ${booking.company}`;
-  const body = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//Akno//FR",
-    "CALSCALE:GREGORIAN",
-    ICS_VTIMEZONE_PARIS,
-    "BEGIN:VEVENT",
-    `UID:${booking.startIso}@akno`,
-    `DTSTAMP:${icsUtc(new Date().toISOString())}`,
-    `DTSTART;TZID=Europe/Paris:${parisIcsLocal(booking.startIso)}`,
-    `DTEND;TZID=Europe/Paris:${parisIcsLocal(booking.endIso)}`,
-    `SUMMARY:${icsEscape(title)}`,
-    `LOCATION:${icsEscape(booking.adresse)}`,
-    "BEGIN:VALARM",
-    "ACTION:DISPLAY",
-    "DESCRIPTION:Rappel rendez-vous",
-    `TRIGGER;VALUE=DATE-TIME;TZID=Europe/Paris:${parisEve18Local(booking.startIso)}`,
-    "END:VALARM",
-    "BEGIN:VALARM",
-    "ACTION:DISPLAY",
-    "DESCRIPTION:Rappel rendez-vous",
-    "TRIGGER:-PT1H",
-    "END:VALARM",
-    "END:VEVENT",
-    "END:VCALENDAR",
-  ].join("\r\n");
-  const blob = new Blob([body], { type: "text/calendar;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "rendez-vous-akno.ics";
-  link.click();
-  URL.revokeObjectURL(url);
 }
 
 function splitMorningAfternoon(slots: BookingSlot[]) {
@@ -473,16 +378,10 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
     if (status === 200 && body.ok !== false) {
       const startIso =
         typeof body.start === "string" ? body.start : pickedSlot.start;
-      const endIso =
-        typeof body.end === "string"
-          ? body.end
-          : pickedSlot.end || new Date(new Date(startIso).getTime() + 3_600_000).toISOString();
       setConfirmed({
         whenLabel: formatConfirmationWhen(startIso),
         company: company || "Rendez-vous",
         adresse: adresse.trim(),
-        startIso,
-        endIso,
       });
       setPickedSlot(null);
       return;
@@ -552,13 +451,6 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
               <p className="public-booking__confirm-line">{confirmed.adresse}</p>
             </div>
             <p className="public-booking__done-note">Tu recevras un SMS de rappel la veille.</p>
-            <PrimaryButton
-              variant="soft"
-              className="public-booking__calendar-btn"
-              onClick={() => downloadIcs(confirmed)}
-            >
-              Ajouter à mon calendrier
-            </PrimaryButton>
           </div>
         </div>
         <p className="public-booking__brand public-booking__brand--fixed">Réservé avec Akno</p>

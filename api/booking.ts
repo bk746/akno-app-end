@@ -2,7 +2,10 @@ import { nativeCors } from "./_lib/http.js"
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { adminClient } from "./_lib/mail.js"
 import { sendAptSms, confirmSmsText, companyOf as companyOfSms, artisanSmsOn } from "./_lib/agendaSms.js"
+import { monthKey, usage } from "./_lib/limits.js"
+import { loadEffectiveAknoPlan, loadEntitlements } from "./_lib/plans.js"
 import { notifyArtisan } from "./_lib/push.js"
+import { smsConfigured } from "./_lib/sms.js"
 import { bridgeArtisan } from "./_lib/twilioVoice.js"
 
 type Json = Record<string, unknown>
@@ -681,6 +684,34 @@ async function internalBook(db: SupabaseClient, userId: string, input: BookInput
 }
 
 
+/** Raison lisible quand sendAptSms(confirm_rdv) n'a pas abouti (diagnostic serveur, sans secrets). */
+async function reasonConfirmSmsSkipped(
+  db: SupabaseClient,
+  artisanId: string,
+  telephone?: string | null,
+): Promise<string> {
+  if (!telephone?.trim()) return "numéro client absent"
+  if (!smsConfigured()) return "SMS non configurés (Twilio)"
+  const { on } = await artisanSmsOn(db, artisanId)
+  if (!on) return "agenda_sms désactivé"
+  const to = toE164(telephone)
+  if (!to) return "numéro invalide"
+  try {
+    if (await loadEffectiveAknoPlan(db, artisanId) === "lite") return "forfait Lite (SMS non inclus)"
+  } catch { /* lecture plan impossible */ }
+  const { data: optout } = await db.from("sms_optout").select("phone").eq("phone", to).maybeSingle()
+  if (optout) return "STOP client"
+  try {
+    const ent = await loadEntitlements(db, artisanId)
+    const quota = ent.quotas.sms
+    if (quota > 0) {
+      const used = await usage(artisanId, "sms", monthKey())
+      if (used >= quota) return "quota SMS du mois atteint"
+    }
+  } catch { /* quota illisible */ }
+  return "échec envoi (Twilio ou réseau)"
+}
+
 async function persistAppointment(db: SupabaseClient, artisanId: string, input: BookInput & { kind?: string }, start: Date, end: Date, source: string) {
   const name = (input.client || "Client").trim()
   const row: Record<string, unknown> = {
@@ -704,16 +735,31 @@ async function persistAppointment(db: SupabaseClient, artisanId: string, input: 
     ;({ data, error } = await db.from("appointments").insert(core).select("id").maybeSingle())
   }
   if (error || !data) return { id: null as string | null, error: error?.message }
-  // confirmation SMS (no-op propre sans clés)
+  // confirmation SMS (no-op propre sans clés Twilio)
   try {
     const { artisan } = await artisanSmsOn(db, artisanId)
     const company = companyOfSms(artisan)
     const tel = artisan?.entreprise_telephone || artisan?.telephone || ""
     if (input.telephone) {
       const sms = await sendAptSms(db, artisanId, input.telephone, confirmSmsText(company, start.toISOString(), { adresse: input.adresse, ville: input.ville }, tel), "confirm_rdv")
-      if (sms.ok && data.id) await db.from("appointments").update({ sms_confirm_at: new Date().toISOString() }).eq("id", data.id)
+      if (sms.ok && data.id) {
+        await db.from("appointments").update({ sms_confirm_at: new Date().toISOString() }).eq("id", data.id)
+      } else if (!sms.ok) {
+        const reason = await reasonConfirmSmsSkipped(db, artisanId, input.telephone)
+        console.error("[booking] SMS confirmation non envoyé (confirm_rdv):", reason, {
+          artisanId,
+          appointmentId: data.id,
+          bookingSource: source,
+        })
+      }
     }
-  } catch { /* SMS facultatif */ }
+  } catch (e) {
+    console.error(
+      "[booking] SMS confirmation : erreur inattendue",
+      e instanceof Error ? e.message : e,
+      { artisanId, appointmentId: data.id, bookingSource: source },
+    )
+  }
   return { id: data.id as string, error: undefined }
 }
 
