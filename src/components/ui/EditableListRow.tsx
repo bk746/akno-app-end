@@ -30,8 +30,10 @@ function AutoGrowTextarea({
   maxLength,
   inputRef,
   faqRole,
+  fieldName,
 }: EditableField & {
   onFocus: () => void;
+  fieldName: string;
 }) {
   const localRef = useRef<HTMLTextAreaElement>(null);
 
@@ -60,12 +62,14 @@ function AutoGrowTextarea({
       }}
       className={className}
       rows={1}
+      name={fieldName}
       value={value}
       maxLength={maxLength}
       placeholder={placeholder}
       autoComplete="off"
       autoCapitalize="sentences"
       autoCorrect="on"
+      data-form-type="other"
       aria-label={ariaLabel}
       onFocus={onFocus}
       onChange={(event) => onChange(event.target.value)}
@@ -75,6 +79,7 @@ function AutoGrowTextarea({
 }
 
 type EditableListRowProps = {
+  fieldKey: string;
   fields: EditableField[];
   onDelete: () => void;
   deleteAriaLabel: string;
@@ -82,6 +87,7 @@ type EditableListRowProps = {
 };
 
 export function EditableListRow({
+  fieldKey,
   fields,
   onDelete,
   deleteAriaLabel,
@@ -129,9 +135,19 @@ export function EditableListRow({
 
   const hasText = fields.some((field) => field.value.length > 0);
 
+  const revealDelete = offset > 0;
+
   return (
     <div className="ui-editable-list-row-wrap" ref={wrapRef}>
-      <div className="ui-editable-list-row__revealed">
+      <div
+        className="ui-editable-list-row__revealed"
+        style={{
+          transform: `translate3d(${SWIPE_REVEAL - offset}px, 0, 0)`,
+          visibility: revealDelete ? "visible" : "hidden",
+          pointerEvents: revealDelete ? "auto" : "none",
+        }}
+        aria-hidden={!revealDelete}
+      >
         <button
           type="button"
           className="ui-editable-list-row__swipe-delete"
@@ -146,7 +162,9 @@ export function EditableListRow({
       </div>
       <div
         className={`ui-editable-list-row${stacked ? " ui-editable-list-row--stacked" : ""}${faq ? " ui-editable-list-row--faq" : ""}`}
-        style={offset > 0 ? { transform: `translateX(-${offset}px)` } : undefined}
+        style={{
+          transform: offset > 0 ? `translate3d(-${offset}px, 0, 0)` : undefined,
+        }}
         onTouchStart={(event) => onTouchStart(event.touches[0]?.clientX ?? 0)}
         onTouchMove={(event) => onTouchMove(event.touches[0]?.clientX ?? 0)}
         onTouchEnd={onTouchEnd}
@@ -157,6 +175,7 @@ export function EditableListRow({
             <AutoGrowTextarea
               key={index}
               {...field}
+              fieldName={`akno-f-${fieldKey}-${index}`}
               onFocus={() => setFocused(true)}
               onBlur={() => onFieldBlur(field.onBlur)}
             />

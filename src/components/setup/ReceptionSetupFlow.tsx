@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type InputHTMLAttributes,
+} from "react";
 import {
   Building2,
   CalendarClock,
@@ -41,6 +47,7 @@ import {
   GARANTIE_LABELS,
   URGENCE_PLAGES,
   delayLabel,
+  foldTradeKey,
   parseDisponibilites,
   resolveTradeId,
   TRADE_PROFILES,
@@ -205,6 +212,16 @@ function roundSetupTime(value: string): string {
   const roundedHours = Math.floor(total / 60);
   const roundedMinutes = total % 60;
   return `${String(roundedHours).padStart(2, "0")}:${String(roundedMinutes).padStart(2, "0")}`;
+}
+
+function tradeIdFromEntrepriseMetier(raw: string): TradeId | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const folded = foldTradeKey(trimmed);
+  for (const profile of TRADE_PROFILES) {
+    if (foldTradeKey(profile.label) === folded) return profile.id;
+  }
+  return resolveTradeId(trimmed);
 }
 
 function receptionForwardTextTu(text: string): string {
@@ -433,7 +450,7 @@ export function ReceptionSetupFlow({
         (item): item is string => typeof item === "string" && item.trim().length > 0,
       );
       setQuestions(savedQuestions.map((text) => ({ text, on: true })));
-      const resolved = resolveTradeId(metier);
+      const resolved = tradeIdFromEntrepriseMetier(metier);
       const setup = resolved ? tradeSetupHints(resolved) : null;
       if (resolved) {
         setTradeId(resolved);
@@ -856,10 +873,7 @@ export function ReceptionSetupFlow({
       value: option.id,
       label: option.label,
     }));
-    if (
-      savedMetierLabel &&
-      !base.some((option) => option.label === savedMetierLabel || option.value === tradeId)
-    ) {
+    if (savedMetierLabel && !tradeId) {
       return [...base, { value: METIER_SAVED_VALUE, label: savedMetierLabel }];
     }
     return base;
@@ -953,10 +967,15 @@ export function ReceptionSetupFlow({
     setDecennale((prev) => prev ?? setup.assuranceDecennale);
     setLabels((prev) => (labelsTouched || prev.length ? prev : setup.labels));
     if (artisanId) {
-      void supabase
-        .from("artisans")
-        .update({ entreprise_metier: profile.label })
-        .eq("id", artisanId);
+      void (async () => {
+        const { error } = await supabase
+          .from("artisans")
+          .update({ entreprise_metier: profile.label })
+          .eq("id", artisanId);
+        if (error) {
+          console.error("[ReceptionSetupFlow] entreprise_metier update failed", error);
+        }
+      })();
     }
   };
 
@@ -1196,6 +1215,7 @@ export function ReceptionSetupFlow({
                   ) : null}
                   <CountField
                     label="Message d'accueil"
+                    inputName="akno-f-0"
                     value={message}
                     max={MESSAGE_MAX}
                     error={fieldErrors.message}
@@ -1227,6 +1247,7 @@ export function ReceptionSetupFlow({
                   ) : null}
                   <CountField
                     label="Présentation"
+                    inputName="akno-f-1"
                     value={presentation}
                     max={LIMITS.presentation}
                     onChange={setPresentation}
@@ -1237,6 +1258,7 @@ export function ReceptionSetupFlow({
                       return (
                         <EditableListRow
                           key={`service-${serviceIndex}`}
+                          fieldKey={`s${serviceIndex}`}
                           deleteAriaLabel={`Supprimer la prestation ${serviceIndex + 1}`}
                           onDelete={() =>
                             setServices((prev) =>
@@ -1275,6 +1297,7 @@ export function ReceptionSetupFlow({
                   </ListGroup>
                   <CountField
                     label="Zone d'intervention"
+                    inputName="akno-f-2"
                     value={zone}
                     max={LIMITS.zone}
                     onChange={setZone}
@@ -1387,6 +1410,7 @@ export function ReceptionSetupFlow({
                       return (
                         <EditableListRow
                           key={`question-${questionIndex}`}
+                          fieldKey={`q${questionIndex}`}
                           deleteAriaLabel={`Supprimer la question ${questionIndex + 1}`}
                           onDelete={() =>
                             setQuestions((prev) =>
@@ -1483,14 +1507,12 @@ export function ReceptionSetupFlow({
                     />
                   </ListGroup>
                   <SetupCollapse show={deplacement === "payant"} reduceMotion={reduceMotion}>
-                    <TextField
+                    <SetupFlowInput
+                      inputName="akno-f-3"
                       ariaLabel="Montant du déplacement"
-                      placeholder="Montant en euros"
                       inputMode="decimal"
-                      autoComplete="off"
-                      autoCapitalize="sentences"
-                      autoCorrect="on"
                       value={deplacementMontant}
+                      maxLength={12}
                       onChange={(value) => setDeplacementMontant(value.slice(0, 12))}
                     />
                   </SetupCollapse>
@@ -1575,6 +1597,7 @@ export function ReceptionSetupFlow({
                   </SetupCollapse>
                   <CountField
                     label="Ce qui compte comme une urgence"
+                    inputName="akno-f-4"
                     value={urgences}
                     max={LIMITS.urgences}
                     onChange={setUrgences}
@@ -1724,32 +1747,87 @@ function ForwardGuide({
   );
 }
 
+function SetupFlowInput({
+  inputName,
+  ariaLabel,
+  value,
+  maxLength,
+  inputMode,
+  onChange,
+}: {
+  inputName: string;
+  ariaLabel: string;
+  value: string;
+  maxLength?: number;
+  inputMode?: InputHTMLAttributes<HTMLInputElement>["inputMode"];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="ui-textfield">
+      <ListGroup>
+        <div className="ui-textfield__row">
+          <input
+            className="ui-textfield__input"
+            name={inputName}
+            autoComplete="off"
+            autoCapitalize="sentences"
+            autoCorrect="on"
+            data-form-type="other"
+            inputMode={inputMode}
+            value={value}
+            maxLength={maxLength}
+            aria-label={ariaLabel}
+            onChange={(event) => onChange(event.target.value)}
+          />
+        </div>
+      </ListGroup>
+    </div>
+  );
+}
+
 function CountField({
   label,
+  inputName,
   value,
   max,
   error,
   onChange,
 }: {
   label: string;
+  inputName: string;
   value: string;
   max: number;
   error?: string;
   onChange: (value: string) => void;
 }) {
   return (
-    <TextField
-      label={label}
-      multiline
-      showCount
-      clearable={false}
-      autoComplete="off"
-      autoCapitalize="sentences"
-      autoCorrect="on"
-      value={value}
-      maxLength={max}
-      error={error}
-      onChange={(next) => onChange(next.slice(0, max))}
-    />
+    <div className="ui-textfield">
+      <span className="ui-textfield__label">{label}</span>
+      <ListGroup>
+        <div className="ui-textfield__row">
+          <textarea
+            className="ui-textfield__textarea"
+            name={inputName}
+            autoComplete="off"
+            autoCapitalize="sentences"
+            autoCorrect="on"
+            data-form-type="other"
+            value={value}
+            maxLength={max}
+            aria-label={label}
+            aria-invalid={error ? true : undefined}
+            onChange={(event) => onChange(event.target.value.slice(0, max))}
+          />
+        </div>
+      </ListGroup>
+      {error ? (
+        <p className="ui-textfield__error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <span className="ui-textfield__count">
+        {value.length}/{max}
+      </span>
+    </div>
   );
 }
