@@ -32,6 +32,11 @@ import {
   stripRdvSearchParam,
 } from "./components/AppointmentFiche/AppointmentFiche";
 import {
+  parseChantierIdFromUrl,
+  queueChantierDeepLink,
+  stripChantierSearchParam,
+} from "./components/ChantierFiche/ChantierFiche";
+import {
   consumePendingNotificationNav,
   ensurePushServiceWorker,
 } from "./lib/push";
@@ -79,10 +84,22 @@ export function App() {
       return true;
     };
 
+    const openChantierDeepLink = (sourceUrl?: string): boolean => {
+      const id = parseChantierIdFromUrl(sourceUrl ?? window.location.href);
+      if (!id) return false;
+      queueChantierDeepLink(id);
+      stripChantierSearchParam();
+      setTab("chantier");
+      return true;
+    };
+
     const flushPendingNavigation = async () => {
       const cached = await consumePendingNotificationNav();
-      if (cached && openRdvDeepLink(cached)) return;
-      openRdvDeepLink();
+      if (cached && (openRdvDeepLink(cached) || openChantierDeepLink(cached))) {
+        return;
+      }
+      if (openRdvDeepLink()) return;
+      openChantierDeepLink();
     };
 
     void flushPendingNavigation();
@@ -90,8 +107,8 @@ export function App() {
     const onSwMessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; url?: string } | null;
       if (data?.type !== "akno-navigate" || typeof data.url !== "string") return;
-      if (!parseRdvIdFromUrl(data.url)) return;
-      openRdvDeepLink(data.url);
+      if (parseRdvIdFromUrl(data.url)) openRdvDeepLink(data.url);
+      else if (parseChantierIdFromUrl(data.url)) openChantierDeepLink(data.url);
     };
 
     const onVisible = () => {

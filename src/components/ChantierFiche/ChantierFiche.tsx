@@ -1140,6 +1140,7 @@ export function ChantierFiche({
   const [statusSheetOpen, setStatusSheetOpen] = useState(false);
   const [rapportOpen, setRapportOpen] = useState(false);
   const [rapportNotice, setRapportNotice] = useState<string | null>(null);
+  const [termineAt, setTermineAt] = useState<string | null>(null);
   const checklistFailTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -1231,6 +1232,27 @@ export function ChantierFiche({
     },
     [],
   );
+
+  useEffect(() => {
+    if (!displayedStatus.finished) {
+      setTermineAt(null);
+      return;
+    }
+    let active = true;
+    void supabase
+      .from("chantiers")
+      .select("termine_at")
+      .eq("id", c.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!active) return;
+        const at = (data as { termine_at?: string | null } | null)?.termine_at;
+        setTermineAt(at ? String(at) : null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [c.id, displayedStatus.finished]);
 
   const offerRapport = useCallback(() => {
     if (!readChantierReglages().finChantier.rapportClient) return;
@@ -1848,6 +1870,9 @@ export function ChantierFiche({
         {teamSection}
         {hoursSection}
         {checklistSection}
+        {displayedStatus.finished && termineAt ? (
+          <GarantiesSection termineAt={termineAt} mapsLayout={embeddedInSheet} />
+        ) : null}
 
         {embeddedInSheet ? (
           <MapsSection title="Notes">
@@ -3021,6 +3046,94 @@ function ChecklistRow({
         <Row value={item.label} leading={leading} />
       </div>
     </div>
+  );
+}
+
+function addCalendar(iso: string, years: number) {
+  const d = new Date(iso);
+  d.setFullYear(d.getFullYear() + years);
+  return d;
+}
+
+function garantieDateLabel(iso: string) {
+  return iso
+    ? new Date(iso).toLocaleDateString("fr-FR", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })
+    : "";
+}
+
+function GarantiesSection({
+  termineAt,
+  mapsLayout,
+}: {
+  termineAt: string;
+  mapsLayout?: boolean;
+}) {
+  const rows = [
+    { label: "Parfait achèvement", until: addCalendar(termineAt, 1) },
+    { label: "Décennale", until: addCalendar(termineAt, 10) },
+  ];
+  const body = rows.map((row) => {
+    const past = row.until.getTime() < Date.now();
+    return (
+      <Row
+        key={row.label}
+        label={row.label}
+        value={past ? "Échue" : `jusqu'au ${garantieDateLabel(row.until.toISOString())}`}
+        muted={past}
+      />
+    );
+  });
+  if (mapsLayout) {
+    return <MapsSection title="Garanties">{body}</MapsSection>;
+  }
+  return (
+    <>
+      <p style={{ ...groupLabel, marginTop: 20 }}>Garanties</p>
+      <div style={groupStyle}>{body}</div>
+    </>
+  );
+}
+
+let pendingChantierDeepLinkId: string | null = null;
+
+export function queueChantierDeepLink(id: string) {
+  const trimmed = id.trim();
+  if (trimmed) pendingChantierDeepLinkId = trimmed;
+}
+
+export function takeChantierDeepLink(): string | null {
+  return pendingChantierDeepLinkId;
+}
+
+export function clearChantierDeepLink() {
+  pendingChantierDeepLinkId = null;
+}
+
+export function parseChantierIdFromUrl(url?: string): string | null {
+  try {
+    const base =
+      typeof window !== "undefined" ? window.location.origin : "http://localhost";
+    const u = url ? new URL(url, base) : new URL(window.location.href);
+    return u.searchParams.get("chantier")?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+export function stripChantierSearchParam() {
+  if (typeof window === "undefined") return;
+  const u = new URL(window.location.href);
+  if (!u.searchParams.has("chantier")) return;
+  u.searchParams.delete("chantier");
+  const qs = u.searchParams.toString();
+  window.history.replaceState(
+    null,
+    "",
+    `${u.pathname}${qs ? `?${qs}` : ""}${u.hash}`,
   );
 }
 

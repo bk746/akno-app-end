@@ -32,6 +32,10 @@ import {
   type Chantier,
 } from "../store/chantiers";
 import { ChantierFiche, type ChantierFicheOpenSnap } from "./ChantierFiche";
+import {
+  clearChantierDeepLink,
+  takeChantierDeepLink,
+} from "../components/ChantierFiche/ChantierFiche";
 import { ChantierList } from "./ChantierList";
 import {
   ChantierMapMarkers,
@@ -448,6 +452,15 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     },
     [focusMapOnChantier, selectedChantierId],
   );
+
+  useEffect(() => {
+    const id = takeChantierDeepLink();
+    if (!id) return;
+    const chantier = chantiers.find((c) => c.id === id);
+    if (!chantier) return;
+    clearChantierDeepLink();
+    handleOpenChantierFiche(chantier);
+  }, [chantiers, handleOpenChantierFiche]);
 
   const handleCloseChantierFiche = useCallback(() => {
     setSelectedChantierId(null);

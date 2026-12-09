@@ -1,7 +1,7 @@
 import { normStatut, withStatut } from "./_lib/devisStatut.js"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import {
-  addDaysYmd, adminClient, appUrl, devisAcceptUrl, env, formatEuro, frDate, impayeTemplate, monthlyReportHtml,
+  addDaysYmd, adminClient, appUrl, devisAcceptUrl, env, formatEuro, frDate, impayeTemplate,   garantieReminderEmailHtml, monthlyReportHtml,
   parisDayStart, parisYmd, reminderEmailHtml, replyToFor, reviewEmailHtml, reviewUrlOf,
   samePhone, sendResend, simpleHtml, stopDevisReminders, textToHtml,
 } from "./_lib/mail.js"
@@ -776,6 +776,124 @@ export async function handleManualRelance(
   return manualFactureRelance(sb, ctx, session.userId, factureId, now)
 }
 
+function ymdShift(ymd: string, years: number, months: number) {
+  const [y, m, d] = ymd.split("-").map(Number)
+  const dt = new Date(Date.UTC(y + years, m - 1 + months, d))
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`
+}
+
+function frShort(ymd: string) {
+  return new Date(`${ymd}T12:00:00`).toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  })
+}
+
+type GarantiePrefs = {
+  rappelParfaitAchevement: boolean
+  rappelGarantieDecennale: boolean
+  monthsBefore: number
+}
+
+function readGarantiePrefs(config: unknown): GarantiePrefs {
+  const blob = config && typeof config === "object" ? (config as { chantier_reglages?: { garanties?: Record<string, unknown> } }).chantier_reglages : undefined
+  const g = blob?.garanties
+  const prevent = g?.mePrevenir === "1m" ? 1 : 2
+  return {
+    rappelParfaitAchevement: g?.rappelParfaitAchevement !== false,
+    rappelGarantieDecennale: g?.rappelGarantieDecennale !== false,
+    monthsBefore: prevent,
+  }
+}
+
+async function processGarantieReminders(sb: SupabaseClient, now: Date) {
+  const today = parisYmd(now)
+  const { data, error } = await sb
+    .from("chantiers")
+    .select("id, artisan_id, title, client_nom, termine_at, garantie_pa_notifiee_at, garantie_dec_notifiee_at")
+    .not("termine_at", "is", null)
+    .limit(500)
+  if (error || !data?.length) return { sent: 0 }
+  const prefsCache = new Map<string, GarantiePrefs & { email: string }>()
+  let sent = 0
+  for (const row of data) {
+    const chantier = row as {
+      id: string
+      artisan_id: string
+      title: string | null
+      client_nom: string | null
+      termine_at: string
+      garantie_pa_notifiee_at: string | null
+      garantie_dec_notifiee_at: string | null
+    }
+    let prefs = prefsCache.get(chantier.artisan_id)
+    if (!prefs) {
+      const { data: artisan } = await sb
+        .from("artisans")
+        .select("email, entreprise_email, reception_config")
+        .eq("id", chantier.artisan_id)
+        .maybeSingle()
+      const email = String(artisan?.entreprise_email || artisan?.email || "").trim()
+      prefs = { ...readGarantiePrefs(artisan?.reception_config), email }
+      prefsCache.set(chantier.artisan_id, prefs)
+    }
+    const done = parisYmd(new Date(chantier.termine_at))
+    const client = (chantier.client_nom || "").trim() || "Client"
+    const title = (chantier.title || "Chantier").trim()
+    const checks: { kind: "pa" | "dec"; due: string; column: "garantie_pa_notifiee_at" | "garantie_dec_notifiee_at"; label: string; already: string | null; on: boolean }[] = [
+      {
+        kind: "pa",
+        due: ymdShift(done, 1, 0),
+        column: "garantie_pa_notifiee_at",
+        label: "Garantie de parfait achèvement",
+        already: chantier.garantie_pa_notifiee_at,
+        on: prefs.rappelParfaitAchevement,
+      },
+      {
+        kind: "dec",
+        due: ymdShift(done, 10, 0),
+        column: "garantie_dec_notifiee_at",
+        label: "Garantie décennale",
+        already: chantier.garantie_dec_notifiee_at,
+        on: prefs.rappelGarantieDecennale,
+      },
+    ]
+    for (const check of checks) {
+      if (!check.on || check.already) continue
+      const openFrom = ymdShift(check.due, 0, -prefs.monthsBefore)
+      if (today < openFrom || today >= check.due) continue
+      const claimedAt = new Date().toISOString()
+      const { data: claimed } = await sb
+        .from("chantiers")
+        .update({ [check.column]: claimedAt })
+        .eq("id", chantier.id)
+        .is(check.column, null)
+        .select("id")
+      if (!claimed?.length) continue
+      const sentence = `${check.label} : ${title} (${client}) se termine le ${frShort(check.due)}`
+      const url = `${appUrl() || ""}/?chantier=${chantier.id}`
+      await notifyArtisan(chantier.artisan_id, {
+        title: check.label,
+        body: sentence,
+        url,
+        tag: `garantie-${check.kind}-${chantier.id}`,
+      })
+      if (prefs.email) {
+        await sendResend({
+          to: prefs.email,
+          subject: sentence,
+          html: garantieReminderEmailHtml({ sentence, url }),
+          replyTo: replyToFor(undefined, prefs.email),
+        })
+      }
+      sent += 1
+    }
+  }
+  return { sent }
+}
+
 export async function handleRelancesCron(authorization?: string, opts?: { forceReport?: boolean }): Promise<ApiResult> {
   const secret = env("CRON_SECRET")
   if (!secret) return { status: 503, body: { error: "CRON_SECRET n'est pas configuré." } }
@@ -799,6 +917,7 @@ export async function handleRelancesCron(authorization?: string, opts?: { forceR
   const reminders = await step("devis", () => processDueReminders(sb, ctx, now))
   const reviews = await step("avis", () => processReviews(sb, ctx, now))
   const rdv = await step("rappel_rdv", () => processAppointmentReminders(sb, ctx, now))
+  const garanties = await step("garanties", () => processGarantieReminders(sb, now))
   const impayes = await step("impayes", () => prepareFactureRelances(sb, ctx, now))
   const perdus = await step("perdus", () => markLostDevis(sb, now))
   const conformite = await step("conformite", () => conformiteAlerts(sb, ctx, now))
@@ -808,7 +927,7 @@ export async function handleRelancesCron(authorization?: string, opts?: { forceR
   await step("rate_limits", async () => { await sb.rpc("purge_rate_limits"); return true })
   return {
     status: 200,
-    body: { ok: true, sweep_stopped: stopped, reminders, reviews, rdv, impayes, perdus, conformite, rapports, purge, phones },
+    body: { ok: true, sweep_stopped: stopped, reminders, reviews, rdv, garanties, impayes, perdus, conformite, rapports, purge, phones },
   }
 }
 

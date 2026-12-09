@@ -339,6 +339,10 @@ export function textToHtml(text: string) {
   return text.split(/\n{2,}/).map(p => `<p>${escapeHtml(p).replace(/\n/g, "<br/>")}</p>`).join("\n")
 }
 
+export function garantieReminderEmailHtml(input: { sentence: string; url: string }) {
+  return simpleHtml("Rappel de garantie", [input.sentence], { label: "Ouvrir le chantier", url: input.url })
+}
+
 export function simpleHtml(title: string, lines: string[], cta?: { label: string; url: string }) {
   return `<p style="font-size:17px;font-weight:600">${escapeHtml(title)}</p>
 ${lines.map(l => `<p>${escapeHtml(l)}</p>`).join("\n")}
