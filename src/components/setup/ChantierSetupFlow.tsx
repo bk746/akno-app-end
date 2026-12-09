@@ -496,7 +496,7 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
       {current.id === "zone" ? (
         <div className="reception-setup__list">
           <div className="ui-textfield">
-            <ListGroup title="Dépôt">
+            <ListGroup title="Dépôt (ton atelier ou ton entreprise)">
               <div className="ui-textfield__row">
                 <input
                   className="ui-textfield__input"
@@ -507,7 +507,7 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
                   data-form-type="other"
                   value={depot}
                   placeholder="Rue, code postal, ville"
-                  aria-label="Adresse du dépôt"
+                  aria-label="Adresse du dépôt (ton atelier ou ton entreprise)"
                   aria-invalid={depotError ? true : undefined}
                   onChange={(event) => {
                     setDepot(event.target.value);
