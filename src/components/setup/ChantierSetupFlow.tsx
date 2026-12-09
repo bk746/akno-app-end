@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { HardHat, MapPin, Users, Wrench } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { api } from "../../lib/accountApi";
@@ -9,11 +9,8 @@ import {
   fetchTeamFromSupabase,
   type TeamMember,
 } from "../../store/team";
-import { ModalSheet } from "../ModalSheet/ModalSheet";
-import {
-  NewChantier,
-  type NewChantierDraft,
-} from "../NewChantier/NewChantier";
+import type { NewChantierDraft } from "../NewChantier/NewChantier";
+import { formatPhonePairs } from "../ClientFiche/phone";
 import {
   chantierFromRaw,
   geocodeDepotAddress,
@@ -26,9 +23,18 @@ import {
   tradeProfile,
   type TradeId,
 } from "./tradeProfiles";
-import { PrimaryButton, TextField } from "../ui";
+import {
+  EditableListRow,
+  ListAddRow,
+  ListGroup,
+  ListRow,
+  MenuRow,
+  PrimaryButton,
+  TextField,
+} from "../ui";
 import {
   SetupCheckRows,
+  SetupCollapse,
   SetupDoneCheck,
   SetupFlowShell,
   scrollToFirstSetupFieldError,
@@ -73,6 +79,14 @@ type TeamMode = "seul" | "equipe";
 
 type QuickMember = { prenom: string; role: string; email: string };
 
+function isoToday(offsetDays = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
 type ChantierSetupFlowProps = {
   onClose: () => void;
   onSaved: () => void;
@@ -87,10 +101,12 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
   const [metierError, setMetierError] = useState<string | null>(null);
   const [depotError, setDepotError] = useState<string | null>(null);
   const [equipeError, setEquipeError] = useState<string | null>(null);
+  const [memberPrenomError, setMemberPrenomError] = useState<string | null>(null);
+  const [memberRoleError, setMemberRoleError] = useState<string | null>(null);
 
   const [tradeId, setTradeId] = useState<TradeId | null>(null);
   const [depot, setDepot] = useState("");
-  const [rayonKm, setRayonKm] = useState<ChantierRayonKm>(30);
+  const [rayonKm, setRayonKm] = useState<ChantierRayonKm>(20);
   const [teamMode, setTeamMode] = useState<TeamMode>("seul");
   const [quickMember, setQuickMember] = useState<QuickMember>({
     prenom: "",
@@ -98,8 +114,18 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
     email: "",
   });
   const [members, setMembers] = useState<TeamMember[]>([]);
+  const [invitedMemberIds, setInvitedMemberIds] = useState<Set<string>>(() => new Set());
+  const [memberFormOpen, setMemberFormOpen] = useState(false);
+  const memberPrenomRef = useRef<HTMLTextAreaElement>(null);
   const [inviteHint, setInviteHint] = useState<string | null>(null);
-  const [newChantierOpen, setNewChantierOpen] = useState(false);
+
+  const [chantierTitle, setChantierTitle] = useState("");
+  const [chantierClient, setChantierClient] = useState("");
+  const [chantierPhone, setChantierPhone] = useState("");
+  const [chantierAdresse, setChantierAdresse] = useState("");
+  const [chantierStart, setChantierStart] = useState(() => isoToday());
+  const [chantierEnd, setChantierEnd] = useState(() => isoToday(30));
+  const [creatingChantier, setCreatingChantier] = useState(false);
 
   const current = STEPS[step] ?? STEPS[0]!;
   const last = STEPS.length - 1;
@@ -145,6 +171,21 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
       if (!active) return;
       setMembers(team);
       if (team.length > 0) setTeamMode("equipe");
+
+      const { data: inviteRows } = await supabase
+        .from("employes")
+        .select("id, invite_status")
+        .eq("artisan_id", session.user.id);
+      if (!active || !inviteRows?.length) return;
+      const alreadyInvited = new Set<string>();
+      for (const r of inviteRows) {
+        const row = r as { id: string; invite_status?: string | null };
+        const status = (row.invite_status ?? "").trim();
+        if (status === "pending" || status === "accepted") {
+          alreadyInvited.add(row.id);
+        }
+      }
+      setInvitedMemberIds(alreadyInvited);
     })();
     return () => {
       active = false;
@@ -153,14 +194,18 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
 
   const cta = useMemo(() => {
     if (current.id === "done") return "Terminé";
-    if (current.id === "premier") return "Plus tard";
+    if (current.id === "premier") {
+      return chantierTitle.trim() ? "Créer le chantier" : "Passer cette étape";
+    }
     return "Continuer";
-  }, [current.id]);
+  }, [current.id, chantierTitle]);
 
   const goBack = () => {
     setMetierError(null);
     setDepotError(null);
     setEquipeError(null);
+    setMemberPrenomError(null);
+    setMemberRoleError(null);
     setBannerError(null);
     if (step === 0) onClose();
     else {
@@ -201,74 +246,6 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
     return true;
   };
 
-  const onPrimary = () => {
-    if (!validateStep()) {
-      requestAnimationFrame(() => scrollToFirstSetupFieldError());
-      return;
-    }
-
-    if (current.id === "premier") {
-      advance();
-      startSave(() => persistSetup());
-      return;
-    }
-    if (current.id === "done") {
-      onSaved();
-      return;
-    }
-    advance();
-  };
-
-  const addQuickMember = async () => {
-    const prenom = quickMember.prenom.trim();
-    const role = quickMember.role.trim();
-    if (!prenom || !role) {
-      setEquipeError("Prénom et rôle sont obligatoires.");
-      return;
-    }
-    setEquipeError(null);
-    setInviteHint(null);
-    const r = await createEmploye({
-      firstName: prenom,
-      lastName: "",
-      role,
-      phone: "",
-      email: quickMember.email.trim(),
-      hireDate: "",
-      contractType: "CDI",
-      hourlyRate: "",
-      skills: [],
-      color: "#007AFF",
-      notes: "",
-    });
-    if (!r.ok) {
-      setEquipeError(r.error);
-      return;
-    }
-    setMembers((prev) => [...prev, r.member]);
-    setQuickMember({ prenom: "", role: "", email: "" });
-    setupHapticLight();
-  };
-
-  const inviteMember = async (member: TeamMember) => {
-    setInviteHint(null);
-    setEquipeError(null);
-    const res = await api("/api/account", {
-      action: "equipe_invite",
-      employe_id: member.id,
-    });
-    if (!res.ok) {
-      setInviteHint(
-        typeof res.error === "string"
-          ? res.error
-          : "Invitation impossible pour le moment.",
-      );
-      return;
-    }
-    setInviteHint(`Invitation envoyée à ${member.firstName}.`);
-    setupHapticLight();
-  };
-
   const handleCreateChantier = async (draft: NewChantierDraft) => {
     let coords: { lat: number | null; lng: number | null };
     if (typeof draft.lat === "number" && typeof draft.lng === "number") {
@@ -293,13 +270,125 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
     const saved = await addChantierAsync(input, coords);
     if (!saved.ok) {
       setBannerError(SAVE_ERROR);
-      return;
+      return false;
     }
-    setNewChantierOpen(false);
     setNavDir(1);
     setStep(last);
     setupHapticLight();
     startSave(() => persistSetup());
+    return true;
+  };
+
+  const submitPremierChantier = async () => {
+    const title = chantierTitle.trim();
+    if (!title || creatingChantier) return;
+    setCreatingChantier(true);
+    setBannerError(null);
+    const end =
+      chantierEnd < chantierStart ? chantierStart : chantierEnd;
+    const ok = await handleCreateChantier({
+      title,
+      client: chantierClient.trim(),
+      phone: chantierPhone.replace(/\s/g, ""),
+      adresse: chantierAdresse.trim(),
+      startDate: chantierStart,
+      endDate: end,
+      status: "À venir",
+      equipe: [],
+      notes: "",
+    });
+    setCreatingChantier(false);
+    if (!ok) {
+      requestAnimationFrame(() => scrollToFirstSetupFieldError());
+    }
+  };
+
+  const onPrimary = () => {
+    if (creatingChantier) return;
+    if (!validateStep()) {
+      requestAnimationFrame(() => scrollToFirstSetupFieldError());
+      return;
+    }
+
+    if (current.id === "premier") {
+      if (chantierTitle.trim()) {
+        void submitPremierChantier();
+        return;
+      }
+      advance();
+      startSave(() => persistSetup());
+      return;
+    }
+    if (current.id === "done") {
+      onSaved();
+      return;
+    }
+    advance();
+  };
+
+  const addQuickMember = async () => {
+    const prenom = quickMember.prenom.trim();
+    const role = quickMember.role.trim();
+    let hasError = false;
+    if (!prenom) {
+      setMemberPrenomError("Prénom obligatoire.");
+      hasError = true;
+    } else {
+      setMemberPrenomError(null);
+    }
+    if (!role) {
+      setMemberRoleError("Rôle obligatoire.");
+      hasError = true;
+    } else {
+      setMemberRoleError(null);
+    }
+    if (hasError) {
+      requestAnimationFrame(() => scrollToFirstSetupFieldError());
+      return;
+    }
+    setEquipeError(null);
+    setInviteHint(null);
+    const r = await createEmploye({
+      firstName: prenom,
+      lastName: "",
+      role,
+      phone: "",
+      email: quickMember.email.trim(),
+      hireDate: "",
+      contractType: "CDI",
+      hourlyRate: "",
+      skills: [],
+      color: "#007AFF",
+      notes: "",
+    });
+    if (!r.ok) {
+      setEquipeError(r.error);
+      return;
+    }
+    setMembers((prev) => [...prev, r.member]);
+    setQuickMember({ prenom: "", role: "", email: "" });
+    setMemberFormOpen(false);
+    setupHapticLight();
+  };
+
+  const inviteMember = async (member: TeamMember) => {
+    setInviteHint(null);
+    setEquipeError(null);
+    const res = await api("/api/account", {
+      action: "equipe_invite",
+      employe_id: member.id,
+    });
+    if (!res.ok) {
+      setInviteHint(
+        typeof res.error === "string"
+          ? res.error
+          : "Invitation impossible pour le moment.",
+      );
+      return;
+    }
+    setInvitedMemberIds((prev) => new Set(prev).add(member.id));
+    setInviteHint(`Invitation envoyée à ${member.firstName}.`);
+    setupHapticLight();
   };
 
   const iconFor = (id: StepId) => {
@@ -316,173 +405,288 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
   };
 
   return (
-    <>
-      <SetupFlowShell
-        reduceMotion={reduceMotion}
-        steps={[...STEPS]}
-        step={step}
-        navDir={navDir}
-        onBack={goBack}
-        titleId="chantier-setup-title"
-        saveBanner={
-          bannerError
-            ? { message: bannerError, onRetry: () => startSave(() => persistSetup()) }
-            : null
-        }
-        titleAppearExtra={current.id === "done" && !reduceMotion ? 0.22 : 0}
-        subtitleAppearExtra={current.id === "done" && !reduceMotion ? 0.26 : 0}
-        renderHero={(stepItem) =>
-          stepItem.id === "done" ? (
-            <SetupDoneCheck reduceMotion={reduceMotion} />
-          ) : (
-            iconFor(stepItem.id as StepId)
-          )
-        }
-        footer={
-          <>
-            {current.id === "premier" ? (
-              <PrimaryButton variant="plain" onClick={() => setNewChantierOpen(true)}>
-                Créer mon premier chantier
-              </PrimaryButton>
-            ) : null}
-            <PrimaryButton onClick={onPrimary}>{cta}</PrimaryButton>
-          </>
-        }
-      >
-        {current.id === "metier" ? (
-          <>
-            <SetupCheckRows
-              ariaLabel="Métier"
-              options={TRADE_PROFILES.map((option) => option.id)}
-              value={tradeId}
-              onChange={(id) => {
-                setTradeId(id);
-                setMetierError(null);
-              }}
-              formatLabel={(id) => TRADE_PROFILES.find((option) => option.id === id)?.label ?? ""}
-            />
-            {metierError ? (
+    <SetupFlowShell
+      reduceMotion={reduceMotion}
+      steps={[...STEPS]}
+      step={step}
+      navDir={navDir}
+      onBack={goBack}
+      titleId="chantier-setup-title"
+      saveBanner={
+        bannerError
+          ? { message: bannerError, onRetry: () => startSave(() => persistSetup()) }
+          : null
+      }
+      titleAppearExtra={current.id === "done" && !reduceMotion ? 0.22 : 0}
+      subtitleAppearExtra={current.id === "done" && !reduceMotion ? 0.26 : 0}
+      renderHero={(stepItem) =>
+        stepItem.id === "done" ? (
+          <SetupDoneCheck reduceMotion={reduceMotion} />
+        ) : (
+          iconFor(stepItem.id as StepId)
+        )
+      }
+      footer={<PrimaryButton onClick={onPrimary}>{cta}</PrimaryButton>}
+    >
+      {current.id === "metier" ? (
+        <>
+          <SetupCheckRows
+            ariaLabel="Métier"
+            options={TRADE_PROFILES.map((option) => option.id)}
+            value={tradeId}
+            onChange={(id) => {
+              setTradeId(id);
+              setMetierError(null);
+            }}
+            formatLabel={(id) => TRADE_PROFILES.find((option) => option.id === id)?.label ?? ""}
+          />
+          {metierError ? (
+            <p className="reception-setup__field-error" role="alert">
+              {metierError}
+            </p>
+          ) : null}
+        </>
+      ) : null}
+
+      {current.id === "zone" ? (
+        <div className="reception-setup__list">
+          <div className="ui-textfield">
+            <ListGroup title="Dépôt">
+              <div className="ui-textfield__row">
+                <input
+                  className="ui-textfield__input"
+                  name="akno-chantier-depot"
+                  autoComplete="street-address"
+                  autoCapitalize="sentences"
+                  autoCorrect="on"
+                  data-form-type="other"
+                  value={depot}
+                  aria-label="Adresse du dépôt"
+                  aria-invalid={depotError ? true : undefined}
+                  onChange={(event) => {
+                    setDepot(event.target.value);
+                    setDepotError(null);
+                  }}
+                />
+                {depot.length > 0 ? (
+                  <button
+                    type="button"
+                    className="ui-textfield__clear"
+                    aria-label="Effacer"
+                    onClick={() => {
+                      setDepot("");
+                      setDepotError(null);
+                    }}
+                  >
+                    ×
+                  </button>
+                ) : null}
+              </div>
+            </ListGroup>
+            {depotError ? (
               <p className="ui-textfield__error" role="alert">
-                {metierError}
+                {depotError}
               </p>
             ) : null}
-          </>
-        ) : null}
-
-        {current.id === "zone" ? (
-          <div className="reception-setup__list">
-            <TextField
-              label="Adresse du dépôt"
-              ariaLabel="Adresse du dépôt"
-              value={depot}
-              onChange={(value) => {
-                setDepot(value);
-                setDepotError(null);
-              }}
-              error={depotError}
-            />
-            <SetupCheckRows
-              title="Rayon d'intervention"
-              ariaLabel="Rayon"
-              options={RAYON_OPTIONS}
-              value={rayonKm}
-              onChange={setRayonKm}
-              formatLabel={(km) => `${km} km`}
-            />
           </div>
-        ) : null}
-
-        {current.id === "equipe" ? (
-          <div className="reception-setup__list">
-            <SetupCheckRows
-              ariaLabel="Mode équipe"
-              options={["seul", "equipe"] as const}
-              value={teamMode}
-              onChange={setTeamMode}
-              formatLabel={(id) => (id === "seul" ? "Je travaille seul" : "J'ai une équipe")}
+          <ListGroup footer="Affiché autour de ton dépôt sur la carte des chantiers.">
+            <MenuRow
+              label="Rayon d'intervention"
+              value={String(rayonKm)}
+              placeholder="Choisir"
+              ariaLabel="Rayon d'intervention"
+              options={RAYON_OPTIONS.map((km) => ({
+                value: String(km),
+                label: `${km} km`,
+              }))}
+              onChange={(value) => setRayonKm(Number(value) as ChantierRayonKm)}
             />
-            {teamMode === "equipe" ? (
-              <>
-                <TextField
-                  label="Prénom"
-                  ariaLabel="Prénom"
-                  placeholder="Prénom"
-                  value={quickMember.prenom}
-                  onChange={(value) => setQuickMember((prev) => ({ ...prev, prenom: value }))}
+          </ListGroup>
+        </div>
+      ) : null}
+
+      {current.id === "equipe" ? (
+        <div className="reception-setup__list">
+          <SetupCheckRows
+            ariaLabel="Mode équipe"
+            options={["seul", "equipe"] as const}
+            value={teamMode}
+            onChange={setTeamMode}
+            formatLabel={(id) => (id === "seul" ? "Je travaille seul" : "J'ai une équipe")}
+          />
+          {teamMode === "equipe" ? (
+            <>
+              <ListGroup title="Membres">
+                {members.map((member) => {
+                  const invited = invitedMemberIds.has(member.id);
+                  return (
+                    <ListRow
+                      key={member.id}
+                      label={member.firstName}
+                      sublabel={member.role}
+                      trailing={
+                        member.email ? (
+                          invited ? (
+                            <span className="ui-list-row__sublabel">Invité</span>
+                          ) : (
+                            <PrimaryButton
+                              variant="plain"
+                              onClick={() => void inviteMember(member)}
+                            >
+                              Inviter
+                            </PrimaryButton>
+                          )
+                        ) : undefined
+                      }
+                    />
+                  );
+                })}
+                <ListAddRow
+                  label="Ajouter un membre"
+                  onPress={() => {
+                    setMemberFormOpen(true);
+                    setMemberPrenomError(null);
+                    setMemberRoleError(null);
+                    setEquipeError(null);
+                    requestAnimationFrame(() => memberPrenomRef.current?.focus());
+                  }}
                 />
-                <TextField
-                  label="Rôle"
-                  ariaLabel="Rôle"
-                  placeholder="Rôle (ex. Chef d'équipe)"
-                  value={quickMember.role}
-                  onChange={(value) => setQuickMember((prev) => ({ ...prev, role: value }))}
-                />
-                <TextField
-                  label="E-mail pour invitation"
-                  ariaLabel="E-mail pour invitation"
-                  placeholder="E-mail (invitation facultative)"
-                  type="email"
-                  inputMode="email"
-                  value={quickMember.email}
-                  onChange={(value) => setQuickMember((prev) => ({ ...prev, email: value }))}
-                />
-                <PrimaryButton variant="plain" onClick={() => void addQuickMember()}>
-                  Ajouter à l&apos;équipe
-                </PrimaryButton>
+              </ListGroup>
+              <SetupCollapse show={memberFormOpen} reduceMotion={reduceMotion}>
+                <ListGroup>
+                  <EditableListRow
+                    fieldKey="chantier-member-prenom"
+                    deleteAriaLabel="Fermer le formulaire membre"
+                    onDelete={() => {
+                      setQuickMember({ prenom: "", role: "", email: "" });
+                      setMemberFormOpen(false);
+                      setMemberPrenomError(null);
+                      setMemberRoleError(null);
+                    }}
+                    fields={[
+                      {
+                        value: quickMember.prenom,
+                        placeholder: "Prénom",
+                        ariaLabel: "Prénom",
+                        inputRef: memberPrenomRef,
+                        onChange: (value) => {
+                          setQuickMember((prev) => ({ ...prev, prenom: value }));
+                          setMemberPrenomError(null);
+                        },
+                      },
+                      {
+                        value: quickMember.role,
+                        placeholder: "Rôle",
+                        ariaLabel: "Rôle",
+                        onChange: (value) => {
+                          setQuickMember((prev) => ({ ...prev, role: value }));
+                          setMemberRoleError(null);
+                        },
+                      },
+                      {
+                        value: quickMember.email,
+                        placeholder: "E-mail (facultatif)",
+                        ariaLabel: "E-mail",
+                        onChange: (value) =>
+                          setQuickMember((prev) => ({ ...prev, email: value })),
+                      },
+                    ]}
+                  />
+                </ListGroup>
+                {memberPrenomError ? (
+                  <p className="ui-textfield__error" role="alert">
+                    {memberPrenomError}
+                  </p>
+                ) : null}
+                {memberRoleError ? (
+                  <p className="ui-textfield__error" role="alert">
+                    {memberRoleError}
+                  </p>
+                ) : null}
                 {equipeError ? (
                   <p className="ui-textfield__error" role="alert">
                     {equipeError}
                   </p>
                 ) : null}
-                {members.length > 0 ? (
-                  <ul className="reception-setup__features">
-                    {members.map((member) => (
-                      <li className="reception-setup__feature" key={member.id}>
-                        <span>
-                          {member.firstName} — {member.role}
-                        </span>
-                        {member.email ? (
-                          <PrimaryButton variant="plain" onClick={() => void inviteMember(member)}>
-                            Inviter
-                          </PrimaryButton>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {inviteHint ? (
-                  <p className="reception-setup__script-preview" role="status">
-                    {inviteHint}
-                  </p>
-                ) : null}
-              </>
-            ) : null}
-          </div>
-        ) : null}
+                <PrimaryButton variant="plain" onClick={() => void addQuickMember()}>
+                  Ajouter à l&apos;équipe
+                </PrimaryButton>
+              </SetupCollapse>
+              {inviteHint ? (
+                <p className="reception-setup__script-preview" role="status">
+                  {inviteHint}
+                </p>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      ) : null}
 
-        {current.id === "premier" ? (
-          <p className="reception-setup__script-preview">
-            Pose ton premier chantier sur la carte maintenant, ou passe cette étape et
-            reviens quand tu veux via le bouton + de la page Chantier.
-          </p>
-        ) : null}
-      </SetupFlowShell>
-
-      <ModalSheet
-        open={newChantierOpen}
-        onClose={() => setNewChantierOpen(false)}
-        title=""
-        headerBackground="#F2F2F7"
-      >
-        {newChantierOpen ? (
-          <NewChantier
-            heading="Premier chantier"
-            submitLabel="Enregistrer"
-            onClose={() => setNewChantierOpen(false)}
-            onSave={handleCreateChantier}
+      {current.id === "premier" ? (
+        <div className="reception-setup__list">
+          <TextField
+            label="Nom du chantier"
+            ariaLabel="Nom du chantier"
+            value={chantierTitle}
+            onChange={setChantierTitle}
           />
-        ) : null}
-      </ModalSheet>
-    </>
+          <TextField
+            label="Client"
+            ariaLabel="Client"
+            value={chantierClient}
+            onChange={setChantierClient}
+          />
+          <TextField
+            label="Téléphone du client"
+            ariaLabel="Téléphone du client"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            value={chantierPhone}
+            onChange={(value) =>
+              setChantierPhone(formatPhonePairs(value.replace(/\s/g, "")) || value)
+            }
+          />
+          <TextField
+            label="Adresse"
+            ariaLabel="Adresse du chantier"
+            value={chantierAdresse}
+            onChange={setChantierAdresse}
+            autoComplete="street-address"
+          />
+          <ListGroup>
+            <ListRow
+              label="Début"
+              value={
+                <input
+                  className="ui-time-pill"
+                  type="date"
+                  aria-label="Date de début"
+                  value={chantierStart}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setChantierStart(next);
+                    if (chantierEnd < next) setChantierEnd(next);
+                  }}
+                />
+              }
+            />
+            <ListRow
+              label="Fin"
+              value={
+                <input
+                  className="ui-time-pill"
+                  type="date"
+                  aria-label="Date de fin"
+                  value={chantierEnd}
+                  min={chantierStart}
+                  onChange={(event) => setChantierEnd(event.target.value)}
+                />
+              }
+            />
+          </ListGroup>
+        </div>
+      ) : null}
+    </SetupFlowShell>
   );
 }
