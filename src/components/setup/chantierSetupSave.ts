@@ -1,5 +1,4 @@
 import { supabase } from "../../lib/supabase";
-import type { Chantier, NewChantierInput } from "../../store/chantiers";
 import { readReceptionConfigBlob } from "./agendaSetupSave";
 
 export type ChantierRayonKm = 10 | 20 | 30 | 50;
@@ -10,8 +9,6 @@ export type ChantierSetupPrefs = {
   done?: boolean;
 };
 
-const STORAGE_KEY = "akno-chantiers";
-const ANNECY = { lat: 45.899247, lng: 6.129384 };
 const GEOCODE_TIMEOUT_MS = 8000;
 
 export function chantierFromRaw(raw: unknown): ChantierSetupPrefs | null {
@@ -48,26 +45,26 @@ export async function restoreChantierOnReceptionConfig(
 
 export async function geocodeDepotAddress(
   address: string,
-): Promise<{ lat: number; lng: number }> {
+): Promise<{ lat: number; lng: number } | null> {
   return new Promise((resolve) => {
     if (typeof window === "undefined") {
-      resolve(ANNECY);
+      resolve(null);
       return;
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const mk = (window as any).mapkit;
     if (!mk?.Geocoder) {
-      resolve(ANNECY);
+      resolve(null);
       return;
     }
     let done = false;
-    const finish = (v: { lat: number; lng: number }) => {
+    const finish = (v: { lat: number; lng: number } | null) => {
       if (done) return;
       done = true;
       window.clearTimeout(timer);
       resolve(v);
     };
-    const timer = window.setTimeout(() => finish(ANNECY), GEOCODE_TIMEOUT_MS);
+    const timer = window.setTimeout(() => finish(null), GEOCODE_TIMEOUT_MS);
     try {
       new mk.Geocoder({ language: "fr-FR" }).lookup(
         address,
@@ -75,50 +72,16 @@ export async function geocodeDepotAddress(
         (error: unknown, data: any) => {
           const coord = data?.results?.[0]?.coordinate;
           if (error || !coord) {
-            finish(ANNECY);
+            finish(null);
             return;
           }
           finish({ lat: coord.latitude, lng: coord.longitude });
         },
       );
     } catch {
-      finish(ANNECY);
+      finish(null);
     }
   });
-}
-
-function normalizeChantierList(raw: unknown): Chantier[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((item) => item && typeof item === "object") as Chantier[];
-}
-
-export function appendChantierToLocalStorage(input: NewChantierInput): void {
-  if (typeof window === "undefined") return;
-  try {
-    const prev = normalizeChantierList(
-      JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]") as unknown,
-    );
-    const adresse = input.adresse.trim();
-    const created: Chantier = {
-      ...input,
-      id:
-        typeof crypto !== "undefined" && crypto.randomUUID
-          ? crypto.randomUUID()
-          : `chantier-${Date.now()}`,
-      adresse,
-      address: adresse,
-      equipe: [...input.equipe],
-      employeeIds: [...input.equipe],
-      photos: [],
-      documents: [],
-      history: [],
-      journal: [],
-      progress: 0,
-    };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify([...prev, created]));
-  } catch {
-    /* quota ou navigation privée */
-  }
 }
 
 export async function saveChantierSetup(input: {

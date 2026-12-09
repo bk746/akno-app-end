@@ -230,6 +230,11 @@ type ChantiersContextValue = {
   chantiers: Chantier[];
   addPhotos: (chantierId: string, dataUrls: string[]) => AddPhotosResult;
   addChantier: (input: NewChantierInput) => Chantier;
+  /** Insertion Supabase + équipe + état local (sans placeholder optimiste). */
+  addChantierAsync: (
+    input: NewChantierInput,
+    coords: ChantierCoordsInput,
+  ) => Promise<AddChantierResult>;
   /** Décale la date de fin (+N jours ou nouvelle date) et journalise. */
   extendChantier: (
     chantierId: string,
@@ -271,6 +276,99 @@ function dbStatusToUi(s: string | null | undefined): ChantierStatus {
   if (v === "done" || v === "termine" || v === "terminé") return "Terminé";
   if (v === "upcoming" || v === "a_venir") return "À venir";
   return "En cours";
+}
+
+function uiStatusToDb(status: ChantierStatusInput): string {
+  if (status === "À venir") return "upcoming";
+  if (status === "Terminé") return "done";
+  return "active";
+}
+
+function newChantierId(): string {
+  return typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `chantier-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export type ChantierCoordsInput = { lat: number | null; lng: number | null };
+
+function localCoordsFromInput(
+  input: NewChantierInput,
+  coords: ChantierCoordsInput,
+): { lat: number; lng: number } {
+  const lat = coords.lat ?? input.lat;
+  const lng = coords.lng ?? input.lng;
+  if (coords.lat === null || coords.lng === null) return { lat: 0, lng: 0 };
+  return { lat, lng };
+}
+
+function buildChantierFromInput(
+  input: NewChantierInput,
+  id: string,
+  coords: ChantierCoordsInput,
+): Chantier {
+  const { lat, lng } = localCoordsFromInput(input, coords);
+  return withCompatFields({
+    ...input,
+    id,
+    lat,
+    lng,
+    status: input.status as ChantierStatus,
+    progress: 0,
+  });
+}
+
+export type AddChantierResult =
+  | { ok: true; chantier: Chantier }
+  | { ok: false; error: string };
+
+async function insertChantierRemote(
+  input: NewChantierInput,
+  coords: ChantierCoordsInput,
+): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  const user = await getAuthUser();
+  if (!user) return { ok: false, error: "Non authentifié." };
+
+  const adresse = input.adresse.trim();
+  const { data, error } = await supabase
+    .from("chantiers")
+    .insert({
+      artisan_id: user.id,
+      title: input.title.trim() || "Chantier",
+      client_nom: input.client.trim() || null,
+      client_telephone: input.phone.trim() || null,
+      address: adresse || null,
+      lat: coords.lat,
+      lng: coords.lng,
+      status: uiStatusToDb(input.status),
+      notes: input.notes.trim() || null,
+      start_date: input.startDate || null,
+      end_date: input.endDate || null,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, error: error?.message || "insert_failed" };
+  }
+
+  const chantierId = String(data.id);
+  if (input.equipe.length > 0) {
+    const rows = input.equipe.map((employe_id) => ({
+      chantier_id: chantierId,
+      employe_id,
+      artisan_id: user.id,
+    }));
+    const { error: insErr } = await supabase
+      .from("chantier_employes")
+      .insert(rows);
+    if (insErr) {
+      await supabase.from("chantiers").delete().eq("id", chantierId);
+      return { ok: false, error: insErr.message };
+    }
+  }
+
+  return { ok: true, id: chantierId };
 }
 
 async function fetchChantierEquipeMap(
@@ -455,25 +553,42 @@ function useChantiersState(): ChantiersContextValue {
     [],
   );
 
-  const addChantier = useCallback((input: NewChantierInput): Chantier => {
-    const created = withCompatFields({
-      ...input,
-      id:
-        typeof crypto !== "undefined" && crypto.randomUUID
-          ? crypto.randomUUID()
-          : `chantier-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-      // « En retard » n'est pas dans ChantierStatus (types des fiches figés).
-      status: input.status as ChantierStatus,
-      progress: 0,
-    });
-    setChantiers((prev) => [...prev, created]);
-    void getAuthUser().then((user) => {
-      if (user && input.equipe.length > 0) {
-        void syncChantierEmployes(user.id, created.id, input.equipe);
-      }
-    });
-    return created;
-  }, []);
+  const addChantierAsync = useCallback(
+    async (
+      input: NewChantierInput,
+      coords: ChantierCoordsInput,
+    ): Promise<AddChantierResult> => {
+      const remote = await insertChantierRemote(input, coords);
+      if (!remote.ok) return remote;
+      const created = buildChantierFromInput(input, remote.id, coords);
+      setChantiers((prev) => [...prev, created]);
+      return { ok: true, chantier: created };
+    },
+    [],
+  );
+
+  const addChantier = useCallback(
+    (input: NewChantierInput): Chantier => {
+      const coords: ChantierCoordsInput = {
+        lat: input.lat === 0 && input.lng === 0 ? null : input.lat,
+        lng: input.lat === 0 && input.lng === 0 ? null : input.lng,
+      };
+      const tempId = newChantierId();
+      const optimistic = buildChantierFromInput(input, tempId, coords);
+      setChantiers((prev) => [...prev, optimistic]);
+      void addChantierAsync(input, coords).then((result) => {
+        if (result.ok) {
+          setChantiers((prev) =>
+            prev.map((c) => (c.id === tempId ? result.chantier : c)),
+          );
+          return;
+        }
+        setChantiers((prev) => prev.filter((c) => c.id !== tempId));
+      });
+      return optimistic;
+    },
+    [addChantierAsync],
+  );
 
   const extendChantier = useCallback(
     (chantierId: string, change: { days: number } | { endDate: string }) => {
@@ -610,6 +725,7 @@ function useChantiersState(): ChantiersContextValue {
     chantiers,
     addPhotos,
     addChantier,
+    addChantierAsync,
     extendChantier,
     markChantierDone,
     updateChantier,

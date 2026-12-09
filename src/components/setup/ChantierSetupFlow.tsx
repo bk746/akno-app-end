@@ -3,7 +3,7 @@ import { HardHat, MapPin, Users, Wrench } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { api } from "../../lib/accountApi";
 import { supabase } from "../../lib/supabase";
-import type { NewChantierInput } from "../../store/chantiers";
+import { useChantiers, type NewChantierInput } from "../../store/chantiers";
 import {
   createEmploye,
   fetchTeamFromSupabase,
@@ -15,7 +15,6 @@ import {
   type NewChantierDraft,
 } from "../NewChantier/NewChantier";
 import {
-  appendChantierToLocalStorage,
   chantierFromRaw,
   geocodeDepotAddress,
   saveChantierSetup,
@@ -80,6 +79,7 @@ type ChantierSetupFlowProps = {
 };
 
 export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) {
+  const { addChantierAsync } = useChantiers();
   const reduceMotion = useReducedMotion() ?? false;
   const [step, setStep] = useState(0);
   const [navDir, setNavDir] = useState(1);
@@ -230,7 +230,7 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
     setInviteHint(null);
     const r = await createEmploye({
       firstName: prenom,
-      lastName: prenom,
+      lastName: "",
       role,
       phone: "",
       email: quickMember.email.trim(),
@@ -270,12 +270,13 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
   };
 
   const handleCreateChantier = async (draft: NewChantierDraft) => {
-    const geo =
-      typeof draft.lat === "number" && typeof draft.lng === "number"
-        ? { lat: draft.lat, lng: draft.lng }
-        : await geocodeDepotAddress(draft.adresse);
-    const lat = geo.lat;
-    const lng = geo.lng;
+    let coords: { lat: number | null; lng: number | null };
+    if (typeof draft.lat === "number" && typeof draft.lng === "number") {
+      coords = { lat: draft.lat, lng: draft.lng };
+    } else {
+      const geo = await geocodeDepotAddress(draft.adresse);
+      coords = geo ? { lat: geo.lat, lng: geo.lng } : { lat: null, lng: null };
+    }
     const input: NewChantierInput = {
       title: draft.title,
       client: draft.client,
@@ -286,10 +287,14 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
       status: draft.status,
       equipe: draft.equipe,
       notes: draft.notes,
-      lat,
-      lng,
+      lat: coords.lat ?? 0,
+      lng: coords.lng ?? 0,
     };
-    appendChantierToLocalStorage(input);
+    const saved = await addChantierAsync(input, coords);
+    if (!saved.ok) {
+      setBannerError(SAVE_ERROR);
+      return;
+    }
     setNewChantierOpen(false);
     setNavDir(1);
     setStep(last);
