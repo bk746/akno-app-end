@@ -105,6 +105,16 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+.ui-editable-list-row__field--single {
+  min-height: 0;
+  padding: 8px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
 .ui-editable-list-row__field--faq-q {
   padding-bottom: 2px;
   font-size: var(--ui-body-size);

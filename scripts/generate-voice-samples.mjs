@@ -7,8 +7,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const TEXT =
-  "Bonjour, vous êtes bien chez Dupont Rénovation. Monsieur Dupont est sur un chantier, je prends votre message.";
+const TEXT = "Bonjour, voici un échantillon de ma voix.";
 
 function loadEnvLocal() {
   const path = resolve(".env.local");

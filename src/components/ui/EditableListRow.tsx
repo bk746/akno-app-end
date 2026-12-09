@@ -31,19 +31,23 @@ function AutoGrowTextarea({
   inputRef,
   faqRole,
   fieldName,
+  singleLine,
 }: EditableField & {
   onFocus: () => void;
   fieldName: string;
+  singleLine: boolean;
 }) {
   const localRef = useRef<HTMLTextAreaElement>(null);
 
   useLayoutEffect(() => {
+    if (singleLine) return;
     const el = localRef.current;
     if (el) syncTextareaHeight(el);
-  }, [value]);
+  }, [value, singleLine]);
 
   const className = [
     "ui-editable-list-row__field",
+    singleLine ? " ui-editable-list-row__field--single" : "",
     faqRole === "question" ? " ui-editable-list-row__field--faq-q" : "",
     faqRole === "answer" ? " ui-editable-list-row__field--faq-a" : "",
   ]
@@ -58,7 +62,7 @@ function AutoGrowTextarea({
         else if (inputRef && "current" in inputRef) {
           (inputRef as { current: HTMLTextAreaElement | null }).current = node;
         }
-        if (node) syncTextareaHeight(node);
+        if (node && !singleLine) syncTextareaHeight(node);
       }}
       className={className}
       rows={1}
@@ -74,6 +78,12 @@ function AutoGrowTextarea({
       onFocus={onFocus}
       onChange={(event) => onChange(event.target.value)}
       onBlur={onBlur}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          event.currentTarget.blur();
+        }
+      }}
     />
   );
 }
@@ -99,6 +109,7 @@ export function EditableListRow({
   const wrapRef = useRef<HTMLDivElement>(null);
 
   const stacked = fields.length > 1 || faq;
+  const singleLine = fields.length === 1 && !faq;
 
   const handleBlur = () => {
     window.setTimeout(() => {
@@ -176,6 +187,7 @@ export function EditableListRow({
               key={index}
               {...field}
               fieldName={`akno-f-${fieldKey}-${index}`}
+              singleLine={singleLine}
               onFocus={() => setFocused(true)}
               onBlur={() => onFieldBlur(field.onBlur)}
             />

@@ -844,7 +844,7 @@ export function ReceptionSetupFlow({
 
   const onVoiceRowPress = (id: string) => {
     setVoiceId(id);
-    togglePreview(id, message);
+    togglePreview(id);
   };
 
   const toggleDayOpen = (dayId: SetupDayId) => {
@@ -1593,29 +1593,49 @@ export function ReceptionSetupFlow({
                     show={urgenceAction === "transfert_portable"}
                     reduceMotion={reduceMotion}
                   >
-                    <TextField
-                      label="Portable"
-                      type="tel"
-                      inputMode="tel"
-                      autoComplete="tel"
-                      ariaLabel="Numéro de portable"
-                      value={mobile}
-                      error={fieldErrors.mobile}
-                      onChange={setMobile}
-                    />
-                    <ListGroup>
-                      <MenuRow
-                        label="Te joindre"
-                        value={urgencePlage}
-                        placeholder="Choisir"
-                        ariaLabel="Te joindre"
-                        options={URGENCE_PLAGES.map((option) => ({
-                          value: option.id,
-                          label: option.label,
-                        }))}
-                        onChange={(value) => setUrgencePlage(value as UrgencePlage)}
-                      />
-                    </ListGroup>
+                    <div className="ui-textfield">
+                      <span className="ui-textfield__label">Portable</span>
+                      <ListGroup>
+                        <div className="ui-textfield__row">
+                          <input
+                            className="ui-textfield__input"
+                            type="tel"
+                            inputMode="tel"
+                            autoComplete="tel"
+                            aria-label="Numéro de portable"
+                            aria-invalid={fieldErrors.mobile ? true : undefined}
+                            value={mobile}
+                            onChange={(event) => setMobile(event.target.value)}
+                          />
+                          {mobile.length > 0 ? (
+                            <button
+                              type="button"
+                              className="ui-textfield__clear"
+                              aria-label="Effacer"
+                              onClick={() => setMobile("")}
+                            >
+                              ×
+                            </button>
+                          ) : null}
+                        </div>
+                        <MenuRow
+                          label="Te joindre"
+                          value={urgencePlage}
+                          placeholder="Choisir"
+                          ariaLabel="Te joindre"
+                          options={URGENCE_PLAGES.map((option) => ({
+                            value: option.id,
+                            label: option.label,
+                          }))}
+                          onChange={(value) => setUrgencePlage(value as UrgencePlage)}
+                        />
+                      </ListGroup>
+                      {fieldErrors.mobile ? (
+                        <p className="ui-textfield__error" role="alert">
+                          {fieldErrors.mobile}
+                        </p>
+                      ) : null}
+                    </div>
                   </SetupCollapse>
                   <CountField
                     label="Ce qui compte comme une urgence"
