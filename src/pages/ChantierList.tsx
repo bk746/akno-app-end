@@ -13,7 +13,7 @@ import {
   NewChantier,
   type NewChantierDraft,
 } from "../components/NewChantier/NewChantier";
-import { FacturationSheetEmpty, sheetEmptyPresets } from "../components/Facturation/FacturationSheetEmpty";
+import { sheetEmptyPresets } from "../components/Facturation/FacturationSheetEmpty";
 import {
   resolveChantierStatus,
   useChantiers,
@@ -337,7 +337,14 @@ export function ChantierList({ onSelect, listVisible = true }: ChantierListProps
         onContextMenu={blockNativeMenu}
         onSelectCapture={blockNativeMenu}
       >
-        <FacturationSheetEmpty {...sheetEmptyPresets.chantier} />
+        <div className="chantier-list__empty" role="status">
+          <p className="facturation-sheet-empty__title">
+            {sheetEmptyPresets.chantier.title}
+          </p>
+          <p className="facturation-sheet-empty__help">
+            {sheetEmptyPresets.chantier.help}
+          </p>
+        </div>
       </div>
     );
   }

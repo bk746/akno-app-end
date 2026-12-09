@@ -30,7 +30,6 @@ import {
   ListRow,
   MenuRow,
   PrimaryButton,
-  TextField,
 } from "../ui";
 import {
   SetupCheckRows,
@@ -44,6 +43,8 @@ import {
 import "./ReceptionSetupFlow.css";
 
 const SAVE_ERROR = "Enregistrement impossible, réessaie.";
+const DEPOT_GEOCODE_ERROR =
+  "Adresse introuvable. Ajoute le code postal et la ville.";
 const RAYON_OPTIONS: ChantierRayonKm[] = [10, 20, 30, 50];
 
 const STEPS = [
@@ -106,7 +107,10 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
 
   const [tradeId, setTradeId] = useState<TradeId | null>(null);
   const [depot, setDepot] = useState("");
+  const [depotLat, setDepotLat] = useState<number | null>(null);
+  const [depotLng, setDepotLng] = useState<number | null>(null);
   const [rayonKm, setRayonKm] = useState<ChantierRayonKm>(20);
+  const [zoneGeocoding, setZoneGeocoding] = useState(false);
   const [teamMode, setTeamMode] = useState<TeamMode>("seul");
   const [quickMember, setQuickMember] = useState<QuickMember>({
     prenom: "",
@@ -166,6 +170,10 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
         setDepot([addr, cp].filter(Boolean).join(", "));
       }
       if (zone?.rayon_km) setRayonKm(zone.rayon_km);
+      if (typeof zone?.depot_lat === "number" && typeof zone?.depot_lng === "number") {
+        setDepotLat(zone.depot_lat);
+        setDepotLng(zone.depot_lng);
+      }
 
       const team = await fetchTeamFromSupabase();
       if (!active) return;
@@ -222,9 +230,21 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
 
   const persistSetup = async (): Promise<boolean> => {
     if (!tradeId) return false;
+    let lat = depotLat;
+    let lng = depotLng;
+    if (lat == null || lng == null) {
+      const geo = await geocodeDepotAddress(depot.trim());
+      if (!geo) return false;
+      lat = geo.lat;
+      lng = geo.lng;
+      setDepotLat(lat);
+      setDepotLng(lng);
+    }
     const res = await saveChantierSetup({
       metierLabel: tradeProfile(tradeId).label,
       depot,
+      depotLat: lat,
+      depotLng: lng,
       rayonKm,
     });
     if (!res.ok) return false;
@@ -264,8 +284,8 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
       status: draft.status,
       equipe: draft.equipe,
       notes: draft.notes,
-      lat: coords.lat ?? 0,
-      lng: coords.lng ?? 0,
+      lat: coords.lat,
+      lng: coords.lng,
     };
     const saved = await addChantierAsync(input, coords);
     if (!saved.ok) {
@@ -303,10 +323,35 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
     }
   };
 
+  const advanceFromZone = async () => {
+    if (!depot.trim()) {
+      setDepotError("Indique l'adresse de ton dépôt.");
+      requestAnimationFrame(() => scrollToFirstSetupFieldError());
+      return;
+    }
+    setZoneGeocoding(true);
+    setDepotError(null);
+    const geo = await geocodeDepotAddress(depot.trim());
+    setZoneGeocoding(false);
+    if (!geo) {
+      setDepotError(DEPOT_GEOCODE_ERROR);
+      requestAnimationFrame(() => scrollToFirstSetupFieldError());
+      return;
+    }
+    setDepotLat(geo.lat);
+    setDepotLng(geo.lng);
+    advance();
+  };
+
   const onPrimary = () => {
-    if (creatingChantier) return;
+    if (creatingChantier || zoneGeocoding) return;
     if (!validateStep()) {
       requestAnimationFrame(() => scrollToFirstSetupFieldError());
+      return;
+    }
+
+    if (current.id === "zone") {
+      void advanceFromZone();
       return;
     }
 
@@ -429,7 +474,7 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
       footer={<PrimaryButton onClick={onPrimary}>{cta}</PrimaryButton>}
     >
       {current.id === "metier" ? (
-        <>
+        <div className="reception-setup__list">
           <SetupCheckRows
             ariaLabel="Métier"
             options={TRADE_PROFILES.map((option) => option.id)}
@@ -445,7 +490,7 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
               {metierError}
             </p>
           ) : null}
-        </>
+        </div>
       ) : null}
 
       {current.id === "zone" ? (
@@ -461,10 +506,13 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
                   autoCorrect="on"
                   data-form-type="other"
                   value={depot}
+                  placeholder="Rue, code postal, ville"
                   aria-label="Adresse du dépôt"
                   aria-invalid={depotError ? true : undefined}
                   onChange={(event) => {
                     setDepot(event.target.value);
+                    setDepotLat(null);
+                    setDepotLng(null);
                     setDepotError(null);
                   }}
                 />
@@ -475,6 +523,8 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
                     aria-label="Effacer"
                     onClick={() => {
                       setDepot("");
+                      setDepotLat(null);
+                      setDepotLng(null);
                       setDepotError(null);
                     }}
                   >
@@ -624,36 +674,104 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
 
       {current.id === "premier" ? (
         <div className="reception-setup__list">
-          <TextField
-            label="Nom du chantier"
-            ariaLabel="Nom du chantier"
-            value={chantierTitle}
-            onChange={setChantierTitle}
-          />
-          <TextField
-            label="Client"
-            ariaLabel="Client"
-            value={chantierClient}
-            onChange={setChantierClient}
-          />
-          <TextField
-            label="Téléphone du client"
-            ariaLabel="Téléphone du client"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            value={chantierPhone}
-            onChange={(value) =>
-              setChantierPhone(formatPhonePairs(value.replace(/\s/g, "")) || value)
-            }
-          />
-          <TextField
-            label="Adresse"
-            ariaLabel="Adresse du chantier"
-            value={chantierAdresse}
-            onChange={setChantierAdresse}
-            autoComplete="street-address"
-          />
+          <div className="ui-textfield">
+            <ListGroup>
+              <div className="ui-textfield__row">
+                <input
+                  className="ui-textfield__input"
+                  name="akno-chantier-title"
+                  autoComplete="off"
+                  autoCapitalize="sentences"
+                  value={chantierTitle}
+                  placeholder="Nom du chantier"
+                  aria-label="Nom du chantier"
+                  onChange={(event) => setChantierTitle(event.target.value)}
+                />
+                {chantierTitle.length > 0 ? (
+                  <button
+                    type="button"
+                    className="ui-textfield__clear"
+                    aria-label="Effacer"
+                    onClick={() => setChantierTitle("")}
+                  >
+                    ×
+                  </button>
+                ) : null}
+              </div>
+              <div className="ui-textfield__row">
+                <input
+                  className="ui-textfield__input"
+                  name="akno-chantier-client"
+                  autoComplete="name"
+                  autoCapitalize="words"
+                  value={chantierClient}
+                  placeholder="Client"
+                  aria-label="Client"
+                  onChange={(event) => setChantierClient(event.target.value)}
+                />
+                {chantierClient.length > 0 ? (
+                  <button
+                    type="button"
+                    className="ui-textfield__clear"
+                    aria-label="Effacer"
+                    onClick={() => setChantierClient("")}
+                  >
+                    ×
+                  </button>
+                ) : null}
+              </div>
+              <div className="ui-textfield__row">
+                <input
+                  className="ui-textfield__input"
+                  name="akno-chantier-phone"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  value={chantierPhone}
+                  placeholder="Téléphone du client"
+                  aria-label="Téléphone du client"
+                  onChange={(event) =>
+                    setChantierPhone(
+                      formatPhonePairs(event.target.value.replace(/\s/g, "")) ||
+                        event.target.value,
+                    )
+                  }
+                />
+                {chantierPhone.length > 0 ? (
+                  <button
+                    type="button"
+                    className="ui-textfield__clear"
+                    aria-label="Effacer"
+                    onClick={() => setChantierPhone("")}
+                  >
+                    ×
+                  </button>
+                ) : null}
+              </div>
+              <div className="ui-textfield__row">
+                <input
+                  className="ui-textfield__input"
+                  name="akno-chantier-adresse"
+                  autoComplete="street-address"
+                  autoCapitalize="sentences"
+                  value={chantierAdresse}
+                  placeholder="Adresse du chantier"
+                  aria-label="Adresse du chantier"
+                  onChange={(event) => setChantierAdresse(event.target.value)}
+                />
+                {chantierAdresse.length > 0 ? (
+                  <button
+                    type="button"
+                    className="ui-textfield__clear"
+                    aria-label="Effacer"
+                    onClick={() => setChantierAdresse("")}
+                  >
+                    ×
+                  </button>
+                ) : null}
+              </div>
+            </ListGroup>
+          </div>
           <ListGroup>
             <ListRow
               label="Début"

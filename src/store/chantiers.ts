@@ -59,8 +59,8 @@ export type NewChantierInput = {
   status: ChantierStatusInput;
   equipe: string[];
   notes: string;
-  lat: number;
-  lng: number;
+  lat: number | null;
+  lng: number | null;
 };
 
 export type Chantier = {
@@ -505,9 +505,11 @@ function localCoordsFromInput(
   input: NewChantierInput,
   coords: ChantierCoordsInput,
 ): { lat: number; lng: number } {
-  const lat = coords.lat ?? input.lat;
-  const lng = coords.lng ?? input.lng;
-  if (coords.lat === null || coords.lng === null) return { lat: 0, lng: 0 };
+  const lat =
+    coords.lat !== null && coords.lat !== undefined ? coords.lat : input.lat;
+  const lng =
+    coords.lng !== null && coords.lng !== undefined ? coords.lng : input.lng;
+  if (lat === null || lng === null) return { lat: 0, lng: 0 };
   return { lat, lng };
 }
 
@@ -1293,6 +1295,8 @@ function useChantiersState(): ChantiersContextValue {
             ? withCompatFields({
                 ...c,
                 ...patch,
+                lat: patch.lat ?? c.lat,
+                lng: patch.lng ?? c.lng,
                 status: patch.status as ChantierStatus,
               })
             : c,
