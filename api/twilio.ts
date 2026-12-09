@@ -16,11 +16,25 @@ import { reportError } from "./_lib/monitoring.js"
 const xml = (body: string) => new Response(`<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`, { status: 200, headers: { "Content-Type": "text/xml; charset=utf-8", "Cache-Control": "no-store" } })
 const say = (t: string) => `<Say language="fr-FR" voice="Polly.Lea">${escapeHtml(t)}</Say>`
 
-function publicUrl(request: Request) {
+function callbackUrls(request: Request): string[] {
   const u = new URL(request.url)
-  const base = appUrl()
-  // Twilio signe l'URL exacte qu'il a appelée : on reconstruit avec le domaine public si défini.
-  return base ? `${base}${u.pathname}${u.search}` : `${request.headers.get("x-forwarded-proto") || u.protocol.replace(":", "")}://${request.headers.get("x-forwarded-host") || u.host}${u.pathname}${u.search}`
+  const pathQuery = `${u.pathname}${u.search}`
+  const out = new Set<string>()
+  const base = (appUrl() || "").replace(/\/$/, "")
+  if (base) out.add(`${base}${pathQuery}`)
+  const proto = request.headers.get("x-forwarded-proto") || u.protocol.replace(":", "")
+  const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || u.host
+  if (host) out.add(`${proto}://${host}${pathQuery}`)
+  out.add(u.toString())
+  return [...out]
+}
+
+async function verifyTwilioRequest(request: Request, params: Record<string, string>) {
+  const signature = request.headers.get("x-twilio-signature") || ""
+  for (const url of callbackUrls(request)) {
+    if (await verifyTwilioSignature(url, params, signature)) return true
+  }
+  return false
 }
 
 async function findArtisan(to: string) {
@@ -41,8 +55,11 @@ export async function POST(request: Request) {
   const event = url.searchParams.get("event") || ""
   const raw = await request.text()
   const params = Object.fromEntries(new URLSearchParams(raw))
-  const signed = await verifyTwilioSignature(publicUrl(request), params, request.headers.get("x-twilio-signature") || "")
-  if (!signed) return new Response("Signature invalide", { status: 403 })
+  const signed = await verifyTwilioRequest(request, params)
+  if (!signed) {
+    if (event === "sms-status") console.error("[twilio] sms-status : signature invalide (URL callback / APP_URL ?)")
+    return new Response("Signature invalide", { status: 403 })
+  }
   const base = appUrl() || `${url.protocol}//${url.host}`
   try {
     if (event === "voice") {
@@ -79,10 +96,23 @@ export async function POST(request: Request) {
       return xml(say("Merci, votre message a bien été transmis. Au revoir.") + "<Hangup/>")
     }
     if (event === "sms-status") {
-      if (params.MessageSid) {
-        const st = String(params.MessageStatus || "")
-        const status = st === "delivered" ? "delivered" : st === "failed" || st === "undelivered" ? "failed" : "sent"
-        await adminClient().from("sms_log").update({ status, ...(params.ErrorCode ? { error: `Twilio ${params.ErrorCode}` } : {}) }).eq("provider_id", params.MessageSid)
+      const sid = params.MessageSid || params.SmsSid || ""
+      if (sid) {
+        const st = String(params.MessageStatus || params.SmsStatus || "").toLowerCase()
+        const status =
+          st === "delivered" ? "delivered"
+          : st === "failed" || st === "undelivered" ? "failed"
+          : st === "sent" || st === "sending" || st === "queued" ? "sent"
+          : "sent"
+        const { error, count } = await adminClient()
+          .from("sms_log")
+          .update(
+            { status, ...(params.ErrorCode ? { error: `Twilio ${params.ErrorCode}` } : {}) },
+            { count: "exact" },
+          )
+          .eq("provider_id", sid)
+        if (error) console.error("[twilio] sms-status : mise à jour sms_log impossible", error.message)
+        else if (count === 0) console.error("[twilio] sms-status : aucune ligne sms_log pour MessageSid", sid)
       }
       return new Response("", { status: 204 })
     }

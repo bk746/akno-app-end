@@ -26,7 +26,13 @@ export function toE164(raw?: string | null) {
 
 /** Nom d'expéditeur alphanumérique (11 caractères max, lettres/chiffres/espaces, au moins une lettre). */
 export function senderName(raw?: string | null) {
-  const s = (raw || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9 ]/g, "").trim().slice(0, 11).trim()
+  let s = (raw || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9 ]/g, "").trim()
+  if (!s) return ""
+  if (s.length > 11) {
+    const head = s.slice(0, 11)
+    const lastSpace = head.lastIndexOf(" ")
+    s = lastSpace > 0 ? head.slice(0, lastSpace).trim() : head.trim()
+  }
   return /[A-Za-z]/.test(s) ? s : ""
 }
 

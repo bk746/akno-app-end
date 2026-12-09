@@ -7,7 +7,7 @@ import {
 } from "./_lib/mail.js"
 import { can, effectiveAknoPlan, loadEntitlements, type Entitlements, type Feature } from "./_lib/plans.js"
 import { sendSms, smsConfigured } from "./_lib/sms.js"
-import { sendAptSms, confirmSmsText, eveSmsText, onArriveSmsText, artisanSmsOn, companyOf as companyOfApt } from "./_lib/agendaSms.js"
+import { sendAptSms, confirmSmsText, eveSmsText, onArriveSmsText, artisanSmsOn, appointmentMotif, companyOf as companyOfApt } from "./_lib/agendaSms.js"
 import { consume, monthKey } from "./_lib/limits.js"
 import { notifyArtisan } from "./_lib/push.js"
 import { reportError } from "./_lib/monitoring.js"
@@ -292,7 +292,7 @@ async function processAppointmentReminders(sb: SupabaseClient, ctx: Ctx, now: Da
 
   // 1) Confirmation : RDV futurs pas encore confirmés par SMS
   const { data: toConfirm } = await sb.from("appointments")
-    .select("id, artisan_id, telephone_client, start, adresse, ville, sms_confirm_at, status, kind")
+    .select("id, artisan_id, telephone_client, start, adresse, ville, sms_confirm_at, status, kind, title, notes")
     .is("sms_confirm_at", null)
     .gt("start", now.toISOString())
     .limit(150)
@@ -303,13 +303,14 @@ async function processAppointmentReminders(sb: SupabaseClient, ctx: Ctx, now: Da
     const { artisan } = await artisanSmsOn(sb, apt.artisan_id)
     const company = companyOfApt(artisan)
     const tel = artisan?.entreprise_telephone || artisan?.telephone || ""
-    const ok = await sendAptSms(sb, apt.artisan_id, apt.telephone_client, confirmSmsText(company, apt.start, apt, tel), "confirm_rdv")
+    const motif = appointmentMotif(apt)
+    const ok = await sendAptSms(sb, apt.artisan_id, apt.telephone_client, confirmSmsText(company, apt.start, apt, tel, motif), "confirm_rdv")
     if (ok.ok) { await sb.from("appointments").update({ sms_confirm_at: now.toISOString() }).eq("id", apt.id); confirm++ }
   }
 
   // 2) Rappel la veille
   const { data: apts } = await sb.from("appointments")
-    .select("id, artisan_id, client, telephone_client, start, adresse, ville, kind, status")
+    .select("id, artisan_id, client, telephone_client, start, adresse, ville, kind, status, title, notes")
     .is("rappel_sms_le", null)
     .gte("start", parisDayStart(tomorrow).toISOString())
     .lt("start", parisDayStart(addDaysYmd(tomorrow, 1)).toISOString())
@@ -321,7 +322,8 @@ async function processAppointmentReminders(sb: SupabaseClient, ctx: Ctx, now: Da
     const { artisan } = await artisanSmsOn(sb, apt.artisan_id)
     const company = companyOfApt(artisan)
     const tel = artisan?.entreprise_telephone || artisan?.telephone || ""
-    const ok = await sendAptSms(sb, apt.artisan_id, apt.telephone_client, eveSmsText(company, apt.start, apt, tel), "rappel_rdv")
+    const motif = appointmentMotif(apt)
+    const ok = await sendAptSms(sb, apt.artisan_id, apt.telephone_client, eveSmsText(company, apt.start, apt, tel, motif), "rappel_rdv")
     if (ok.ok) { await sb.from("appointments").update({ rappel_sms_le: now.toISOString() }).eq("id", apt.id); sent++ }
   }
 

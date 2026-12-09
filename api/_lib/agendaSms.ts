@@ -6,12 +6,42 @@ import { loadEntitlements } from "./plans.js"
 
 const TZ = "Europe/Paris"
 
+const DEFAULT_APPOINTMENT_TITLES = new Set(["rendez-vous", "rendez vous"])
+
 function companyOf(a: Record<string, unknown> | null | undefined) {
   return String(a?.entreprise_nom || a?.nom_entreprise || a?.sms_sender || "Votre artisan").trim() || "Votre artisan"
 }
 
-function hourOf(iso: string) {
-  return new Date(iso).toLocaleTimeString("fr-FR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" })
+function parisHourMinute(iso: string): { h: number; min: number } {
+  const fmt = new Intl.DateTimeFormat("en-GB", {
+    timeZone: TZ,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  })
+  const parts = Object.fromEntries(
+    fmt
+      .formatToParts(new Date(iso))
+      .filter((p) => p.type !== "literal")
+      .map((p) => [p.type, p.value]),
+  )
+  return { h: Number(parts.hour), min: Number(parts.minute) }
+}
+
+/** Heure Paris : « 9 h » ou « 9 h 30 » */
+export function hourOf(iso: string) {
+  const { h, min } = parisHourMinute(iso)
+  if (min === 0) return `${h} h`
+  return `${h} h ${String(min).padStart(2, "0")}`
+}
+
+function dateLongParis(iso: string) {
+  return new Date(iso).toLocaleDateString("fr-FR", {
+    timeZone: TZ,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  })
 }
 
 function placeOf(apt: { adresse?: string | null; ville?: string | null }) {
@@ -19,24 +49,50 @@ function placeOf(apt: { adresse?: string | null; ville?: string | null }) {
   return p ? ` (${p})` : ""
 }
 
-export function confirmSmsText(company: string, startIso: string, apt: { adresse?: string | null; ville?: string | null }, tel?: string) {
-  return `${company} : rendez-vous confirmé ${hourLabel(startIso)}${placeOf(apt)}.${tel ? ` Un empêchement ? Appelez le ${tel}.` : ""}`
+/** Motif RDV : title (hors libellé par défaut) ou notes. */
+export function appointmentMotif(apt: { title?: string | null; notes?: string | null }): string | undefined {
+  const title = String(apt.title ?? "").trim()
+  const notes = String(apt.notes ?? "").trim()
+  if (title && !DEFAULT_APPOINTMENT_TITLES.has(title.toLowerCase())) return title
+  if (notes) return notes
+  return undefined
 }
 
-export function eveSmsText(company: string, startIso: string, apt: { adresse?: string | null; ville?: string | null }, tel?: string) {
-  return `${company} : rappel de votre rendez-vous demain à ${hourOf(startIso)}${placeOf(apt)}.${tel ? ` Un empêchement ? Appelez le ${tel}.` : ""}`
+export function confirmSmsText(
+  company: string,
+  startIso: string,
+  apt: { adresse?: string | null; ville?: string | null },
+  tel?: string,
+  motif?: string | null,
+) {
+  let msg = `${company} : votre rendez-vous du ${dateLongParis(startIso)} à ${hourOf(startIso)} est confirmé${placeOf(apt)}.`
+  const m = (motif ?? "").trim()
+  if (m) msg += ` Motif : ${m}.`
+  const telClean = (tel ?? "").trim()
+  if (telClean) msg += ` En cas d'empêchement, merci de prévenir au moins 24 h à l'avance au ${telClean}.`
+  else msg += " En cas d'empêchement, merci de prévenir au moins 24 h à l'avance."
+  return msg
+}
+
+export function eveSmsText(
+  company: string,
+  startIso: string,
+  apt: { adresse?: string | null; ville?: string | null },
+  tel?: string,
+  motif?: string | null,
+) {
+  let msg = `${company} : rappel de votre rendez-vous demain à ${hourOf(startIso)}${placeOf(apt)}.`
+  const m = (motif ?? "").trim()
+  if (m) msg += ` Motif : ${m}.`
+  const telClean = (tel ?? "").trim()
+  if (telClean) msg += ` Un empêchement ? Appelez le ${telClean}.`
+  return msg
 }
 
 export function onArriveSmsText(company: string, etaMin?: number | null, who?: string) {
   const eta = etaMin && etaMin > 0 ? `dans environ ${Math.max(5, Math.round(etaMin / 5) * 5)} min` : "sous peu"
   const from = (who || "").trim() || "Nous"
   return `${company} : ${from} arrivons ${eta}.`
-}
-
-function hourLabel(iso: string) {
-  const d = new Date(iso)
-  const day = d.toLocaleDateString("fr-FR", { timeZone: TZ, weekday: "long", day: "numeric", month: "long" })
-  return `le ${day} à ${hourOf(iso)}`
 }
 
 export async function artisanSmsOn(sb: SupabaseClient, artisanId: string) {
@@ -67,4 +123,4 @@ export async function sendAptSms(
   return { ok: r.ok, skipped: r.ok ? undefined : ("skipped" in r ? r.skipped : undefined) }
 }
 
-export { companyOf, hourOf }
+export { companyOf }

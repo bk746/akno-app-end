@@ -749,7 +749,14 @@ async function persistAppointment(db: SupabaseClient, artisanId: string, input: 
     const company = companyOfSms(artisan)
     const tel = artisan?.entreprise_telephone || artisan?.telephone || ""
     if (input.telephone) {
-      const sms = await sendAptSms(db, artisanId, input.telephone, confirmSmsText(company, start.toISOString(), { adresse: input.adresse, ville: input.ville }, tel), "confirm_rdv")
+      const motif = (input.objet || input.notes || "").trim() || undefined
+      const sms = await sendAptSms(
+        db,
+        artisanId,
+        input.telephone,
+        confirmSmsText(company, start.toISOString(), { adresse: input.adresse, ville: input.ville }, tel, motif),
+        "confirm_rdv",
+      )
       if (sms.ok && data.id) {
         await db.from("appointments").update({ sms_confirm_at: new Date().toISOString() }).eq("id", data.id)
       } else if (!sms.ok) {
