@@ -109,9 +109,11 @@ import {
 } from "./SetupFlowShell";
 import { stopVoicePreview, useVoicePreview } from "./VoicePreviewButton";
 import { normalizePlanId, type PlanId } from "../../onboarding/plans";
+import {
+  PREMIERS_PAS_STEP_DONE,
+  persistPremiersPasStepDone,
+} from "../onboarding/PremiersPas";
 import "./ReceptionSetupFlow.css";
-
-const PREMIERS_PAS_STEP_DONE = "akno-premiers-pas-step-done";
 
 const MESSAGE_MAX = 300;
 
@@ -802,6 +804,8 @@ export function ReceptionSetupFlow({
           window.dispatchEvent(new Event("akno-setup-url"));
         }
       }
+      const uid = artisanIdRef.current;
+      if (uid) persistPremiersPasStepDone(uid, "receptionniste");
       window.dispatchEvent(
         new CustomEvent(PREMIERS_PAS_STEP_DONE, {
           detail: { step: "receptionniste" },

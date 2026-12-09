@@ -1,52 +1,77 @@
-.premiers-pas-host {
-  pointer-events: none;
+.premiers-pas-reception {
+  margin: 0 16px 10px;
+  border-radius: 14px;
+  background: #fff;
+  overflow: hidden;
 }
 
-.premiers-pas-pill {
-  position: fixed;
-  left: 50%;
-  z-index: 24000;
+.premiers-pas-reception-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  transform: translateX(-50%);
-  bottom: calc(max(8px, env(safe-area-inset-bottom, 0px) - 4px) + 58px + 12px);
-  max-width: calc(100vw - 32px);
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
   margin: 0;
-  padding: 8px 14px 8px 10px;
+  padding: 8px 14px 8px 12px;
   border: none;
-  border-radius: 999px;
   background: #fff;
-  color: #000;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.2;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.22);
+  text-align: left;
+  font: inherit;
+  color: inherit;
   cursor: pointer;
-  pointer-events: auto;
   -webkit-tap-highlight-color: transparent;
 }
 
-.premiers-pas-pill__ring {
+.premiers-pas-reception-row:active {
+  background: #f2f2f7;
+}
+
+.premiers-pas-reception-row__labels {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.premiers-pas-reception-row__title {
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: #000;
+}
+
+.premiers-pas-reception-row__meta {
+  font-size: 15px;
+  line-height: 1.25;
+  color: #8e8e93;
+}
+
+.premiers-pas-reception-row__chevron {
+  flex: none;
+  color: #c7c7cc;
+}
+
+.premiers-pas-ring {
   flex: none;
   width: 28px;
   height: 28px;
 }
 
-.premiers-pas-pill__ring svg {
+.premiers-pas-ring svg {
   display: block;
   width: 28px;
   height: 28px;
   transform: rotate(-90deg);
 }
 
-.premiers-pas-pill__ring-bg {
+.premiers-pas-ring__bg {
   fill: none;
   stroke: #e5e5ea;
   stroke-width: 3;
 }
 
-.premiers-pas-pill__ring-fg {
+.premiers-pas-ring__fg {
   fill: none;
   stroke: #007aff;
   stroke-width: 3;
@@ -54,7 +79,7 @@
   transition: stroke-dashoffset 200ms ease;
 }
 
-.premiers-pas--reduce-motion .premiers-pas-pill__ring-fg {
+.premiers-pas--reduce-motion .premiers-pas-ring__fg {
   transition: none;
 }
 

@@ -18,6 +18,7 @@ import {
   FacturationSheetEmpty,
   sheetEmptyPresets,
 } from "./components/Facturation/FacturationSheetEmpty";
+import { PremiersPasReceptionRow } from "./components/onboarding/PremiersPas";
 import { SetupGate } from "./components/setup/SetupGate";
 import { ReglagesReceptionniste } from "./ReglagesReceptionniste";
 import botReceptionImage from "./assets/bot-reception.png";
@@ -231,6 +232,7 @@ export function Reception({ headerRef }: ReceptionProps) {
         title={segment === 0 ? "Récents" : "À rappeler"}
         headerRef={headerRef}
       >
+        <PremiersPasReceptionRow />
         {listItems.length === 0 ? (
           <FacturationSheetEmpty
             {...(calls.length === 0

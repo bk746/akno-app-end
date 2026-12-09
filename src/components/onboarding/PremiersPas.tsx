@@ -1,5 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
+import { ChevronRight } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { hapticTap } from "../ClientFiche/haptics";
 import { clickTourTarget } from "../tour/tourNav";
@@ -25,10 +34,54 @@ const STEP_LABELS: Record<PremiersPasStepId, string> = {
 };
 
 const PREMIERS_PAS_NAV = "akno-premiers-pas-nav";
-const PREMIERS_PAS_STEP_DONE = "akno-premiers-pas-step-done";
+export const PREMIERS_PAS_STEP_DONE = "akno-premiers-pas-step-done";
 
 const SETUP_QUERY_PAGES = new Set(["reception", "agenda", "chantier", "facturation"]);
 const SETUP_FLOW_EVENT = "akno-setup-flow";
+
+const EMPTY_FLAGS: PremiersPasFlags = {
+  entreprise: false,
+  receptionniste: false,
+  client: false,
+  devisCree: false,
+  devisEnvoye: false,
+};
+
+function premiersPasLocalDoneKey(userId: string) {
+  return `akno_premiers_pas_done_${userId}`;
+}
+
+type LocalDoneMap = Partial<Record<PremiersPasStepId, boolean>>;
+
+function readLocalDone(userId: string): LocalDoneMap {
+  try {
+    const raw = localStorage.getItem(premiersPasLocalDoneKey(userId));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as LocalDoneMap;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function persistPremiersPasStepDone(userId: string, step: PremiersPasStepId) {
+  const local = readLocalDone(userId);
+  local[step] = true;
+  try {
+    localStorage.setItem(premiersPasLocalDoneKey(userId), JSON.stringify(local));
+  } catch {
+    /* quota */
+  }
+}
+
+function applyLocalDone(userId: string, flags: PremiersPasFlags): PremiersPasFlags {
+  const local = readLocalDone(userId);
+  const next = { ...flags };
+  for (const id of PREMIERS_PAS_ORDER) {
+    if (local[id]) next[id] = true;
+  }
+  return next;
+}
 
 function isSetupQueryActive(): boolean {
   const setup = new URL(window.location.href).searchParams.get("setup");
@@ -39,13 +92,6 @@ function isSetupConfigurationActive(flowOpenFromGate: boolean): boolean {
   if (flowOpenFromGate) return true;
   if (document.querySelector(".reception-setup")) return true;
   return isSetupQueryActive();
-}
-
-function isReceptionTabActive(): boolean {
-  const active = document.querySelector(
-    '.tab-bar__btn--active[data-tour="reception"]',
-  );
-  return !!active;
 }
 
 function countDone(flags: PremiersPasFlags) {
@@ -99,16 +145,11 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
   const ratio = total > 0 ? done / total : 0;
   const offset = c * (1 - ratio);
   return (
-    <span className="premiers-pas-pill__ring" aria-hidden>
+    <span className="premiers-pas-ring" aria-hidden>
       <svg viewBox="0 0 28 28">
+        <circle className="premiers-pas-ring__bg" cx="14" cy="14" r={r} />
         <circle
-          className="premiers-pas-pill__ring-bg"
-          cx="14"
-          cy="14"
-          r={r}
-        />
-        <circle
-          className="premiers-pas-pill__ring-fg"
+          className="premiers-pas-ring__fg"
           cx="14"
           cy="14"
           r={r}
@@ -120,7 +161,56 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
   );
 }
 
-export function PremiersPasHost() {
+type PremiersPasContextValue = {
+  showReceptionRow: boolean;
+  done: number;
+  total: number;
+  flags: PremiersPasFlags | null;
+  openPanel: () => void;
+};
+
+const PremiersPasContext = createContext<PremiersPasContextValue | null>(null);
+
+function usePremiersPasContext() {
+  return useContext(PremiersPasContext);
+}
+
+export function PremiersPasReceptionRow() {
+  const ctx = usePremiersPasContext();
+  if (!ctx?.showReceptionRow) return null;
+
+  const { done, total, openPanel } = ctx;
+  return (
+    <div className="premiers-pas-reception">
+      <button
+        type="button"
+        className="premiers-pas-reception-row"
+        aria-label={`Premiers pas, ${done} sur ${total} terminées`}
+        onClick={openPanel}
+      >
+        <ProgressRing done={done} total={total} />
+        <span className="premiers-pas-reception-row__labels">
+          <span className="premiers-pas-reception-row__title">Premiers pas</span>
+          <span className="premiers-pas-reception-row__meta">
+            {done} sur {total}
+          </span>
+        </span>
+        <ChevronRight
+          className="premiers-pas-reception-row__chevron"
+          size={20}
+          strokeWidth={2.2}
+          aria-hidden
+        />
+      </button>
+    </div>
+  );
+}
+
+type PremiersPasProviderProps = {
+  children: ReactNode;
+};
+
+export function PremiersPasProvider({ children }: PremiersPasProviderProps) {
   const reduceMotion = useReducedMotion() ?? false;
   const [userId, setUserId] = useState<string | null>(null);
   const [flags, setFlags] = useState<PremiersPasFlags | null>(null);
@@ -128,7 +218,6 @@ export function PremiersPasHost() {
   const [completed, setCompleted] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
-  const [onReception, setOnReception] = useState(false);
   const [setupActive, setSetupActive] = useState(false);
   const [popStep, setPopStep] = useState<PremiersPasStepId | null>(null);
   const prevFlagsRef = useRef<PremiersPasFlags | null>(null);
@@ -137,37 +226,43 @@ export function PremiersPasHost() {
   const [setupFlowOpen, setSetupFlowOpen] = useState(false);
   const openSetupPagesRef = useRef(new Set<string>());
 
-  const mergePremiersPasFlags = useCallback((fetched: PremiersPasFlags): PremiersPasFlags => {
-    const next = { ...fetched };
-    for (const id of optimisticTrueRef.current) {
-      next[id] = true;
-    }
-    return next;
-  }, []);
+  const mergePremiersPasFlags = useCallback(
+    (fetched: PremiersPasFlags, uid: string): PremiersPasFlags => {
+      let next = applyLocalDone(uid, fetched);
+      for (const id of optimisticTrueRef.current) {
+        next[id] = true;
+      }
+      return next;
+    },
+    [],
+  );
 
-  const refresh = useCallback(async (uid: string) => {
-    const next = mergePremiersPasFlags(await fetchPremiersPasFlags(uid));
-    const prev = prevFlagsRef.current;
-    if (prev) {
-      for (const id of PREMIERS_PAS_ORDER) {
-        if (!prev[id] && next[id]) {
-          setPopStep(id);
-          void hapticTap("light");
-          window.setTimeout(() => setPopStep(null), 280);
-          break;
+  const refresh = useCallback(
+    async (uid: string) => {
+      const next = mergePremiersPasFlags(await fetchPremiersPasFlags(uid), uid);
+      const prev = prevFlagsRef.current;
+      if (prev) {
+        for (const id of PREMIERS_PAS_ORDER) {
+          if (!prev[id] && next[id]) {
+            setPopStep(id);
+            void hapticTap("light");
+            window.setTimeout(() => setPopStep(null), 280);
+            break;
+          }
         }
       }
-    }
-    prevFlagsRef.current = next;
-    setFlags(next);
-    if (
-      countDone(next) >= PREMIERS_PAS_ORDER.length &&
-      !bravoAutoRef.current
-    ) {
-      bravoAutoRef.current = true;
-      setPanelOpen(true);
-    }
-  }, [mergePremiersPasFlags]);
+      prevFlagsRef.current = next;
+      setFlags(next);
+      if (
+        countDone(next) >= PREMIERS_PAS_ORDER.length &&
+        !bravoAutoRef.current
+      ) {
+        bravoAutoRef.current = true;
+        setPanelOpen(true);
+      }
+    },
+    [mergePremiersPasFlags],
+  );
 
   useEffect(() => {
     void supabase.auth.getUser().then(({ data: { user } }) => {
@@ -213,13 +308,6 @@ export function PremiersPasHost() {
   }, []);
 
   useEffect(() => {
-    const tick = () => setOnReception(isReceptionTabActive());
-    tick();
-    const id = window.setInterval(tick, 400);
-    return () => clearInterval(id);
-  }, []);
-
-  useEffect(() => {
     const onFlow = (event: Event) => {
       const detail = (event as CustomEvent<{ open?: boolean; page?: string }>).detail;
       const page = detail?.page;
@@ -254,9 +342,11 @@ export function PremiersPasHost() {
       const step = (event as CustomEvent<{ step?: PremiersPasStepId }>).detail?.step;
       if (!step) return;
       optimisticTrueRef.current.add(step);
+      if (userId) persistPremiersPasStepDone(userId, step);
       setFlags((prev) => {
-        if (!prev || prev[step]) return prev;
-        const next = { ...prev, [step]: true };
+        const base = prev ?? EMPTY_FLAGS;
+        if (base[step]) return base;
+        const next = { ...base, [step]: true };
         prevFlagsRef.current = next;
         setPopStep(step);
         void hapticTap("light");
@@ -266,22 +356,20 @@ export function PremiersPasHost() {
     };
     window.addEventListener(PREMIERS_PAS_STEP_DONE, onStepDone);
     return () => window.removeEventListener(PREMIERS_PAS_STEP_DONE, onStepDone);
-  }, []);
+  }, [userId]);
 
   const done = flags ? countDone(flags) : 0;
   const total = PREMIERS_PAS_ORDER.length;
   const allDone = done >= total;
 
-  const showPill =
+  const showReceptionRow =
     !!userId &&
     !!flags &&
     !hidden &&
     !completed &&
     !allDone &&
     !tourOpen &&
-    onReception &&
-    !setupActive &&
-    !panelOpen;
+    !setupActive;
 
   const closePanel = () => {
     setPanelOpen(false);
@@ -306,27 +394,18 @@ export function PremiersPasHost() {
     }
   };
 
-  if (!userId || !flags) return null;
+  const ctxValue: PremiersPasContextValue = {
+    showReceptionRow,
+    done,
+    total,
+    flags,
+    openPanel: () => setPanelOpen(true),
+  };
 
   return (
-  <div
-    className={`premiers-pas-host${reduceMotion ? " premiers-pas--reduce-motion" : ""}`}
-  >
-      {showPill ? (
-        <button
-          type="button"
-          className="premiers-pas-pill"
-          aria-label={`Premiers pas, ${done} sur ${total} terminées`}
-          onClick={() => setPanelOpen(true)}
-        >
-          <ProgressRing done={done} total={total} />
-          <span>
-            Premiers pas {done}/{total}
-          </span>
-        </button>
-      ) : null}
-
-      {panelOpen
+    <PremiersPasContext.Provider value={ctxValue}>
+      {children}
+      {userId && flags && panelOpen
         ? createPortal(
             <div
               className={`premiers-pas-panel${reduceMotion ? " premiers-pas--reduce-motion" : ""}`}
@@ -349,9 +428,7 @@ export function PremiersPasHost() {
               </header>
               <div className="premiers-pas-panel__scroll">
                 {allDone ? (
-                  <p className="premiers-pas-panel__bravo">
-                    Bravo, tu es prêt
-                  </p>
+                  <p className="premiers-pas-panel__bravo">Bravo, tu es prêt</p>
                 ) : (
                   <p className="premiers-pas-panel__intro">
                     Cinq actions pour démarrer sereinement avec Akno.
@@ -397,6 +474,11 @@ export function PremiersPasHost() {
             document.body,
           )
         : null}
-    </div>
+    </PremiersPasContext.Provider>
   );
+}
+
+/** @deprecated Utiliser PremiersPasProvider */
+export function PremiersPasHost() {
+  return null;
 }
