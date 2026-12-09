@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bell, CalendarClock, Clock, Globe, Link2 } from "lucide-react";
+import { Bell, CalendarClock, Clock, Globe } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { api } from "../../lib/accountApi";
 import { supabase } from "../../lib/supabase";
@@ -17,7 +17,7 @@ import {
 import { defaultSetupHours, parseSetupHours, type SetupDayHours } from "./setupHours";
 import { SetupHoursEditor } from "./SetupHoursEditor";
 import { isSetupPreview } from "./setupStatus";
-import { ListGroup, ListRow, PrimaryButton } from "../ui";
+import { ListGroup, ListRow, MenuRow, PrimaryButton } from "../ui";
 import {
   SetupCheckRows,
   SetupCollapse,
@@ -81,8 +81,9 @@ const STEPS = [
   },
   {
     id: "booking",
-    title: "Prise de rendez-vous en ligne",
-    subtitle: "Partage un lien pour que les clients réservent seuls.",
+    title: "Réservation en ligne",
+    subtitle:
+      "Tes clients choisissent eux-mêmes un créneau libre selon tes horaires. Partage le lien sur Google, Instagram ou ton site.",
   },
   {
     id: "done",
@@ -100,7 +101,7 @@ function smsPreview(company: string, enabled: boolean): string {
   if (!enabled) {
     return "Les SMS de rappel sont désactivés.";
   }
-  return `${name} : rappel de votre rendez-vous demain à 10 h00. Un empêchement ? Appelez-nous.`;
+  return `${name} : rappel de votre rendez-vous demain à 10 h. Un empêchement ? Appelez-nous.`;
 }
 
 type AgendaSetupFlowProps = {
@@ -113,6 +114,7 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
   const [step, setStep] = useState(0);
   const [navDir, setNavDir] = useState(1);
   const [hours, setHours] = useState<SetupDayHours[]>(defaultSetupHours);
+  const [hoursReady, setHoursReady] = useState(false);
   const [pause, setPause] = useState<AgendaPause>(DEFAULT_AGENDA_PAUSE);
   const [duree, setDuree] = useState<AgendaDuree | null>(60);
   const [trajet, setTrajet] = useState<AgendaTrajet | null>(30);
@@ -120,7 +122,7 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
   const [delai, setDelai] = useState<AgendaDelai>(DEFAULT_AGENDA_DELAI);
   const [agendaSms, setAgendaSms] = useState(true);
   const [planId, setPlanId] = useState<PlanId | null>(null);
-  const [bookingOn, setBookingOn] = useState(false);
+  const [bookingOn, setBookingOn] = useState(true);
   const [bookingUrl, setBookingUrl] = useState("");
   const [company, setCompany] = useState("");
   const [artisanId, setArtisanId] = useState<string | null>(null);
@@ -142,7 +144,10 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
       if (!active) return;
       setArtisanId(id);
       setPlanId(normalizePlanId(session?.user?.user_metadata?.plan));
-      if (!id) return;
+      if (!id) {
+        setHoursReady(true);
+        return;
+      }
 
       const { data } = await supabase
         .from("artisans")
@@ -152,7 +157,7 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
         .eq("id", id)
         .maybeSingle();
 
-      if (!active || !data) return;
+      if (!active) return;
 
       const row = data as {
         horaires?: Record<string, unknown> | null;
@@ -164,30 +169,32 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
         reception_config?: unknown;
       };
 
-      setCompany((row.entreprise_nom || row.nom_entreprise || "").trim());
-      const parsedHours = parseSetupHours(
-        row.horaires && typeof row.horaires === "object" && !Array.isArray(row.horaires)
-          ? row.horaires
-          : null,
-      );
-      if (parsedHours) setHours(parsedHours);
-      if (typeof row.agenda_sms === "boolean") setAgendaSms(row.agenda_sms);
-      else setAgendaSms(true);
-      if (typeof row.booking_on === "boolean") setBookingOn(row.booking_on);
+      if (data) {
+        setCompany((row.entreprise_nom || row.nom_entreprise || "").trim());
+        const parsedHours = parseSetupHours(
+          row.horaires && typeof row.horaires === "object" && !Array.isArray(row.horaires)
+            ? row.horaires
+            : null,
+        );
+        setHours(parsedHours ?? defaultSetupHours());
+        if (typeof row.agenda_sms === "boolean") setAgendaSms(row.agenda_sms);
+        if (typeof row.booking_on === "boolean") setBookingOn(row.booking_on);
 
-      const prefs = agendaFromRaw(row.reception_config);
-      if (prefs) {
-        setDuree(prefs.duree);
-        setTrajet(prefs.trajet);
-        setMaxJour(prefs.max_jour);
-        setDelai(prefs.delai);
-        setPause(prefs.pause);
-      }
+        const prefs = agendaFromRaw(row.reception_config);
+        if (prefs) {
+          setDuree(prefs.duree);
+          setTrajet(prefs.trajet);
+          setMaxJour(prefs.max_jour);
+          setDelai(prefs.delai);
+          setPause(prefs.pause);
+        }
 
-      if (row.booking_token && typeof window !== "undefined") {
-        const base = window.location.origin;
-        setBookingUrl(`${base}/reserver/${row.booking_token}`);
+        if (row.booking_token && typeof window !== "undefined") {
+          const base = window.location.origin;
+          setBookingUrl(`${base}/reserver/${row.booking_token}`);
+        }
       }
+      if (active) setHoursReady(true);
     })();
     return () => {
       active = false;
@@ -300,6 +307,21 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
     window.setTimeout(() => setCopyHint(null), 2000);
   };
 
+  const shareLink = async () => {
+    if (!bookingUrl) return;
+    const title = company.trim() || "Réservation";
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title, url: bookingUrl });
+        setupHapticLight();
+      } catch {
+        /* annulation partage */
+      }
+      return;
+    }
+    await copyLink();
+  };
+
   return (
     <SetupFlowShell
       reduceMotion={reduceMotion}
@@ -330,7 +352,7 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
         </>
       }
     >
-      {current.id === "horaires" ? (
+      {current.id === "horaires" && hoursReady ? (
         <div className="reception-setup__list">
           <SetupHoursEditor hours={hours} onChange={setHours} reduceMotion={reduceMotion} />
           <ListGroup>
@@ -385,38 +407,52 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
 
       {current.id === "rendez-vous" ? (
         <div className="reception-setup__list">
-          <SetupCheckRows
-            title="Délai minimum avant un rendez-vous"
-            ariaLabel="Délai minimum avant un rendez-vous"
-            options={DELAI_OPTIONS.map((option) => option.id)}
-            value={delai}
-            onChange={setDelai}
-            formatLabel={(id) => DELAI_OPTIONS.find((option) => option.id === id)?.label ?? ""}
-          />
-          <SetupCheckRows
-            title="Durée par défaut"
-            ariaLabel="Durée par défaut"
-            options={DUREE_OPTIONS.map((option) => option.id)}
-            value={duree}
-            onChange={setDuree}
-            formatLabel={(id) => DUREE_OPTIONS.find((option) => option.id === id)?.label ?? ""}
-          />
-          <SetupCheckRows
-            title="Temps de trajet entre deux rendez-vous"
-            ariaLabel="Temps de trajet"
-            options={TRAJET_OPTIONS.map((option) => option.id)}
-            value={trajet}
-            onChange={setTrajet}
-            formatLabel={(id) => TRAJET_OPTIONS.find((option) => option.id === id)?.label ?? ""}
-          />
-          <SetupCheckRows
-            title="Maximum par jour"
-            ariaLabel="Maximum par jour"
-            options={MAX_JOUR_OPTIONS}
-            value={maxJour}
-            onChange={setMaxJour}
-            formatLabel={(value) => `${value} rendez-vous`}
-          />
+          <ListGroup>
+            <MenuRow
+              label="Délai minimum"
+              value={delai}
+              placeholder="Choisir"
+              ariaLabel="Délai minimum"
+              options={DELAI_OPTIONS.map((option) => ({
+                value: option.id,
+                label: option.label,
+              }))}
+              onChange={(value) => setDelai(value as AgendaDelai)}
+            />
+            <MenuRow
+              label="Durée par défaut"
+              value={duree != null ? String(duree) : null}
+              placeholder="Choisir"
+              ariaLabel="Durée par défaut"
+              options={DUREE_OPTIONS.map((option) => ({
+                value: String(option.id),
+                label: option.label,
+              }))}
+              onChange={(value) => setDuree(Number(value) as AgendaDuree)}
+            />
+            <MenuRow
+              label="Trajet entre deux RDV"
+              value={trajet != null ? String(trajet) : null}
+              placeholder="Choisir"
+              ariaLabel="Trajet entre deux RDV"
+              options={TRAJET_OPTIONS.map((option) => ({
+                value: String(option.id),
+                label: option.label,
+              }))}
+              onChange={(value) => setTrajet(Number(value) as AgendaTrajet)}
+            />
+            <MenuRow
+              label="Maximum par jour"
+              value={maxJour != null ? String(maxJour) : null}
+              placeholder="Choisir"
+              ariaLabel="Maximum par jour"
+              options={MAX_JOUR_OPTIONS.map((value) => ({
+                value: String(value),
+                label: String(value),
+              }))}
+              onChange={(value) => setMaxJour(Number(value))}
+            />
+          </ListGroup>
         </div>
       ) : null}
 
@@ -466,19 +502,12 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
             options={[true, false] as const}
             value={bookingOn}
             onChange={setBookingOn}
-            formatLabel={(on) =>
-              on ? "Activer le lien de réservation" : "Désactiver pour l'instant"
-            }
+            formatLabel={(on) => (on ? "Activer le lien" : "Pas pour l'instant")}
           />
           <SetupCollapse show={bookingOn && Boolean(bookingUrl)} reduceMotion={reduceMotion}>
             <ListGroup>
-              <ListRow
-                accessory="none"
-                onPress={() => void copyLink()}
-                label="Lien de réservation"
-                sublabel={bookingUrl}
-                value={<Link2 size={18} strokeWidth={2.2} aria-hidden />}
-              />
+              <ListRow label="Copier le lien" onPress={() => void copyLink()} />
+              <ListRow label="Partager" onPress={() => void shareLink()} />
             </ListGroup>
             {copyHint ? (
               <p className="reception-setup__count" role="status">

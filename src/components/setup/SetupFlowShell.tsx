@@ -328,15 +328,19 @@ export function SetupFlowShell({
       style={{ "--setup-keyboard-inset": `${keyboardInset}px` } as CSSProperties}
     >
       <header className="reception-setup__top">
-        <SetupPressable
-          type="button"
-          reduceMotion={reduceMotion}
-          className="reception-setup__back"
-          onClick={onBack}
-          aria-label="Retour"
-        >
-          <ChevronLeft size={28} strokeWidth={2.2} aria-hidden />
-        </SetupPressable>
+        {current.id !== "done" ? (
+          <SetupPressable
+            type="button"
+            reduceMotion={reduceMotion}
+            className="reception-setup__back"
+            onClick={onBack}
+            aria-label="Retour"
+          >
+            <ChevronLeft size={28} strokeWidth={2.2} aria-hidden />
+          </SetupPressable>
+        ) : (
+          <div className="reception-setup__back" aria-hidden />
+        )}
         <div className="reception-setup__progress">
           <div
             className="reception-setup__progress-track"
