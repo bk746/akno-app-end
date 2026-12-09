@@ -15,6 +15,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
+import "../NewChantier/NewChantier.css";
 import {
   NewChantier,
   type NewChantierDraft,
@@ -44,8 +45,15 @@ import {
   type ChantierDocumentStatus,
   type ChantierPhoto,
   type ChantierPhotoPhase,
+  type ChantierPointage,
+  type PointageSaveInput,
 } from "../../store/chantiers";
 import { readChantierReglages } from "../../store/chantierReglages";
+import {
+  formatPointageDayShort,
+  formatPointageDuration,
+  summarizeChantierPointages,
+} from "../../store/pointages";
 import {
   memberFullName,
   memberInitials,
@@ -345,6 +353,18 @@ function ListActionSheet({
     </div>,
     document.body,
   );
+}
+
+function isoToday() {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+function snapMinutesStep(value: number): number {
+  const n = Math.max(0, Math.min(45, Math.round(value / 15) * 15));
+  return n;
 }
 
 const PHOTO_PHASE_GROUPS: { phase: ChantierPhotoPhase; label: string }[] = [
@@ -1026,6 +1046,8 @@ export function ChantierFiche({
     deleteChantier,
     addJournalEntry,
     deleteJournalEntry,
+    savePointage,
+    deletePointage,
   } = useChantiers();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -1059,8 +1081,14 @@ export function ChantierFiche({
   );
   const [photoActionId, setPhotoActionId] = useState<string | null>(null);
   const [missingPhotosOpen, setMissingPhotosOpen] = useState(false);
-  const avantApresObligatoires =
-    readChantierReglages().photos.avantApresObligatoires;
+  const chantierReglages = readChantierReglages();
+  const avantApresObligatoires = chantierReglages.photos.avantApresObligatoires;
+  const pointageHeuresEnabled = chantierReglages.suivi.pointageHeures;
+  const [pointageSheetOpen, setPointageSheetOpen] = useState(false);
+  const [editingPointage, setEditingPointage] = useState<ChantierPointage | null>(
+    null,
+  );
+  const [pointageDeleteId, setPointageDeleteId] = useState<string | null>(null);
 
   const openPhotoPicker = useCallback(() => {
     photoInputRef.current?.click();
@@ -1241,6 +1269,37 @@ export function ChantierFiche({
       )}
     </>
   );
+
+  const openNewPointage = useCallback(() => {
+    setEditingPointage(null);
+    setPointageSheetOpen(true);
+  }, []);
+
+  const openEditPointage = useCallback((p: ChantierPointage) => {
+    setEditingPointage(p);
+    setPointageSheetOpen(true);
+  }, []);
+
+  const pointageName = useCallback(
+    (employeId: string | null) => {
+      if (employeId === null) return "Moi";
+      const onTeam = members.find((m) => m.id === employeId);
+      return onTeam ? memberFullName(onTeam) : "Ancien membre";
+    },
+    [members],
+  );
+
+  const hoursSection = pointageHeuresEnabled ? (
+    <HeuresSection
+      pointages={c.pointages}
+      mapsLayout={embeddedInSheet}
+      pointageName={pointageName}
+      membresRates={chantierReglages.equipe.membres}
+      onAdd={openNewPointage}
+      onEdit={openEditPointage}
+      onRequestDelete={setPointageDeleteId}
+    />
+  ) : null;
 
   const teamSection = (
     <>
@@ -1606,6 +1665,7 @@ export function ChantierFiche({
       >
         {detailsSection}
         {teamSection}
+        {hoursSection}
 
         {embeddedInSheet ? (
           <MapsSection title="Notes">
@@ -1808,6 +1868,32 @@ export function ChantierFiche({
           />
         ) : null}
       </ModalSheet>
+      <ModalSheet
+        open={pointageSheetOpen}
+        onClose={() => setPointageSheetOpen(false)}
+        title=""
+        headerBackground="#F2F2F7"
+      >
+        {pointageSheetOpen ? (
+          <PointageSheet
+            key={editingPointage?.id ?? "new"}
+            team={team}
+            initial={editingPointage}
+            onClose={() => setPointageSheetOpen(false)}
+            onSave={async (input) => {
+              const result = await savePointage(
+                c.id,
+                input,
+                editingPointage?.id,
+              );
+              if (result === "failed") return "failed";
+              setPointageSheetOpen(false);
+              setEditingPointage(null);
+              return "ok";
+            }}
+          />
+        ) : null}
+      </ModalSheet>
       {deleteOpen ? (
         <DeleteActionSheet
           title={c.title}
@@ -1843,6 +1929,24 @@ export function ChantierFiche({
           onCancel={() => setPhotoActionId(null)}
         />
       ) : null}
+      {pointageDeleteId ? (
+        <ListActionSheet
+          ariaLabel="Supprimer le pointage"
+          heading="Supprimer ce pointage ?"
+          actions={[
+            {
+              label: "Supprimer",
+              destructive: true,
+              onSelect: () => {
+                const id = pointageDeleteId;
+                setPointageDeleteId(null);
+                void deletePointage(c.id, id);
+              },
+            },
+          ]}
+          onCancel={() => setPointageDeleteId(null)}
+        />
+      ) : null}
       {missingPhotosOpen ? (
         <ListActionSheet
           ariaLabel="Photos manquantes"
@@ -1873,6 +1977,491 @@ const sectionTitle: CSSProperties = {
   lineHeight: 1.2,
   color: "#000",
 };
+
+function HeuresSection({
+  pointages,
+  mapsLayout,
+  pointageName,
+  membresRates,
+  onAdd,
+  onEdit,
+  onRequestDelete,
+}: {
+  pointages: ChantierPointage[];
+  mapsLayout?: boolean;
+  pointageName: (employeId: string | null) => string;
+  membresRates: Record<string, { hourlyRate: string }>;
+  onAdd: () => void;
+  onEdit: (p: ChantierPointage) => void;
+  onRequestDelete: (id: string) => void;
+}) {
+  const summary = useMemo(
+    () => summarizeChantierPointages(pointages, membresRates),
+    [pointages, membresRates],
+  );
+  const sorted = useMemo(
+    () => [...pointages].sort((a, b) => b.jour.localeCompare(a.jour)),
+    [pointages],
+  );
+  const addPill: CSSProperties = {
+    display: "flex",
+    alignItems: "center",
+    gap: 4,
+    height: 34,
+    margin: 0,
+    padding: "0 14px",
+    border: "none",
+    borderRadius: 17,
+    background: "#FFFFFF",
+    color: "#007AFF",
+    fontFamily: "inherit",
+    fontSize: 17,
+    cursor: "pointer",
+    WebkitTapHighlightColor: "transparent",
+  };
+  const body =
+    sorted.length === 0 ? (
+      mapsLayout ? (
+        <p className="chantier-fiche-empty-line">Aucune heure pointée</p>
+      ) : (
+        <div style={groupStyle}>
+          <Row value="Aucune heure pointée" muted />
+        </div>
+      )
+    ) : mapsLayout ? (
+      <div>
+        {sorted.map((p, i) => (
+          <PointageRow
+            key={p.id}
+            pointage={p}
+            last={i === sorted.length - 1}
+            mapsLayout
+            label={formatPointageDayShort(p.jour)}
+            subtitle={`${pointageName(p.employeId)} · ${formatPointageDuration(p.minutes)}`}
+            onEdit={() => onEdit(p)}
+            onRequestDelete={() => onRequestDelete(p.id)}
+          />
+        ))}
+        <PointageRow
+          pointage={null}
+          last
+          mapsLayout
+          label="Total"
+          subtitle={
+            summary.costLabel
+              ? `${summary.totalLabel} · ${summary.costLabel}`
+              : summary.totalLabel
+          }
+          onEdit={undefined}
+          onRequestDelete={undefined}
+        />
+        {summary.showCostExclusionNote ? (
+          <p className="chantier-fiche-empty-line">Coût hors heures sans taux</p>
+        ) : null}
+      </div>
+    ) : (
+      <div style={groupStyle}>
+        {sorted.map((p) => (
+          <PointageRow
+            key={p.id}
+            pointage={p}
+            last={false}
+            label={formatPointageDayShort(p.jour)}
+            subtitle={`${pointageName(p.employeId)} · ${formatPointageDuration(p.minutes)}`}
+            onEdit={() => onEdit(p)}
+            onRequestDelete={() => onRequestDelete(p.id)}
+          />
+        ))}
+        <PointageRow
+          pointage={null}
+          last
+          label="Total"
+          subtitle={
+            summary.costLabel
+              ? `${summary.totalLabel} · ${summary.costLabel}`
+              : summary.totalLabel
+          }
+          onEdit={undefined}
+          onRequestDelete={undefined}
+        />
+        {summary.showCostExclusionNote ? (
+          <p className="chantier-fiche-empty-line">Coût hors heures sans taux</p>
+        ) : null}
+      </div>
+    );
+
+  const addButton = (
+    <button type="button" style={addPill} onClick={onAdd}>
+      <Plus size={18} strokeWidth={2.4} aria-hidden />
+      Ajouter des heures
+    </button>
+  );
+
+  if (mapsLayout) {
+    return (
+      <MapsSection title="Heures">
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "flex-end",
+            marginTop: -12,
+            marginBottom: 12,
+          }}
+        >
+          {addButton}
+        </div>
+        {body}
+      </MapsSection>
+    );
+  }
+
+  return (
+    <>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+          margin: "20px 32px 6px",
+        }}
+      >
+        <p style={{ ...groupLabel, margin: 0 }}>Heures</p>
+        {addButton}
+      </div>
+      {body}
+    </>
+  );
+}
+
+function PointageRow({
+  pointage,
+  last,
+  mapsLayout,
+  label,
+  subtitle,
+  onEdit,
+  onRequestDelete,
+}: {
+  pointage: ChantierPointage | null;
+  last: boolean;
+  mapsLayout?: boolean;
+  label: string;
+  subtitle: string;
+  onEdit?: () => void;
+  onRequestDelete?: () => void;
+}) {
+  const [dx, setDx] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const startRef = useRef<{ x: number; y: number } | null>(null);
+  const lockedRef = useRef(false);
+  const movedRef = useRef(false);
+  const swipeable = Boolean(pointage && onRequestDelete);
+
+  const end = () => {
+    const wasSwipe = movedRef.current;
+    startRef.current = null;
+    lockedRef.current = false;
+    setDragging(false);
+    movedRef.current = false;
+    if (swipeable && dx <= -SWIPE_DELETE_PX) {
+      setDx(0);
+      onRequestDelete?.();
+    } else {
+      setDx(0);
+      if (!wasSwipe && pointage && onEdit) onEdit();
+    }
+  };
+
+  if (!swipeable) {
+    return (
+      <div
+        className={mapsLayout ? "chantier-fiche-maps-row" : undefined}
+        style={
+          mapsLayout
+            ? { padding: "6px 0", minHeight: 44, boxSizing: "border-box" }
+            : {
+                padding: "11px 16px",
+                borderBottom: last ? "none" : FICHE_SEPARATOR,
+                background: "#FFFFFF",
+              }
+        }
+      >
+        <Row label={label} value={subtitle} />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      style={{
+        position: "relative",
+        overflow: "hidden",
+        background: "#FF3B30",
+        maxHeight: 600,
+      }}
+    >
+      <span
+        aria-hidden
+        style={{
+          position: "absolute",
+          top: 0,
+          right: 20,
+          bottom: 0,
+          display: "flex",
+          alignItems: "center",
+          color: "#FFFFFF",
+          fontSize: 17,
+          fontWeight: 600,
+        }}
+      >
+        Supprimer
+      </span>
+      <div
+        className={
+          mapsLayout && !last ? "chantier-fiche-journal-row" : undefined
+        }
+        onPointerDown={(e) => {
+          startRef.current = { x: e.clientX, y: e.clientY };
+          lockedRef.current = false;
+          movedRef.current = false;
+        }}
+        onPointerMove={(e) => {
+          const st = startRef.current;
+          if (!st) return;
+          const mx = e.clientX - st.x;
+          const my = e.clientY - st.y;
+          if (!lockedRef.current) {
+            if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my)) {
+              lockedRef.current = true;
+              setDragging(true);
+              movedRef.current = true;
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } else if (Math.abs(my) > 8) {
+              startRef.current = null;
+              return;
+            } else {
+              return;
+            }
+          }
+          setDx(Math.min(0, mx));
+        }}
+        onPointerUp={end}
+        onPointerCancel={end}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          padding: mapsLayout ? "12px 16px" : "11px 16px",
+          background: "#FFFFFF",
+          borderBottom:
+            mapsLayout || last ? "none" : FICHE_SEPARATOR,
+          transform: `translateX(${dx}px)`,
+          transition: dragging
+            ? "none"
+            : "transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
+          touchAction: "pan-y",
+        }}
+      >
+        <Row label={label} value={subtitle} />
+      </div>
+    </div>
+  );
+}
+
+function PointageSheet({
+  team,
+  initial,
+  onClose,
+  onSave,
+}: {
+  team: TeamMember[];
+  initial: ChantierPointage | null;
+  onClose: () => void;
+  onSave: (input: PointageSaveInput) => Promise<"ok" | "failed">;
+}) {
+  const [employeId, setEmployeId] = useState<string | null>(
+    initial?.employeId ?? null,
+  );
+  const [jour, setJour] = useState(initial?.jour ?? isoToday());
+  const [hours, setHours] = useState(
+    String(initial ? Math.floor(initial.minutes / 60) : 0),
+  );
+  const [minutes, setMinutes] = useState(
+    String(initial ? initial.minutes % 60 : 0),
+  );
+  const [note, setNote] = useState(initial?.note ?? "");
+  const [quiOpen, setQuiOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+
+  const quiLabel =
+    employeId === null
+      ? "Moi"
+      : team.find((m) => m.id === employeId)
+        ? memberFullName(team.find((m) => m.id === employeId)!)
+        : "Ancien membre";
+
+  const canSave =
+    Number.parseInt(hours, 10) >= 0 &&
+    (Number.parseInt(hours, 10) > 0 ||
+      snapMinutesStep(Number.parseInt(minutes, 10) || 0) > 0);
+
+  const handleSave = async () => {
+    if (!canSave || saving) return;
+    setSaving(true);
+    setSaveFailed(false);
+    const h = Math.max(0, Number.parseInt(hours, 10) || 0);
+    const m = snapMinutesStep(Number.parseInt(minutes, 10) || 0);
+    const total = h * 60 + m;
+    if (total <= 0) {
+      setSaving(false);
+      return;
+    }
+    const result = await onSave({
+      employeId,
+      jour,
+      minutes: total,
+      note,
+    });
+    setSaving(false);
+    if (result === "failed") {
+      setSaveFailed(true);
+      return;
+    }
+  };
+
+  return (
+  <>
+    <div className="chantier-form">
+      <header className="chantier-form__nav">
+        <button
+          type="button"
+          className="chantier-form__nav-btn chantier-form__nav-btn--cancel"
+          onClick={onClose}
+        >
+          Annuler
+        </button>
+        <h1 className="chantier-form__nav-title">
+          {initial ? "Modifier les heures" : "Ajouter des heures"}
+        </h1>
+        <button
+          type="button"
+          className="chantier-form__nav-btn chantier-form__nav-btn--save"
+          disabled={!canSave || saving}
+          onClick={() => void handleSave()}
+        >
+          {saving ? "Enregistrement…" : "Valider"}
+        </button>
+      </header>
+      <div className="chantier-form__scroll">
+        <section className="chantier-form__group">
+          <button
+            type="button"
+            className="chantier-form__row chantier-form__row--nav"
+            onClick={() => setQuiOpen(true)}
+          >
+            <span className="chantier-form__label">Qui</span>
+            <span className="chantier-form__value">{quiLabel}</span>
+            <ChevronRight
+              className="chantier-form__chevron"
+              size={17}
+              strokeWidth={2.2}
+              aria-hidden
+            />
+          </button>
+          <label className="chantier-form__row">
+            <span className="chantier-form__label">Jour</span>
+            <input
+              type="date"
+              className="chantier-form__field"
+              value={jour}
+              onChange={(e) => setJour(e.target.value)}
+            />
+          </label>
+          <div className="chantier-form__row">
+            <span className="chantier-form__label">Durée</span>
+            <input
+              type="tel"
+              inputMode="numeric"
+              className="chantier-form__field"
+              value={hours}
+              onChange={(e) =>
+                setHours(e.target.value.replace(/[^\d]/g, "").slice(0, 2))
+              }
+              aria-label="Heures"
+              placeholder="0"
+            />
+            <input
+              type="tel"
+              inputMode="numeric"
+              className="chantier-form__field"
+              value={minutes}
+              onChange={(e) => {
+                const raw = Number.parseInt(
+                  e.target.value.replace(/[^\d]/g, "").slice(0, 2),
+                  10,
+                );
+                setMinutes(
+                  String(
+                    Number.isNaN(raw) ? 0 : snapMinutesStep(Math.min(45, raw)),
+                  ),
+                );
+              }}
+              aria-label="Minutes"
+              placeholder="00"
+            />
+          </div>
+        </section>
+        <section className="chantier-form__group chantier-form__group--last">
+          <textarea
+            className="chantier-form__field chantier-form__field--notes"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Note (facultatif)"
+            rows={3}
+          />
+        </section>
+        {saveFailed ? (
+          <p
+            role="alert"
+            style={{
+              margin: "0 16px 16px",
+              fontSize: 15,
+              lineHeight: 1.3,
+              color: "#FF3B30",
+              textAlign: "center",
+            }}
+          >
+            Enregistrement impossible, réessaie.
+          </p>
+        ) : null}
+      </div>
+    </div>
+    {quiOpen ? (
+      <ListActionSheet
+        ariaLabel="Qui pointe les heures"
+        actions={[
+          {
+            label: "Moi",
+            onSelect: () => {
+              setEmployeId(null);
+              setQuiOpen(false);
+            },
+          },
+          ...team.map((m) => ({
+            label: memberFullName(m),
+            onSelect: () => {
+              setEmployeId(m.id);
+              setQuiOpen(false);
+            },
+          })),
+        ]}
+        onCancel={() => setQuiOpen(false)}
+      />
+    ) : null}
+  </>
+  );
+}
 
 function formatJournalDate(iso: string) {
   const d = new Date(iso);

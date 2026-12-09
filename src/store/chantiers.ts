@@ -13,6 +13,16 @@ import {
   chantierPhotoUploadSettings,
   readChantierReglages,
 } from "./chantierReglages";
+import {
+  deleteChantierPointageRemote,
+  fetchChantierPointagesMap,
+  insertChantierPointage,
+  updateChantierPointage,
+  type ChantierPointage,
+  type PointageSaveInput,
+} from "./pointages";
+
+export type { ChantierPointage, PointageSaveInput } from "./pointages";
 
 const STORAGE_KEY = "akno-chantiers";
 const CHANTIERS_BUCKET = "chantiers";
@@ -64,6 +74,7 @@ export type Chantier = {
   documents: ChantierDocument[];
   history: ChantierEvent[];
   journal: JournalEntry[];
+  pointages: ChantierPointage[];
   /** Épinglé en tête de la liste Chantier. */
   favori?: boolean;
 };
@@ -110,12 +121,24 @@ export type ChantierPhoto = {
 
 type ChantierInput = Omit<
   Chantier,
-  "address" | "employeeIds" | "photos" | "documents" | "history" | "journal"
+  | "address"
+  | "employeeIds"
+  | "photos"
+  | "documents"
+  | "history"
+  | "journal"
+  | "pointages"
 > &
   Partial<
     Pick<
       Chantier,
-      "address" | "employeeIds" | "photos" | "documents" | "history" | "journal"
+      | "address"
+      | "employeeIds"
+      | "photos"
+      | "documents"
+      | "history"
+      | "journal"
+      | "pointages"
     >
   >;
 
@@ -244,12 +267,15 @@ function withCompatFields(raw: ChantierInput): Chantier {
     photos: normalizePhotos(raw.photos),
     history: Array.isArray(raw.history) ? raw.history : [],
     journal: Array.isArray(raw.journal) ? raw.journal : [],
+    pointages: Array.isArray(raw.pointages) ? raw.pointages : [],
     documents: Array.isArray(raw.documents) ? raw.documents : [],
     favori: Boolean(raw.favori),
   };
 }
 
 export type AddPhotosResult = "ok" | "upload_failed";
+
+export type PointageSaveResult = "ok" | "failed";
 
 export type MarkChantierDoneResult = "ok" | "missing_avant_apres";
 
@@ -307,6 +333,12 @@ type ChantiersContextValue = {
   toggleChantierFavorite: (chantierId: string) => void;
   /** Passe le chantier en Terminé (100 %) si les photos obligatoires sont présentes. */
   markChantierDone: (chantierId: string) => MarkChantierDoneResult;
+  savePointage: (
+    chantierId: string,
+    input: PointageSaveInput,
+    pointageId?: string,
+  ) => Promise<PointageSaveResult>;
+  deletePointage: (chantierId: string, pointageId: string) => Promise<void>;
 };
 
 export type ChantierEditPatch = Omit<NewChantierInput, never>;
@@ -829,6 +861,7 @@ function stripMediaForStorage(c: Chantier): Chantier {
     ...c,
     photos: [],
     journal: c.journal.map(({ id, date, text }) => ({ id, date, text })),
+    pointages: [],
   };
 }
 
@@ -836,6 +869,7 @@ function mergeRemoteChantiers(
   remote: Chantier[],
   prev: Chantier[],
   media: Map<string, ChantierMediaBundle>,
+  pointages: Map<string, ChantierPointage[]>,
 ): Chantier[] {
   const prevById = new Map(prev.map((c) => [c.id, c]));
   return remote.map((r) => {
@@ -845,6 +879,7 @@ function mergeRemoteChantiers(
       ...r,
       photos: m?.photos ?? [],
       journal: m?.journal ?? [],
+      pointages: pointages.get(r.id) ?? p?.pointages ?? [],
       history: p?.history ?? r.history ?? [],
       documents: p?.documents ?? r.documents ?? [],
       favori: p?.favori ?? r.favori,
@@ -922,17 +957,22 @@ function useChantiersState(): ChantiersContextValue {
       if (!active || remote.length === 0) return;
       const user = await getAuthUser();
       if (!user) {
-        setChantiers((prev) => mergeRemoteChantiers(remote, prev, new Map()));
+        setChantiers((prev) =>
+          mergeRemoteChantiers(remote, prev, new Map(), new Map()),
+        );
         return;
       }
       const remoteIds = new Set(remote.map((c) => c.id));
       await migrateLocalMediaToSupabase(user.id, localSnapshot, remoteIds);
-      const media = await fetchChantierMedia(
-        user.id,
-        remote.map((c) => c.id),
-      );
+      const ids = remote.map((c) => c.id);
+      const [media, pointagesMap] = await Promise.all([
+        fetchChantierMedia(user.id, ids),
+        fetchChantierPointagesMap(user.id, ids),
+      ]);
       if (!active) return;
-      setChantiers((prev) => mergeRemoteChantiers(remote, prev, media));
+      setChantiers((prev) =>
+        mergeRemoteChantiers(remote, prev, media, pointagesMap),
+      );
     })();
     return () => {
       active = false;
@@ -1260,6 +1300,49 @@ function useChantiersState(): ChantiersContextValue {
     [rawChantiers],
   );
 
+  const savePointage = useCallback(
+    async (
+      chantierId: string,
+      input: PointageSaveInput,
+      pointageId?: string,
+    ): Promise<PointageSaveResult> => {
+      const result = pointageId
+        ? await updateChantierPointage(chantierId, pointageId, input)
+        : await insertChantierPointage(chantierId, input);
+      if (!result.ok) return "failed";
+      const saved = result.pointage;
+      setChantiers((prev) =>
+        prev.map((c) => {
+          if (c.id !== chantierId) return c;
+          const without = c.pointages.filter((p) => p.id !== saved.id);
+          const next = [...without, saved].sort((a, b) =>
+            b.jour.localeCompare(a.jour),
+          );
+          return { ...c, pointages: next };
+        }),
+      );
+      return "ok";
+    },
+    [],
+  );
+
+  const deletePointage = useCallback(
+    async (chantierId: string, pointageId: string) => {
+      setChantiers((prev) =>
+        prev.map((c) =>
+          c.id === chantierId
+            ? {
+                ...c,
+                pointages: c.pointages.filter((p) => p.id !== pointageId),
+              }
+            : c,
+        ),
+      );
+      await deleteChantierPointageRemote(chantierId, pointageId);
+    },
+    [],
+  );
+
   return {
     chantiers,
     addPhotos,
@@ -1273,6 +1356,8 @@ function useChantiersState(): ChantiersContextValue {
     deleteJournalEntry,
     deleteChantier,
     toggleChantierFavorite,
+    savePointage,
+    deletePointage,
   };
 }
 
