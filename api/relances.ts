@@ -874,21 +874,38 @@ async function processGarantieReminders(sb: SupabaseClient, now: Date) {
       if (!claimed?.length) continue
       const sentence = `${check.label} : ${title} (${client}) se termine le ${frShort(check.due)}`
       const url = `${appUrl() || ""}/?chantier=${chantier.id}`
-      await notifyArtisan(chantier.artisan_id, {
+      const pushResult = await notifyArtisan(chantier.artisan_id, {
         title: check.label,
         body: sentence,
         url,
         tag: `garantie-${check.kind}-${chantier.id}`,
       })
+      const pushOk = pushResult.ok
+      let emailOk = false
+      let emailError = prefs.email ? "" : "Aucune adresse e-mail artisan."
       if (prefs.email) {
-        await sendResend({
+        const mailResult = await sendResend({
           to: prefs.email,
           subject: sentence,
           html: garantieReminderEmailHtml({ sentence, url }),
           replyTo: replyToFor(undefined, prefs.email),
         })
+        emailOk = mailResult.ok
+        if (!mailResult.ok) emailError = mailResult.error
       }
-      sent += 1
+      if (pushOk || emailOk) {
+        sent += 1
+      } else {
+        await sb.from("chantiers").update({ [check.column]: null }).eq("id", chantier.id)
+        await reportError(new Error("Rappel garantie : push et e-mail en échec"), {
+          route: "relances",
+          step: "garanties",
+          chantier_id: chantier.id,
+          garantie: check.kind,
+          push_error: pushResult.error || "notification non envoyée",
+          email_error: emailError,
+        })
+      }
     }
   }
   return { sent }
