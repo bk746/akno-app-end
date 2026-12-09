@@ -71,6 +71,10 @@ type PickAnchor = { top: number; left: number; width: number };
 const SWIPE_DELETE_W = 76;
 const SAVE_ERROR = "Enregistrement impossible, réessaie.";
 
+type ConfirmChantierReglagesSave = (
+  next: ChantierReglages,
+) => Promise<boolean>;
+
 function ReglagesValuePickMenu({
   anchor,
   options,
@@ -389,36 +393,46 @@ function StatusDot({ color, name }: { color: string; name: string }) {
 
 function ReglagesStatutsScreen({
   settings,
-  onChange,
+  onConfirmSave,
 }: {
   settings: ChantierReglages;
-  onChange: (next: ChantierReglages) => void;
+  onConfirmSave: ConfirmChantierReglagesSave;
 }) {
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
   const [statuts, setStatuts] = useState<ChantierStatusItem[]>(() =>
     settings.suivi.statuts.map((s) => ({ ...s })),
   );
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [colorPick, setColorPick] = useState<{
     anchor: PickAnchor;
     id: string;
   } | null>(null);
 
   const save = () => {
-    const filtered = statuts.filter((s) => s.name.trim());
-    onChange(
-      applyChantierReglages({
+    void (async () => {
+      setSaveError(null);
+      const filtered = statuts.filter((s) => s.name.trim());
+      const ok = await onConfirmSave({
         ...settings,
-        suivi: { ...settings.suivi, statuts: filtered.length ? filtered : statuts },
-      }),
-    );
-    nav.pop();
+        suivi: {
+          ...settings.suivi,
+          statuts: filtered.length ? filtered : statuts,
+        },
+      });
+      if (!ok) {
+        setSaveError(SAVE_ERROR);
+        return;
+      }
+      nav.pop();
+    })();
   };
 
   return (
     <div style={SHELL}>
       <ReglagesPushNav title="Statuts" onBack={() => nav.pop()} onOk={save} />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
+        <ValidationErrors messages={saveError ? [saveError] : []} />
         <section style={CARD}>
           {statuts.map((s, index) => (
             <SwipeToDeleteRow
@@ -565,18 +579,34 @@ function ReglagesMembresScreen({
   settings,
   members,
   onOpenMember,
+  onConfirmSave,
 }: {
   settings: ChantierReglages;
   members: TeamMember[];
   onOpenMember: (member: TeamMember) => void;
+  onConfirmSave: ConfirmChantierReglagesSave;
 }) {
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const save = () => {
+    void (async () => {
+      setSaveError(null);
+      const ok = await onConfirmSave(settings);
+      if (!ok) {
+        setSaveError(SAVE_ERROR);
+        return;
+      }
+      nav.pop();
+    })();
+  };
 
   return (
     <div style={SHELL}>
-      <ReglagesPushNav title="Membres" onBack={() => nav.pop()} onOk={() => nav.pop()} />
+      <ReglagesPushNav title="Membres" onBack={() => nav.pop()} onOk={save} />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
+        <ValidationErrors messages={saveError ? [saveError] : []} />
         <section style={CARD}>
           {members.length === 0 ? (
             <p style={{ margin: 0, padding: "12px 16px", color: "#8e8e93", fontSize: 15 }}>
@@ -615,11 +645,11 @@ function ReglagesMembresScreen({
 
 function ReglagesMembreScreen({
   settings,
-  onChange,
+  onConfirmSave,
   member,
 }: {
   settings: ChantierReglages;
-  onChange: (next: ChantierReglages) => void;
+  onConfirmSave: ConfirmChantierReglagesSave;
   member: TeamMember;
 }) {
   const nav = useReglagesNav();
@@ -631,10 +661,12 @@ function ReglagesMembreScreen({
   const [hourlyRate, setHourlyRate] = useState(initial.hourlyRate);
   const roleRef = useRef<HTMLButtonElement>(null);
   const [pick, setPick] = useState<PickAnchor | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const save = () => {
-    onChange(
-      applyChantierReglages({
+    void (async () => {
+      setSaveError(null);
+      const ok = await onConfirmSave({
         ...settings,
         equipe: {
           membres: {
@@ -642,15 +674,20 @@ function ReglagesMembreScreen({
             [member.id]: { role, hourlyRate: hourlyRate.trim() },
           },
         },
-      }),
-    );
-    nav.pop();
+      });
+      if (!ok) {
+        setSaveError(SAVE_ERROR);
+        return;
+      }
+      nav.pop();
+    })();
   };
 
   return (
     <div style={SHELL}>
       <ReglagesPushNav title={memberFullName(member)} onBack={() => nav.pop()} onOk={save} />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
+        <ValidationErrors messages={saveError ? [saveError] : []} />
         <section style={CARD}>
           <MenuNavRow
             rowRef={roleRef}
@@ -694,31 +731,38 @@ function ReglagesMembreScreen({
 
 function ReglagesRapportContenuScreen({
   settings,
-  onChange,
+  onConfirmSave,
 }: {
   settings: ChantierReglages;
-  onChange: (next: ChantierReglages) => void;
+  onConfirmSave: ConfirmChantierReglagesSave;
 }) {
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
   const [contenu, setContenu] = useState(() => ({
     ...settings.finChantier.rapportContenu,
   }));
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const save = () => {
-    onChange(
-      applyChantierReglages({
+    void (async () => {
+      setSaveError(null);
+      const ok = await onConfirmSave({
         ...settings,
         finChantier: { ...settings.finChantier, rapportContenu: contenu },
-      }),
-    );
-    nav.pop();
+      });
+      if (!ok) {
+        setSaveError(SAVE_ERROR);
+        return;
+      }
+      nav.pop();
+    })();
   };
 
   return (
     <div style={SHELL}>
       <ReglagesPushNav title="Contenu du rapport" onBack={() => nav.pop()} onOk={save} />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
+        <ValidationErrors messages={saveError ? [saveError] : []} />
         <section style={CARD}>
           <SwitchRow
             label="Photos"
@@ -744,10 +788,10 @@ function ReglagesRapportContenuScreen({
 
 function ReglagesChecklistScreen({
   settings,
-  onChange,
+  onConfirmSave,
 }: {
   settings: ChantierReglages;
-  onChange: (next: ChantierReglages) => void;
+  onConfirmSave: ConfirmChantierReglagesSave;
 }) {
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
@@ -755,24 +799,31 @@ function ReglagesChecklistScreen({
     settings.finChantier.checklist.map((c) => ({ ...c })),
   );
   const [draft, setDraft] = useState("");
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const save = () => {
-    onChange(
-      applyChantierReglages({
+    void (async () => {
+      setSaveError(null);
+      const ok = await onConfirmSave({
         ...settings,
         finChantier: {
           ...settings.finChantier,
           checklist: items.filter((i) => i.label.trim()),
         },
-      }),
-    );
-    nav.pop();
+      });
+      if (!ok) {
+        setSaveError(SAVE_ERROR);
+        return;
+      }
+      nav.pop();
+    })();
   };
 
   return (
     <div style={SHELL}>
       <ReglagesPushNav title="Checklist par défaut" onBack={() => nav.pop()} onOk={save} />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
+        <ValidationErrors messages={saveError ? [saveError] : []} />
         <section style={CARD}>
           {items.map((item, index) => (
             <SwipeToDeleteRow
@@ -878,12 +929,14 @@ function ReglagesHome({
   onSettingsChange,
   onCancel,
   onSave,
+  onConfirmSave,
   saveError,
 }: {
   settings: ChantierReglages;
   onSettingsChange: (next: ChantierReglages) => void;
   onCancel: () => void;
   onSave: () => void;
+  onConfirmSave: ConfirmChantierReglagesSave;
   saveError: string | null;
 }) {
   const nav = useReglagesNav();
@@ -898,9 +951,7 @@ function ReglagesHome({
 
   const patch = useCallback(
     (partial: Partial<ChantierReglages> | ChantierReglages) => {
-      onSettingsChange(
-        applyChantierReglages({ ...settings, ...partial } as ChantierReglages),
-      );
+      onSettingsChange({ ...settings, ...partial } as ChantierReglages);
     },
     [onSettingsChange, settings],
   );
@@ -912,7 +963,7 @@ function ReglagesHome({
       `membre-${member.id}`,
       <ReglagesMembreScreen
         settings={settings}
-        onChange={onSettingsChange}
+        onConfirmSave={onConfirmSave}
         member={member}
       />,
     );
@@ -970,7 +1021,10 @@ function ReglagesHome({
             onPress={() =>
               open(
                 "statuts",
-                <ReglagesStatutsScreen settings={settings} onChange={onSettingsChange} />,
+                <ReglagesStatutsScreen
+                  settings={settings}
+                  onConfirmSave={onConfirmSave}
+                />,
               )
             }
           />
@@ -999,6 +1053,7 @@ function ReglagesHome({
                   settings={settings}
                   members={members}
                   onOpenMember={openMember}
+                  onConfirmSave={onConfirmSave}
                 />,
               )
             }
@@ -1058,7 +1113,7 @@ function ReglagesHome({
                 "rapport",
                 <ReglagesRapportContenuScreen
                   settings={settings}
-                  onChange={onSettingsChange}
+                  onConfirmSave={onConfirmSave}
                 />,
               )
             }
@@ -1071,7 +1126,10 @@ function ReglagesHome({
             onPress={() =>
               open(
                 "checklist",
-                <ReglagesChecklistScreen settings={settings} onChange={onSettingsChange} />,
+                <ReglagesChecklistScreen
+                  settings={settings}
+                  onConfirmSave={onConfirmSave}
+                />,
               )
             }
             last
@@ -1162,27 +1220,39 @@ export function ReglagesChantier() {
     setSaveError(null);
   }, [reglages]);
 
-  const handleSave = useCallback(() => {
-    if (saving) return;
-    setSaving(true);
-    setSaveError(null);
-    void (async () => {
+  const confirmSave = useCallback(
+    async (next: ChantierReglages): Promise<boolean> => {
+      if (saving) return false;
+      setSaving(true);
+      setSaveError(null);
+      const applied = applyChantierReglages(next);
+      setSettings(applied);
       const ok = await save(
-        settings,
+        applied,
         new Set(members.map((member) => member.id)),
       );
       setSaving(false);
-      if (!ok) setSaveError(SAVE_ERROR);
-    })();
-  }, [members, save, saving, settings]);
+      if (!ok) {
+        setSaveError(SAVE_ERROR);
+        return false;
+      }
+      return true;
+    },
+    [members, save, saving],
+  );
+
+  const handleSave = useCallback(() => {
+    void confirmSave(settings);
+  }, [confirmSave, settings]);
 
   return (
     <ReglagesInternalNavHost>
       <ReglagesHome
         settings={settings}
-        onSettingsChange={setSettings}
+        onSettingsChange={(next) => setSettings(applyChantierReglages(next))}
         onCancel={handleCancel}
         onSave={handleSave}
+        onConfirmSave={confirmSave}
         saveError={saveError}
       />
     </ReglagesInternalNavHost>
