@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Calendar } from "lucide-react";
 import { setupHapticLight } from "../components/setup/SetupFlowShell";
 import "./PublicBookingPage.css";
@@ -148,9 +148,89 @@ function formatRecapDate(dateYmd: string): string {
   return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 
+function phoneDigitsFromDisplay(raw: string): string {
+  return raw.replace(/\D/g, "");
+}
+
+function phoneIsIntlDisplay(raw: string): boolean {
+  return raw.trimStart().startsWith("+");
+}
+
+/** Chiffres significatifs avant une position curseur (digits + « + » initial). */
+function phoneSignificantCountBefore(value: string, cursor: number): number {
+  let n = 0;
+  for (let i = 0; i < cursor && i < value.length; i++) {
+    const ch = value[i];
+    if (ch === "+" || /\d/.test(ch)) n++;
+  }
+  return n;
+}
+
+function phoneCursorForSignificantCount(value: string, sigCount: number): number {
+  let n = 0;
+  for (let i = 0; i < value.length; i++) {
+    if (n >= sigCount) return i;
+    const ch = value[i];
+    if (ch === "+" || /\d/.test(ch)) n++;
+  }
+  return value.length;
+}
+
+function chunkDigitsPairs(digits: string): string {
+  const parts: string[] = [];
+  for (let i = 0; i < digits.length; i += 2) {
+    parts.push(digits.slice(i, i + 2));
+  }
+  return parts.join(" ");
+}
+
+function formatPhoneNationalDigits(digits: string): string {
+  const d = digits.slice(0, 10);
+  return chunkDigitsPairs(d);
+}
+
+function formatPhoneIntlDigits(nineDigits: string): string {
+  const d = nineDigits.slice(0, 9);
+  if (!d.length) return "+33";
+  const head = d.slice(0, 1);
+  const tail = chunkDigitsPairs(d.slice(1));
+  return tail ? `+33 ${head} ${tail}` : `+33 ${head}`;
+}
+
+/** Normalise la saisie : 10 chiffres 0X… ou +33 puis 9 chiffres. */
+function formatPhoneInput(raw: string): string {
+  const intl = phoneIsIntlDisplay(raw);
+  let digits = phoneDigitsFromDisplay(raw);
+
+  if (intl) {
+    if (digits.startsWith("33")) digits = digits.slice(2);
+    return formatPhoneIntlDigits(digits);
+  }
+
+  if (digits.startsWith("33") && digits.length >= 11) {
+    return formatPhoneIntlDigits(digits.slice(2));
+  }
+
+  return formatPhoneNationalDigits(digits);
+}
+
+function phoneForApi(display: string): string {
+  const intl = phoneIsIntlDisplay(display);
+  const digits = phoneDigitsFromDisplay(display);
+  if (intl || (digits.startsWith("33") && digits.length >= 11)) {
+    const sub = digits.startsWith("33") ? digits : `33${digits}`;
+    return `+${sub.slice(0, 11)}`;
+  }
+  return digits.slice(0, 10);
+}
+
 function isPhoneValid(raw: string): boolean {
-  const digits = raw.replace(/\D/g, "");
-  if (digits.startsWith("33") && digits.length >= 11) return true;
+  const intl = phoneIsIntlDisplay(raw);
+  const digits = phoneDigitsFromDisplay(raw);
+  if (intl || (digits.startsWith("33") && digits.length >= 11)) {
+    const sub = digits.startsWith("33") ? digits.slice(2) : digits;
+    return sub.length >= 9;
+  }
   return digits.length >= 10;
 }
 
@@ -293,6 +373,17 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
   const [bookBusy, setBookBusy] = useState(false);
   const [bookError, setBookError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState<ConfirmedBooking | null>(null);
+  const phoneInputRef = useRef<HTMLInputElement>(null);
+  const phoneCursorRef = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    if (phoneCursorRef.current == null) return;
+    const pos = phoneCursorRef.current;
+    phoneCursorRef.current = null;
+    const el = phoneInputRef.current;
+    if (!el) return;
+    el.setSelectionRange(pos, pos);
+  }, [telephone]);
 
   const dayRange = useMemo(() => buildDayRange(), []);
   const slotsByDay = useMemo(() => groupSlotsByDay(slots), [slots]);
@@ -369,7 +460,7 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
       date: pickedSlot.date,
       heure: pickedSlot.heure,
       client: client.trim(),
-      telephone: telephone.trim(),
+      telephone: phoneForApi(telephone),
       adresse: adresse.trim(),
       objet: objet.trim() || undefined,
     });
@@ -500,11 +591,23 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
                 aria-label="Prénom et nom"
               />
               <input
+                ref={phoneInputRef}
                 className="public-booking__field-input"
                 type="tel"
                 inputMode="tel"
                 value={telephone}
-                onChange={(e) => setTelephone(e.target.value)}
+                onChange={(e) => {
+                  const el = e.target;
+                  const next = el.value;
+                  const cursor = el.selectionStart ?? next.length;
+                  const sigBefore = phoneSignificantCountBefore(next, cursor);
+                  const formatted = formatPhoneInput(next);
+                  phoneCursorRef.current = phoneCursorForSignificantCount(
+                    formatted,
+                    sigBefore,
+                  );
+                  setTelephone(formatted);
+                }}
                 placeholder="Téléphone"
                 autoComplete="tel"
                 aria-label="Téléphone"
