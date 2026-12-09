@@ -464,7 +464,6 @@ export function ReceptionSetupFlow({
       if (resolved) {
         setTradeId(resolved);
         setSavedMetierLabel(null);
-        setTradeFromAccount(Boolean(metier));
         setFieldErrors((prev) => {
           if (!prev.metier) return prev;
           const next = { ...prev };
@@ -971,7 +970,6 @@ export function ReceptionSetupFlow({
   const chooseTrade = (id: TradeId) => {
     setTradeId(id);
     setSavedMetierLabel(null);
-    setTradeFromAccount(false);
     setFieldErrors((prev) => {
       if (!prev.metier) return prev;
       const next = { ...prev };
