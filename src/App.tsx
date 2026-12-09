@@ -31,14 +31,11 @@ import {
   queueAppointmentDeepLink,
   stripRdvSearchParam,
 } from "./components/AppointmentFiche/AppointmentFiche";
+import {
+  consumePendingNotificationNav,
+  ensurePushServiceWorker,
+} from "./lib/push";
 import "./onboarding/OnboardingLayout.css";
-
-function applyAppointmentDeepLink(sourceUrl?: string) {
-  const id = parseRdvIdFromUrl(sourceUrl);
-  if (!id) return;
-  queueAppointmentDeepLink(id);
-  stripRdvSearchParam();
-}
 
 export function App() {
   const topBarRef = useRef<HTMLDivElement>(null);
@@ -52,6 +49,11 @@ export function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [onboardingOverlay, setOnboardingOverlay] = useState(false);
   const reduceMotion = useReducedMotion() ?? false;
+  const handledRdvRef = useRef<{ id: string; at: number } | null>(null);
+
+  useEffect(() => {
+    void ensurePushServiceWorker();
+  }, []);
 
   useEffect(() => {
     void supabase.auth.getSession().then(({ data: { session: s } }) => setSession(s));
@@ -63,23 +65,52 @@ export function App() {
 
   useEffect(() => {
     if (!session) return;
-    if (parseRdvIdFromUrl()) {
-      applyAppointmentDeepLink();
-      setTab("agenda");
-    }
-  }, [session]);
 
-  useEffect(() => {
-    if (!session) return;
+    const openRdvDeepLink = (sourceUrl?: string): boolean => {
+      const id = parseRdvIdFromUrl(sourceUrl ?? window.location.href);
+      if (!id) return false;
+      const now = Date.now();
+      const prev = handledRdvRef.current;
+      if (prev && prev.id === id && now - prev.at < 5000) return true;
+      handledRdvRef.current = { id, at: now };
+      queueAppointmentDeepLink(id);
+      stripRdvSearchParam();
+      setTab("agenda");
+      return true;
+    };
+
+    const flushPendingNavigation = async () => {
+      const cached = await consumePendingNotificationNav();
+      if (cached && openRdvDeepLink(cached)) return;
+      openRdvDeepLink();
+    };
+
+    void flushPendingNavigation();
+
     const onSwMessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; url?: string } | null;
       if (data?.type !== "akno-navigate" || typeof data.url !== "string") return;
       if (!parseRdvIdFromUrl(data.url)) return;
-      applyAppointmentDeepLink(data.url);
-      setTab("agenda");
+      openRdvDeepLink(data.url);
     };
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void flushPendingNavigation();
+    };
+
+    const onFocus = () => {
+      void flushPendingNavigation();
+    };
+
     navigator.serviceWorker?.addEventListener("message", onSwMessage);
-    return () => navigator.serviceWorker?.removeEventListener("message", onSwMessage);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      navigator.serviceWorker?.removeEventListener("message", onSwMessage);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+    };
   }, [session]);
 
   useLayoutEffect(() => {

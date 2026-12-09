@@ -40,17 +40,61 @@ async function upsertPushSubscription(sub: PushSubscription, userId: string) {
   if (error) throw error
 }
 
+export const PENDING_NAV_CACHE = "akno-pending-nav"
+export const PENDING_NAV_KEY = "/__pending-nav"
+const PENDING_NAV_TTL_MS = 120_000
+
 async function registerServiceWorker(): Promise<ServiceWorkerRegistration> {
   if (!("serviceWorker" in navigator)) {
     throw new Error("Service Worker non supporté sur cet appareil.")
   }
-  return navigator.serviceWorker.register("/sw.js")
+  const reg = await navigator.serviceWorker.register("/sw.js")
+  try {
+    await reg.update()
+  } catch {
+    /* hors-ligne ou SW inchangé */
+  }
+  return reg
+}
+
+/** Enregistre / met à jour le SW au démarrage de l'app (pas seulement à l'activation push). */
+export async function ensurePushServiceWorker(): Promise<void> {
+  if (typeof window === "undefined" || !("serviceWorker" in navigator)) return
+  try {
+    await registerServiceWorker()
+  } catch (e) {
+    console.warn("[push] ensurePushServiceWorker", e)
+  }
+}
+
+/** Lecture unique de l'URL notif stockée par le SW (cold start iOS). */
+export async function consumePendingNotificationNav(): Promise<string | null> {
+  if (typeof window === "undefined" || !("caches" in window)) return null
+  try {
+    const cache = await caches.open(PENDING_NAV_CACHE)
+    const res = await cache.match(PENDING_NAV_KEY)
+    if (!res) return null
+    await cache.delete(PENDING_NAV_KEY)
+    const data = (await res.json()) as { url?: string; at?: number }
+    if (!data.url || typeof data.at !== "number") return null
+    if (Date.now() - data.at > PENDING_NAV_TTL_MS) return null
+    return data.url
+  } catch {
+    return null
+  }
 }
 
 async function getPushRegistration(): Promise<ServiceWorkerRegistration | null> {
   if (!("serviceWorker" in navigator)) return null
   const existing = await navigator.serviceWorker.getRegistration("/sw.js")
-  if (existing) return existing
+  if (existing) {
+    try {
+      await existing.update()
+    } catch {
+      /* ignore */
+    }
+    return existing
+  }
   try {
     return await registerServiceWorker()
   } catch {
