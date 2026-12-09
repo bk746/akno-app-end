@@ -1,16 +1,8 @@
-.premiers-pas-reception-slot {
-  width: 100%;
-}
-
 .premiers-pas-reception {
   margin: 0 16px 10px;
   border-radius: 14px;
   background: #fff;
   overflow: hidden;
-}
-
-.premiers-pas-reception--in-header {
-  margin: 0 16px 4px;
 }
 
 .premiers-pas-reception-row {

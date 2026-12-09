@@ -3,7 +3,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -193,17 +192,13 @@ function usePremiersPasContext() {
   return useContext(PremiersPasContext);
 }
 
-function PremiersPasReceptionRowContent({
-  done,
-  total,
-  openPanel,
-}: {
-  done: number;
-  total: number;
-  openPanel: () => void;
-}) {
+export function PremiersPasReceptionRow() {
+  const ctx = usePremiersPasContext();
+  if (!ctx?.showReceptionRow) return null;
+
+  const { done, total, openPanel } = ctx;
   return (
-    <div className="premiers-pas-reception premiers-pas-reception--in-header">
+    <div className="premiers-pas-reception">
       <button
         type="button"
         className="premiers-pas-reception-row"
@@ -225,56 +220,6 @@ function PremiersPasReceptionRowContent({
         />
       </button>
     </div>
-  );
-}
-
-export function PremiersPasReceptionRow() {
-  const ctx = usePremiersPasContext();
-  const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
-  const show = !!ctx?.showReceptionRow;
-
-  useLayoutEffect(() => {
-    if (!show) {
-      setPortalHost(null);
-      return;
-    }
-    let slot: HTMLDivElement | null = null;
-
-    const mount = () => {
-      const header = document.querySelector<HTMLElement>(".sheet .sheet-header");
-      const title = header?.querySelector<HTMLElement>(".recall-title");
-      if (!header || !title) {
-        setPortalHost(null);
-        return;
-      }
-      if (!slot || slot.parentElement !== header) {
-        slot?.remove();
-        slot = document.createElement("div");
-        slot.className = "premiers-pas-reception-slot";
-        header.insertBefore(slot, title);
-      }
-      setPortalHost(slot);
-    };
-
-    mount();
-    const obs = new MutationObserver(mount);
-    obs.observe(document.body, { childList: true, subtree: true });
-    return () => {
-      obs.disconnect();
-      slot?.remove();
-      setPortalHost(null);
-    };
-  }, [show]);
-
-  if (!ctx?.showReceptionRow || !portalHost) return null;
-
-  return createPortal(
-    <PremiersPasReceptionRowContent
-      done={ctx.done}
-      total={ctx.total}
-      openPanel={ctx.openPanel}
-    />,
-    portalHost,
   );
 }
 
