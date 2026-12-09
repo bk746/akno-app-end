@@ -450,7 +450,7 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
               </p>
               <p className="public-booking__confirm-line">{confirmed.adresse}</p>
             </div>
-            <p className="public-booking__done-note">Tu recevras un SMS de rappel la veille.</p>
+            <p className="public-booking__done-note">Vous recevrez un SMS de rappel la veille.</p>
           </div>
         </div>
         <p className="public-booking__brand public-booking__brand--fixed">Réservé avec Akno</p>
@@ -538,7 +538,7 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
               </div>
               <h1 className="public-booking__title">{company || "Réservation"}</h1>
               {metaLine ? <p className="public-booking__meta">{metaLine}</p> : null}
-              <p className="public-booking__tagline">Choisis un créneau, on te confirme par SMS.</p>
+              <p className="public-booking__tagline">Choisissez un créneau, nous vous confirmons par SMS.</p>
             </header>
             <div className="public-booking__days-wrap">
               <div className="public-booking__days" role="tablist" aria-label="Jours">
