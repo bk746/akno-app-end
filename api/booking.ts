@@ -380,7 +380,12 @@ const DOW_TO_SETUP: Record<string, SetupDayId> = {
   Mon: "lun", Tue: "mar", Wed: "mer", Thu: "jeu", Fri: "ven", Sat: "sam", Sun: "dim",
 }
 const SLOT_STEP_MIN = 30
-const MAX_SLOTS = 16
+const MAX_SLOTS_PER_DAY = 16
+const PUBLIC_SLOT_DAYS = 14
+
+function firstAlignedSlotMin(openMin: number) {
+  return Math.ceil(openMin / SLOT_STEP_MIN) * SLOT_STEP_MIN
+}
 
 type AgendaDelai = "2h" | "lendemain" | "48h"
 type AgendaRules = {
@@ -600,16 +605,18 @@ async function internalSlots(db: SupabaseClient, userId: string, input: SlotsInp
     weekdayFilter: range.weekday,
   }
   const out: BookingSlot[] = []
-  for (let day = range.from; day <= range.to && out.length < MAX_SLOTS; day = addDaysYmd(day, 1)) {
+  for (let day = range.from; day <= range.to; day = addDaysYmd(day, 1)) {
     const win = dayWindow(rules, day)
     if (!win) continue
     if (range.weekday != null && DOW_SHORT[range.weekday] !== win.dow) continue
     if ((apptCountByDay.get(day) || 0) >= rules.max_jour) continue
-    for (let m = win.openMin; m + duration <= win.closeMin && out.length < MAX_SLOTS; m += SLOT_STEP_MIN) {
+    let dayCount = 0
+    for (let m = firstAlignedSlotMin(win.openMin); m + duration <= win.closeMin && dayCount < MAX_SLOTS_PER_DAY; m += SLOT_STEP_MIN) {
       const a = parisDay(day, Math.floor(m / 60), m % 60)
       const b = new Date(a.getTime() + duration * 60_000)
       if (slotIsAvailable(ctx, day, a, b) !== true) continue
       out.push(slotView(a.toISOString(), b.toISOString()))
+      dayCount++
     }
   }
   return { ok: true, timezone: TZ, slots: out, provider: "akno" }
@@ -693,19 +700,33 @@ async function persistAppointment(db: SupabaseClient, artisanId: string, input: 
   return { id: data.id as string, error: undefined }
 }
 
-async function publicArtisan(token: string) {
-  const raw = (token || "").trim()
-  if (!raw || raw.length < 8) return { error: { status: 400, body: { error: "Lien de réservation invalide." } } }
+function cityFromCpVille(raw?: string | null) {
+  const v = String(raw || "").trim()
+  if (!v) return ""
+  const m = v.match(/^\d{5}\s+(.+)$/)
+  return (m ? m[1] : v).trim()
+}
+
+async function publicArtisan(ref: { token?: string; slug?: string }) {
+  const slug = String(ref.slug || "").trim().toLowerCase()
+  const token = String(ref.token || "").trim()
+  if (!slug && !token) return { error: { status: 400, body: { error: "Lien de réservation invalide." } } }
+  if (!slug && token.length < 8) return { error: { status: 400, body: { error: "Lien de réservation invalide." } } }
   const admin = adminClient()
-  const { data, error } = await admin.from("artisans").select("id, entreprise_nom, nom_entreprise, booking_on, booking_token, agenda_sms").eq("booking_token", raw).maybeSingle()
-  if (error && /booking_token|column/i.test(error.message || "")) return { error: { status: 409, body: { error: "Le lien de réservation n'est pas encore actif (migration update78)." } } }
+  const cols = "id, entreprise_nom, nom_entreprise, entreprise_metier, entreprise_cp_ville, booking_on, booking_token, booking_slug, agenda_sms"
+  const { data, error } = slug
+    ? await admin.from("artisans").select(cols).eq("booking_slug", slug).maybeSingle()
+    : await admin.from("artisans").select(cols).eq("booking_token", token).maybeSingle()
+  if (error && /booking_token|booking_slug|column/i.test(error.message || "")) return { error: { status: 409, body: { error: "Le lien de réservation n'est pas encore actif (migration update78)." } } }
   if (!data) return { error: { status: 404, body: { error: "Lien de réservation introuvable." } } }
   const company = String(data.entreprise_nom || data.nom_entreprise || "").trim() || "l'artisan"
+  const metier = String((data as { entreprise_metier?: string }).entreprise_metier || "").trim()
+  const ville = cityFromCpVille((data as { entreprise_cp_ville?: string }).entreprise_cp_ville)
   if (data.booking_on === false) {
     const named = String(data.entreprise_nom || data.nom_entreprise || "").trim()
     return { error: { status: 403, body: { error: "Les réservations en ligne sont désactivées pour le moment.", ...(named ? { company: named } : {}) } } }
   }
-  return { admin, artisanId: String(data.id), company }
+  return { admin, artisanId: String(data.id), company, metier, ville }
 }
 
 async function countPublicBookings(admin: SupabaseClient, artisanId: string, sinceIso: string) {
@@ -756,13 +777,20 @@ async function assertPublicBookAllowed(admin: SupabaseClient, artisanId: string,
   return null
 }
 
-async function handlePublicBooking(input: BookInput & SlotsInput & { action?: string; token?: string }) {
-  const found = await publicArtisan(String(input.token || ""))
+async function handlePublicBooking(input: BookInput & SlotsInput & { action?: string; token?: string; slug?: string }) {
+  const found = await publicArtisan({ token: input.token, slug: input.slug })
   if ("error" in found && found.error) return found.error
-  const { admin, artisanId, company } = found as { admin: SupabaseClient; artisanId: string; company: string }
+  const { admin, artisanId, company, metier, ville } = found as {
+    admin: SupabaseClient; artisanId: string; company: string; metier: string; ville: string
+  }
   if (input.action === "public_slots") {
-    const slots = await internalSlots(admin, artisanId, input)
-    return { status: 200, body: { ...slots, company } }
+    const today = todayParis()
+    const slots = await internalSlots(admin, artisanId, {
+      ...input,
+      date_from: input.date_from || today,
+      date_to: input.date_to || addDaysYmd(today, PUBLIC_SLOT_DAYS - 1),
+    })
+    return { status: 200, body: { ...slots, company, metier, ville } }
   }
   const abuse = await assertPublicBookAllowed(admin, artisanId, input.telephone)
   if (abuse) {
@@ -774,7 +802,7 @@ async function handlePublicBooking(input: BookInput & SlotsInput & { action?: st
 }
 
 export async function handleBooking(authorization: string | undefined, body: unknown, bridgeId?: string | null): Promise<{ status: number; body: Json }> {
-  const input = (body && typeof body === "object" ? body : {}) as Json & SlotsInput & BookInput & { action?: string; token?: string }
+  const input = (body && typeof body === "object" ? body : {}) as Json & SlotsInput & BookInput & { action?: string; token?: string; slug?: string }
   // update78 · lien public /reserver/:token — pas de session
   if (input.action === "public_slots" || input.action === "public_book") {
     try { return await handlePublicBooking({ ...input, action: input.action === "public_book" ? "public_book" : "public_slots" }) } catch {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { ListGroup, ListRow, PrimaryButton, TextField } from "../components/ui";
+import { PrimaryButton, TextField } from "../components/ui";
+import { setupHapticLight } from "../components/setup/SetupFlowShell";
 import "./PublicBookingPage.css";
 
 type BookingSlot = {
@@ -13,6 +14,8 @@ type BookingSlot = {
 type SlotsResponse = {
   ok?: boolean;
   company?: string;
+  metier?: string;
+  ville?: string;
   slots?: BookingSlot[];
   error?: string;
 };
@@ -20,11 +23,35 @@ type SlotsResponse = {
 type BookResponse = {
   ok?: boolean;
   label?: string;
-  confirmation?: string;
   error?: string;
-  reason?: string;
   alternatives?: BookingSlot[];
 };
+
+type PublicBookingPageProps = {
+  token?: string;
+  slug?: string;
+};
+
+const TZ = "Europe/Paris";
+const DAY_COUNT = 14;
+
+function todayParisYmd(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: TZ });
+}
+
+function addDaysYmd(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+}
+
+function bookingRef(props: PublicBookingPageProps): Record<string, string> | null {
+  const slug = (props.slug || "").trim();
+  const token = (props.token || "").trim();
+  if (slug) return { slug };
+  if (token) return { token };
+  return null;
+}
 
 async function postBooking(body: Record<string, unknown>) {
   const res = await fetch("/api/booking", {
@@ -36,21 +63,50 @@ async function postBooking(body: Record<string, unknown>) {
   return { status: res.status, payload };
 }
 
-function formatDayTitle(dateYmd: string): string {
-  const [y, m, d] = dateYmd.split("-").map(Number);
-  const probe = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
-  const raw = probe.toLocaleDateString("fr-FR", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    timeZone: "Europe/Paris",
-  });
-  return raw.charAt(0).toLowerCase() + raw.slice(1);
+function companyInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
-function formatHour(heure: string): string {
+function formatDayPill(dateYmd: string): string {
+  const [y, m, d] = dateYmd.split("-").map(Number);
+  const probe = new Date(Date.UTC(y, m - 1, d, 12, 0));
+  const weekday = probe
+    .toLocaleDateString("fr-FR", { weekday: "short", timeZone: TZ })
+    .replace(".", "")
+    .slice(0, 3)
+    .toLowerCase();
+  return `${weekday}. ${d}`;
+}
+
+function formatSlotTime(heure: string): string {
   const [h, min] = heure.split(":");
-  return min === "00" ? `${Number(h)} h` : `${Number(h)} h ${min}`;
+  return `${h}:${min}`;
+}
+
+function formatLongWhen(label: string): string {
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+function buildDayRange(): string[] {
+  const start = todayParisYmd();
+  return Array.from({ length: DAY_COUNT }, (_, i) => addDaysYmd(start, i));
+}
+
+function groupSlotsByDay(slots: BookingSlot[]): Map<string, BookingSlot[]> {
+  const map = new Map<string, BookingSlot[]>();
+  for (const slot of slots) {
+    const list = map.get(slot.date) ?? [];
+    list.push(slot);
+    map.set(slot.date, list);
+  }
+  for (const [key, list] of map) {
+    list.sort((a, b) => a.heure.localeCompare(b.heure));
+    map.set(key, list);
+  }
+  return map;
 }
 
 function StatusGlyph({ kind }: { kind: "off" | "empty" | "error" }) {
@@ -89,49 +145,66 @@ function BookingStatus({
         <h1 className="public-booking__status-title">{title}</h1>
         <p className="public-booking__status-text">{text}</p>
       </div>
+      <p className="public-booking__brand">Réservé avec Akno</p>
     </div>
   );
 }
 
-function groupSlotsByDay(slots: BookingSlot[]): { date: string; items: BookingSlot[] }[] {
-  const map = new Map<string, BookingSlot[]>();
-  for (const slot of slots) {
-    const list = map.get(slot.date) ?? [];
-    list.push(slot);
-    map.set(slot.date, list);
-  }
-  return [...map.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, items]) => ({ date, items }));
+function BookingSkeleton() {
+  return (
+    <div className="public-booking__skel" aria-hidden>
+      <div className="public-booking__skel-avatar" />
+      <div className="public-booking__skel-line public-booking__skel-line--title" />
+      <div className="public-booking__skel-line public-booking__skel-line--short" />
+      <div className="public-booking__skel-line" />
+      <div className="public-booking__skel-pills">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <div key={i} className="public-booking__skel-pill" />
+        ))}
+      </div>
+      <div className="public-booking__skel-grid">
+        {Array.from({ length: 9 }).map((_, i) => (
+          <div key={i} className="public-booking__skel-slot" />
+        ))}
+      </div>
+    </div>
+  );
 }
 
-type PublicBookingPageProps = {
-  token: string;
-};
-
-export function PublicBookingPage({ token }: PublicBookingPageProps) {
+export function PublicBookingPage(props: PublicBookingPageProps) {
+  const ref = bookingRef(props);
   const [loading, setLoading] = useState(true);
   const [disabled, setDisabled] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [company, setCompany] = useState("");
+  const [metier, setMetier] = useState("");
+  const [ville, setVille] = useState("");
   const [slots, setSlots] = useState<BookingSlot[]>([]);
-  const [selected, setSelected] = useState<BookingSlot | null>(null);
+  const [activeDay, setActiveDay] = useState<string | null>(null);
+  const [pickedSlot, setPickedSlot] = useState<BookingSlot | null>(null);
   const [client, setClient] = useState("");
   const [telephone, setTelephone] = useState("");
   const [adresse, setAdresse] = useState("");
   const [objet, setObjet] = useState("");
   const [bookBusy, setBookBusy] = useState(false);
   const [bookError, setBookError] = useState<string | null>(null);
-  const [alternatives, setAlternatives] = useState<BookingSlot[]>([]);
   const [confirmedLabel, setConfirmedLabel] = useState<string | null>(null);
 
+  const dayRange = useMemo(() => buildDayRange(), []);
+  const slotsByDay = useMemo(() => groupSlotsByDay(slots), [slots]);
+
   useEffect(() => {
+    if (!ref) {
+      setLoading(false);
+      setLoadError("Lien de réservation invalide.");
+      return;
+    }
     let active = true;
     void (async () => {
       setLoading(true);
       setLoadError(null);
       setDisabled(false);
-      const { status, payload } = await postBooking({ action: "public_slots", token });
+      const { status, payload } = await postBooking({ action: "public_slots", ...ref });
       if (!active) return;
       setLoading(false);
       if (status === 403) {
@@ -148,49 +221,43 @@ export function PublicBookingPage({ token }: PublicBookingPageProps) {
         return;
       }
       setCompany(typeof body.company === "string" ? body.company : "");
-      setSlots(Array.isArray(body.slots) ? body.slots : []);
+      setMetier(typeof body.metier === "string" ? body.metier : "");
+      setVille(typeof body.ville === "string" ? body.ville : "");
+      const list = Array.isArray(body.slots) ? body.slots : [];
+      setSlots(list);
+      const firstWithSlots = dayRange.find((day) => list.some((s) => s.date === day));
+      setActiveDay(firstWithSlots ?? dayRange[0] ?? null);
     })();
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [props.slug, props.token, dayRange]);
 
-  const grouped = useMemo(() => groupSlotsByDay(slots), [slots]);
-  const altGrouped = useMemo(() => groupSlotsByDay(alternatives), [alternatives]);
-
-  const resetForm = () => {
-    setSelected(null);
-    setBookError(null);
-    setAlternatives([]);
-    setClient("");
-    setTelephone("");
-    setAdresse("");
-    setObjet("");
-  };
+  const metaLine = [metier, ville].filter(Boolean).join(" · ");
+  const daySlots = activeDay ? slotsByDay.get(activeDay) ?? [] : [];
 
   const pickSlot = (slot: BookingSlot) => {
+    setupHapticLight();
     setBookError(null);
-    setAlternatives([]);
-    setSelected(slot);
+    setPickedSlot(slot);
   };
 
   const submitBook = async () => {
-    if (!selected) return;
+    if (!pickedSlot || !ref) return;
     const name = client.trim();
     const tel = telephone.trim();
     const addr = adresse.trim();
     if (!name || !tel || !addr) {
-      setBookError("Renseigne ton nom, ton téléphone et l'adresse du chantier.");
+      setBookError("Renseigne ton prénom et nom, ton téléphone et l'adresse du chantier.");
       return;
     }
     setBookBusy(true);
     setBookError(null);
-    setAlternatives([]);
     const { status, payload } = await postBooking({
       action: "public_book",
-      token,
-      date: selected.date,
-      heure: selected.heure,
+      ...ref,
+      date: pickedSlot.date,
+      heure: pickedSlot.heure,
       client: name,
       telephone: tel,
       adresse: addr,
@@ -201,25 +268,46 @@ export function PublicBookingPage({ token }: PublicBookingPageProps) {
     if (status === 200 && body.ok !== false) {
       const when =
         typeof body.label === "string"
-          ? body.label
-          : `${formatDayTitle(selected.date)}, ${formatHour(selected.heure)}`;
+          ? formatLongWhen(body.label)
+          : formatLongWhen(`${pickedSlot.date} ${pickedSlot.heure}`);
       setConfirmedLabel(when);
-      setSelected(null);
+      setPickedSlot(null);
       return;
     }
-    const msg =
+    setBookError(
       typeof body.error === "string"
         ? body.error
         : status === 403
           ? "Les réservations en ligne sont désactivées pour le moment."
-          : "Réservation impossible.";
-    setBookError(msg);
+          : "Réservation impossible.",
+    );
     if (Array.isArray(body.alternatives) && body.alternatives.length) {
-      setAlternatives(body.alternatives);
+      setSlots((prev) => {
+        const merged = [...prev];
+        for (const alt of body.alternatives!) {
+          if (!merged.some((s) => s.start === alt.start)) merged.push(alt);
+        }
+        return merged.sort((a, b) => a.start.localeCompare(b.start));
+      });
+      const alt = body.alternatives[0];
+      if (alt) {
+        setActiveDay(alt.date);
+        setPickedSlot(alt);
+      }
     }
   };
 
-  if (!loading && disabled) {
+  if (loading) {
+    return (
+      <div className="public-booking">
+        <div className="public-booking__scroll">
+          <BookingSkeleton />
+        </div>
+      </div>
+    );
+  }
+
+  if (disabled) {
     return (
       <BookingStatus
         kind="off"
@@ -229,28 +317,28 @@ export function PublicBookingPage({ token }: PublicBookingPageProps) {
     );
   }
 
-  if (!loading && loadError) {
+  if (loadError) {
     return <BookingStatus kind="error" title="Réservation indisponible" text={loadError} />;
   }
 
   if (confirmedLabel) {
     return (
       <div className="public-booking">
-        <div className="public-booking__inner">
-          <span className="public-booking__done" role="status">
-            <svg className="public-booking__check" viewBox="0 0 52 52" aria-hidden>
-              <circle cx="26" cy="26" r="24" />
-              <path className="public-booking__check-path" d="M14 27l8 8 16-18" />
-            </svg>
-            <h1 className="public-booking__done-title">Rendez-vous confirmé</h1>
-            <p className="public-booking__done-when">{confirmedLabel}</p>
-          </span>
+        <div className="public-booking__done" role="status">
+          <svg className="public-booking__check" viewBox="0 0 52 52" aria-hidden>
+            <circle cx="26" cy="26" r="24" />
+            <path className="public-booking__check-path" d="M14 27l8 8 16-18" />
+          </svg>
+          <h1 className="public-booking__done-title">C'est réservé</h1>
+          <p className="public-booking__done-when">{confirmedLabel}</p>
+          <p className="public-booking__done-note">Tu recevras un SMS de rappel la veille.</p>
         </div>
+        <p className="public-booking__brand">Réservé avec Akno</p>
       </div>
     );
   }
 
-  if (!loading && !selected && slots.length === 0) {
+  if (!pickedSlot && slots.length === 0) {
     return (
       <BookingStatus
         kind="empty"
@@ -262,93 +350,122 @@ export function PublicBookingPage({ token }: PublicBookingPageProps) {
 
   return (
     <div className="public-booking">
-      <div className="public-booking__inner">
-        {loading ? (
-          <p className="public-booking__message">Chargement des créneaux…</p>
-        ) : selected ? (
-          <div className="public-booking__form">
-            <button type="button" className="public-booking__back" onClick={resetForm}>
+      <div className={`public-booking__scroll${pickedSlot ? " public-booking__scroll--form" : ""}`}>
+        {pickedSlot ? (
+          <>
+            <button
+              type="button"
+              className="public-booking__form-back"
+              onClick={() => {
+                setPickedSlot(null);
+                setBookError(null);
+              }}
+            >
               Retour
             </button>
-            <h1 className="public-booking__title">{company || "Réservation"}</h1>
-            <p className="public-booking__slot-pill">
-              {formatDayTitle(selected.date)}, {formatHour(selected.heure)}
-            </p>
-            <TextField
-              label="Nom"
-              value={client}
-              onChange={setClient}
-              autoComplete="name"
-              autoCapitalize="words"
-            />
-            <TextField
-              label="Téléphone"
-              type="tel"
-              inputMode="tel"
-              autoComplete="tel"
-              value={telephone}
-              onChange={setTelephone}
-            />
-            <TextField
-              label="Adresse du chantier"
-              value={adresse}
-              onChange={setAdresse}
-              autoComplete="street-address"
-              autoCapitalize="sentences"
-            />
-            <TextField
-              label="Motif"
-              hint="Optionnel"
-              value={objet}
-              onChange={setObjet}
-              autoCapitalize="sentences"
-            />
+            <div className="public-booking__recap">{formatLongWhen(pickedSlot.label)}</div>
+            <div className="public-booking__form-fields">
+              <TextField
+                label="Prénom et nom"
+                value={client}
+                onChange={setClient}
+                autoComplete="name"
+                autoCapitalize="words"
+              />
+              <TextField
+                label="Téléphone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                value={telephone}
+                onChange={setTelephone}
+              />
+              <TextField
+                label="Adresse du chantier"
+                value={adresse}
+                onChange={setAdresse}
+                autoComplete="street-address"
+                autoCapitalize="sentences"
+              />
+              <TextField
+                label="Motif"
+                hint="Optionnel"
+                value={objet}
+                onChange={setObjet}
+                autoCapitalize="sentences"
+              />
+            </div>
             {bookError ? (
               <p className="public-booking__message public-booking__message--error" role="alert">
                 {bookError}
               </p>
             ) : null}
-            <div className="public-booking__footer">
-              <PrimaryButton disabled={bookBusy} onClick={() => void submitBook()}>
-                Confirmer le rendez-vous
-              </PrimaryButton>
-            </div>
-            {alternatives.length ? (
-              <div className="public-booking__list">
-                <p className="public-booking__lead">Autres créneaux disponibles</p>
-                {altGrouped.map((group) => (
-                  <ListGroup key={group.date} title={formatDayTitle(group.date)}>
-                    {group.items.map((slot) => (
-                      <ListRow
-                        key={slot.start}
-                        label={formatHour(slot.heure)}
-                        onPress={() => pickSlot(slot)}
-                      />
-                    ))}
-                  </ListGroup>
-                ))}
-              </div>
-            ) : null}
-          </div>
+          </>
         ) : (
           <>
-            <h1 className="public-booking__title">{company || "Réservation"}</h1>
-            <div className="public-booking__list">
-              {grouped.map((group) => (
-                <ListGroup key={group.date} title={formatDayTitle(group.date)}>
-                  {group.items.map((slot) => (
-                    <ListRow
-                      key={slot.start}
-                      label={formatHour(slot.heure)}
-                      onPress={() => pickSlot(slot)}
-                    />
-                  ))}
-                </ListGroup>
-              ))}
+            <header className="public-booking__header">
+              <div className="public-booking__avatar" aria-hidden>
+                {companyInitials(company || "Akno")}
+              </div>
+              <h1 className="public-booking__title">{company || "Réservation"}</h1>
+              {metaLine ? <p className="public-booking__meta">{metaLine}</p> : null}
+              <p className="public-booking__tagline">Choisis un créneau, on te confirme par SMS.</p>
+            </header>
+            <div className="public-booking__days" role="tablist" aria-label="Jours">
+              {dayRange.map((day) => {
+                const hasSlots = (slotsByDay.get(day)?.length ?? 0) > 0;
+                const selected = activeDay === day;
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    disabled={!hasSlots}
+                    className={[
+                      "public-booking__day-pill",
+                      selected ? "public-booking__day-pill--selected" : "",
+                      !hasSlots ? "public-booking__day-pill--disabled" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    onClick={() => hasSlots && setActiveDay(day)}
+                  >
+                    {formatDayPill(day)}
+                  </button>
+                );
+              })}
             </div>
+            {daySlots.length ? (
+              <div className="public-booking__slots" role="list">
+                {daySlots.map((slot) => (
+                  <button
+                    key={slot.start}
+                    type="button"
+                    className="public-booking__slot-btn"
+                    onClick={() => pickSlot(slot)}
+                  >
+                    {formatSlotTime(slot.heure)}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="public-booking__empty-day">Aucun créneau ce jour-là.</p>
+            )}
           </>
         )}
+        {!pickedSlot ? <p className="public-booking__brand">Réservé avec Akno</p> : null}
       </div>
+
+      {pickedSlot ? (
+        <div className="public-booking__form-bar">
+          <div className="public-booking__form-bar-inner">
+            <PrimaryButton disabled={bookBusy} onClick={() => void submitBook()}>
+              Réserver
+            </PrimaryButton>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

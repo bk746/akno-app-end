@@ -16,15 +16,20 @@ function legalDocFromPathname(pathname: string): string | null {
   return LEGAL_DOC_BY_PATH[path] ?? null;
 }
 
-function publicBookingTokenFromPathname(pathname: string): string | null {
+function publicBookingFromPathname(
+  pathname: string,
+): { token?: string; slug?: string } | null {
   const normalized = pathname.replace(/\/$/, "") || "/";
-  const match = /^\/reserver\/([^/]+)$/.exec(normalized);
-  return match ? decodeURIComponent(match[1]) : null;
+  const slugMatch = /^\/r\/([^/]+)$/.exec(normalized);
+  if (slugMatch) return { slug: decodeURIComponent(slugMatch[1]) };
+  const tokenMatch = /^\/reserver\/([^/]+)$/.exec(normalized);
+  if (tokenMatch) return { token: decodeURIComponent(tokenMatch[1]) };
+  return null;
 }
 
 function Root() {
-  const publicToken = publicBookingTokenFromPathname(window.location.pathname);
-  if (publicToken) return <PublicBookingPage token={publicToken} />;
+  const publicBooking = publicBookingFromPathname(window.location.pathname);
+  if (publicBooking) return <PublicBookingPage {...publicBooking} />;
   const doc = legalDocFromPathname(window.location.pathname);
   if (doc) return <Legal doc={doc} />;
   return (

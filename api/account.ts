@@ -23,6 +23,44 @@ function origin(headers?: Headers) {
   return /^https?:\/\/[^/]+$/.test(o) ? o : ""
 }
 
+function slugifyBookingCompany(name: string) {
+  const base = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 56)
+  return base || "entreprise"
+}
+
+async function ensureBookingSlug(
+  admin: ReturnType<typeof adminClient>,
+  userId: string,
+  company: string,
+): Promise<string | null> {
+  const { data: row } = await admin.from("artisans").select("booking_slug").eq("id", userId).maybeSingle()
+  const existing = String((row as { booking_slug?: string } | null)?.booking_slug || "").trim()
+  if (existing) return existing
+  const base = slugifyBookingCompany(company)
+  let candidate = base
+  let suffix = 2
+  for (let i = 0; i < 40; i++) {
+    const { data: clash } = await admin.from("artisans").select("id").eq("booking_slug", candidate).maybeSingle()
+    if (!clash || String(clash.id) === userId) {
+      const { error } = await admin.from("artisans").update({ booking_slug: candidate }).eq("id", userId)
+      if (!error) return candidate
+      if (/unique|duplicate/i.test(error.message || "")) {
+        candidate = `${base}-${suffix++}`
+        continue
+      }
+      return null
+    }
+    candidate = `${base}-${suffix++}`
+  }
+  return null
+}
+
 async function status(sb: import("@supabase/supabase-js").SupabaseClient, userId: string): Promise<ApiResult> {
   const ent = await loadEntitlements(sb, userId)
   const month = monthKey(), day = dayKey()
@@ -374,7 +412,7 @@ export async function handleAccount(authorization?: string, body?: unknown, head
       return await deleteAccount(admin, userId, input)
     }
     if (action === "booking_link") { // update78 · lien public + options SMS agenda
-      const { data, error } = await supabase.from("artisans").select("booking_token, booking_on, agenda_sms, entreprise_nom, nom_entreprise").eq("id", userId).maybeSingle()
+      const { data, error } = await supabase.from("artisans").select("booking_token, booking_slug, booking_on, agenda_sms, entreprise_nom, nom_entreprise").eq("id", userId).maybeSingle()
       if (error && /booking_token|column/i.test(error.message || "")) return { status: 409, body: { error: "Appliquez d'abord la migration update78 (lien de réservation)." } }
       let token = data?.booking_token as string | null
       if (!token) {
@@ -388,9 +426,18 @@ export async function handleAccount(authorization?: string, body?: unknown, head
         if (input.agenda_sms === true || input.agenda_sms === false) patch.agenda_sms = input.agenda_sms
         await supabase.from("artisans").update(patch).eq("id", userId)
       }
-      const { data: fresh } = await supabase.from("artisans").select("booking_token, booking_on, agenda_sms").eq("id", userId).maybeSingle()
+      const company = String(data?.entreprise_nom || data?.nom_entreprise || "").trim()
+      let slug = String((data as { booking_slug?: string } | null)?.booking_slug || "").trim()
+      try {
+        const admin = adminClient()
+        const ensured = await ensureBookingSlug(admin, userId, company)
+        if (ensured) slug = ensured
+      } catch { /* slug facultatif si service role absent */ }
+      const { data: fresh } = await supabase.from("artisans").select("booking_token, booking_slug, booking_on, agenda_sms").eq("id", userId).maybeSingle()
+      const slugOut = String(fresh?.booking_slug || slug || "").trim()
       const base = (appUrl() || origin(headers)).replace(/\/$/, "")
-      return { status: 200, body: { ok: true, token: fresh?.booking_token || token, booking_on: fresh?.booking_on !== false, agenda_sms: fresh?.agenda_sms !== false, url: `${base}/reserver/${fresh?.booking_token || token}` } }
+      const url = slugOut ? `${base}/r/${slugOut}` : `${base}/reserver/${fresh?.booking_token || token}`
+      return { status: 200, body: { ok: true, token: fresh?.booking_token || token, slug: slugOut || undefined, booking_on: fresh?.booking_on !== false, agenda_sms: fresh?.agenda_sms !== false, url } }
     }
     if (action === "agenda_on_arrive") { // update78 · SMS « on arrive » immédiat (le cron quotidien est trop tard)
       const id = String(input.appointment_id || "")

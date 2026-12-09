@@ -148,7 +148,7 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
       const { data } = await supabase
         .from("artisans")
         .select(
-          "horaires, agenda_sms, booking_on, booking_token, entreprise_nom, nom_entreprise, reception_config",
+          "horaires, agenda_sms, booking_on, booking_token, booking_slug, entreprise_nom, nom_entreprise, reception_config",
         )
         .eq("id", id)
         .maybeSingle();
@@ -160,6 +160,7 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
         agenda_sms?: boolean | null;
         booking_on?: boolean | null;
         booking_token?: string | null;
+        booking_slug?: string | null;
         entreprise_nom?: string | null;
         nom_entreprise?: string | null;
         reception_config?: unknown;
@@ -185,9 +186,11 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
           setPause(prefs.pause);
         }
 
-        if (row.booking_token && typeof window !== "undefined") {
+        if (typeof window !== "undefined") {
           const base = window.location.origin;
-          setBookingUrl(`${base}/reserver/${row.booking_token}`);
+          const slug = (row.booking_slug || "").trim();
+          if (slug) setBookingUrl(`${base}/r/${slug}`);
+          else if (row.booking_token) setBookingUrl(`${base}/reserver/${row.booking_token}`);
         }
       }
       if (active) setHoursReady(true);
