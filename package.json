@@ -12,6 +12,7 @@
   "dependencies": {
     "@floating-ui/dom": "^1.8.0",
     "@supabase/supabase-js": "^2.120.0",
+    "@vercel/functions": "^3.12.2",
     "jose": "^6.2.18",
     "jspdf": "^3.0.4",
     "jspdf-autotable": "^5.0.2",

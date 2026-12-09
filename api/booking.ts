@@ -15,6 +15,7 @@ import { loadEffectiveAknoPlan, loadEntitlements } from "./_lib/plans.js"
 import { notifyArtisan } from "./_lib/push.js"
 import { smsConfigured } from "./_lib/sms.js"
 import { bridgeArtisan } from "./_lib/twilioVoice.js"
+import { waitUntil } from "@vercel/functions"
 
 type Json = Record<string, unknown>
 const TZ = "Europe/Paris"
@@ -720,6 +721,122 @@ async function reasonConfirmSmsSkipped(
   return "échec envoi (Twilio ou réseau)"
 }
 
+async function sendBookingConfirmSms(
+  db: SupabaseClient,
+  artisanId: string,
+  appointmentId: string | null,
+  input: BookInput,
+  start: Date,
+  source: string,
+) {
+  try {
+    const { artisan } = await artisanSmsOn(db, artisanId)
+    const company = companyOfSms(artisan)
+    const tel = artisan?.entreprise_telephone || artisan?.telephone || ""
+    if (input.telephone) {
+      const motif = (input.objet || input.notes || "").trim() || undefined
+      const sms = await sendAptSms(
+        db,
+        artisanId,
+        input.telephone,
+        confirmSmsText(company, start.toISOString(), { adresse: input.adresse, ville: input.ville }, tel, motif),
+        "confirm_rdv",
+      )
+      if (sms.ok && appointmentId) {
+        await db.from("appointments").update({ sms_confirm_at: new Date().toISOString() }).eq("id", appointmentId)
+      } else if (!sms.ok) {
+        const reason = await reasonConfirmSmsSkipped(db, artisanId, input.telephone)
+        console.error("[booking] SMS confirmation non envoyé (confirm_rdv):", reason, {
+          artisanId,
+          appointmentId,
+          bookingSource: source,
+        })
+      }
+    }
+  } catch (e) {
+    console.error(
+      "[booking] SMS confirmation : erreur inattendue",
+      e instanceof Error ? e.message : e,
+      { artisanId, appointmentId, bookingSource: source },
+    )
+  }
+}
+
+type PublicBookSideEffectsInput = {
+  admin: SupabaseClient
+  artisanId: string
+  company: string
+  bookInput: BookInput
+  emailClient: string
+  result: { appointment_id?: string | null; start?: string; end?: string }
+}
+
+async function runPublicBookSideEffects(input: PublicBookSideEffectsInput) {
+  const { admin, artisanId, company, bookInput, emailClient, result } = input
+  const jobs: Promise<void>[] = []
+
+  if (result.start) {
+    const startDate = new Date(result.start)
+    jobs.push(
+      sendBookingConfirmSms(admin, artisanId, result.appointment_id ?? null, bookInput, startDate, "public"),
+    )
+  }
+
+  if (result.start && result.end) {
+    jobs.push(
+      (async () => {
+        try {
+          await sendPublicBookingConfirmEmail(
+            admin,
+            artisanId,
+            company,
+            { ...bookInput, email: emailClient },
+            result.start!,
+            result.end!,
+          )
+        } catch (e) {
+          console.error(
+            "[booking] E-mail confirmation client : erreur inattendue",
+            e instanceof Error ? e.message : e,
+            { artisanId },
+          )
+        }
+      })(),
+    )
+  }
+
+  if (result.appointment_id && result.start) {
+    const clientName = (bookInput.client || "Client").trim() || "Client"
+    jobs.push(
+      (async () => {
+        try {
+          await notifyArtisan(
+            artisanId,
+            {
+              title: "Nouveau rendez-vous",
+              body: publicBookPushBody(clientName, result.start!),
+              url: `/?rdv=${result.appointment_id}`,
+              tag: `rdv-${result.appointment_id}`,
+            },
+            1,
+          )
+        } catch { /* push facultatif */ }
+      })(),
+    )
+  }
+
+  await Promise.allSettled(jobs)
+}
+
+function schedulePublicBookSideEffects(input: PublicBookSideEffectsInput) {
+  const task = runPublicBookSideEffects(input)
+  try {
+    waitUntil(task)
+  } catch {
+    void task
+  }
+}
+
 async function persistAppointment(db: SupabaseClient, artisanId: string, input: BookInput & { kind?: string }, start: Date, end: Date, source: string) {
   const name = (input.client || "Client").trim()
   const row: Record<string, unknown> = {
@@ -743,37 +860,8 @@ async function persistAppointment(db: SupabaseClient, artisanId: string, input: 
     ;({ data, error } = await db.from("appointments").insert(core).select("id").maybeSingle())
   }
   if (error || !data) return { id: null as string | null, error: error?.message }
-  // confirmation SMS (no-op propre sans clés Twilio)
-  try {
-    const { artisan } = await artisanSmsOn(db, artisanId)
-    const company = companyOfSms(artisan)
-    const tel = artisan?.entreprise_telephone || artisan?.telephone || ""
-    if (input.telephone) {
-      const motif = (input.objet || input.notes || "").trim() || undefined
-      const sms = await sendAptSms(
-        db,
-        artisanId,
-        input.telephone,
-        confirmSmsText(company, start.toISOString(), { adresse: input.adresse, ville: input.ville }, tel, motif),
-        "confirm_rdv",
-      )
-      if (sms.ok && data.id) {
-        await db.from("appointments").update({ sms_confirm_at: new Date().toISOString() }).eq("id", data.id)
-      } else if (!sms.ok) {
-        const reason = await reasonConfirmSmsSkipped(db, artisanId, input.telephone)
-        console.error("[booking] SMS confirmation non envoyé (confirm_rdv):", reason, {
-          artisanId,
-          appointmentId: data.id,
-          bookingSource: source,
-        })
-      }
-    }
-  } catch (e) {
-    console.error(
-      "[booking] SMS confirmation : erreur inattendue",
-      e instanceof Error ? e.message : e,
-      { artisanId, appointmentId: data.id, bookingSource: source },
-    )
+  if (source !== "public") {
+    await sendBookingConfirmSms(db, artisanId, data.id as string, input, start, source)
   }
   return { id: data.id as string, error: undefined }
 }
@@ -920,32 +1008,14 @@ async function handlePublicBooking(input: BookInput & SlotsInput & { action?: st
   }
   const result = await internalBook(admin, artisanId, { ...input, email: emailClient, source: "public" } as BookInput)
   if (!result.ok) return { status: 409, body: result }
-  if (result.start && result.end) {
-    try {
-      await sendPublicBookingConfirmEmail(admin, artisanId, company, { ...input, email: emailClient }, result.start, result.end)
-    } catch (e) {
-      console.error(
-        "[booking] E-mail confirmation client : erreur inattendue",
-        e instanceof Error ? e.message : e,
-        { artisanId },
-      )
-    }
-  }
-  if (result.appointment_id && result.start) {
-    const clientName = (input.client || "Client").trim() || "Client"
-    try {
-      await notifyArtisan(
-        artisanId,
-        {
-          title: "Nouveau rendez-vous",
-          body: publicBookPushBody(clientName, result.start),
-          url: `/?rdv=${result.appointment_id}`,
-          tag: `rdv-${result.appointment_id}`,
-        },
-        1,
-      )
-    } catch { /* push facultatif */ }
-  }
+  schedulePublicBookSideEffects({
+    admin,
+    artisanId,
+    company,
+    bookInput: { ...input, email: emailClient, source: "public" } as BookInput,
+    emailClient,
+    result,
+  })
   return { status: 200, body: { ...result, company } }
 }
 

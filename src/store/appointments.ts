@@ -138,12 +138,12 @@ function mapKind(kind: string | null | undefined): AppointmentType {
   return "devis";
 }
 
-/** title vide → client ; sinon libellé « Rendez-vous » (spec produit). */
+/** title vide → nom client ou « Rendez-vous » ; sinon le titre (ex. motif). */
 function mapSubject(title: string | null | undefined, client: string | null | undefined): string {
   const t = (title ?? "").trim();
   const c = (client ?? "").trim();
   if (!t) return c || "Rendez-vous";
-  return "Rendez-vous";
+  return t;
 }
 
 function mapClientName(client: string | null | undefined): string {
