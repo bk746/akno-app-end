@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -22,6 +23,7 @@ import {
   type Tab,
 } from "../ClientFiche/FicheShell";
 import {
+  reloadAgendaAppointments,
   useAgenda,
   type AgendaAppointment,
   type AppointmentType,
@@ -314,6 +316,37 @@ function EmptyFieldRow({
 
 const OpenAppointmentContext = createContext<(id: string) => void>(() => {});
 
+let pendingDeepLinkId: string | null = null;
+let pendingDeepLinkReloaded = false;
+
+/** File d'attente ouverture fiche RDV (notification / ?rdv=). */
+export function queueAppointmentDeepLink(id: string) {
+  const trimmed = id.trim();
+  if (!trimmed) return;
+  pendingDeepLinkId = trimmed;
+  pendingDeepLinkReloaded = false;
+}
+
+export function parseRdvIdFromUrl(url?: string): string | null {
+  try {
+    const base = typeof window !== "undefined" ? window.location.origin : "http://localhost";
+    const u = url ? new URL(url, base) : new URL(window.location.href);
+    return u.searchParams.get("rdv")?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+export function stripRdvSearchParam() {
+  if (typeof window === "undefined") return;
+  const u = new URL(window.location.href);
+  if (!u.searchParams.has("rdv")) return;
+  u.searchParams.delete("rdv");
+  const qs = u.searchParams.toString();
+  const next = `${u.pathname}${qs ? `?${qs}` : ""}${u.hash}`;
+  window.history.replaceState(null, "", next);
+}
+
 export function useOpenAppointmentFiche() {
   return useContext(OpenAppointmentContext);
 }
@@ -344,6 +377,29 @@ export function AppointmentFicheProvider({ children }: { children: ReactNode }) 
     },
     [appointments],
   );
+
+  useEffect(() => {
+    const id = pendingDeepLinkId;
+    if (!id) return;
+
+    if (appointments.some((a) => a.id === id)) {
+      setSelectedId(id);
+      setEditOpen(false);
+      setDeleteSheet(false);
+      pendingDeepLinkId = null;
+      pendingDeepLinkReloaded = false;
+      return;
+    }
+
+    if (!pendingDeepLinkReloaded) {
+      pendingDeepLinkReloaded = true;
+      void reloadAgendaAppointments();
+      return;
+    }
+
+    pendingDeepLinkId = null;
+    pendingDeepLinkReloaded = false;
+  }, [appointments]);
 
   const closeFiche = useCallback(() => {
     setSelectedId(null);

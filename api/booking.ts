@@ -939,7 +939,7 @@ async function handlePublicBooking(input: BookInput & SlotsInput & { action?: st
         {
           title: "Nouveau rendez-vous",
           body: publicBookPushBody(clientName, result.start),
-          url: "/agenda",
+          url: `/?rdv=${result.appointment_id}`,
           tag: `rdv-${result.appointment_id}`,
         },
         1,

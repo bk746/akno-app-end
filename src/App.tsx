@@ -26,7 +26,19 @@ import { supabase } from "./lib/supabase";
 import { OnboardingApp } from "./onboarding/OnboardingApp";
 import { isOnboardingPending } from "./onboarding/onboardingPending";
 import { Welcome } from "./onboarding/Welcome";
+import {
+  parseRdvIdFromUrl,
+  queueAppointmentDeepLink,
+  stripRdvSearchParam,
+} from "./components/AppointmentFiche/AppointmentFiche";
 import "./onboarding/OnboardingLayout.css";
+
+function applyAppointmentDeepLink(sourceUrl?: string) {
+  const id = parseRdvIdFromUrl(sourceUrl);
+  if (!id) return;
+  queueAppointmentDeepLink(id);
+  stripRdvSearchParam();
+}
 
 export function App() {
   const topBarRef = useRef<HTMLDivElement>(null);
@@ -48,6 +60,27 @@ export function App() {
     } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
     return () => subscription.unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    if (parseRdvIdFromUrl()) {
+      applyAppointmentDeepLink();
+      setTab("agenda");
+    }
+  }, [session]);
+
+  useEffect(() => {
+    if (!session) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; url?: string } | null;
+      if (data?.type !== "akno-navigate" || typeof data.url !== "string") return;
+      if (!parseRdvIdFromUrl(data.url)) return;
+      applyAppointmentDeepLink(data.url);
+      setTab("agenda");
+    };
+    navigator.serviceWorker?.addEventListener("message", onSwMessage);
+    return () => navigator.serviceWorker?.removeEventListener("message", onSwMessage);
+  }, [session]);
 
   useLayoutEffect(() => {
     setAppleMapPreloadMount(appleMapPreloadRef.current);

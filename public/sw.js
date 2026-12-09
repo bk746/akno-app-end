@@ -22,9 +22,9 @@ self.addEventListener("notificationclick", (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
-        if (client.url.includes(self.location.origin) && "focus" in client) {
-          client.navigate(url)
-          return client.focus()
+        if (client.url.startsWith(self.location.origin)) {
+          client.postMessage({ type: "akno-navigate", url })
+          if ("focus" in client) return client.focus()
         }
       }
       if (self.clients.openWindow) return self.clients.openWindow(url)
