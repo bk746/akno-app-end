@@ -1,27 +1,9 @@
 import { useState, type CSSProperties } from "react";
+import { useChantierReglages } from "../../store/chantierReglages";
 
-export type ChantierFilterId =
-  | "all"
-  | "En cours"
-  | "À venir"
-  | "En retard"
-  | "Terminé";
+export type ChantierFilterId = "all" | "late" | (string & {});
 
-export const CHANTIER_FILTER_IDS: ChantierFilterId[] = [
-  "all",
-  "En cours",
-  "À venir",
-  "En retard",
-  "Terminé",
-];
-
-const FILTERS: { id: ChantierFilterId; label: string; dot?: string }[] = [
-  { id: "all", label: "Tous" },
-  { id: "En cours", label: "En cours", dot: "#FF9500" },
-  { id: "À venir", label: "À venir", dot: "#007AFF" },
-  { id: "En retard", label: "En retard", dot: "#FF3B30" },
-  { id: "Terminé", label: "Terminés", dot: "#34C759" },
-];
+export const LATE_FILTER_ID = "late";
 
 const HIDE_SCROLLBAR_CSS =
   ".chantier-filters::-webkit-scrollbar{display:none}";
@@ -110,6 +92,16 @@ export function ChantierFilters({
   onChange,
   counts,
 }: ChantierFiltersProps) {
+  const { reglages } = useChantierReglages();
+  const filters: { id: string; label: string; dot?: string }[] = [
+    { id: "all", label: "Tous" },
+    ...reglages.suivi.statuts.map((statut) => ({
+      id: statut.id,
+      label: statut.name,
+      dot: statut.color,
+    })),
+    { id: LATE_FILTER_ID, label: "En retard", dot: "#FF3B30" },
+  ];
   return (
     <>
       <style>{HIDE_SCROLLBAR_CSS}</style>
@@ -131,7 +123,7 @@ export function ChantierFilters({
           boxSizing: "border-box",
         }}
       >
-        {FILTERS.map((f) => {
+        {filters.map((f) => {
           const count = counts[f.id] ?? 0;
           const active = value === f.id;
           return (

@@ -14,27 +14,18 @@ import {
   type NewChantierDraft,
 } from "../components/NewChantier/NewChantier";
 import { FacturationSheetEmpty, sheetEmptyPresets } from "../components/Facturation/FacturationSheetEmpty";
-import { getStatus, useChantiers, type Chantier } from "../store/chantiers";
+import {
+  resolveChantierStatus,
+  useChantiers,
+  type Chantier,
+} from "../store/chantiers";
+import { useChantierReglages } from "../store/chantierReglages";
 import {
   ChantierContextMenu,
   ChantierDeleteConfirm,
   type ChantierContextMenuAnchor,
 } from "./ChantierContextMenu";
 import "./ChantierList.css";
-
-const LIST_STATUS_COLOR = {
-  "En cours": "#007AFF",
-  "En retard": "#FF9500",
-  "À venir": "#8E8E93",
-} as const;
-
-type ListStatus = keyof typeof LIST_STATUS_COLOR;
-
-const STATUS_SORT: Record<ListStatus, number> = {
-  "En retard": 0,
-  "En cours": 1,
-  "À venir": 2,
-};
 
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_MOVE_PX = 10;
@@ -60,10 +51,10 @@ function sortChantiers(a: Chantier, b: Chantier) {
   const fa = a.favori ? 1 : 0;
   const fb = b.favori ? 1 : 0;
   if (fa !== fb) return fb - fa;
-  const sa = getStatus(a) as ListStatus;
-  const sb = getStatus(b) as ListStatus;
-  const ra = STATUS_SORT[sa] ?? 9;
-  const rb = STATUS_SORT[sb] ?? 9;
+  const sa = resolveChantierStatus(a);
+  const sb = resolveChantierStatus(b);
+  const ra = sa.late ? 0 : 1;
+  const rb = sb.late ? 0 : 1;
   if (ra !== rb) return ra - rb;
   return a.startDate.localeCompare(b.startDate);
 }
@@ -101,13 +92,11 @@ function geocodeAddress(
 }
 
 export function ChantierListCardBody({ chantier }: { chantier: Chantier }) {
-  const status = getStatus(chantier);
-  const color =
-    status in LIST_STATUS_COLOR
-      ? LIST_STATUS_COLOR[status as ListStatus]
-      : LIST_STATUS_COLOR["À venir"];
+  const { reglages } = useChantierReglages();
+  void reglages;
+  const shown = resolveChantierStatus(chantier);
+  const color = shown.color;
   const pct = Math.min(100, Math.max(0, chantier.progress));
-  const showBadge = status === "En retard" || status === "À venir";
 
   return (
     <div className="chantier-list__row-body">
@@ -135,9 +124,12 @@ export function ChantierListCardBody({ chantier }: { chantier: Chantier }) {
         </div>
         <div className="chantier-list__line-meta">
           <span className="chantier-list__meta">{clientCityLine(chantier)}</span>
-          {showBadge ? (
-            <span className="chantier-list__badge" style={{ color }}>
-              {status}
+          <span className="chantier-list__badge" style={{ color }}>
+            {shown.name}
+          </span>
+          {shown.late ? (
+            <span className="chantier-list__badge" style={{ color: "#FF3B30" }}>
+              En retard
             </span>
           ) : null}
         </div>
@@ -275,16 +267,14 @@ export function ChantierList({ onSelect, listVisible = true }: ChantierListProps
   const [deleteTarget, setDeleteTarget] = useState<Chantier | null>(null);
   const [editChantier, setEditChantier] = useState<Chantier | null>(null);
 
+  const { reglages } = useChantierReglages();
   const rows = useMemo(
     () =>
       chantiers
         .filter((c) => !c.id.startsWith("demo-"))
-        .filter((c) => {
-          const status = getStatus(c);
-          return status !== "Terminé" && status in LIST_STATUS_COLOR;
-        })
+        .filter((c) => !resolveChantierStatus(c).finished)
         .sort(sortChantiers),
-    [chantiers],
+    [chantiers, reglages],
   );
 
   const openLongPressMenu = useCallback(

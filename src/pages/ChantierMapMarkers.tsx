@@ -1,13 +1,6 @@
 import { useEffect, useMemo, useRef, type RefObject } from "react";
-import { getStatus, type Chantier } from "../store/chantiers";
-
-const MARKER_STATUS_COLOR = {
-  "En cours": "#007AFF",
-  "En retard": "#FF9500",
-  "À venir": "#8E8E93",
-} as const;
-
-type MarkerStatus = keyof typeof MARKER_STATUS_COLOR;
+import { resolveChantierStatus, type Chantier } from "../store/chantiers";
+import { useChantierReglages } from "../store/chantierReglages";
 
 /** Hauteur visuelle sous le centre du rond (gap 4px + label ~14px). */
 const DOT_CENTER_TO_ANCHOR_Y = 18;
@@ -554,9 +547,7 @@ export function visibleChantierMapPoints(
 ): { lat: number; lng: number }[] {
   const points: { lat: number; lng: number }[] = [];
   for (const c of chantiers) {
-    const status = getStatus(c);
-    if (status === "Terminé") continue;
-    if (!(status in MARKER_STATUS_COLOR)) continue;
+    if (resolveChantierStatus(c).finished) continue;
     const coords = chantierCoords(c);
     if (coords) points.push(coords);
   }
@@ -786,16 +777,14 @@ export function ChantierMapMarkers({
     onMarkerSelectRef.current?.(chantierId);
   };
 
+  const { reglages } = useChantierReglages();
   const visible = useMemo(
     () =>
       chantiers.filter((c) => {
-        const status = getStatus(c);
-        if (status === "Terminé") return false;
-        if (!(status in MARKER_STATUS_COLOR)) return false;
-        if (chantierCoords(c) !== null) return true;
-        return false;
+        if (resolveChantierStatus(c).finished) return false;
+        return chantierCoords(c) !== null;
       }),
-    [chantiers],
+    [chantiers, reglages],
   );
 
   useEffect(() => {
@@ -812,9 +801,7 @@ export function ChantierMapMarkers({
       for (const c of visible) {
         const coords = chantierCoords(c);
         if (!coords) continue;
-        const status = getStatus(c) as MarkerStatus;
-        const color =
-          MARKER_STATUS_COLOR[status] ?? MARKER_STATUS_COLOR["À venir"];
+        const color = resolveChantierStatus(c).color;
         nextRows.set(c.id, {
           id: c.id,
           lat: coords.lat,

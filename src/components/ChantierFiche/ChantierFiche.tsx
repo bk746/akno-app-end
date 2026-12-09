@@ -41,6 +41,8 @@ import { hapticTap } from "../ClientFiche/haptics";
 import {
   CHANTIER_STATUS_COLOR,
   getStatus,
+  resolveChantierStatus,
+  STATUT_TERMINE_ID,
   useChantiers,
   type ChantierEvent,
   type JournalEntry,
@@ -54,7 +56,10 @@ import {
   type ChantierChecklistItem,
 } from "../../store/chantiers";
 import { checklistProgress, uncheckedChecklistCount } from "../../store/checklist";
-import { readChantierReglages } from "../../store/chantierReglages";
+import {
+  readChantierReglages,
+  useChantierReglages,
+} from "../../store/chantierReglages";
 import {
   formatPointageDayShort,
   formatPointageDuration,
@@ -236,6 +241,7 @@ function ListActionSheet({
     onSelect: () => void;
     destructive?: boolean;
     emphasized?: boolean;
+    dotColor?: string;
   }[];
   onCancel: () => void;
 }) {
@@ -250,7 +256,10 @@ function ListActionSheet({
     overflow: "hidden",
   };
   const actionBtn: CSSProperties = {
-    display: "block",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
     width: "100%",
     height: 57,
     margin: 0,
@@ -342,6 +351,18 @@ function ListActionSheet({
                     : undefined,
               }}
             >
+              {action.dotColor ? (
+                <span
+                  aria-hidden
+                  style={{
+                    flex: "none",
+                    width: 8,
+                    height: 8,
+                    borderRadius: "50%",
+                    background: action.dotColor,
+                  }}
+                />
+              ) : null}
               {action.label}
             </button>
           ))}
@@ -1058,11 +1079,18 @@ export function ChantierFiche({
     toggleChecklistItem,
     addChecklistItem,
     deleteChecklistItem,
+    setChantierStatut,
   } = useChantiers();
+  const { reglages: chantierReglagesLive } = useChantierReglages();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
   const c = chantiers.find((x) => x.id === chantierProp.id) ?? chantierProp;
+  const displayedStatus = resolveChantierStatus({
+    ...c,
+    statutId: c.statutId ?? null,
+  });
+  void chantierReglagesLive;
   const photos = c.photos;
   const [pickerOpen, setPickerOpen] = useState(false);
   const [customEnd, setCustomEnd] = useState("");
@@ -1102,6 +1130,7 @@ export function ChantierFiche({
   const [checklistDeleteId, setChecklistDeleteId] = useState<string | null>(null);
   const [checklistDoneOpen, setChecklistDoneOpen] = useState(false);
   const [checklistSaveFailed, setChecklistSaveFailed] = useState(false);
+  const [statusSheetOpen, setStatusSheetOpen] = useState(false);
   const checklistFailTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -1580,11 +1609,44 @@ export function ChantierFiche({
             fontSize: 15,
             lineHeight: 1.35,
             color: "#6E6E73",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 6,
           }}
         >
-          {[c.status, c.client, formatRangeShort(c.startDate, c.endDate)]
-            .filter(Boolean)
-            .join(" · ")}
+          <button
+            type="button"
+            className="chantier-fiche__status-pill"
+            style={{
+              margin: 0,
+              border: "none",
+              background: `${displayedStatus.color}1F`,
+              color: displayedStatus.color,
+              fontFamily: "inherit",
+              cursor: "pointer",
+            }}
+            onClick={() => setStatusSheetOpen(true)}
+          >
+            {displayedStatus.name}
+          </button>
+          {displayedStatus.late ? (
+            <span
+              className="chantier-fiche__status-pill"
+              style={{
+                margin: 0,
+                background: "rgba(255, 59, 48, 0.12)",
+                color: "#FF3B30",
+              }}
+            >
+              En retard
+            </span>
+          ) : null}
+          <span>
+            {[c.client, formatRangeShort(c.startDate, c.endDate)]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
         </p>
 
         <div
@@ -1652,7 +1714,7 @@ export function ChantierFiche({
             label="Photos"
             onClick={openPhotoPicker}
           />
-          {c.status !== "Terminé" ? (
+          {!displayedStatus.finished ? (
             <>
               <MapsPill
                 icon={<Plus size={17} strokeWidth={2.2} aria-hidden />}
@@ -1676,7 +1738,7 @@ export function ChantierFiche({
           />
         ) : null}
 
-        {pickerOpen && c.status !== "Terminé" ? (
+        {pickerOpen && !displayedStatus.finished ? (
           <div style={{ marginTop: 10, paddingBottom: 4 }}>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {[1, 2, 5, 10].map((n) => (
@@ -1979,6 +2041,35 @@ export function ChantierFiche({
           title={c.title}
           onConfirm={handleDelete}
           onCancel={() => setDeleteOpen(false)}
+        />
+      ) : null}
+      {statusSheetOpen ? (
+        <ListActionSheet
+          ariaLabel="Statut du chantier"
+          actions={[
+            ...chantierReglagesLive.suivi.statuts.map((statut) => ({
+              label: statut.name,
+              dotColor: statut.color,
+              onSelect: () => {
+                setStatusSheetOpen(false);
+                const result = setChantierStatut(c.id, statut.id);
+                if (statut.id !== STATUT_TERMINE_ID) return;
+                if (result === "missing_avant_apres") {
+                  setMissingPhotosOpen(true);
+                  return;
+                }
+                if (result === "missing_checklist") setChecklistDoneOpen(true);
+              },
+            })),
+            {
+              label: "Automatique (selon les dates)",
+              onSelect: () => {
+                setStatusSheetOpen(false);
+                setChantierStatut(c.id, null);
+              },
+            },
+          ]}
+          onCancel={() => setStatusSheetOpen(false)}
         />
       ) : null}
       {phaseSheetOpen ? (

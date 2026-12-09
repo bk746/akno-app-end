@@ -86,6 +86,8 @@ export type Chantier = {
   journal: JournalEntry[];
   pointages: ChantierPointage[];
   checklist: ChantierChecklistItem[];
+  /** Statut choisi dans les Réglages. `null` = automatique selon les dates. */
+  statutId: string | null;
   /** Épinglé en tête de la liste Chantier. */
   favori?: boolean;
 };
@@ -140,6 +142,7 @@ type ChantierInput = Omit<
   | "journal"
   | "pointages"
   | "checklist"
+  | "statutId"
 > &
   Partial<
     Pick<
@@ -152,6 +155,7 @@ type ChantierInput = Omit<
       | "journal"
       | "pointages"
       | "checklist"
+      | "statutId"
     >
   >;
 
@@ -206,6 +210,70 @@ export function getProgress(c: DatedChantier): number {
     return c.progress;
   }
   return computed;
+}
+
+export const STATUT_AVENIR_ID = "statut-avenir";
+export const STATUT_ENCOURS_ID = "statut-encours";
+export const STATUT_TERMINE_ID = "statut-termine";
+
+const AUTO_STATUT_FALLBACK: Record<
+  string,
+  { name: string; color: string }
+> = {
+  [STATUT_AVENIR_ID]: { name: "À venir", color: "#007AFF" },
+  [STATUT_ENCOURS_ID]: { name: "En cours", color: "#FF9500" },
+  [STATUT_TERMINE_ID]: { name: "Terminé", color: "#34C759" },
+};
+
+export type ResolvedChantierStatus = {
+  /** Identifiant choisi, ou `null` si le chantier suit les dates. */
+  statutId: string | null;
+  resolvedId: string;
+  name: string;
+  color: string;
+  late: boolean;
+  finished: boolean;
+};
+
+function endDatePassed(c: Pick<Chantier, "endDate">): boolean {
+  const end = parseDay(c.endDate);
+  return !Number.isNaN(end) && todayStart() > end;
+}
+
+/** Statut par défaut rattaché au calcul de dates (hors alerte « En retard »). */
+export function automaticStatutId(
+  c: Pick<Chantier, "status" | "startDate" | "endDate" | "progress">,
+): string {
+  const computed = getStatus(c);
+  if (computed === "Terminé") return STATUT_TERMINE_ID;
+  if (computed === "À venir") return STATUT_AVENIR_ID;
+  return STATUT_ENCOURS_ID;
+}
+
+export function resolveChantierStatus(
+  c: Pick<
+    Chantier,
+    "status" | "startDate" | "endDate" | "progress" | "statutId"
+  >,
+): ResolvedChantierStatus {
+  const statuts = readChantierReglages().suivi.statuts;
+  const byId = new Map(statuts.map((s) => [s.id, s]));
+  const chosen =
+    c.statutId && byId.has(c.statutId) ? byId.get(c.statutId) : undefined;
+  const autoId = automaticStatutId(c);
+  const resolved = chosen ?? byId.get(autoId);
+  const resolvedId = resolved?.id ?? autoId;
+  const fallback = AUTO_STATUT_FALLBACK[resolvedId] ?? AUTO_STATUT_FALLBACK[autoId];
+  const finished =
+    resolvedId === STATUT_TERMINE_ID || c.status === "Terminé";
+  return {
+    statutId: chosen ? chosen.id : null,
+    resolvedId,
+    name: resolved?.name ?? fallback?.name ?? "En cours",
+    color: resolved?.color ?? fallback?.color ?? "#FF9500",
+    late: !finished && endDatePassed(c),
+    finished,
+  };
 }
 
 function toIsoDay(ms: number): string {
@@ -282,6 +350,10 @@ function withCompatFields(raw: ChantierInput): Chantier {
     journal: Array.isArray(raw.journal) ? raw.journal : [],
     pointages: Array.isArray(raw.pointages) ? raw.pointages : [],
     checklist: Array.isArray(raw.checklist) ? raw.checklist : [],
+    statutId:
+      typeof raw.statutId === "string" && raw.statutId.trim()
+        ? raw.statutId
+        : null,
     documents: Array.isArray(raw.documents) ? raw.documents : [],
     favori: Boolean(raw.favori),
   };
@@ -359,6 +431,11 @@ type ChantiersContextValue = {
     chantierId: string,
     options?: MarkChantierDoneOptions,
   ) => MarkChantierDoneResult;
+  /** `null` = automatique selon les dates. `statut-termine` passe par markChantierDone. */
+  setChantierStatut: (
+    chantierId: string,
+    statutId: string | null,
+  ) => MarkChantierDoneResult | "failed";
   seedChantierDefaultChecklist: (
     chantierId: string,
   ) => Promise<ChecklistMutationResult>;
@@ -567,6 +644,10 @@ function mapChantierFromDb(
     endDate: String(row.end_date ?? row.endDate ?? today),
     notes: String(row.notes ?? ""),
     phone: String(row.client_telephone ?? row.phone ?? ""),
+    statutId:
+      row.statut_id === null || row.statut_id === undefined
+        ? null
+        : String(row.statut_id),
   });
 }
 
@@ -940,7 +1021,7 @@ async function fetchChantiersFromSupabase(): Promise<Chantier[]> {
     supabase
       .from("chantiers")
       .select(
-        "id, title, client_nom, client_telephone, address, lat, lng, status, notes, start_date, end_date",
+        "id, title, client_nom, client_telephone, address, lat, lng, status, notes, start_date, end_date, statut_id",
       )
       .eq("artisan_id", user.id)
       .order("created_at", { ascending: false }),
@@ -1337,6 +1418,7 @@ function useChantiersState(): ChantiersContextValue {
             : {
                 ...c,
                 status: "Terminé",
+                statutId: STATUT_TERMINE_ID,
                 progress: 100,
                 history: [
                   ...c.history,
@@ -1355,6 +1437,7 @@ function useChantiersState(): ChantiersContextValue {
           .from("chantiers")
           .update({
             status: uiStatusToDb("Terminé"),
+            statut_id: STATUT_TERMINE_ID,
             termine_at: new Date().toISOString(),
           })
           .eq("id", chantierId)
@@ -1363,6 +1446,69 @@ function useChantiersState(): ChantiersContextValue {
       return "ok";
     },
     [rawChantiers],
+  );
+
+  const setChantierStatut = useCallback(
+    (
+      chantierId: string,
+      statutId: string | null,
+    ): MarkChantierDoneResult | "failed" => {
+      const target = rawChantiers.find((c) => c.id === chantierId);
+      if (!target) return "failed";
+      const current = resolveChantierStatus(target);
+      if (statutId === STATUT_TERMINE_ID) {
+        if (getStatus(target) === "Terminé") {
+          setChantiers((prev) =>
+            prev.map((c) =>
+              c.id === chantierId ? { ...c, statutId: STATUT_TERMINE_ID } : c,
+            ),
+          );
+          void getAuthUser().then((user) => {
+            if (!user) return;
+            void supabase
+              .from("chantiers")
+              .update({ statut_id: STATUT_TERMINE_ID })
+              .eq("id", chantierId)
+              .eq("artisan_id", user.id);
+          });
+          return "ok";
+        }
+        return markChantierDone(chantierId);
+      }
+      const leavingDone =
+        current.finished || target.status === "Terminé";
+      const nextStatus: ChantierStatus = leavingDone
+        ? getStatus({ ...target, status: "En cours" })
+        : target.status;
+      setChantiers((prev) =>
+        prev.map((c) =>
+          c.id === chantierId
+            ? {
+                ...c,
+                statutId,
+                status: leavingDone ? nextStatus : c.status,
+              }
+            : c,
+        ),
+      );
+      void getAuthUser().then((user) => {
+        if (!user) return;
+        const patch: Record<string, unknown> = { statut_id: statutId };
+        if (leavingDone) {
+          patch.termine_at = null;
+          patch.status = uiStatusToDb(
+            nextStatus === "À venir" ? "À venir" : "En cours",
+          );
+        }
+        void supabase
+          .from("chantiers")
+          .update(patch)
+          .eq("id", chantierId)
+          .eq("artisan_id", user.id);
+      });
+      return "ok";
+    },
+    [markChantierDone, rawChantiers],
   );
 
   const seedChantierDefaultChecklist = useCallback(
@@ -1535,6 +1681,7 @@ function useChantiersState(): ChantiersContextValue {
     addChantierAsync,
     extendChantier,
     markChantierDone,
+    setChantierStatut,
     updateChantier,
     addJournalEntry,
     deleteJournalEntry,
