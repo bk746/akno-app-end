@@ -24,8 +24,18 @@ type SlotsResponse = {
 type BookResponse = {
   ok?: boolean;
   label?: string;
+  start?: string;
+  end?: string;
   error?: string;
   alternatives?: BookingSlot[];
+};
+
+type ConfirmedBooking = {
+  whenLabel: string;
+  company: string;
+  adresse: string;
+  startIso: string;
+  endIso: string;
 };
 
 type PublicBookingPageProps = {
@@ -90,8 +100,43 @@ function formatSlotTimeFr(heure: string): string {
   return `${h} h ${String(min).padStart(2, "0")}`;
 }
 
-function formatLongWhen(label: string): string {
-  return label.charAt(0).toUpperCase() + label.slice(1);
+function parisHmFromIso(iso: string): { h: number; min: number } {
+  const fmt = new Intl.DateTimeFormat("en-GB", {
+    timeZone: TZ,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const parts = Object.fromEntries(
+    fmt
+      .formatToParts(new Date(iso))
+      .filter((p) => p.type !== "literal")
+      .map((p) => [p.type, p.value]),
+  );
+  return { h: Number(parts.hour), min: Number(parts.minute) };
+}
+
+function heureFromIso(iso: string): string {
+  const { h, min } = parisHmFromIso(iso);
+  return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
+
+function formatConfirmationWhen(startIso: string): string {
+  const raw = new Date(startIso).toLocaleDateString("fr-FR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: TZ,
+  });
+  const time = formatSlotTimeFr(heureFromIso(startIso));
+  const line = `${raw} à ${time}`;
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}
+
+function slotTimeRange(slot: BookingSlot): string {
+  const start = formatSlotTimeFr(slot.heure);
+  if (slot.end) return `${start} – ${formatSlotTimeFr(heureFromIso(slot.end))}`;
+  return start;
 }
 
 function formatRecapDate(dateYmd: string): string {
@@ -104,17 +149,6 @@ function formatRecapDate(dateYmd: string): string {
     timeZone: TZ,
   });
   return raw.charAt(0).toUpperCase() + raw.slice(1);
-}
-
-function slotDurationLabel(slot: BookingSlot): string {
-  if (!slot.end) return "";
-  const mins = Math.round((new Date(slot.end).getTime() - new Date(slot.start).getTime()) / 60_000);
-  if (mins <= 0) return "";
-  if (mins % 60 === 0) return mins === 60 ? "1 h" : `${mins / 60} h`;
-  if (mins < 60) return `${mins} min`;
-  const h = Math.floor(mins / 60);
-  const r = mins % 60;
-  return r ? `${h} h ${r}` : `${h} h`;
 }
 
 function isPhoneValid(raw: string): boolean {
@@ -140,6 +174,40 @@ function groupSlotsByDay(slots: BookingSlot[]): Map<string, BookingSlot[]> {
     map.set(key, list);
   }
   return map;
+}
+
+function icsEscape(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
+}
+
+function icsUtc(iso: string): string {
+  return new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+}
+
+function downloadIcs(booking: ConfirmedBooking) {
+  const title = `RDV ${booking.company}`;
+  const body = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Akno//FR",
+    "CALSCALE:GREGORIAN",
+    "BEGIN:VEVENT",
+    `UID:${booking.startIso}@akno`,
+    `DTSTAMP:${icsUtc(new Date().toISOString())}`,
+    `DTSTART:${icsUtc(booking.startIso)}`,
+    `DTEND:${icsUtc(booking.endIso)}`,
+    `SUMMARY:${icsEscape(title)}`,
+    `LOCATION:${icsEscape(booking.adresse)}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const blob = new Blob([body], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "rendez-vous-akno.ics";
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 function splitMorningAfternoon(slots: BookingSlot[]) {
@@ -261,7 +329,7 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
   const [objet, setObjet] = useState("");
   const [bookBusy, setBookBusy] = useState(false);
   const [bookError, setBookError] = useState<string | null>(null);
-  const [confirmedLabel, setConfirmedLabel] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState<ConfirmedBooking | null>(null);
 
   const dayRange = useMemo(() => buildDayRange(), []);
   const slotsByDay = useMemo(() => groupSlotsByDay(slots), [slots]);
@@ -345,11 +413,19 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
     setBookBusy(false);
     const body = payload as BookResponse;
     if (status === 200 && body.ok !== false) {
-      const when =
-        typeof body.label === "string"
-          ? formatLongWhen(body.label)
-          : formatLongWhen(`${pickedSlot.date} ${pickedSlot.heure}`);
-      setConfirmedLabel(when);
+      const startIso =
+        typeof body.start === "string" ? body.start : pickedSlot.start;
+      const endIso =
+        typeof body.end === "string"
+          ? body.end
+          : pickedSlot.end || new Date(new Date(startIso).getTime() + 3_600_000).toISOString();
+      setConfirmed({
+        whenLabel: formatConfirmationWhen(startIso),
+        company: company || "Rendez-vous",
+        adresse: adresse.trim(),
+        startIso,
+        endIso,
+      });
       setPickedSlot(null);
       return;
     }
@@ -400,17 +476,32 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
     return <BookingStatus kind="error" title="Réservation indisponible" text={loadError} />;
   }
 
-  if (confirmedLabel) {
+  if (confirmed) {
     return (
       <div className="public-booking public-booking--with-footer">
-        <div className="public-booking__done" role="status">
-          <svg className="public-booking__check" viewBox="0 0 52 52" aria-hidden>
-            <circle cx="26" cy="26" r="24" />
-            <path className="public-booking__check-path" d="M14 27l8 8 16-18" />
-          </svg>
-          <h1 className="public-booking__done-title">C'est réservé</h1>
-          <p className="public-booking__done-when">{confirmedLabel}</p>
-          <p className="public-booking__done-note">Tu recevras un SMS de rappel la veille.</p>
+        <div className="public-booking__done-wrap">
+          <div className="public-booking__done" role="status">
+            <svg className="public-booking__check" viewBox="0 0 52 52" aria-hidden>
+              <circle cx="26" cy="26" r="24" />
+              <path className="public-booking__check-path" d="M14 27l8 8 16-18" />
+            </svg>
+            <h1 className="public-booking__done-title">C'est réservé</h1>
+            <p className="public-booking__done-when">{confirmed.whenLabel}</p>
+            <div className="public-booking__confirm-card">
+              <p className="public-booking__confirm-line public-booking__confirm-line--strong">
+                {confirmed.company}
+              </p>
+              <p className="public-booking__confirm-line">{confirmed.adresse}</p>
+            </div>
+            <p className="public-booking__done-note">Tu recevras un SMS de rappel la veille.</p>
+            <PrimaryButton
+              variant="soft"
+              className="public-booking__calendar-btn"
+              onClick={() => downloadIcs(confirmed)}
+            >
+              Ajouter à mon calendrier
+            </PrimaryButton>
+          </div>
         </div>
         <p className="public-booking__brand public-booking__brand--fixed">Réservé avec Akno</p>
       </div>
@@ -427,10 +518,7 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
     );
   }
 
-  const recapDuration = pickedSlot ? slotDurationLabel(pickedSlot) : "";
-  const recapMeta = pickedSlot
-    ? [formatSlotTimeFr(pickedSlot.heure), recapDuration].filter(Boolean).join(" · ")
-  : "";
+  const recapMeta = pickedSlot ? slotTimeRange(pickedSlot) : "";
 
   return (
     <div className={`public-booking${pickedSlot ? "" : " public-booking--with-footer"}`}>
@@ -491,11 +579,6 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
                 aria-label="Motif"
               />
             </div>
-            {bookError ? (
-              <p className="public-booking__message public-booking__message--error" role="alert">
-                {bookError}
-              </p>
-            ) : null}
           </>
         ) : (
           <>
@@ -549,13 +632,26 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
       {pickedSlot ? (
         <div className="public-booking__form-bar">
           <div className="public-booking__form-bar-inner">
-            <PrimaryButton
-              className="public-booking__submit"
+            <button
+              type="button"
+              className="ui-primary-button public-booking__submit"
               disabled={bookBusy || !canSubmit}
               onClick={() => void submitBook()}
             >
-              Réserver
-            </PrimaryButton>
+              {bookBusy ? (
+                <span className="public-booking__submit-inner">
+                  <span className="ui-primary-button__spinner" aria-hidden />
+                  Réservation…
+                </span>
+              ) : (
+                "Réserver"
+              )}
+            </button>
+            {bookError ? (
+              <p className="public-booking__form-error" role="alert">
+                {bookError}
+              </p>
+            ) : null}
           </div>
         </div>
       ) : null}
