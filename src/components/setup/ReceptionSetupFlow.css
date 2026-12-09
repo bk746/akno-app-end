@@ -252,6 +252,16 @@
   align-items: center;
 }
 
+.reception-setup.reception-setup--done-step .reception-setup__screen {
+  justify-content: center;
+  overflow: hidden;
+}
+
+.reception-setup.reception-setup--done-step .reception-setup__screen-stack {
+  margin: 0;
+  flex: 0 1 auto;
+}
+
 .reception-setup__save-banner {
   flex-shrink: 0;
   display: flex;

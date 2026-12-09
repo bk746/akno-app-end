@@ -31,7 +31,10 @@ function clearSetupQueryFromUrl(page: SetupPageId) {
   url.searchParams.delete("setup");
   const next = `${url.pathname}${url.search}${url.hash}`;
   window.history.replaceState(window.history.state, "", next);
+  window.dispatchEvent(new Event("akno-setup-url"));
 }
+
+const SETUP_FLOW_EVENT = "akno-setup-flow";
 
 const GATE_META: Record<
   Extract<SetupPageId, "reception" | "agenda" | "chantier" | "facturation">,
@@ -82,6 +85,12 @@ export function SetupGate({ page }: SetupGateProps) {
     setGateVisible(false);
     setLeaving(false);
   }, []);
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent(SETUP_FLOW_EVENT, { detail: { open: flowOpen, page } }),
+    );
+  }, [flowOpen, page]);
 
   const applyRow = useCallback(
     (row: ArtisanSetupRow, uid: string | null) => {

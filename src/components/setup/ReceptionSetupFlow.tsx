@@ -790,7 +790,7 @@ export function ReceptionSetupFlow({
       return;
     }
     if (current.id === "done") {
-      if (testMode && typeof window !== "undefined") {
+      if (typeof window !== "undefined") {
         const url = new URL(window.location.href);
         if (url.searchParams.get("setup") === "reception") {
           url.searchParams.delete("setup");
@@ -799,6 +799,7 @@ export function ReceptionSetupFlow({
             "",
             `${url.pathname}${url.search}${url.hash}`,
           );
+          window.dispatchEvent(new Event("akno-setup-url"));
         }
       }
       window.dispatchEvent(
@@ -851,32 +852,10 @@ export function ReceptionSetupFlow({
 
   useEffect(() => {
     const root = document.querySelector<HTMLElement>(".reception-setup");
-    const screen = root?.querySelector<HTMLElement>(".reception-setup__screen");
-    const stack = root?.querySelector<HTMLElement>(".reception-setup__screen-stack");
-    if (!screen || !stack) return;
-
-    if (current.id !== "done") return;
-
-    const prevScreen = {
-      justifyContent: screen.style.justifyContent,
-      overflow: screen.style.overflow,
-    };
-    const prevStack = {
-      margin: stack.style.margin,
-      flex: stack.style.flex,
-    };
-
-    screen.style.justifyContent = "center";
-    screen.style.overflow = "hidden";
-    stack.style.margin = "0";
-    stack.style.flex = "0 1 auto";
-
-    return () => {
-      screen.style.justifyContent = prevScreen.justifyContent;
-      screen.style.overflow = prevScreen.overflow;
-      stack.style.margin = prevStack.margin;
-      stack.style.flex = prevStack.flex;
-    };
+    if (!root) return;
+    const on = current.id === "done";
+    root.classList.toggle("reception-setup--done-step", on);
+    return () => root.classList.remove("reception-setup--done-step");
   }, [current.id, step]);
 
   const onVoiceRowPress = (id: string) => {

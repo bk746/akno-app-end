@@ -28,11 +28,17 @@ const PREMIERS_PAS_NAV = "akno-premiers-pas-nav";
 const PREMIERS_PAS_STEP_DONE = "akno-premiers-pas-step-done";
 
 const SETUP_QUERY_PAGES = new Set(["reception", "agenda", "chantier", "facturation"]);
+const SETUP_FLOW_EVENT = "akno-setup-flow";
 
-function isSetupConfigurationActive(): boolean {
-  if (document.querySelector(".reception-setup")) return true;
+function isSetupQueryActive(): boolean {
   const setup = new URL(window.location.href).searchParams.get("setup");
   return !!setup && SETUP_QUERY_PAGES.has(setup);
+}
+
+function isSetupConfigurationActive(flowOpenFromGate: boolean): boolean {
+  if (flowOpenFromGate) return true;
+  if (document.querySelector(".reception-setup")) return true;
+  return isSetupQueryActive();
 }
 
 function isReceptionTabActive(): boolean {
@@ -127,9 +133,20 @@ export function PremiersPasHost() {
   const [popStep, setPopStep] = useState<PremiersPasStepId | null>(null);
   const prevFlagsRef = useRef<PremiersPasFlags | null>(null);
   const bravoAutoRef = useRef(false);
+  const optimisticTrueRef = useRef(new Set<PremiersPasStepId>());
+  const [setupFlowOpen, setSetupFlowOpen] = useState(false);
+  const openSetupPagesRef = useRef(new Set<string>());
+
+  const mergePremiersPasFlags = useCallback((fetched: PremiersPasFlags): PremiersPasFlags => {
+    const next = { ...fetched };
+    for (const id of optimisticTrueRef.current) {
+      next[id] = true;
+    }
+    return next;
+  }, []);
 
   const refresh = useCallback(async (uid: string) => {
-    const next = await fetchPremiersPasFlags(uid);
+    const next = mergePremiersPasFlags(await fetchPremiersPasFlags(uid));
     const prev = prevFlagsRef.current;
     if (prev) {
       for (const id of PREMIERS_PAS_ORDER) {
@@ -150,7 +167,7 @@ export function PremiersPasHost() {
       bravoAutoRef.current = true;
       setPanelOpen(true);
     }
-  }, []);
+  }, [mergePremiersPasFlags]);
 
   useEffect(() => {
     void supabase.auth.getUser().then(({ data: { user } }) => {
@@ -203,23 +220,40 @@ export function PremiersPasHost() {
   }, []);
 
   useEffect(() => {
-    const tick = () => setSetupActive(isSetupConfigurationActive());
+    const onFlow = (event: Event) => {
+      const detail = (event as CustomEvent<{ open?: boolean; page?: string }>).detail;
+      const page = detail?.page;
+      if (!page) return;
+      if (detail.open) openSetupPagesRef.current.add(page);
+      else openSetupPagesRef.current.delete(page);
+      setSetupFlowOpen(openSetupPagesRef.current.size > 0);
+    };
+    window.addEventListener(SETUP_FLOW_EVENT, onFlow);
+    return () => window.removeEventListener(SETUP_FLOW_EVENT, onFlow);
+  }, []);
+
+  useEffect(() => {
+    const tick = () =>
+      setSetupActive(isSetupConfigurationActive(setupFlowOpen));
     tick();
     const id = window.setInterval(tick, 200);
     const obs = new MutationObserver(tick);
     obs.observe(document.body, { childList: true, subtree: true });
     window.addEventListener("popstate", tick);
+    window.addEventListener("akno-setup-url", tick);
     return () => {
       clearInterval(id);
       obs.disconnect();
       window.removeEventListener("popstate", tick);
+      window.removeEventListener("akno-setup-url", tick);
     };
-  }, []);
+  }, [setupFlowOpen]);
 
   useEffect(() => {
     const onStepDone = (event: Event) => {
       const step = (event as CustomEvent<{ step?: PremiersPasStepId }>).detail?.step;
       if (!step) return;
+      optimisticTrueRef.current.add(step);
       setFlags((prev) => {
         if (!prev || prev[step]) return prev;
         const next = { ...prev, [step]: true };
