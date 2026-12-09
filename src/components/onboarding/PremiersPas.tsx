@@ -238,7 +238,6 @@ export function PremiersPasProvider({ children }: PremiersPasProviderProps) {
   const [setupActive, setSetupActive] = useState(false);
   const [popStep, setPopStep] = useState<PremiersPasStepId | null>(null);
   const prevFlagsRef = useRef<PremiersPasFlags | null>(null);
-  const bravoAutoRef = useRef(false);
   const optimisticTrueRef = useRef(new Set<PremiersPasStepId>());
   const [setupFlowOpen, setSetupFlowOpen] = useState(false);
   const openSetupPagesRef = useRef(new Set<string>());
@@ -292,13 +291,6 @@ export function PremiersPasProvider({ children }: PremiersPasProviderProps) {
       }
       prevFlagsRef.current = next;
       setFlags(next);
-      if (
-        countDone(next) >= PREMIERS_PAS_ORDER.length &&
-        !bravoAutoRef.current
-      ) {
-        bravoAutoRef.current = true;
-        setPanelOpen(true);
-      }
     },
     [mergePremiersPasFlags],
   );
