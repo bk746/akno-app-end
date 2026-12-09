@@ -373,53 +373,275 @@ async function providerBook(cfg: CalCfg, input: BookInput) {
 }
 
 /* ---------- Agenda interne (sans Cal.com) ---------- */
-const OPEN_H = 8, CLOSE_H = 18
+const SETUP_DAY_IDS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"] as const
+type SetupDayId = (typeof SETUP_DAY_IDS)[number]
+const DOW_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const
+const DOW_TO_SETUP: Record<string, SetupDayId> = {
+  Mon: "lun", Tue: "mar", Wed: "mer", Thu: "jeu", Fri: "ven", Sat: "sam", Sun: "dim",
+}
+const SLOT_STEP_MIN = 30
+const MAX_SLOTS = 16
 
-async function busyRanges(db: SupabaseClient, userId: string, fromIso: string, toIso: string) {
-  const { data } = await db.from("appointments").select("start, end").eq("artisan_id", userId).lt("start", toIso).gt("end", fromIso).limit(500)
-  return (data || []).map(r => ({ a: new Date(String((r as { start: string }).start)).getTime(), b: new Date(String((r as { end?: string }).end || (r as { start: string }).start)).getTime() }))
+type AgendaDelai = "2h" | "lendemain" | "48h"
+type AgendaRules = {
+  horaires: Record<SetupDayId, [string, string] | null>
+  duree: number
+  trajet: number
+  max_jour: number
+  delai: AgendaDelai
+  pause: { on: boolean; start: string; end: string }
 }
 
-async function internalSlots(db: SupabaseClient, userId: string, input: SlotsInput) {
-  const range = resolveRange(input)
-  const duration = Math.max(30, Number(input.duree_minutes) || 60)
-  const startUtc = parisDay(range.from, 0, 0), endUtc = parisDay(addDaysYmd(range.to, 1), 0, 0)
-  const busy = await busyRanges(db, userId, startUtc.toISOString(), endUtc.toISOString())
-  const minStart = Date.now() + 2 * 3600e3
-  const out: BookingSlot[] = []
-  for (let day = range.from; day <= range.to && out.length < 16; day = addDaysYmd(day, 1)) {
-    for (let h = OPEN_H; h * 60 + duration <= CLOSE_H * 60; h++) {
-      const a = parisDay(day, h, 0)
-      const dow = a.toLocaleString("en-US", { timeZone: TZ, weekday: "short" })
-      if (!["Mon", "Tue", "Wed", "Thu", "Fri"].includes(dow)) break
-      if (range.weekday != null && ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][range.weekday] !== dow) break
-      const b = new Date(a.getTime() + duration * 60_000)
-      if (a.getTime() < minStart) continue
-      if (busy.some(x => x.a < b.getTime() && x.b > a.getTime())) continue
-      out.push(slotView(a.toISOString(), b.toISOString()))
-      if (out.length >= 16) break
+function defaultHorairesMap(): Record<SetupDayId, [string, string] | null> {
+  return {
+    lun: ["08:00", "18:00"],
+    mar: ["08:00", "18:00"],
+    mer: ["08:00", "18:00"],
+    jeu: ["08:00", "18:00"],
+    ven: ["08:00", "18:00"],
+    sam: null,
+    dim: null,
+  }
+}
+
+function parseHoraires(raw: unknown): Record<SetupDayId, [string, string] | null> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaultHorairesMap()
+  const o = raw as Record<string, unknown>
+  if (!SETUP_DAY_IDS.some(id => id in o)) return defaultHorairesMap()
+  const map = {} as Record<SetupDayId, [string, string] | null>
+  for (const id of SETUP_DAY_IDS) {
+    const v = o[id]
+    if (Array.isArray(v) && v.length >= 2) map[id] = [String(v[0]), String(v[1])]
+    else map[id] = null
+  }
+  return map
+}
+
+function parseAgendaDelai(raw: unknown): AgendaDelai {
+  if (raw === "2h" || raw === "lendemain" || raw === "48h") return raw
+  return "lendemain"
+}
+
+function parseAgendaPause(raw: unknown): { on: boolean; start: string; end: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { on: false, start: "12:00", end: "13:30" }
+  const o = raw as Record<string, unknown>
+  return {
+    on: o.on === true,
+    start: typeof o.start === "string" ? o.start : "12:00",
+    end: typeof o.end === "string" ? o.end : "13:30",
+  }
+}
+
+function parseAgendaRules(horairesRaw: unknown, receptionConfig: unknown, dureeOverride?: number): AgendaRules {
+  const horaires = parseHoraires(horairesRaw)
+  let duree = 60
+  let trajet = 0
+  let max_jour = 99
+  let delai: AgendaDelai = "lendemain"
+  let pause = { on: false, start: "12:00", end: "13:30" }
+  if (receptionConfig && typeof receptionConfig === "object" && !Array.isArray(receptionConfig)) {
+    const agenda = (receptionConfig as Record<string, unknown>).agenda
+    if (agenda && typeof agenda === "object" && !Array.isArray(agenda)) {
+      const o = agenda as Record<string, unknown>
+      const d = Number(o.duree)
+      if (d === 30 || d === 60 || d === 90 || d === 120) duree = d
+      const t = Number(o.trajet)
+      if (t === 0 || t === 15 || t === 30 || t === 45) trajet = t
+      const m = Number(o.max_jour)
+      if (Number.isFinite(m) && m >= 1) max_jour = Math.min(24, Math.round(m))
+      delai = parseAgendaDelai(o.delai)
+      pause = parseAgendaPause(o.pause)
     }
   }
-  return { ok: true, timezone: TZ, slots: out, provider: "akno" }
+  const durIn = Number(dureeOverride)
+  if (Number.isFinite(durIn) && durIn >= 15) duree = Math.round(durIn)
+  return { horaires, duree, trajet, max_jour, delai, pause }
+}
+
+async function loadAgendaRules(db: SupabaseClient, userId: string, dureeOverride?: number): Promise<AgendaRules> {
+  const { data } = await db.from("artisans").select("horaires, reception_config").eq("id", userId).maybeSingle()
+  return parseAgendaRules(
+    (data as { horaires?: unknown } | null)?.horaires,
+    (data as { reception_config?: unknown } | null)?.reception_config,
+    dureeOverride,
+  )
+}
+
+function parseHm(s: string): number | null {
+  const m = s.trim().match(/^(\d{1,2}):(\d{2})$/)
+  if (!m) return null
+  const h = Number(m[1]), min = Number(m[2])
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null
+  return h * 60 + min
+}
+
+function minDelaiMs(rules: AgendaRules, now = Date.now()) {
+  if (rules.delai === "2h") return now + 2 * 3600e3
+  if (rules.delai === "48h") return now + 48 * 3600e3
+  const tomorrow = addDaysYmd(todayParis(), 1)
+  return parisDay(tomorrow, 0, 0).getTime()
+}
+
+function dayWindow(rules: AgendaRules, ymd: string): { openMin: number; closeMin: number; dow: string; dayId: SetupDayId } | null {
+  const probe = parisDay(ymd, 12, 0)
+  const dow = probe.toLocaleString("en-US", { timeZone: TZ, weekday: "short" })
+  const dayId = DOW_TO_SETUP[dow]
+  if (!dayId) return null
+  const pair = rules.horaires[dayId]
+  if (!pair) return null
+  const openMin = parseHm(pair[0]), closeMin = parseHm(pair[1])
+  if (openMin == null || closeMin == null || closeMin <= openMin) return null
+  return { openMin, closeMin, dow, dayId }
+}
+
+function overlapsPause(rules: AgendaRules, ymd: string, startMs: number, endMs: number) {
+  if (!rules.pause.on) return false
+  const ps = parseHm(rules.pause.start), pe = parseHm(rules.pause.end)
+  if (ps == null || pe == null || pe <= ps) return false
+  const pauseA = parisDay(ymd, Math.floor(ps / 60), ps % 60).getTime()
+  const pauseB = parisDay(ymd, Math.floor(pe / 60), pe % 60).getTime()
+  return startMs < pauseB && endMs > pauseA
+}
+
+type BusyRange = { a: number; b: number }
+
+function expandBusyForTrajet(busy: BusyRange[], trajetMin: number): BusyRange[] {
+  if (!trajetMin) return busy
+  const pad = trajetMin * 60_000
+  return busy.map(x => ({ a: x.a - pad, b: x.b + pad }))
+}
+
+function overlapsBusy(startMs: number, endMs: number, busy: BusyRange[]) {
+  return busy.some(x => x.a < endMs && x.b > startMs)
+}
+
+type SlotCheckCtx = {
+  rules: AgendaRules
+  minStartMs: number
+  busy: BusyRange[]
+  apptCountByDay: Map<string, number>
+  weekdayFilter?: number
+}
+
+function slotIsAvailable(ctx: SlotCheckCtx, ymd: string, start: Date, end: Date): true | string {
+  const startMs = start.getTime(), endMs = end.getTime()
+  if (startMs < ctx.minStartMs) return "too_soon"
+  const win = dayWindow(ctx.rules, ymd)
+  if (!win) return "closed"
+  if (ctx.weekdayFilter != null && DOW_SHORT[ctx.weekdayFilter] !== win.dow) return "wrong_day"
+  const sp = parisParts(start), ep = parisParts(end)
+  const startMin = sp.hour * 60 + sp.minute
+  const endMin = ep.hour * 60 + ep.minute
+  if (startMin < win.openMin || endMin > win.closeMin) return "outside_hours"
+  if (isoDay(sp.year, sp.month, sp.day) !== ymd || isoDay(ep.year, ep.month, ep.day) !== ymd) return "outside_hours"
+  const count = ctx.apptCountByDay.get(ymd) || 0
+  if (count >= ctx.rules.max_jour) return "day_full"
+  if (overlapsPause(ctx.rules, ymd, startMs, endMs)) return "pause"
+  if (overlapsBusy(startMs, endMs, ctx.busy)) return "busy"
+  return true
+}
+
+function parseInternalBookStart(input: BookInput, rules: AgendaRules) {
+  const d = (input.date || "").trim()
+  const h = (input.heure || "").trim().replace("h", ":")
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return { error: "La date doit être au format AAAA-MM-JJ." }
+  const hm = h.match(/^(\d{1,2}):(\d{2})$/)
+  if (!hm) return { error: "L'heure doit être au format HH:MM." }
+  const hours = Number(hm[1]), mins = Number(hm[2])
+  const start = zonedTimeToUtc(Number(d.slice(0, 4)), Number(d.slice(5, 7)), Number(d.slice(8, 10)), hours, mins)
+  if (Number.isNaN(start.getTime())) return { error: "Date ou heure invalide." }
+  const duration = rules.duree
+  const win = dayWindow(rules, d)
+  if (!win) return { error: "Ce jour n'est pas ouvert aux rendez-vous." }
+  const sp = parisParts(start)
+  const startMin = sp.hour * 60 + sp.minute
+  const endMin = startMin + duration
+  if (startMin < win.openMin || endMin > win.closeMin) {
+    return { error: "L'heure est en dehors des horaires d'ouverture." }
+  }
+  const end = new Date(start.getTime() + duration * 60_000)
+  return { start, end, ymd: d }
 }
 
 function parisDay(ymd: string, h: number, m: number) {
   return zonedTimeToUtc(Number(ymd.slice(0, 4)), Number(ymd.slice(5, 7)), Number(ymd.slice(8, 10)), h, m)
 }
 
+async function busyRanges(db: SupabaseClient, userId: string, fromIso: string, toIso: string) {
+  const { data } = await db.from("appointments").select("start, end").eq("artisan_id", userId).lt("start", toIso).gt("end", fromIso).limit(500)
+  return (data || []).map(r => ({ a: new Date(String((r as { start: string }).start)).getTime(), b: new Date(String((r as { end?: string }).end || (r as { start: string }).start)).getTime() }))
+}
+
+async function appointmentCountByDay(db: SupabaseClient, userId: string, fromIso: string, toIso: string) {
+  const { data } = await db.from("appointments").select("start").eq("artisan_id", userId).gte("start", fromIso).lt("start", toIso).limit(500)
+  const counts = new Map<string, number>()
+  for (const r of data || []) {
+    const p = parisParts(new Date(String((r as { start: string }).start)))
+    const day = isoDay(p.year, p.month, p.day)
+    counts.set(day, (counts.get(day) || 0) + 1)
+  }
+  return counts
+}
+
+async function internalSlots(db: SupabaseClient, userId: string, input: SlotsInput) {
+  const range = resolveRange(input)
+  const rules = await loadAgendaRules(db, userId, input.duree_minutes)
+  const duration = rules.duree
+  const rangeStart = parisDay(range.from, 0, 0)
+  const rangeEnd = parisDay(addDaysYmd(range.to, 1), 0, 0)
+  const rawBusy = await busyRanges(db, userId, rangeStart.toISOString(), rangeEnd.toISOString())
+  const busy = expandBusyForTrajet(rawBusy, rules.trajet)
+  const apptCountByDay = await appointmentCountByDay(db, userId, rangeStart.toISOString(), rangeEnd.toISOString())
+  const ctx: SlotCheckCtx = {
+    rules,
+    minStartMs: minDelaiMs(rules),
+    busy,
+    apptCountByDay,
+    weekdayFilter: range.weekday,
+  }
+  const out: BookingSlot[] = []
+  for (let day = range.from; day <= range.to && out.length < MAX_SLOTS; day = addDaysYmd(day, 1)) {
+    const win = dayWindow(rules, day)
+    if (!win) continue
+    if (range.weekday != null && DOW_SHORT[range.weekday] !== win.dow) continue
+    if ((apptCountByDay.get(day) || 0) >= rules.max_jour) continue
+    for (let m = win.openMin; m + duration <= win.closeMin && out.length < MAX_SLOTS; m += SLOT_STEP_MIN) {
+      const a = parisDay(day, Math.floor(m / 60), m % 60)
+      const b = new Date(a.getTime() + duration * 60_000)
+      if (slotIsAvailable(ctx, day, a, b) !== true) continue
+      out.push(slotView(a.toISOString(), b.toISOString()))
+    }
+  }
+  return { ok: true, timezone: TZ, slots: out, provider: "akno" }
+}
+
 async function internalBook(db: SupabaseClient, userId: string, input: BookInput) {
-  const parsed = parseBookStart(input)
-  const duration = Math.max(30, Number(input.duree_minutes) || 60)
+  const rules = await loadAgendaRules(db, userId, input.duree_minutes)
+  const parsed = parseInternalBookStart(input, rules)
   if ("error" in parsed) {
-    const alts = await internalSlots(db, userId, { date_from: input.date, date_to: addDaysYmd(input.date || todayParis(), 7), duree_minutes: duration })
+    const alts = await internalSlots(db, userId, { date_from: input.date, date_to: addDaysYmd(input.date || todayParis(), 7), duree_minutes: rules.duree })
     return { ok: false, reason: "invalid", error: parsed.error, alternatives: alts.slots.slice(0, 4) }
   }
-  const start = parsed.start, end = new Date(start.getTime() + duration * 60_000)
-  if (start.getTime() < Date.now()) return { ok: false, reason: "invalid", error: "Ce créneau est déjà passé.", alternatives: [] }
-  const busy = await busyRanges(db, userId, start.toISOString(), end.toISOString())
-  if (busy.some(x => x.a < end.getTime() && x.b > start.getTime())) {
-    const alts = await internalSlots(db, userId, { date_from: input.date, date_to: addDaysYmd(input.date || todayParis(), 7), duree_minutes: duration })
-    return { ok: false, reason: "taken", error: "Ce créneau n'est plus disponible.", alternatives: alts.slots.slice(0, 4) }
+  const { start, end, ymd } = parsed
+  const rawBusy = await busyRanges(db, userId, new Date(start.getTime() - rules.trajet * 60_000).toISOString(), new Date(end.getTime() + rules.trajet * 60_000).toISOString())
+  const busy = expandBusyForTrajet(rawBusy, rules.trajet)
+  const dayStart = parisDay(ymd, 0, 0)
+  const dayEnd = parisDay(addDaysYmd(ymd, 1), 0, 0)
+  const apptCountByDay = await appointmentCountByDay(db, userId, dayStart.toISOString(), dayEnd.toISOString())
+  const ctx: SlotCheckCtx = {
+    rules,
+    minStartMs: minDelaiMs(rules),
+    busy,
+    apptCountByDay,
+  }
+  const ok = slotIsAvailable(ctx, ymd, start, end)
+  if (ok !== true) {
+    const alts = await internalSlots(db, userId, { date_from: input.date, date_to: addDaysYmd(input.date || todayParis(), 7), duree_minutes: rules.duree })
+    const msg = ok === "busy" || ok === "day_full" ? "Ce créneau n'est plus disponible." : ok === "too_soon" ? "Ce créneau est trop proche." : "Ce créneau n'est pas disponible."
+    return { ok: false, reason: ok === "busy" || ok === "day_full" ? "taken" : "invalid", error: msg, alternatives: alts.slots.slice(0, 4) }
+  }
+  if (start.getTime() < Date.now()) {
+    return { ok: false, reason: "invalid", error: "Ce créneau est déjà passé.", alternatives: [] }
   }
   const name = (input.client || "Client").trim()
   const saved = await persistAppointment(db, userId, input, start, end, (input as BookInput & { source?: string }).source || "akno")
