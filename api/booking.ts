@@ -705,6 +705,54 @@ async function publicArtisan(token: string) {
   return { admin, artisanId: String(data.id), company }
 }
 
+async function countPublicBookings(admin: SupabaseClient, artisanId: string, sinceIso: string) {
+  const { count, error } = await admin
+    .from("appointments")
+    .select("id", { count: "exact", head: true })
+    .eq("artisan_id", artisanId)
+    .eq("booking_source", "public")
+    .gte("created_at", sinceIso)
+  if (error && /column|booking_source|created_at/i.test(error.message || "")) return null
+  return count ?? 0
+}
+
+async function publicPhoneBookedToday(
+  admin: SupabaseClient,
+  artisanId: string,
+  telephone?: string,
+): Promise<boolean> {
+  const e164 = toE164(telephone)
+  if (!e164) return false
+  const today = todayParis()
+  const from = parisDay(today, 0, 0).toISOString()
+  const to = parisDay(addDaysYmd(today, 1), 0, 0).toISOString()
+  const { data, error } = await admin
+    .from("appointments")
+    .select("telephone_client, booking_source")
+    .eq("artisan_id", artisanId)
+    .gte("start", from)
+    .lt("start", to)
+    .limit(200)
+  if (error) return false
+  return (data || []).some(row => {
+    const src = String((row as { booking_source?: string }).booking_source || "")
+    if (src && src !== "public") return false
+    return toE164(String((row as { telephone_client?: string }).telephone_client || "")) === e164
+  })
+}
+
+async function assertPublicBookAllowed(admin: SupabaseClient, artisanId: string, telephone?: string) {
+  const sinceHour = new Date(Date.now() - 3600_000).toISOString()
+  const hourly = await countPublicBookings(admin, artisanId, sinceHour)
+  if (hourly != null && hourly >= 5) {
+    return "Trop de réservations en ligne pour cet artisan. Réessayez un peu plus tard ou appelez directement l'entreprise."
+  }
+  if (await publicPhoneBookedToday(admin, artisanId, telephone)) {
+    return "Un rendez-vous a déjà été réservé avec ce numéro aujourd'hui pour cette entreprise."
+  }
+  return null
+}
+
 async function handlePublicBooking(input: BookInput & SlotsInput & { action?: string; token?: string }) {
   const found = await publicArtisan(String(input.token || ""))
   if ("error" in found && found.error) return found.error
@@ -712,6 +760,10 @@ async function handlePublicBooking(input: BookInput & SlotsInput & { action?: st
   if (input.action === "public_slots") {
     const slots = await internalSlots(admin, artisanId, input)
     return { status: 200, body: { ...slots, company } }
+  }
+  const abuse = await assertPublicBookAllowed(admin, artisanId, input.telephone)
+  if (abuse) {
+    return { status: 429, body: { ok: false, reason: "rate_limit", error: abuse, alternatives: [] } }
   }
   const result = await internalBook(admin, artisanId, { ...input, source: "public" } as BookInput)
   if (!result.ok) return { status: 409, body: result }

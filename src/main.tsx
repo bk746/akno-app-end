@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import Legal from "./components/Legal";
+import { PublicBookingPage } from "./pages/PublicBookingPage";
 import { PremiersPasProvider } from "./components/onboarding/PremiersPas";
 import { GuidedMissionHost, GuidedTourHost } from "./components/tour/GuidedTour";
 import { LEGAL_DOC_BY_PATH } from "./lib/legal";
@@ -15,7 +16,15 @@ function legalDocFromPathname(pathname: string): string | null {
   return LEGAL_DOC_BY_PATH[path] ?? null;
 }
 
+function publicBookingTokenFromPathname(pathname: string): string | null {
+  const normalized = pathname.replace(/\/$/, "") || "/";
+  const match = /^\/reserver\/([^/]+)$/.exec(normalized);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 function Root() {
+  const publicToken = publicBookingTokenFromPathname(window.location.pathname);
+  if (publicToken) return <PublicBookingPage token={publicToken} />;
   const doc = legalDocFromPathname(window.location.pathname);
   if (doc) return <Legal doc={doc} />;
   return (

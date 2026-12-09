@@ -1,0 +1,139 @@
+@import "../components/ui/tokens.css";
+
+.public-booking {
+  color-scheme: light dark;
+  min-height: 100%;
+  min-height: 100dvh;
+  box-sizing: border-box;
+  padding: max(16px, env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
+  background: var(--ui-bg);
+  color: var(--ui-label);
+  font-size: var(--ui-body-size);
+  line-height: var(--ui-body-line);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (prefers-color-scheme: dark) {
+  .public-booking {
+    --ui-bg: #000;
+    --ui-card: #1c1c1e;
+    --ui-label: #fff;
+    --ui-secondary: #98989d;
+    --ui-separator: rgba(84, 84, 88, 0.65);
+  }
+
+  .public-booking .ui-list-row--pressable:active {
+    background: #2c2c2e;
+  }
+}
+
+.public-booking__inner {
+  max-width: 440px;
+  margin: 0 auto;
+}
+
+.public-booking__title {
+  margin: 8px 0 0;
+  font-size: var(--ui-title-size);
+  font-weight: var(--ui-title-weight);
+  line-height: var(--ui-title-line);
+  letter-spacing: -0.02em;
+}
+
+.public-booking__lead {
+  margin: 8px 0 24px;
+  font-size: var(--ui-subtitle-size);
+  line-height: var(--ui-subtitle-line);
+  color: var(--ui-secondary);
+}
+
+.public-booking__list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.public-booking__form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.public-booking__slot-pill {
+  margin: 0 0 4px;
+  font-size: var(--ui-subtitle-size);
+  color: var(--ui-secondary);
+}
+
+.public-booking__message {
+  margin: 24px 0;
+  font-size: var(--ui-body-size);
+  line-height: 1.4;
+  color: var(--ui-secondary);
+  text-align: center;
+}
+
+.public-booking__message--error {
+  color: var(--ui-danger);
+}
+
+.public-booking__back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: var(--ui-body-size);
+  color: var(--ui-accent);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.public-booking__done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 24px 0;
+}
+
+.public-booking__check {
+  width: 52px;
+  height: 52px;
+  margin-bottom: 16px;
+}
+
+.public-booking__check circle {
+  fill: none;
+  stroke: #34c759;
+  stroke-width: 2;
+}
+
+.public-booking__check-path {
+  fill: none;
+  stroke: #34c759;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.public-booking__done-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.public-booking__done-when {
+  margin: 12px 0 0;
+  font-size: var(--ui-body-size);
+  color: var(--ui-secondary);
+}
+
+.public-booking__footer {
+  margin-top: 20px;
+}
