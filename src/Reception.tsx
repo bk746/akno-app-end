@@ -232,7 +232,6 @@ export function Reception({ headerRef }: ReceptionProps) {
         title={segment === 0 ? "Récents" : "À rappeler"}
         headerRef={headerRef}
       >
-        <PremiersPasReceptionRow />
         {listItems.length === 0 ? (
           <FacturationSheetEmpty
             {...(calls.length === 0
@@ -252,6 +251,7 @@ export function Reception({ headerRef }: ReceptionProps) {
           </ul>
         )}
       </AppleSheet>
+      <PremiersPasReceptionRow />
       <PushPage
         open={clientOpen}
         onClose={() => {

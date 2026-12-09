@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -72,6 +73,23 @@ export function persistPremiersPasStepDone(userId: string, step: PremiersPasStep
   } catch {
     /* quota */
   }
+}
+
+type ApplyStepDoneFn = (step: PremiersPasStepId, uid: string) => void;
+let applyPremiersPasStepDone: ApplyStepDoneFn | null = null;
+
+/** Persiste (clé auth) et met à jour le provider sans passer par le seul événement window. */
+export async function notifyPremiersPasStepDone(step: PremiersPasStepId) {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const uid = session?.user?.id;
+  if (!uid) return;
+  persistPremiersPasStepDone(uid, step);
+  applyPremiersPasStepDone?.(step, uid);
+  window.dispatchEvent(
+    new CustomEvent(PREMIERS_PAS_STEP_DONE, { detail: { step } }),
+  );
 }
 
 function applyLocalDone(userId: string, flags: PremiersPasFlags): PremiersPasFlags {
@@ -175,13 +193,17 @@ function usePremiersPasContext() {
   return useContext(PremiersPasContext);
 }
 
-export function PremiersPasReceptionRow() {
-  const ctx = usePremiersPasContext();
-  if (!ctx?.showReceptionRow) return null;
-
-  const { done, total, openPanel } = ctx;
+function PremiersPasReceptionRowContent({
+  done,
+  total,
+  openPanel,
+}: {
+  done: number;
+  total: number;
+  openPanel: () => void;
+}) {
   return (
-    <div className="premiers-pas-reception">
+    <div className="premiers-pas-reception premiers-pas-reception--in-header">
       <button
         type="button"
         className="premiers-pas-reception-row"
@@ -203,6 +225,56 @@ export function PremiersPasReceptionRow() {
         />
       </button>
     </div>
+  );
+}
+
+export function PremiersPasReceptionRow() {
+  const ctx = usePremiersPasContext();
+  const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
+  const show = !!ctx?.showReceptionRow;
+
+  useLayoutEffect(() => {
+    if (!show) {
+      setPortalHost(null);
+      return;
+    }
+    let slot: HTMLDivElement | null = null;
+
+    const mount = () => {
+      const header = document.querySelector<HTMLElement>(".sheet .sheet-header");
+      const title = header?.querySelector<HTMLElement>(".recall-title");
+      if (!header || !title) {
+        setPortalHost(null);
+        return;
+      }
+      if (!slot || slot.parentElement !== header) {
+        slot?.remove();
+        slot = document.createElement("div");
+        slot.className = "premiers-pas-reception-slot";
+        header.insertBefore(slot, title);
+      }
+      setPortalHost(slot);
+    };
+
+    mount();
+    const obs = new MutationObserver(mount);
+    obs.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      obs.disconnect();
+      slot?.remove();
+      setPortalHost(null);
+    };
+  }, [show]);
+
+  if (!ctx?.showReceptionRow || !portalHost) return null;
+
+  return createPortal(
+    <PremiersPasReceptionRowContent
+      done={ctx.done}
+      total={ctx.total}
+      openPanel={ctx.openPanel}
+    />,
+    portalHost,
   );
 }
 
@@ -236,6 +308,28 @@ export function PremiersPasProvider({ children }: PremiersPasProviderProps) {
     },
     [],
   );
+
+  const applyStepDone = useCallback((step: PremiersPasStepId, uid: string) => {
+    optimisticTrueRef.current.add(step);
+    persistPremiersPasStepDone(uid, step);
+    setFlags((prev) => {
+      const base = prev ?? applyLocalDone(uid, EMPTY_FLAGS);
+      if (base[step]) return base;
+      const next = { ...base, [step]: true };
+      prevFlagsRef.current = next;
+      setPopStep(step);
+      void hapticTap("light");
+      window.setTimeout(() => setPopStep(null), 280);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    applyPremiersPasStepDone = applyStepDone;
+    return () => {
+      applyPremiersPasStepDone = null;
+    };
+  }, [applyStepDone]);
 
   const refresh = useCallback(
     async (uid: string) => {
@@ -340,23 +434,12 @@ export function PremiersPasProvider({ children }: PremiersPasProviderProps) {
   useEffect(() => {
     const onStepDone = (event: Event) => {
       const step = (event as CustomEvent<{ step?: PremiersPasStepId }>).detail?.step;
-      if (!step) return;
-      optimisticTrueRef.current.add(step);
-      if (userId) persistPremiersPasStepDone(userId, step);
-      setFlags((prev) => {
-        const base = prev ?? EMPTY_FLAGS;
-        if (base[step]) return base;
-        const next = { ...base, [step]: true };
-        prevFlagsRef.current = next;
-        setPopStep(step);
-        void hapticTap("light");
-        window.setTimeout(() => setPopStep(null), 280);
-        return next;
-      });
+      if (!step || !userId) return;
+      applyStepDone(step, userId);
     };
     window.addEventListener(PREMIERS_PAS_STEP_DONE, onStepDone);
     return () => window.removeEventListener(PREMIERS_PAS_STEP_DONE, onStepDone);
-  }, [userId]);
+  }, [userId, applyStepDone]);
 
   const done = flags ? countDone(flags) : 0;
   const total = PREMIERS_PAS_ORDER.length;
