@@ -157,8 +157,8 @@ export function SetupGate({ page }: SetupGateProps) {
   }, [configured, gateVisible, preview, reduceMotion]);
 
   useEffect(() => {
-    if (preview || resumeNumber) setFlowOpen(true);
-  }, [preview, resumeNumber]);
+    if (resumeNumber) setFlowOpen(true);
+  }, [resumeNumber]);
 
   if (
     page !== "reception" &&

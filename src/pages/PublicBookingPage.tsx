@@ -53,6 +53,46 @@ function formatHour(heure: string): string {
   return min === "00" ? `${Number(h)} h` : `${Number(h)} h ${min}`;
 }
 
+function StatusGlyph({ kind }: { kind: "off" | "empty" | "error" }) {
+  if (kind === "error") {
+    return (
+      <svg className="public-booking__status-icon" viewBox="0 0 28 28" aria-hidden>
+        <circle cx="14" cy="14" r="10" />
+        <path d="M14 8.5v7" />
+        <path d="M14 19.2h.01" />
+      </svg>
+    );
+  }
+  return (
+    <svg className="public-booking__status-icon" viewBox="0 0 28 28" aria-hidden>
+      <rect x="4.5" y="6.5" width="19" height="16" rx="3" />
+      <path d="M4.5 11.5h19" />
+      <path d="M9 4.5v4M19 4.5v4" />
+      {kind === "off" ? <path d="M7 22.5 21 6.5" /> : null}
+    </svg>
+  );
+}
+
+function BookingStatus({
+  kind,
+  title,
+  text,
+}: {
+  kind: "off" | "empty" | "error";
+  title: string;
+  text: string;
+}) {
+  return (
+    <div className="public-booking public-booking--status">
+      <div className="public-booking__status" role="status">
+        <StatusGlyph kind={kind} />
+        <h1 className="public-booking__status-title">{title}</h1>
+        <p className="public-booking__status-text">{text}</p>
+      </div>
+    </div>
+  );
+}
+
 function groupSlotsByDay(slots: BookingSlot[]): { date: string; items: BookingSlot[] }[] {
   const map = new Map<string, BookingSlot[]>();
   for (const slot of slots) {
@@ -95,6 +135,8 @@ export function PublicBookingPage({ token }: PublicBookingPageProps) {
       if (!active) return;
       setLoading(false);
       if (status === 403) {
+        const named = typeof payload.company === "string" ? payload.company.trim() : "";
+        if (named) setCompany(named);
         setDisabled(true);
         return;
       }
@@ -177,6 +219,20 @@ export function PublicBookingPage({ token }: PublicBookingPageProps) {
     }
   };
 
+  if (!loading && disabled) {
+    return (
+      <BookingStatus
+        kind="off"
+        title={company || "Réservations désactivées"}
+        text="Les réservations en ligne sont désactivées pour le moment."
+      />
+    );
+  }
+
+  if (!loading && loadError) {
+    return <BookingStatus kind="error" title="Réservation indisponible" text={loadError} />;
+  }
+
   if (confirmedLabel) {
     return (
       <div className="public-booking">
@@ -194,17 +250,21 @@ export function PublicBookingPage({ token }: PublicBookingPageProps) {
     );
   }
 
+  if (!loading && !selected && slots.length === 0) {
+    return (
+      <BookingStatus
+        kind="empty"
+        title={company || "Réservation"}
+        text="Aucun créneau disponible dans les prochains jours. Appelez directement l'entreprise."
+      />
+    );
+  }
+
   return (
     <div className="public-booking">
       <div className="public-booking__inner">
         {loading ? (
           <p className="public-booking__message">Chargement des créneaux…</p>
-        ) : disabled ? (
-          <p className="public-booking__message">
-            Les réservations en ligne sont désactivées pour le moment.
-          </p>
-        ) : loadError ? (
-          <p className="public-booking__message public-booking__message--error">{loadError}</p>
         ) : selected ? (
           <div className="public-booking__form">
             <button type="button" className="public-booking__back" onClick={resetForm}>
@@ -273,25 +333,19 @@ export function PublicBookingPage({ token }: PublicBookingPageProps) {
         ) : (
           <>
             <h1 className="public-booking__title">{company || "Réservation"}</h1>
-            {!slots.length ? (
-              <p className="public-booking__message">
-                Aucun créneau disponible dans les prochains jours. Appelez directement l'entreprise.
-              </p>
-            ) : (
-              <div className="public-booking__list">
-                {grouped.map((group) => (
-                  <ListGroup key={group.date} title={formatDayTitle(group.date)}>
-                    {group.items.map((slot) => (
-                      <ListRow
-                        key={slot.start}
-                        label={formatHour(slot.heure)}
-                        onPress={() => pickSlot(slot)}
-                      />
-                    ))}
-                  </ListGroup>
-                ))}
-              </div>
-            )}
+            <div className="public-booking__list">
+              {grouped.map((group) => (
+                <ListGroup key={group.date} title={formatDayTitle(group.date)}>
+                  {group.items.map((slot) => (
+                    <ListRow
+                      key={slot.start}
+                      label={formatHour(slot.heure)}
+                      onPress={() => pickSlot(slot)}
+                    />
+                  ))}
+                </ListGroup>
+              ))}
+            </div>
           </>
         )}
       </div>

@@ -16,7 +16,6 @@ import {
 } from "./agendaSetupSave";
 import { defaultSetupHours, parseSetupHours, type SetupDayHours } from "./setupHours";
 import { SetupHoursEditor } from "./SetupHoursEditor";
-import { isSetupPreview } from "./setupStatus";
 import { ListGroup, ListRow, MenuRow, PrimaryButton } from "../ui";
 import {
   SetupCheckRows,
@@ -125,13 +124,11 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
   const [bookingOn, setBookingOn] = useState(true);
   const [bookingUrl, setBookingUrl] = useState("");
   const [company, setCompany] = useState("");
-  const [artisanId, setArtisanId] = useState<string | null>(null);
   const { bannerError, startSave, setBannerError } = useSetupBackgroundSave(SAVE_ERROR);
   const [copyHint, setCopyHint] = useState<string | null>(null);
 
   const current = STEPS[step] ?? STEPS[0]!;
   const last = STEPS.length - 1;
-  const testMode = isSetupPreview(artisanId, "agenda");
   const isLite = planId === "lite";
 
   useEffect(() => {
@@ -142,7 +139,6 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
       } = await supabase.auth.getSession();
       const id = session?.user?.id ?? null;
       if (!active) return;
-      setArtisanId(id);
       setPlanId(normalizePlanId(session?.user?.user_metadata?.plan));
       if (!id) {
         setHoursReady(true);
@@ -202,12 +198,12 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
   }, []);
 
   useEffect(() => {
-    if (!bookingOn || bookingUrl || testMode) return;
+    if (!bookingOn || bookingUrl) return;
     void (async () => {
       const res = await api("/api/account", { action: "booking_link" });
       if (res.ok && typeof res.url === "string") setBookingUrl(res.url);
     })();
-  }, [bookingOn, bookingUrl, testMode]);
+  }, [bookingOn, bookingUrl]);
 
   const cta = useMemo(() => {
     if (current.id === "done") return "Terminé";
@@ -247,7 +243,6 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
         pause,
         done: true,
       },
-      skipBookingApi: testMode,
     });
     if (!res.ok) return false;
     setupHapticLight();

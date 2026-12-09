@@ -66,6 +66,48 @@
   color: var(--ui-secondary);
 }
 
+.public-booking--status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.public-booking__status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 320px;
+  margin: 0 auto;
+}
+
+.public-booking__status-icon {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 14px;
+  color: var(--ui-secondary);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.public-booking__status-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 25px;
+}
+
+.public-booking__status-text {
+  margin: 6px 0 0;
+  font-size: var(--ui-body-size);
+  line-height: var(--ui-body-line);
+  color: var(--ui-secondary);
+}
+
 .public-booking__message {
   margin: 24px 0;
   font-size: var(--ui-body-size);

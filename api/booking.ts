@@ -700,8 +700,11 @@ async function publicArtisan(token: string) {
   const { data, error } = await admin.from("artisans").select("id, entreprise_nom, nom_entreprise, booking_on, booking_token, agenda_sms").eq("booking_token", raw).maybeSingle()
   if (error && /booking_token|column/i.test(error.message || "")) return { error: { status: 409, body: { error: "Le lien de réservation n'est pas encore actif (migration update78)." } } }
   if (!data) return { error: { status: 404, body: { error: "Lien de réservation introuvable." } } }
-  if (data.booking_on === false) return { error: { status: 403, body: { error: "Les réservations en ligne sont désactivées pour le moment." } } }
-  const company = String(data.entreprise_nom || data.nom_entreprise || "l'artisan").trim()
+  const company = String(data.entreprise_nom || data.nom_entreprise || "").trim() || "l'artisan"
+  if (data.booking_on === false) {
+    const named = String(data.entreprise_nom || data.nom_entreprise || "").trim()
+    return { error: { status: 403, body: { error: "Les réservations en ligne sont désactivées pour le moment.", ...(named ? { company: named } : {}) } } }
+  }
   return { admin, artisanId: String(data.id), company }
 }
 
