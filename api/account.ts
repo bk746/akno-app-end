@@ -293,7 +293,7 @@ async function siretLookup(body: Json): Promise<ApiResult> {
 /* update57 · « Ma réceptionniste » : aperçu d'une voix Grok (API Text to Speech xAI, POST /v1/tts, même liste de voix
    que le temps réel — https://docs.x.ai/developers/model-capabilities/audio/text-to-speech). Réservé à l'option
    Réceptionniste, 40 aperçus / jour / artisan (~0,004 $ l'aperçu : 15 $ / 1 M caractères). Rien n'est stocké. */
-const TTS_VOICES = new Set(["altair", "ara", "atlas", "aurora", "carina", "castor", "celeste", "cosmo", "eve", "helios", "helix", "iris", "kepler", "leo", "liora", "lumen", "luna", "lux", "naksh", "orion", "perseus", "rex", "rigel", "sal", "sirius", "ursa", "zagan", "zenith"])
+const TTS_VOICES = new Set(["altair", "ara", "atlas", "aurora", "carina", "castor", "celeste", "cosmo", "eve", "helios", "helix", "iris", "kepler", "leo", "liora", "lumen", "luna", "lux", "naksh", "orion", "perseus", "rex", "rigel", "sal", "sirius", "ursa", "zagan", "zenith", "3ixfadarbuwy"])
 async function voicePreview(sb: import("@supabase/supabase-js").SupabaseClient, userId: string, body: Json): Promise<ApiResult> {
   const key = env("XAI_API_KEY")
   if (!key) return { status: 503, body: { error: "La clé XAI_API_KEY n'est pas configurée sur le serveur." } }

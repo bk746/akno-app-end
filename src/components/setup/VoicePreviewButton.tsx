@@ -41,6 +41,7 @@ const TTS_PREVIEW_VOICES = new Set([
   "ursa",
   "zagan",
   "zenith",
+  "3ixfadarbuwy",
 ]);
 
 const previewCache = new Map<string, string>();
