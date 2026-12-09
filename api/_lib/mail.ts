@@ -122,6 +122,67 @@ export function reviewEmailHtml(input: { client?: string; company: string; revie
 <p>Merci encore,<br/>${escapeHtml(input.company)}</p>`
 }
 
+/** Date/heure RDV en Europe/Paris : « lundi 14 décembre à 9 h » */
+export function bookingWhenLabelParis(startIso: string): string {
+  const day = new Date(startIso).toLocaleDateString("fr-FR", {
+    timeZone: TZ,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  })
+  const p = parisParts(new Date(startIso))
+  const hour = Number(p.hour)
+  const minute = Number(p.minute)
+  const time = minute === 0 ? `${hour} h` : `${hour} h ${pad(minute)}`
+  return `${day} à ${time}`
+}
+
+export function bookingDurationLabelFr(startIso: string, endIso: string): string {
+  const min = Math.max(0, Math.round((new Date(endIso).getTime() - new Date(startIso).getTime()) / 60_000))
+  if (min <= 0) return ""
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  if (h && m) return `${h} h ${m} min`
+  if (h) return h === 1 ? "1 h" : `${h} h`
+  return `${m} min`
+}
+
+export function publicBookingConfirmEmailHtml(input: {
+  clientName?: string
+  company: string
+  whenLabel: string
+  durationLabel: string
+  adresse: string
+  motif?: string
+  companyPhone?: string
+}): string {
+  const who = input.clientName?.trim() ? ` ${escapeHtml(input.clientName.trim())}` : ""
+  const details: string[] = [
+    `<p style="margin:0 0 8px"><strong>Date et heure :</strong> ${escapeHtml(input.whenLabel)}</p>`,
+  ]
+  if (input.durationLabel) {
+    details.push(`<p style="margin:0 0 8px"><strong>Durée :</strong> ${escapeHtml(input.durationLabel)}</p>`)
+  }
+  details.push(`<p style="margin:0 0 8px"><strong>Adresse :</strong> ${escapeHtml(input.adresse)}</p>`)
+  if (input.motif) {
+    details.push(`<p style="margin:0 0 8px"><strong>Motif :</strong> ${escapeHtml(input.motif)}</p>`)
+  }
+  if (input.companyPhone?.trim()) {
+    details.push(
+      `<p style="margin:0 0 8px"><strong>Contact :</strong> ${escapeHtml(input.company)} – ${escapeHtml(input.companyPhone.trim())}</p>`,
+    )
+  }
+  return `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:16px;line-height:1.55;color:#1c1c1e;max-width:520px">
+<h1 style="font-size:22px;font-weight:700;margin:0 0 16px">Votre rendez-vous est confirmé</h1>
+<p>Bonjour${who},</p>
+<p>Votre rendez-vous avec <strong>${escapeHtml(input.company)}</strong> est bien enregistré.</p>
+${details.join("\n")}
+<p style="margin:16px 0 0">En cas d'empêchement, merci de prévenir au moins 24&nbsp;h à l'avance.</p>
+<p style="margin:8px 0 0">Vous recevrez un SMS de rappel la veille.</p>
+<p style="margin:24px 0 0">Cordialement,<br/>${escapeHtml(input.company)}</p>
+</div>`
+}
+
 function parisParts(d: Date) {
   const fmt = new Intl.DateTimeFormat("en-GB", {
     timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit",

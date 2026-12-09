@@ -33,6 +33,7 @@ type ConfirmedBooking = {
   whenLabel: string;
   company: string;
   adresse: string;
+  email: string;
 };
 
 type PublicBookingPageProps = {
@@ -234,6 +235,10 @@ function isPhoneValid(raw: string): boolean {
   return digits.length >= 10;
 }
 
+function isEmailValid(raw: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.trim());
+}
+
 function buildDayRange(): string[] {
   const start = todayParisYmd();
   return Array.from({ length: DAY_COUNT }, (_, i) => addDaysYmd(start, i));
@@ -368,6 +373,7 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
   const [pickedSlot, setPickedSlot] = useState<BookingSlot | null>(null);
   const [client, setClient] = useState("");
   const [telephone, setTelephone] = useState("");
+  const [email, setEmail] = useState("");
   const [adresse, setAdresse] = useState("");
   const [objet, setObjet] = useState("");
   const [bookBusy, setBookBusy] = useState(false);
@@ -437,7 +443,10 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
   const daySlots = activeDay ? slotsByDay.get(activeDay) ?? [] : [];
 
   const canSubmit =
-    client.trim().length > 0 && isPhoneValid(telephone) && adresse.trim().length > 0;
+    client.trim().length > 0 &&
+    isPhoneValid(telephone) &&
+    isEmailValid(email) &&
+    adresse.trim().length > 0;
 
   const backToSlots = () => {
     setPickedSlot(null);
@@ -461,6 +470,7 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
       heure: pickedSlot.heure,
       client: client.trim(),
       telephone: phoneForApi(telephone),
+      email: email.trim(),
       adresse: adresse.trim(),
       objet: objet.trim() || undefined,
     });
@@ -473,6 +483,7 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
         whenLabel: formatConfirmationWhen(startIso),
         company: company || "Rendez-vous",
         adresse: adresse.trim(),
+        email: email.trim(),
       });
       setPickedSlot(null);
       return;
@@ -535,6 +546,9 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
             </svg>
             <h1 className="public-booking__done-title">C'est réservé</h1>
             <p className="public-booking__done-when">{confirmed.whenLabel}</p>
+            <p className="public-booking__done-when">
+              Confirmation envoyée à {confirmed.email}
+            </p>
             <div className="public-booking__confirm-card">
               <p className="public-booking__confirm-line public-booking__confirm-line--strong">
                 {confirmed.company}
@@ -611,6 +625,17 @@ export function PublicBookingPage(props: PublicBookingPageProps) {
                 placeholder="Téléphone"
                 autoComplete="tel"
                 aria-label="Téléphone"
+              />
+              <input
+                className="public-booking__field-input"
+                type="email"
+                inputMode="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Email"
+                autoComplete="email"
+                autoCapitalize="none"
+                aria-label="Email"
               />
               <input
                 className="public-booking__field-input"

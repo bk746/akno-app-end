@@ -1,6 +1,14 @@
 import { nativeCors } from "./_lib/http.js"
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
-import { adminClient } from "./_lib/mail.js"
+import {
+  adminClient,
+  bookingDurationLabelFr,
+  bookingWhenLabelParis,
+  looksLikeEmail,
+  publicBookingConfirmEmailHtml,
+  replyToFor,
+  sendResend,
+} from "./_lib/mail.js"
 import { sendAptSms, confirmSmsText, companyOf as companyOfSms, artisanSmsOn } from "./_lib/agendaSms.js"
 import { monthKey, usage } from "./_lib/limits.js"
 import { loadEffectiveAknoPlan, loadEntitlements } from "./_lib/plans.js"
@@ -840,6 +848,46 @@ async function assertPublicBookAllowed(admin: SupabaseClient, artisanId: string,
   return null
 }
 
+async function sendPublicBookingConfirmEmail(
+  admin: SupabaseClient,
+  artisanId: string,
+  company: string,
+  input: BookInput,
+  startIso: string,
+  endIso: string,
+) {
+  const to = (input.email || "").trim()
+  if (!looksLikeEmail(to)) return
+  const { data: artisan } = await admin
+    .from("artisans")
+    .select("email, entreprise_email, entreprise_telephone, telephone")
+    .eq("id", artisanId)
+    .maybeSingle()
+  const artisanEmail = String(artisan?.entreprise_email || artisan?.email || "").trim()
+  const companyPhone = String(artisan?.entreprise_telephone || artisan?.telephone || "").trim()
+  const adresse = [input.adresse, input.ville].filter(Boolean).join(", ").trim() || (input.adresse || "").trim()
+  const motif = (input.objet || input.notes || "").trim()
+  const html = publicBookingConfirmEmailHtml({
+    clientName: (input.client || "").trim() || undefined,
+    company,
+    whenLabel: bookingWhenLabelParis(startIso),
+    durationLabel: bookingDurationLabelFr(startIso, endIso),
+    adresse: adresse || "—",
+    motif: motif || undefined,
+    companyPhone: companyPhone || undefined,
+  })
+  const r = await sendResend({
+    to,
+    subject: `Rendez-vous confirmé – ${company}`,
+    html,
+    company,
+    replyTo: replyToFor(undefined, artisanEmail || undefined),
+  })
+  if (!r.ok) {
+    console.error("[booking] E-mail confirmation client non envoyé:", r.error, { artisanId })
+  }
+}
+
 async function handlePublicBooking(input: BookInput & SlotsInput & { action?: string; token?: string; slug?: string }) {
   const found = await publicArtisan({ token: input.token, slug: input.slug })
   if ("error" in found && found.error) return found.error
@@ -859,8 +907,23 @@ async function handlePublicBooking(input: BookInput & SlotsInput & { action?: st
   if (abuse) {
     return { status: 429, body: { ok: false, reason: "rate_limit", error: abuse, alternatives: [] } }
   }
-  const result = await internalBook(admin, artisanId, { ...input, source: "public" } as BookInput)
+  const emailClient = (input.email || "").trim()
+  if (!looksLikeEmail(emailClient)) {
+    return { status: 400, body: { ok: false, reason: "invalid", error: "Adresse e-mail invalide.", alternatives: [] } }
+  }
+  const result = await internalBook(admin, artisanId, { ...input, email: emailClient, source: "public" } as BookInput)
   if (!result.ok) return { status: 409, body: result }
+  if (result.start && result.end) {
+    try {
+      await sendPublicBookingConfirmEmail(admin, artisanId, company, { ...input, email: emailClient }, result.start, result.end)
+    } catch (e) {
+      console.error(
+        "[booking] E-mail confirmation client : erreur inattendue",
+        e instanceof Error ? e.message : e,
+        { artisanId },
+      )
+    }
+  }
   if (result.appointment_id && result.start) {
     const clientName = (input.client || "Client").trim() || "Client"
     try {
