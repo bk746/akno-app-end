@@ -217,3 +217,41 @@
 .facturation-setup__suggest-item:active {
   background: #e5e5ea;
 }
+
+/* ---------- Libellé fixe à gauche des champs (formulaires Réglages iOS) ---------- */
+
+.facturation-setup__row--labeled {
+  gap: 12px;
+}
+
+.facturation-setup__label {
+  flex: 0 0 var(--fact-label-w, 110px);
+  width: var(--fact-label-w, 110px);
+  font-size: 17px;
+  line-height: 22px;
+  color: var(--ui-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+  cursor: text;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Séparateur aligné sur le début de la valeur, comme dans Réglages. */
+.facturation-setup__row--labeled:not(:last-child)::after {
+  left: calc(16px + var(--fact-label-w, 110px) + 12px);
+}
+
+.facturation-setup__row--labeled .facturation-setup__input {
+  font-size: 17px;
+}
+
+/* IBAN : 16 px minimum (pas de zoom iOS) ; la valeur défile dans le champ si elle est trop longue. */
+.facturation-setup__row--labeled .facturation-setup__input--iban {
+  font-size: 16px;
+}
+
+.facturation-setup__section > .ui-list-group__footer.facturation-setup__group-help {
+  width: min(100%, 360px);
+}

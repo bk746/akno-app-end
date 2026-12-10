@@ -121,6 +121,8 @@ type FieldRowProps = {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
+  /** Libellé fixe à gauche (formulaires Réglages iOS). */
+  label?: string;
   invalid?: boolean;
   type?: string;
   inputMode?: InputHTMLAttributes<HTMLInputElement>["inputMode"];
@@ -142,6 +144,7 @@ function FieldRow({
   value,
   onChange,
   placeholder,
+  label,
   invalid,
   type = "text",
   inputMode,
@@ -163,7 +166,18 @@ function FieldRow({
       : [];
   return (
     <>
-      <div ref={rowRef} className="ui-textfield__row facturation-setup__row">
+      <div
+        ref={rowRef}
+        className={`ui-textfield__row facturation-setup__row${label ? " facturation-setup__row--labeled" : ""}`}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) inputRef.current?.focus();
+        }}
+      >
+        {label ? (
+          <label className="facturation-setup__label" onClick={() => inputRef.current?.focus()}>
+            {label}
+          </label>
+        ) : null}
         <input
           ref={inputRef}
           className={`ui-textfield__input facturation-setup__input${inputClassName ? ` ${inputClassName}` : ""}`}
@@ -178,7 +192,7 @@ function FieldRow({
           maxLength={maxLength}
           value={value}
           placeholder={placeholder}
-          aria-label={placeholder}
+          aria-label={label ?? placeholder}
           aria-invalid={invalid ? true : undefined}
           aria-autocomplete={suggestions ? "list" : undefined}
           data-1p-ignore={autoComplete === "off" ? "true" : undefined}
@@ -751,7 +765,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                   setEntrepriseNom(value);
                   setEntrepriseNomError(null);
                 }}
-                placeholder="Nom de l'entreprise"
+                label="Nom"
+                placeholder="Nom de ton entreprise"
                 autoComplete="organization"
                 autoCapitalize="words"
                 invalid={Boolean(entrepriseNomError)}
@@ -789,7 +804,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                   setAdresse(value);
                   setAdresseError(null);
                 }}
-                placeholder="Adresse"
+                label="Adresse"
+                placeholder="Numéro et rue"
                 autoComplete="address-line1"
                 invalid={Boolean(adresseError)}
               />
@@ -800,7 +816,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                   setCodePostal(value.replace(/\D/g, "").slice(0, 5));
                   setCpVilleError(null);
                 }}
-                placeholder="Code postal"
+                label="Code postal"
+                placeholder="74000"
                 inputMode="numeric"
                 autoComplete="postal-code"
                 maxLength={5}
@@ -813,7 +830,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                   setVille(value);
                   setCpVilleError(null);
                 }}
-                placeholder="Ville"
+                label="Ville"
+                placeholder="Annecy"
                 autoComplete="off"
                 autoCapitalize="words"
                 suggestions={communes}
@@ -831,7 +849,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 onChange={(value) =>
                   setTelephone(formatPhonePairs(value.replace(/\s/g, "")) || value)
                 }
-                placeholder="Téléphone"
+                label="Téléphone"
+                placeholder="06 12 34 56 78"
                 inputMode="tel"
                 autoComplete="tel"
                 autoCapitalize="none"
@@ -841,7 +860,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 type="email"
                 value={email}
                 onChange={(value) => setEmail(value.trim())}
-                placeholder="E-mail"
+                label="E-mail"
+                placeholder="contact@entreprise.fr"
                 inputMode="email"
                 autoComplete="email"
                 autoCapitalize="none"
@@ -857,7 +877,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
           <Section errors={[siretError]}>
             <ListGroup
               title="Immatriculation"
-              footer="Le SIRET est obligatoire. Code APE et RCS ou RM si tu en as."
+              footer="SIRET : le numéro à 14 chiffres de ton entreprise, sur ton Kbis ou ton avis de situation INSEE. Code APE : ton code d'activité (4 chiffres et 1 lettre), sur le même avis. RCS / RM : ton numéro au Registre du commerce (société) ou au Répertoire des métiers (artisan). Seul le SIRET est obligatoire."
             >
               <FieldRow
                 name="fx_registry_siret"
@@ -866,7 +886,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                   setSiret(parseSiretInput(value));
                   setSiretError(null);
                 }}
-                placeholder="SIRET (14 chiffres)"
+                label="SIRET"
+                placeholder="123 456 789 00012"
                 inputMode="numeric"
                 autoCapitalize="none"
                 maxLength={17}
@@ -876,7 +897,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 name="fx_registry_naf"
                 value={ape}
                 onChange={(value) => setApe(value.toUpperCase())}
-                placeholder="Code APE (ex. 4322A)"
+                label="Code APE"
+                placeholder="4322A"
                 autoCapitalize="characters"
                 maxLength={6}
               />
@@ -884,7 +906,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 name="fx_registry_rcs_rm"
                 value={rcsRm}
                 onChange={setRcsRm}
-                placeholder="RCS ou RM (ex. RCS Annecy)"
+                label="RCS / RM"
+                placeholder="ex. RCS Annecy"
                 autoCapitalize="words"
                 enterKeyHint={tvaFranchise ? "done" : "next"}
               />
@@ -904,10 +927,13 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 on ? "Franchise en base, sans TVA" : "Je facture la TVA"
               }
             />
+            {tvaFranchise ? (
+              <p className="ui-list-group__footer facturation-setup__group-help">Franchise en base : tu ne factures pas la TVA (micro-entreprise sous le seuil). N° de TVA : FR + 11 caractères, dans ton espace professionnel impots.gouv.fr. TVA due sur : encaissements par défaut pour les travaux. Choisis débits seulement si tu as opté pour ce régime.</p>
+            ) : null}
           </Section>
           <SetupCollapse show={!tvaFranchise} reduceMotion={reduceMotion}>
             <Section errors={[tvaError]}>
-              <ListGroup footer="Encaissements par défaut pour les travaux.">
+              <ListGroup>
                 <FieldRow
                   name="fx_vat_number"
                   value={tvaIntra}
@@ -915,7 +941,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                     setTvaIntra(value.replace(/\s/g, "").toUpperCase().slice(0, 13));
                     setTvaError(null);
                   }}
-                  placeholder="N° de TVA (FR12345678901)"
+                  label="N° de TVA"
+                  placeholder="FR12345678901"
                   autoCapitalize="characters"
                   enterKeyHint="done"
                   invalid={Boolean(tvaError)}
@@ -931,6 +958,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                   onChange={(value) => setTvaSurDebits(value === "debits")}
                 />
               </ListGroup>
+              <p className="ui-list-group__footer facturation-setup__group-help">Franchise en base : tu ne factures pas la TVA (micro-entreprise sous le seuil). N° de TVA : FR + 11 caractères, dans ton espace professionnel impots.gouv.fr. TVA due sur : encaissements par défaut pour les travaux. Choisis débits seulement si tu as opté pour ce régime.</p>
             </Section>
           </SetupCollapse>
         </div>
@@ -946,7 +974,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
               assuranceAdresseError,
             ]}
           >
-            <ListGroup footer="Ces infos figurent sur ton attestation d'assurance.">
+            <ListGroup footer="Ton attestation d'assurance décennale indique l'assureur, le numéro de contrat et la zone couverte. Ces infos sont obligatoires sur les devis du BTP.">
               <FieldRow
                 name="fx_insurer_label"
                 value={assuranceNom}
@@ -954,7 +982,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                   setAssuranceNom(value);
                   setAssuranceNomError(null);
                 }}
-                placeholder="Assureur"
+                label="Assureur"
+                placeholder="ex. AXA France"
                 autoCapitalize="words"
                 suggestions={ASSUREURS_DECENNALE}
                 invalid={Boolean(assuranceNomError)}
@@ -966,7 +995,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                   setAssuranceNumero(value);
                   setAssuranceNumeroError(null);
                 }}
-                placeholder="N° de contrat"
+                label="N° contrat"
+                placeholder="Numéro de contrat"
                 autoCapitalize="characters"
                 invalid={Boolean(assuranceNumeroError)}
               />
@@ -977,7 +1007,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                   setAssuranceZone(value);
                   setAssuranceZoneError(null);
                 }}
-                placeholder="Zone couverte (ex. France)"
+                label="Zone"
+                placeholder="ex. France"
                 invalid={Boolean(assuranceZoneError)}
               />
               <FieldRow
@@ -987,6 +1018,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                   setAssuranceAdresse(value);
                   setAssuranceAdresseError(null);
                 }}
+                label="Adresse"
                 placeholder="Adresse de l'assureur"
                 enterKeyHint="done"
                 invalid={Boolean(assuranceAdresseError)}
@@ -1001,7 +1033,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
           <Section errors={[ibanError]}>
             <ListGroup
               title="Virement"
-              footer="Facultatif. Affiché sur tes factures pour être payé par virement."
+              footer="Facultatif. IBAN et BIC : sur ton RIB, dans l'appli de ta banque. Ils s'affichent sur tes factures pour être payé par virement."
             >
               <FieldRow
                 name="fx_bank_iban"
@@ -1010,7 +1042,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                   setIban(value.replace(/[^0-9a-z]/gi, "").toUpperCase().slice(0, 34));
                   setIbanError(null);
                 }}
-                placeholder="IBAN"
+                label="IBAN"
+                placeholder="FR76 …"
                 autoCapitalize="characters"
                 inputClassName="facturation-setup__input--iban"
                 invalid={Boolean(ibanError)}
@@ -1019,7 +1052,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 name="fx_bank_bic"
                 value={bic}
                 onChange={(value) => setBic(value.replace(/\s/g, "").toUpperCase().slice(0, 11))}
-                placeholder="BIC"
+                label="BIC"
+                placeholder="ex. AGRIFRPP"
                 autoCapitalize="characters"
                 maxLength={11}
                 enterKeyHint="done"
@@ -1074,7 +1108,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                   setMediateur(value);
                   setMediateurError(null);
                 }}
-                placeholder="Médiateur de la consommation"
+                label="Médiateur"
+                placeholder="ex. CM2C"
                 autoCapitalize="words"
                 suggestions={MEDIATEURS_CONSOMMATION}
                 enterKeyHint="done"
