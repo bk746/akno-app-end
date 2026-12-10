@@ -1983,6 +1983,30 @@ const STYLES = `
   white-space: nowrap;
 }
 
+.nouveau-doc__clients-row--create {
+  font-size: 17px;
+  line-height: 22px;
+  color: #007aff;
+  font-weight: 400;
+  min-height: 56px;
+}
+
+.nouveau-doc__clients-row--create .nouveau-doc__clients-row-name {
+  color: #007aff;
+}
+
+.nouveau-doc__clients-row--create .nouveau-doc__clients-row-create-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(0, 122, 255, 0.12);
+  color: #007aff;
+}
+
 .nouveau-doc__clients-index {
   position: absolute;
   top: 0;
@@ -3406,11 +3430,20 @@ export function ClientsPickerPushBody({
               {onCreate ? (
                 <button
                   type="button"
-                  className="nouveau-doc__clients-row"
+                  className="nouveau-doc__clients-row nouveau-doc__clients-row--create"
                   onClick={onCreate}
                 >
-                  <Plus size={17} strokeWidth={2.2} aria-hidden />
-                  Nouveau client
+                  <span
+                    className="nouveau-doc__clients-row-create-icon"
+                    aria-hidden
+                  >
+                    <Plus size={20} strokeWidth={2.2} />
+                  </span>
+                  <span className="nouveau-doc__clients-row-main">
+                    <span className="nouveau-doc__clients-row-name">
+                      Nouveau client
+                    </span>
+                  </span>
                 </button>
               ) : null}
             </>
@@ -3421,11 +3454,20 @@ export function ClientsPickerPushBody({
               {onCreate && !isSearching ? (
                 <button
                   type="button"
-                  className="nouveau-doc__clients-row"
+                  className="nouveau-doc__clients-row nouveau-doc__clients-row--create"
                   onClick={onCreate}
                 >
-                  <Plus size={17} strokeWidth={2.2} aria-hidden />
-                  Nouveau client
+                  <span
+                    className="nouveau-doc__clients-row-create-icon"
+                    aria-hidden
+                  >
+                    <Plus size={20} strokeWidth={2.2} />
+                  </span>
+                  <span className="nouveau-doc__clients-row-main">
+                    <span className="nouveau-doc__clients-row-name">
+                      Nouveau client
+                    </span>
+                  </span>
                 </button>
               ) : null}
               {sections.map(({ letter, items }) => (

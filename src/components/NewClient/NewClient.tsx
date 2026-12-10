@@ -24,6 +24,20 @@ export type NewClientProps = {
   onCanSaveChange?: (canSave: boolean) => void;
 };
 
+function formatNewClientAddress(
+  street: string,
+  postal: string,
+  city: string,
+): string {
+  const s = street.trim();
+  const p = postal.trim();
+  const c = city.trim();
+  const cpCity = [p, c].filter(Boolean).join(" ");
+  if (s && cpCity) return `${s}, ${cpCity}`;
+  if (s) return s;
+  return cpCity;
+}
+
 export function NewClient({
   onClose,
   onSave,
@@ -36,7 +50,9 @@ export function NewClient({
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
-  const [address, setAddress] = useState("");
+  const [streetAddress, setStreetAddress] = useState("");
+  const [postalCode, setPostalCode] = useState("");
+  const [city, setCity] = useState("");
   const [notes, setNotes] = useState("");
 
   const canSave = embedded
@@ -50,7 +66,7 @@ export function NewClient({
       lastName: lastName.trim(),
       phone: phone.trim(),
       email: email.trim(),
-      address: address.trim(),
+      address: formatNewClientAddress(streetAddress, postalCode, city),
       notes: notes.trim(),
     });
     onClose();
@@ -127,11 +143,37 @@ export function NewClient({
           <input
             type="text"
             className="new-client__field"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
+            value={streetAddress}
+            onChange={(e) => setStreetAddress(e.target.value)}
             placeholder="Adresse"
-            autoComplete={ac("street-address")}
-            name={fieldName("adresse")}
+            autoComplete={ac("address-line1")}
+            name={fieldName("adresse-rue")}
+            enterKeyHint="next"
+          />
+          <div className="new-client__sep" />
+          <input
+            type="text"
+            inputMode="numeric"
+            className="new-client__field"
+            value={postalCode}
+            onChange={(e) =>
+              setPostalCode(e.target.value.replace(/\D/g, "").slice(0, 5))
+            }
+            placeholder="Code postal"
+            autoComplete={ac("postal-code")}
+            name={fieldName("adresse-cp")}
+            maxLength={5}
+            enterKeyHint="next"
+          />
+          <div className="new-client__sep" />
+          <input
+            type="text"
+            className="new-client__field"
+            value={city}
+            onChange={(e) => setCity(e.target.value)}
+            placeholder="Ville"
+            autoComplete={ac("address-level2")}
+            name={fieldName("adresse-ville")}
             enterKeyHint="next"
           />
         </div>
@@ -148,16 +190,16 @@ export function NewClient({
       </div>
 
       {embedded ? null : (
-      <div className="new-client__footer">
-        <button
-          type="button"
-          className="new-client__save"
-          disabled={!canSave}
-          onClick={handleSave}
-        >
-          Enregistrer
-        </button>
-      </div>
+        <div className="new-client__footer">
+          <button
+            type="button"
+            className="new-client__save"
+            disabled={!canSave}
+            onClick={handleSave}
+          >
+            Enregistrer
+          </button>
+        </div>
       )}
     </div>
   );
