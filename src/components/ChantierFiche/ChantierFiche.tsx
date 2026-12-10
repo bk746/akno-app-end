@@ -2423,6 +2423,13 @@ export function HeuresSection({
   if (embedInFicheGroup) {
     return (
       <>
+        {sorted.length === 0 ? (
+          <div className="chantier-fiche__row chantier-fiche__row--static">
+            <span className="chantier-fiche__muted">Aucune heure</span>
+          </div>
+        ) : (
+          body
+        )}
         <button
           type="button"
           className="chantier-fiche__row chantier-fiche__row--action"
@@ -2433,7 +2440,6 @@ export function HeuresSection({
             Ajouter des heures
           </span>
         </button>
-        {body}
       </>
     );
   }
@@ -2827,6 +2833,8 @@ export function ChecklistSection({
 }) {
   const { done, total } = checklistProgress(items);
   const [draft, setDraft] = useState("");
+  const [addingTask, setAddingTask] = useState(false);
+  const taskInputRef = useRef<HTMLInputElement>(null);
   const title =
     total > 0 ? `Checklist ${done}/${total}` : "Checklist";
   const seedPill: CSSProperties = {
@@ -2886,7 +2894,47 @@ export function ChecklistSection({
     if (!t) return;
     onAdd(t);
     setDraft("");
+    if (embedInFicheGroup) {
+      setAddingTask(true);
+      requestAnimationFrame(() => taskInputRef.current?.focus());
+    }
   };
+
+  const openFicheTaskDraft = () => {
+    setAddingTask(true);
+    requestAnimationFrame(() => taskInputRef.current?.focus());
+  };
+
+  const ficheTaskAddRow = embedInFicheGroup ? (
+    addingTask ? (
+      <div className="chantier-fiche__row chantier-fiche__row--static">
+        <input
+          ref={taskInputRef}
+          type="text"
+          className="chantier-fiche__task-text"
+          value={draft}
+          aria-label="Nouvelle tâche"
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            commitDraft();
+          }}
+        />
+      </div>
+    ) : (
+      <button
+        type="button"
+        className="chantier-fiche__row chantier-fiche__row--action"
+        onClick={openFicheTaskDraft}
+      >
+        <span className="chantier-fiche__action-label">
+          <Plus size={17} strokeWidth={2.2} aria-hidden />
+          Ajouter une tâche
+        </span>
+      </button>
+    )
+  ) : null;
 
   const body =
     total === 0 ? (
@@ -2927,11 +2975,9 @@ export function ChecklistSection({
   if (embedInFicheGroup) {
     return (
       <>
-        {total === 0 ? (
-          body
-        ) : (
-          <>
-            {items.map((item, i) => (
+        {total === 0 ? body : null}
+        {total > 0
+          ? items.map((item, i) => (
               <ChecklistRow
                 key={item.id}
                 item={item}
@@ -2939,12 +2985,10 @@ export function ChecklistSection({
                 onToggle={() => onToggle(item.id)}
                 onRequestDelete={() => onRequestDelete(item.id)}
               />
-            ))}
-            {addRow}
-            {addItemButton}
-            {failAlert}
-          </>
-        )}
+            ))
+          : null}
+        {ficheTaskAddRow}
+        {failAlert}
       </>
     );
   }
@@ -3581,6 +3625,7 @@ export function JournalSection({
   onDelete,
   mapsLayout,
   hideTitle,
+  embedInFicheGroup,
 }: {
   entries: JournalEntry[];
   onAdd: (entry: {
@@ -3590,6 +3635,7 @@ export function JournalSection({
   onDelete: (id: string) => void;
   mapsLayout?: boolean;
   hideTitle?: boolean;
+  embedInFicheGroup?: boolean;
 }) {
   const [composing, setComposing] = useState(false);
   const [text, setText] = useState("");
@@ -3650,6 +3696,96 @@ export function JournalSection({
   const titleStyle: CSSProperties = mapsLayout
     ? { margin: 0, fontSize: 15, fontWeight: 600, color: "#000" }
     : sectionTitle;
+
+  if (embedInFicheGroup) {
+    return (
+      <>
+        {sorted.length > 0 ? (
+          <div className="chantier-fiche-journal-list">
+            {sorted.map((e, i) => (
+              <JournalRow
+                key={e.id}
+                entry={e}
+                last={i === sorted.length - 1}
+                mapsLayout
+                onDelete={() => onDelete(e.id)}
+              />
+            ))}
+          </div>
+        ) : null}
+        {composing ? (
+          <div className="chantier-fiche__row chantier-fiche__row--static">
+            <textarea
+              ref={areaRef}
+              data-tour="mission-journal-text"
+              className="chantier-fiche__task-text"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Écrire une note…"
+              rows={3}
+            />
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f || !f.type.startsWith("image/")) return;
+                if (photoPreview) URL.revokeObjectURL(photoPreview);
+                setPhotoFile(f);
+                setPhotoPreview(URL.createObjectURL(f));
+              }}
+            />
+            {photoPreview ? (
+              <img
+                src={photoPreview}
+                alt=""
+                className="chantier-fiche__photo-thumb"
+              />
+            ) : null}
+            {uploadError ? (
+              <p role="alert" className="chantier-fiche__muted">
+                Envoi impossible, réessaie.
+              </p>
+            ) : null}
+            <button
+              type="button"
+              className="chantier-fiche__row chantier-fiche__row--action"
+              disabled={!canSave}
+              data-tour="mission-journal-ajouter"
+              onClick={save}
+            >
+              <span className="chantier-fiche__action-label">Enregistrer</span>
+            </button>
+            <button
+              type="button"
+              className="chantier-fiche__row chantier-fiche__row--action"
+              onClick={close}
+            >
+              <span className="chantier-fiche__action-label">Annuler</span>
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="chantier-fiche__row chantier-fiche__row--action"
+            data-tour="mission-chantier-journal-note"
+            onClick={() => {
+              setComposing(true);
+              requestAnimationFrame(() => areaRef.current?.focus());
+            }}
+          >
+            <span className="chantier-fiche__action-label">
+              <Plus size={17} strokeWidth={2.2} aria-hidden />
+              Ajouter une note
+            </span>
+          </button>
+        )}
+      </>
+    );
+  }
 
   return (
     <section style={{ marginBottom: mapsLayout ? 0 : 28 }}>
@@ -4096,14 +4232,62 @@ export function DocumentsSection({
   documents,
   mapsLayout,
   hideTitle,
+  embedInFicheGroup,
+  onRequestLink,
 }: {
   documents: ChantierDocument[];
   mapsLayout?: boolean;
   hideTitle?: boolean;
+  embedInFicheGroup?: boolean;
+  onRequestLink?: () => void;
 }) {
   const titleStyle: CSSProperties = mapsLayout
     ? { margin: "0 0 4px", fontSize: 15, fontWeight: 600, color: "#000" }
     : { ...sectionTitle, marginBottom: 12 };
+
+  if (embedInFicheGroup) {
+    return (
+      <>
+        {documents.length === 0 ? (
+          <>
+            <div className="chantier-fiche__row chantier-fiche__row--static">
+              <span className="chantier-fiche__muted">Aucun document</span>
+            </div>
+            {onRequestLink ? (
+              <button
+                type="button"
+                className="chantier-fiche__row chantier-fiche__row--action"
+                onClick={onRequestLink}
+              >
+                <span className="chantier-fiche__action-label">
+                  <Plus size={17} strokeWidth={2.2} aria-hidden />
+                  Lier un devis ou une facture
+                </span>
+              </button>
+            ) : null}
+          </>
+        ) : (
+          documents.map((d) => (
+            <div
+              key={d.id}
+              className="chantier-fiche__row chantier-fiche__row--doc"
+            >
+              <span className="chantier-fiche__doc-icon" aria-hidden>
+                <FileText size={20} strokeWidth={2} />
+              </span>
+              <div className="chantier-fiche__doc-main">
+                <span className="chantier-fiche__doc-title">{d.title}</span>
+                <span className="chantier-fiche__doc-badge">{d.status}</span>
+              </div>
+              <span className="chantier-fiche__doc-amount">
+                {formatAmount(d.amount)}
+              </span>
+            </div>
+          ))
+        )}
+      </>
+    );
+  }
 
   return (
     <section style={{ marginTop: mapsLayout ? 0 : 28 }}>

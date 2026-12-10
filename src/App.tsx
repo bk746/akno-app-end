@@ -1,18 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Session } from "@supabase/supabase-js";
 import { motion, useReducedMotion } from "motion/react";
-import AppleMap, {
-  APPLE_MAP_PRELOAD_INITIAL,
-  setAppleMapPreloadMount,
-} from "./components/ChantierMap/AppleMap";
 import { Reception } from "./Reception";
 import { TopBar } from "./TopBar";
 import { AgendaPage, AgendaTopBar } from "./pages/AgendaPage";
-import { ChantierPage, ChantierTopBar } from "./pages/ChantierPage";
-import {
-  FacturationPage,
-  FacturationTopBar,
-} from "./pages/FacturationPage";
 import {
   AccountPage,
   AccountTopBar,
@@ -32,15 +30,41 @@ import {
   stripRdvSearchParam,
 } from "./components/AppointmentFiche/AppointmentFiche";
 import {
-  parseChantierIdFromUrl,
-  queueChantierDeepLink,
-  stripChantierSearchParam,
-} from "./components/ChantierFiche/ChantierFiche";
-import {
   consumePendingNotificationNav,
   ensurePushServiceWorker,
 } from "./lib/push";
 import "./onboarding/OnboardingLayout.css";
+
+const ChantierPage = lazy(() =>
+  import("./pages/ChantierPage").then((m) => ({ default: m.ChantierPage })),
+);
+const ChantierTopBar = lazy(() =>
+  import("./pages/ChantierPage").then((m) => ({ default: m.ChantierTopBar })),
+);
+const FacturationPage = lazy(() =>
+  import("./pages/FacturationPage").then((m) => ({
+    default: m.FacturationPage,
+  })),
+);
+const FacturationTopBar = lazy(() =>
+  import("./pages/FacturationPage").then((m) => ({
+    default: m.FacturationTopBar,
+  })),
+);
+const AppleMapPreload = lazy(() =>
+  import("./components/ChantierMap/AppleMap").then((m) => ({
+    default: m.default,
+  })),
+);
+
+async function openChantierDeepLinkFromUrl(sourceUrl?: string): Promise<boolean> {
+  const mod = await import("./components/ChantierFiche/ChantierFiche");
+  const id = mod.parseChantierIdFromUrl(sourceUrl ?? window.location.href);
+  if (!id) return false;
+  mod.queueChantierDeepLink(id);
+  mod.stripChantierSearchParam();
+  return true;
+}
 
 export function App() {
   const topBarRef = useRef<HTMLDivElement>(null);
@@ -51,6 +75,7 @@ export function App() {
   const rootRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<TabId>("reception");
   const appleMapPreloadRef = useRef<HTMLDivElement>(null);
+  const [mapPreloadReady, setMapPreloadReady] = useState(false);
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [onboardingOverlay, setOnboardingOverlay] = useState(false);
   const reduceMotion = useReducedMotion() ?? false;
@@ -84,22 +109,19 @@ export function App() {
       return true;
     };
 
-    const openChantierDeepLink = (sourceUrl?: string): boolean => {
-      const id = parseChantierIdFromUrl(sourceUrl ?? window.location.href);
-      if (!id) return false;
-      queueChantierDeepLink(id);
-      stripChantierSearchParam();
-      setTab("chantier");
-      return true;
-    };
-
     const flushPendingNavigation = async () => {
       const cached = await consumePendingNotificationNav();
-      if (cached && (openRdvDeepLink(cached) || openChantierDeepLink(cached))) {
-        return;
+      if (cached) {
+        if (openRdvDeepLink(cached)) return;
+        if (await openChantierDeepLinkFromUrl(cached)) {
+          setTab("chantier");
+          return;
+        }
       }
       if (openRdvDeepLink()) return;
-      openChantierDeepLink();
+      if (await openChantierDeepLinkFromUrl()) {
+        setTab("chantier");
+      }
     };
 
     void flushPendingNavigation();
@@ -108,7 +130,9 @@ export function App() {
       const data = event.data as { type?: string; url?: string } | null;
       if (data?.type !== "akno-navigate" || typeof data.url !== "string") return;
       if (parseRdvIdFromUrl(data.url)) openRdvDeepLink(data.url);
-      else if (parseChantierIdFromUrl(data.url)) openChantierDeepLink(data.url);
+      else void openChantierDeepLinkFromUrl(data.url).then((ok) => {
+        if (ok) setTab("chantier");
+      });
     };
 
     const onVisible = () => {
@@ -131,9 +155,27 @@ export function App() {
   }, [session]);
 
   useLayoutEffect(() => {
-    setAppleMapPreloadMount(appleMapPreloadRef.current);
-    return () => setAppleMapPreloadMount(null);
-  }, []);
+    if (!mapPreloadReady) return;
+    void import("./components/ChantierMap/AppleMap").then((m) => {
+      m.setAppleMapPreloadMount(appleMapPreloadRef.current);
+    });
+    return () => {
+      void import("./components/ChantierMap/AppleMap").then((m) => {
+        m.setAppleMapPreloadMount(null);
+      });
+    };
+  }, [mapPreloadReady]);
+
+  useEffect(() => {
+    if (!session) return undefined;
+    const schedule = () => setMapPreloadReady(true);
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(schedule, { timeout: 4000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(schedule, 2500);
+    return () => window.clearTimeout(id);
+  }, [session]);
 
   useLayoutEffect(() => {
     setTopColor("#000");
@@ -190,31 +232,35 @@ export function App() {
 
   return (
     <div ref={rootRef} className="root">
-      <div
-        ref={appleMapPreloadRef}
-        style={{
-          position: "fixed",
-          left: 0,
-          top: 0,
-          width: 1,
-          height: 1,
-          overflow: "hidden",
-          opacity: 0,
-          pointerEvents: "none",
-          zIndex: -1,
-        }}
-        aria-hidden
-      >
-        <AppleMap
-          preload
-          items={[]}
-          selected={null}
-          layer="sat"
-          me={null}
-          initial={APPLE_MAP_PRELOAD_INITIAL}
-          onSelect={() => {}}
-        />
-      </div>
+      {mapPreloadReady ? (
+        <div
+          ref={appleMapPreloadRef}
+          style={{
+            position: "fixed",
+            left: 0,
+            top: 0,
+            width: 1,
+            height: 1,
+            overflow: "hidden",
+            opacity: 0,
+            pointerEvents: "none",
+            zIndex: -1,
+          }}
+          aria-hidden
+        >
+          <Suspense fallback={null}>
+            <AppleMapPreload
+              preload
+              items={[]}
+              selected={null}
+              layer="sat"
+              me={null}
+              initial={{ lat: 45.8992, lng: 6.1294, zoom: 12 }}
+              onSelect={() => {}}
+            />
+          </Suspense>
+        </div>
+      ) : null}
       <div className="app-pages">
         {tab === "reception" && (
           <>
@@ -229,17 +275,19 @@ export function App() {
           </>
         )}
         <div hidden={tab !== "chantier"}>
-          <ChantierTopBar ref={chantierTopBarRef} />
-          <ChantierPage
-            headerRef={chantierTopBarRef}
-            tabActive={tab === "chantier"}
-          />
+          <Suspense fallback={null}>
+            <ChantierTopBar ref={chantierTopBarRef} />
+            <ChantierPage
+              headerRef={chantierTopBarRef}
+              tabActive={tab === "chantier"}
+            />
+          </Suspense>
         </div>
         {tab === "devis" && (
-          <>
+          <Suspense fallback={null}>
             <FacturationTopBar ref={facturationTopBarRef} />
             <FacturationPage headerRef={facturationTopBarRef} />
-          </>
+          </Suspense>
         )}
         {tab === "compte" && (
           <>

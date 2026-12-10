@@ -1376,7 +1376,7 @@ function ChantierFicheSurface({
                 </button>
                 <JournalSection
                   hideTitle
-                  mapsLayout
+                  embedInFicheGroup
                   entries={liveChantier.journal}
                   onAdd={(entry) => addJournalEntry(liveChantier.id, entry)}
                   onDelete={(id) => {
@@ -1390,8 +1390,9 @@ function ChantierFicheSurface({
               <div className="chantier-fiche__group">
                 <DocumentsSection
                   hideTitle
-                  mapsLayout
+                  embedInFicheGroup
                   documents={liveChantier.documents}
+                  onRequestLink={() => {}}
                 />
               </div>
             </FicheSection>
