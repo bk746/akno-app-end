@@ -232,7 +232,7 @@ function DeleteActionSheet({
   );
 }
 
-function ListActionSheet({
+export function ListActionSheet({
   ariaLabel,
   heading,
   message,
@@ -1061,6 +1061,16 @@ export type ChantierFicheProps = {
   /** Contenu dans la feuille liste (pas de classe scroll sur .sheet-content). */
   embeddedInSheet?: boolean;
 };
+
+/** Avancement affiché en tête de fiche : checklist si présente, sinon progression dates. */
+export function ficheAvancementPercent(
+  chantier: Pick<Chantier, "checklist" | "progress" | "status">,
+): number {
+  if (chantier.status === "Terminé") return 100;
+  const { done, total } = checklistProgress(chantier.checklist ?? []);
+  if (total > 0) return Math.round((done / total) * 100);
+  return Math.min(100, Math.max(0, chantier.progress));
+}
 
 export function ChantierFiche({
   chantier: chantierProp,
@@ -2288,9 +2298,10 @@ const sectionTitle: CSSProperties = {
   color: "#000",
 };
 
-function HeuresSection({
+export function HeuresSection({
   pointages,
   mapsLayout,
+  embedInFicheGroup,
   pointageName,
   membresRates,
   onAdd,
@@ -2299,6 +2310,7 @@ function HeuresSection({
 }: {
   pointages: ChantierPointage[];
   mapsLayout?: boolean;
+  embedInFicheGroup?: boolean;
   pointageName: (employeId: string | null) => string;
   membresRates: Record<string, { hourlyRate: string }>;
   onAdd: () => void;
@@ -2313,6 +2325,7 @@ function HeuresSection({
     () => [...pointages].sort((a, b) => b.jour.localeCompare(a.jour)),
     [pointages],
   );
+  const layoutMaps = Boolean(mapsLayout || embedInFicheGroup);
   const addPill: CSSProperties = {
     display: "flex",
     alignItems: "center",
@@ -2331,14 +2344,14 @@ function HeuresSection({
   };
   const body =
     sorted.length === 0 ? (
-      mapsLayout ? (
+      layoutMaps ? (
         <p className="chantier-fiche-empty-line">Aucune heure pointée</p>
       ) : (
         <div style={groupStyle}>
           <Row value="Aucune heure pointée" muted />
         </div>
       )
-    ) : mapsLayout ? (
+    ) : layoutMaps ? (
       <div>
         {sorted.map((p, i) => (
           <PointageRow
@@ -2406,6 +2419,24 @@ function HeuresSection({
       Ajouter des heures
     </button>
   );
+
+  if (embedInFicheGroup) {
+    return (
+      <>
+        <button
+          type="button"
+          className="chantier-fiche__row chantier-fiche__row--action"
+          onClick={onAdd}
+        >
+          <span className="chantier-fiche__action-label">
+            <Plus size={17} strokeWidth={2.2} aria-hidden />
+            Ajouter des heures
+          </span>
+        </button>
+        {body}
+      </>
+    );
+  }
 
   if (mapsLayout) {
     return (
@@ -2578,7 +2609,7 @@ function PointageRow({
   );
 }
 
-function PointageSheet({
+export function PointageSheet({
   team,
   initial,
   onClose,
@@ -2775,9 +2806,10 @@ function PointageSheet({
 
 const SWIPE_DELETE_PX = 90;
 
-function ChecklistSection({
+export function ChecklistSection({
   items,
   mapsLayout,
+  embedInFicheGroup,
   saveFailed,
   onSeedDefault,
   onToggle,
@@ -2786,6 +2818,7 @@ function ChecklistSection({
 }: {
   items: ChantierChecklistItem[];
   mapsLayout?: boolean;
+  embedInFicheGroup?: boolean;
   saveFailed: boolean;
   onSeedDefault: () => void;
   onToggle: (id: string) => void;
@@ -2801,8 +2834,8 @@ function ChecklistSection({
     alignItems: "center",
     justifyContent: "center",
     gap: 4,
-    width: mapsLayout ? "100%" : "calc(100% - 64px)",
-    margin: mapsLayout ? "0" : "8px 32px 0",
+    width: mapsLayout || embedInFicheGroup ? "100%" : "calc(100% - 64px)",
+    margin: mapsLayout || embedInFicheGroup ? "0" : "8px 32px 0",
     height: 44,
     padding: "0 14px",
     border: "none",
@@ -2832,7 +2865,11 @@ function ChecklistSection({
   ) : null;
 
   const addRow = (
-    <div style={mapsLayout ? undefined : groupStyle}>
+    <div
+      style={
+        mapsLayout || embedInFicheGroup ? undefined : groupStyle
+      }
+    >
       <ReglageChamp
         label="Nouvel élément"
         value={draft}
@@ -2868,8 +2905,9 @@ function ChecklistSection({
         onClick={commitDraft}
         style={{
           display: "block",
-          width: mapsLayout ? "100%" : "calc(100% - 64px)",
-          margin: mapsLayout ? "16px 0 0" : "8px 32px 0",
+          width: mapsLayout || embedInFicheGroup ? "100%" : "calc(100% - 64px)",
+          margin:
+            mapsLayout || embedInFicheGroup ? "16px 0 0" : "8px 32px 0",
           padding: "12px 16px",
           border: "none",
           borderRadius: 12,
@@ -2885,6 +2923,31 @@ function ChecklistSection({
         Ajouter
       </button>
     ) : null;
+
+  if (embedInFicheGroup) {
+    return (
+      <>
+        {total === 0 ? (
+          body
+        ) : (
+          <>
+            {items.map((item, i) => (
+              <ChecklistRow
+                key={item.id}
+                item={item}
+                last={i === items.length - 1}
+                onToggle={() => onToggle(item.id)}
+                onRequestDelete={() => onRequestDelete(item.id)}
+              />
+            ))}
+            {addRow}
+            {addItemButton}
+            {failAlert}
+          </>
+        )}
+      </>
+    );
+  }
 
   return mapsLayout ? (
     <MapsSection title={title}>
@@ -3070,12 +3133,14 @@ function garantieDateLabel(iso: string) {
     : "";
 }
 
-function GarantiesSection({
+export function GarantiesSection({
   termineAt,
   mapsLayout,
+  hideTitle,
 }: {
   termineAt: string;
   mapsLayout?: boolean;
+  hideTitle?: boolean;
 }) {
   const rows = [
     { label: "Parfait achèvement", until: addCalendar(termineAt, 1) },
@@ -3093,7 +3158,11 @@ function GarantiesSection({
     );
   });
   if (mapsLayout) {
-    return <MapsSection title="Garanties">{body}</MapsSection>;
+    return hideTitle ? (
+      <>{body}</>
+    ) : (
+      <MapsSection title="Garanties">{body}</MapsSection>
+    );
   }
   return (
     <>
@@ -3166,7 +3235,7 @@ function validEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
-function RapportSheet({
+export function RapportSheet({
   chantier,
   members,
   statusName,
@@ -3506,7 +3575,7 @@ function JournalRow({
   );
 }
 
-function JournalSection({
+export function JournalSection({
   entries,
   onAdd,
   onDelete,
@@ -4023,7 +4092,7 @@ function formatDocDate(iso: string) {
   });
 }
 
-function DocumentsSection({
+export function DocumentsSection({
   documents,
   mapsLayout,
   hideTitle,

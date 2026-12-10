@@ -16,27 +16,44 @@ import {
   useIsPresent,
   useReducedMotion,
 } from "motion/react";
-import { Check, FileText, Navigation, Plus, X } from "lucide-react";
+import { Navigation, Plus, X } from "lucide-react";
 import { useSheetGesture } from "../components/AppleSheet/useSheetGesture";
 import "../components/AppleSheet/AppleSheet.css";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
 import {
   NewChantier,
-  stripChantierMeta,
   type NewChantierDraft,
 } from "../components/NewChantier/NewChantier";
 import "../components/NewChantier/NewChantier.css";
+import {
+  ChecklistSection,
+  DocumentsSection,
+  ficheAvancementPercent,
+  GarantiesSection,
+  HeuresSection,
+  JournalSection,
+  ListActionSheet,
+  PointageSheet,
+  RapportSheet,
+} from "../components/ChantierFiche/ChantierFiche";
+import "../components/ChantierFiche/ChantierFiche.css";
+import { hapticTap } from "../components/ClientFiche/haptics";
+import { supabase } from "../lib/supabase";
+import { readChantierReglages } from "../store/chantierReglages";
+import {
+  checklistProgress,
+  uncheckedChecklistCount,
+} from "../store/checklist";
 import {
   chantierPhotoDisplaySrc,
   chantierPhotoHasSource,
   getStatus,
   resolveChantierPhotoDisplayUrls,
+  resolveChantierStatus,
   useChantiers,
   type Chantier,
-  type ChantierDocument,
-  type ChantierDocumentStatus,
   type ChantierPhotoPhase,
-  type JournalEntry,
+  type ChantierPointage,
 } from "../store/chantiers";
 import {
   memberFullName,
@@ -300,40 +317,6 @@ function geocodeAddressForEdit(
   });
 }
 
-function formatJournalDate(iso: string): string {
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return "—";
-  return new Date(iso).toLocaleDateString("fr-FR", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-}
-
-function formatAmountTtc(amount: number): string {
-  return amount.toLocaleString("fr-FR", {
-    style: "currency",
-    currency: "EUR",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  });
-}
-
-const DOC_STATUS_LABEL: Record<ChantierDocumentStatus, string> = {
-  Signé: "Signé",
-  Payée: "Payé",
-  "En attente": "En attente",
-};
-
-const DOC_STATUS_COLOR: Record<string, string> = {
-  Signé: "#34C759",
-  Payée: "#34C759",
-  Payé: "#34C759",
-  Envoyé: "#007AFF",
-  "En attente": "#007AFF",
-  Brouillon: "#8E8E93",
-};
-
 const FICHE_SHEET_SPRING = {
   type: "spring" as const,
   stiffness: 500,
@@ -436,15 +419,18 @@ function setSheetTranslate(sheet: HTMLDivElement, y: number) {
   sheet.style.transform = `translate3d(0, ${y}px, 0)`;
 }
 
-type FicheTask = {
-  id: string;
-  title: string;
-  doneDefault: boolean;
-};
-
-/** Pas de champ `tasks` sur Chantier : liste vide tant que le store n’expose pas de tâches. */
-function chantierTasks(_chantier: Chantier): FicheTask[] {
-  return [];
+function scrollNewChantierTeamSection() {
+  requestAnimationFrame(() => {
+    const headings = document.querySelectorAll(
+      ".chantier-form__section-heading",
+    );
+    for (const heading of headings) {
+      if (heading.textContent?.toUpperCase().includes("ÉQUIPE")) {
+        heading.scrollIntoView({ behavior: "smooth", block: "start" });
+        break;
+      }
+    }
+  });
 }
 
 export type ChantierFicheOpenSnap = "top" | "mid" | "bottom";
@@ -508,12 +494,47 @@ function ChantierFicheSurface({
   const sheetHeaderRef = useRef<HTMLElement>(null);
   const topBarFallbackRef = useRef<HTMLElement>(null);
   const { members } = useTeam();
-  const { chantiers, updateChantier, addPhotos } = useChantiers();
+  const {
+    chantiers,
+    updateChantier,
+    addPhotos,
+    markChantierDone,
+    addJournalEntry,
+    deleteJournalEntry,
+    savePointage,
+    deletePointage,
+    seedChantierDefaultChecklist,
+    toggleChecklistItem,
+    addChecklistItem,
+    deleteChecklistItem,
+    noteRapportEnvoye,
+  } = useChantiers();
   const liveChantier =
     chantiers.find((c) => c.id === chantier.id) ?? chantier;
-  const tasks = useMemo(() => chantierTasks(liveChantier), [liveChantier]);
-  const [taskDone, setTaskDone] = useState<Record<string, boolean>>({});
+  const displayedStatus = resolveChantierStatus({
+    ...liveChantier,
+    statutId: liveChantier.statutId ?? null,
+  });
+  const chantierReglages = readChantierReglages();
+  const pointageHeuresEnabled = chantierReglages.suivi.pointageHeures;
   const [editOpen, setEditOpen] = useState(false);
+  const [editFocusTeam, setEditFocusTeam] = useState(false);
+  const [pointageSheetOpen, setPointageSheetOpen] = useState(false);
+  const [editingPointage, setEditingPointage] =
+    useState<ChantierPointage | null>(null);
+  const [pointageDeleteId, setPointageDeleteId] = useState<string | null>(null);
+  const [checklistDeleteId, setChecklistDeleteId] = useState<string | null>(
+    null,
+  );
+  const [checklistDoneOpen, setChecklistDoneOpen] = useState(false);
+  const [checklistSaveFailed, setChecklistSaveFailed] = useState(false);
+  const [missingPhotosOpen, setMissingPhotosOpen] = useState(false);
+  const [rapportOpen, setRapportOpen] = useState(false);
+  const [rapportNotice, setRapportNotice] = useState<string | null>(null);
+  const [termineAt, setTermineAt] = useState<string | null>(null);
+  const checklistFailTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [phaseSheetOpen, setPhaseSheetOpen] = useState(false);
   const [pendingUploadFiles, setPendingUploadFiles] = useState<File[] | null>(
@@ -538,6 +559,123 @@ function ChantierFicheSurface({
     },
     [pendingUploads],
   );
+
+  useEffect(
+    () => () => {
+      if (checklistFailTimerRef.current) {
+        clearTimeout(checklistFailTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!displayedStatus.finished) {
+      setTermineAt(null);
+      return;
+    }
+    let active = true;
+    void supabase
+      .from("chantiers")
+      .select("termine_at")
+      .eq("id", liveChantier.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!active) return;
+        const at = (data as { termine_at?: string | null } | null)?.termine_at;
+        setTermineAt(at ? String(at) : null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [displayedStatus.finished, liveChantier.id]);
+
+  useEffect(() => {
+    if (!editOpen || !editFocusTeam) return;
+    scrollNewChantierTeamSection();
+    setEditFocusTeam(false);
+  }, [editFocusTeam, editOpen]);
+
+  const showChecklistSaveFailed = useCallback(() => {
+    setChecklistSaveFailed(true);
+    if (checklistFailTimerRef.current) {
+      clearTimeout(checklistFailTimerRef.current);
+    }
+    checklistFailTimerRef.current = setTimeout(
+      () => setChecklistSaveFailed(false),
+      3200,
+    );
+  }, []);
+
+  const offerRapport = useCallback(() => {
+    if (!readChantierReglages().finChantier.rapportClient) return;
+    setRapportNotice(null);
+    setRapportOpen(true);
+  }, []);
+
+  const handleMarkDone = useCallback(() => {
+    const result = markChantierDone(liveChantier.id);
+    if (result === "missing_avant_apres") {
+      setMissingPhotosOpen(true);
+      return;
+    }
+    if (result === "missing_checklist") {
+      setChecklistDoneOpen(true);
+      return;
+    }
+    offerRapport();
+  }, [liveChantier.id, markChantierDone, offerRapport]);
+
+  const uncheckedChecklist = uncheckedChecklistCount(liveChantier.checklist);
+
+  const handleChecklistToggle = useCallback(
+    async (itemId: string) => {
+      const result = await toggleChecklistItem(liveChantier.id, itemId);
+      if (result === "failed") {
+        showChecklistSaveFailed();
+        return;
+      }
+      void hapticTap("light");
+    },
+    [liveChantier.id, showChecklistSaveFailed, toggleChecklistItem],
+  );
+
+  const handleChecklistAdd = useCallback(
+    async (label: string) => {
+      const result = await addChecklistItem(liveChantier.id, label);
+      if (result === "failed") showChecklistSaveFailed();
+    },
+    [addChecklistItem, liveChantier.id, showChecklistSaveFailed],
+  );
+
+  const handleSeedChecklist = useCallback(async () => {
+    const result = await seedChantierDefaultChecklist(liveChantier.id);
+    if (result === "failed") showChecklistSaveFailed();
+  }, [liveChantier.id, seedChantierDefaultChecklist, showChecklistSaveFailed]);
+
+  const openNewPointage = useCallback(() => {
+    setEditingPointage(null);
+    setPointageSheetOpen(true);
+  }, []);
+
+  const openEditPointage = useCallback((p: ChantierPointage) => {
+    setEditingPointage(p);
+    setPointageSheetOpen(true);
+  }, []);
+
+  const pointageName = useCallback(
+    (employeId: string | null) => {
+      if (employeId === null) return "Moi";
+      const onTeam = members.find((m) => m.id === employeId);
+      return onTeam ? memberFullName(onTeam) : "Ancien membre";
+    },
+    [members],
+  );
+
+  const openTeamEdit = useCallback(() => {
+    setEditFocusTeam(true);
+    setEditOpen(true);
+  }, []);
 
   const openPhotoPicker = useCallback(() => {
     photoInputRef.current?.click();
@@ -611,12 +749,6 @@ function ChantierFicheSurface({
     [addPhotos, liveChantier.id, pendingUploadFiles, showPhotoUploadFailed],
   );
 
-  useEffect(() => {
-    const initial: Record<string, boolean> = {};
-    for (const t of tasks) initial[t.id] = t.doneDefault;
-    setTaskDone(initial);
-  }, [liveChantier.id, tasks]);
-
   const photos = liveChantier.photos ?? [];
   const [photoSrcById, setPhotoSrcById] = useState<Record<string, string>>({});
 
@@ -650,31 +782,7 @@ function ChantierFicheSurface({
 
   const showPhotoStrip =
     visiblePhotos.length > 0 || pendingUploads.length > 0;
-  const journal = useMemo(
-    () =>
-      [...(liveChantier.journal ?? [])].sort(
-        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
-      ),
-    [liveChantier.journal],
-  );
-  const legacyNote = stripChantierMeta(liveChantier.notes ?? "");
-  const noteItems: { id: string; date: string; text: string }[] = useMemo(() => {
-    if (journal.length > 0) {
-      return journal.map((e: JournalEntry) => ({
-        id: e.id,
-        date: e.date,
-        text: e.text,
-      }));
-    }
-    if (legacyNote) {
-      return [{ id: "legacy-notes", date: "", text: legacyNote }];
-    }
-    return [];
-  }, [journal, legacyNote]);
-  const documents = liveChantier.documents ?? [];
-
-  const tasksDoneCount = tasks.filter((t) => taskDone[t.id]).length;
-
+  const checklistCounts = checklistProgress(liveChantier.checklist ?? []);
   const syncContentScrollLock = useCallback(() => {
     const sheet = sheetRef.current;
     const content = contentRef.current;
@@ -944,7 +1052,7 @@ function ChantierFicheSurface({
     status in FICHE_STATUS_COLOR
       ? FICHE_STATUS_COLOR[status as FicheStatus]
       : FICHE_STATUS_COLOR["À venir"];
-  const pct = Math.min(100, Math.max(0, liveChantier.progress));
+  const pct = ficheAvancementPercent(liveChantier);
   const address = chantierAddress(liveChantier);
   const addressForMaps = (
     liveChantier.adresse || liveChantier.address
@@ -1092,7 +1200,18 @@ function ChantierFicheSurface({
             </FicheSection>
 
             <FicheSection title="Équipe">
-              <div className="chantier-fiche__group">
+              <div
+                className="chantier-fiche__group"
+                role="button"
+                tabIndex={0}
+                onClick={openTeamEdit}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openTeamEdit();
+                  }
+                }}
+              >
                 {teamMembers.length === 0 ? (
                   <div className="chantier-fiche__row chantier-fiche__row--static">
                     <span className="chantier-fiche__muted">—</span>
@@ -1127,54 +1246,41 @@ function ChantierFicheSurface({
             <FicheSection
               title="Tâches"
               trailing={
-                <span className="chantier-fiche__section-counter">
-                  {tasksDoneCount}/{tasks.length}
-                </span>
+                checklistCounts.total > 0 ? (
+                  <span className="chantier-fiche__section-counter">
+                    {checklistCounts.done}/{checklistCounts.total}
+                  </span>
+                ) : null
               }
             >
               <div className="chantier-fiche__group">
-                {tasks.length === 0 ? (
-                  <div className="chantier-fiche__row chantier-fiche__row--static">
-                    <span className="chantier-fiche__muted">Aucune tâche</span>
-                  </div>
-                ) : (
-                  tasks.map((task) => {
-                    const done = Boolean(taskDone[task.id]);
-                    return (
-                      <div
-                        key={task.id}
-                        className="chantier-fiche__row chantier-fiche__row--task"
-                      >
-                        <button
-                          type="button"
-                          className={`chantier-fiche__task-check${
-                            done ? " chantier-fiche__task-check--done" : ""
-                          }`}
-                          aria-label={done ? "Marquer à faire" : "Marquer fait"}
-                          onClick={() =>
-                            setTaskDone((prev) => ({
-                              ...prev,
-                              [task.id]: !done,
-                            }))
-                          }
-                        >
-                          {done ? (
-                            <Check size={13} strokeWidth={3} aria-hidden />
-                          ) : null}
-                        </button>
-                        <span
-                          className={`chantier-fiche__task-text${
-                            done ? " chantier-fiche__task-text--done" : ""
-                          }`}
-                        >
-                          {task.title}
-                        </span>
-                      </div>
-                    );
-                  })
-                )}
+                <ChecklistSection
+                  items={liveChantier.checklist}
+                  embedInFicheGroup
+                  saveFailed={checklistSaveFailed}
+                  onSeedDefault={() => void handleSeedChecklist()}
+                  onToggle={(id) => void handleChecklistToggle(id)}
+                  onAdd={(label) => void handleChecklistAdd(label)}
+                  onRequestDelete={setChecklistDeleteId}
+                />
               </div>
             </FicheSection>
+
+            {pointageHeuresEnabled ? (
+              <FicheSection title="Heures">
+                <div className="chantier-fiche__group">
+                  <HeuresSection
+                    pointages={liveChantier.pointages}
+                    embedInFicheGroup
+                    pointageName={pointageName}
+                    membresRates={chantierReglages.equipe.membres}
+                    onAdd={openNewPointage}
+                    onEdit={openEditPointage}
+                    onRequestDelete={setPointageDeleteId}
+                  />
+                </div>
+              </FicheSection>
+            ) : null}
 
             <FicheSection title="Photos et notes">
               <div className="chantier-fiche__group">
@@ -1268,40 +1374,86 @@ function ChantierFicheSurface({
                     Ajouter des photos
                   </span>
                 </button>
-                {noteItems.length > 0
-                  ? noteItems.map((note) => (
-                      <div
-                        key={note.id}
-                        className="chantier-fiche__row chantier-fiche__row--note"
-                      >
-                        <p className="chantier-fiche__note-text">{note.text}</p>
-                        {note.date ? (
-                          <time
-                            className="chantier-fiche__note-date"
-                            dateTime={note.date}
-                          >
-                            {formatJournalDate(note.date)}
-                          </time>
-                        ) : null}
-                      </div>
-                    ))
-                  : null}
+                <JournalSection
+                  hideTitle
+                  mapsLayout
+                  entries={liveChantier.journal}
+                  onAdd={(entry) => addJournalEntry(liveChantier.id, entry)}
+                  onDelete={(id) => {
+                    void deleteJournalEntry(liveChantier.id, id);
+                  }}
+                />
               </div>
             </FicheSection>
 
             <FicheSection title="Devis et factures">
               <div className="chantier-fiche__group">
-                {documents.length === 0 ? (
-                  <div className="chantier-fiche__row chantier-fiche__row--static">
-                    <span className="chantier-fiche__muted">Aucun document</span>
-                  </div>
-                ) : (
-                  documents.map((doc) => (
-                    <DocumentRow key={doc.id} doc={doc} />
-                  ))
-                )}
+                <DocumentsSection
+                  hideTitle
+                  mapsLayout
+                  documents={liveChantier.documents}
+                />
               </div>
             </FicheSection>
+
+            {rapportNotice ? (
+              <p
+                role="status"
+                className="chantier-fiche__row chantier-fiche__row--static"
+                style={{
+                  color: rapportNotice.startsWith("Envoi")
+                    ? "#FF3B30"
+                    : "#34C759",
+                }}
+              >
+                {rapportNotice}
+              </p>
+            ) : null}
+
+            <section className="chantier-fiche__section">
+              <div className="chantier-fiche__group">
+                {!displayedStatus.finished ? (
+                  <button
+                    type="button"
+                    className="chantier-fiche__row chantier-fiche__row--action"
+                    onClick={handleMarkDone}
+                  >
+                    <span className="chantier-fiche__action-label">
+                      Marquer terminé
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="chantier-fiche__row chantier-fiche__row--action"
+                    onClick={() => setRapportOpen(true)}
+                  >
+                    <span className="chantier-fiche__action-label">
+                      {liveChantier.rapportEnvoyeAt
+                        ? `Renvoyer le rapport · envoyé le ${new Date(
+                            liveChantier.rapportEnvoyeAt,
+                          ).toLocaleDateString("fr-FR", {
+                            day: "numeric",
+                            month: "short",
+                          })}`
+                        : "Envoyer le rapport"}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </section>
+
+            {displayedStatus.finished && termineAt ? (
+              <FicheSection title="Garanties">
+                <div className="chantier-fiche__group">
+                  <GarantiesSection
+                    termineAt={termineAt}
+                    mapsLayout
+                    hideTitle
+                  />
+                </div>
+              </FicheSection>
+            ) : null}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -1339,32 +1491,135 @@ function ChantierFicheSurface({
         />
       ) : null}
     </ModalSheet>
+    <ModalSheet
+      open={pointageSheetOpen}
+      onClose={() => setPointageSheetOpen(false)}
+      title=""
+      headerBackground="#F2F2F7"
+    >
+      {pointageSheetOpen ? (
+        <PointageSheet
+          key={editingPointage?.id ?? "new"}
+          team={teamMembers}
+          initial={editingPointage}
+          onClose={() => setPointageSheetOpen(false)}
+          onSave={async (input) => {
+            const result = await savePointage(
+              liveChantier.id,
+              input,
+              editingPointage?.id,
+            );
+            if (result === "failed") return "failed";
+            setPointageSheetOpen(false);
+            setEditingPointage(null);
+            return "ok";
+          }}
+        />
+      ) : null}
+    </ModalSheet>
+    <ModalSheet
+      open={rapportOpen}
+      onClose={() => setRapportOpen(false)}
+      title=""
+      headerBackground="#F2F2F7"
+    >
+      {rapportOpen ? (
+        <RapportSheet
+          chantier={liveChantier}
+          members={members}
+          statusName={displayedStatus.name}
+          onClose={() => setRapportOpen(false)}
+          onResult={(message, at) => {
+            setRapportNotice(message);
+            if (at) noteRapportEnvoye(liveChantier.id, at);
+            if (!message.startsWith("Envoi")) setRapportOpen(false);
+          }}
+        />
+      ) : null}
+    </ModalSheet>
+    {checklistDeleteId ? (
+      <ListActionSheet
+        ariaLabel="Supprimer l'élément"
+        heading="Supprimer cet élément ?"
+        actions={[
+          {
+            label: "Supprimer",
+            destructive: true,
+            onSelect: () => {
+              const id = checklistDeleteId;
+              setChecklistDeleteId(null);
+              void deleteChecklistItem(liveChantier.id, id);
+            },
+          },
+        ]}
+        onCancel={() => setChecklistDeleteId(null)}
+      />
+    ) : null}
+    {checklistDoneOpen ? (
+      <ListActionSheet
+        ariaLabel="Checklist incomplète"
+        message={
+          uncheckedChecklist === 1
+            ? "1 élément de la checklist n'est pas coché."
+            : `${uncheckedChecklist} éléments de la checklist ne sont pas cochés.`
+        }
+        actions={[
+          {
+            label: "Terminer quand même",
+            emphasized: true,
+            onSelect: () => {
+              setChecklistDoneOpen(false);
+              const result = markChantierDone(liveChantier.id, {
+                ignoreChecklist: true,
+              });
+              if (result === "missing_avant_apres") {
+                setMissingPhotosOpen(true);
+                return;
+              }
+              offerRapport();
+            },
+          },
+        ]}
+        onCancel={() => setChecklistDoneOpen(false)}
+      />
+    ) : null}
+    {pointageDeleteId ? (
+      <ListActionSheet
+        ariaLabel="Supprimer le pointage"
+        heading="Supprimer ce pointage ?"
+        actions={[
+          {
+            label: "Supprimer",
+            destructive: true,
+            onSelect: () => {
+              const id = pointageDeleteId;
+              setPointageDeleteId(null);
+              void deletePointage(liveChantier.id, id);
+            },
+          },
+        ]}
+        onCancel={() => setPointageDeleteId(null)}
+      />
+    ) : null}
+    {missingPhotosOpen ? (
+      <ListActionSheet
+        ariaLabel="Photos manquantes"
+        heading="Photos manquantes"
+        message="Ajoute au moins une photo avant et une photo après travaux."
+        actions={[
+          {
+            label: "Ajouter une photo",
+            emphasized: true,
+            onSelect: () => {
+              setMissingPhotosOpen(false);
+              openPhotoPicker();
+            },
+          },
+        ]}
+        onCancel={() => setMissingPhotosOpen(false)}
+      />
+    ) : null}
     </>
-  );
-}
-
-function DocumentRow({ doc }: { doc: ChantierDocument }) {
-  const statusLabel = DOC_STATUS_LABEL[doc.status] ?? doc.status;
-  const statusColor = DOC_STATUS_COLOR[doc.status] ?? "#8E8E93";
-
-  return (
-    <div className="chantier-fiche__row chantier-fiche__row--doc">
-      <span className="chantier-fiche__doc-icon" aria-hidden>
-        <FileText size={20} strokeWidth={2} />
-      </span>
-      <div className="chantier-fiche__doc-main">
-        <span className="chantier-fiche__doc-title">{doc.title}</span>
-        <span
-          className="chantier-fiche__doc-badge"
-          style={{ color: statusColor }}
-        >
-          {statusLabel}
-        </span>
-      </div>
-      <span className="chantier-fiche__doc-amount">
-        {formatAmountTtc(doc.amount)}
-      </span>
-    </div>
   );
 }
 
