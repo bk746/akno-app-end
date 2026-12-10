@@ -90,6 +90,7 @@ import {
   type FactureRemiseMode,
 } from "../../store/factures";
 import { seedNumerotationFromExisting } from "../../lib/numerotation";
+import { loadDevisCreationDefaults } from "../../store/facturationSettings";
 import { setTopColor } from "../../lib/statusBarColor";
 import {
   NOUVEAU_DOC_FOCUS_DELAY_MS,
@@ -125,7 +126,7 @@ const FACTURE_KIND_OPTIONS: { id: FactureDocKind; label: string }[] = [
   { id: "simple", label: "Facture simple" },
 ];
 
-const VALIDITY_OPTIONS = [15, 30, 60, 90] as const;
+const VALIDITY_OPTIONS = [15, 30, 45, 60, 90] as const;
 const ACOMPTE_OPTIONS = [0, 30, 40, 50] as const;
 const TVA_OPTIONS: ArticleTva[] = [20, 10, 5.5];
 const UNIT_OPTIONS = Object.keys(UNIT_LABEL) as ArticleUnite[];
@@ -757,8 +758,15 @@ const STYLES = `
   color: #007aff;
 }
 
-.nouveau-doc__nav-btn--ok:disabled {
+/* Sélecteur doublé : la règle .nouveau-doc__nav-btn (plus bas) remettait le poids à 400. */
+.nouveau-doc__nav-btn.nouveau-doc__nav-btn--ok {
+  font-weight: 700;
+  color: #007aff;
+}
+
+.nouveau-doc__nav-btn.nouveau-doc__nav-btn--ok:disabled {
   color: #c7c7cc;
+  font-weight: 600;
   cursor: default;
 }
 
@@ -2820,7 +2828,10 @@ function DevisMentionsPushBody({
                   onChange({ ...value, decennaleInsurer: e.target.value })
                 }
                 placeholder="Assureur"
-                autoComplete="organization"
+                name="devis-decennale-assureur"
+                autoComplete="off"
+                autoCapitalize="words"
+                autoCorrect="off"
               />
               <div className="nouveau-doc__sep" />
               <input
@@ -2831,7 +2842,11 @@ function DevisMentionsPushBody({
                   onChange({ ...value, decennalePolicy: e.target.value })
                 }
                 placeholder="Numéro de police"
+                name="devis-decennale-police"
                 autoComplete="off"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
               />
             </>
           ) : null}
@@ -2911,6 +2926,10 @@ function ClientNotePushBody({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder="Message affiché en bas du document"
+          name="devis-note-client"
+          autoComplete="off"
+          autoCorrect="on"
+          autoCapitalize="sentences"
           rows={6}
         />
       </div>
@@ -2945,7 +2964,10 @@ function SectionPushBody({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder="Ex. Électricité"
+          name="devis-titre-section"
           autoComplete="off"
+          autoCorrect="on"
+          autoCapitalize="sentences"
         />
       </div>
     </div>
@@ -2974,7 +2996,10 @@ const SubjectInput = memo(function SubjectInput({
         if (draft !== value) onCommit(draft);
       }}
       placeholder="Ex. Rénovation salle de bain"
+      name="devis-objet"
       autoComplete="off"
+      autoCorrect="on"
+      autoCapitalize="sentences"
     />
   );
 });
@@ -3920,6 +3945,19 @@ function LineEditor({
 
   const priceHasValue = unitPriceHt.trim().length > 0;
 
+  /* « Total HT / TTC » reste au-dessus du clavier : le contenu défile (jamais le document) dès que le
+     clavier s'ouvre, que le total change ou que la désignation prend une ligne de plus. */
+  const keyboardHeight = useNouveauDocKeyboardHeight();
+  const totalsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (keyboardHeight <= 0) return;
+    const el = totalsRef.current;
+    if (!el) return;
+    scrollFieldInNouveauDocContainer(el);
+    const raf = requestAnimationFrame(() => scrollFieldInNouveauDocContainer(el));
+    return () => cancelAnimationFrame(raf);
+  }, [keyboardHeight, totalHt, tva, designation]);
+
   return (
     <>
       <div
@@ -3931,7 +3969,8 @@ function LineEditor({
         <div className="nouveau-doc__card">
           <textarea
             ref={designationFocusRef}
-            id="line-name"
+            id="devis-ligne-designation"
+            name="devis-ligne-designation"
             rows={1}
             className="nouveau-doc__line-designation"
             data-tour="mission-devis-designation"
@@ -3942,6 +3981,12 @@ function LineEditor({
             }}
             placeholder="Désignation"
             autoComplete="off"
+            autoCorrect="on"
+            autoCapitalize="sentences"
+            spellCheck
+            enterKeyHint="next"
+            data-form-type="other"
+            data-lpignore="true"
           />
         </div>
         <div className="nouveau-doc__card">
@@ -3949,7 +3994,8 @@ function LineEditor({
             <span className="nouveau-doc__line-row-label">Prix unitaire HT</span>
             <span className="nouveau-doc__line-detail-price-wrap">
               <input
-                id="line-prix"
+                id="devis-ligne-prix-unitaire-ht"
+                name="devis-ligne-prix-unitaire-ht"
                 type="text"
                 className="nouveau-doc__line-detail-value-input nouveau-doc__line-detail-value-input--price"
                 inputMode="decimal"
@@ -3957,6 +4003,9 @@ function LineEditor({
                 onChange={(e) => setUnitPriceHt(e.target.value)}
                 placeholder="0,00"
                 autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                data-lpignore="true"
                 aria-label="Prix unitaire HT"
                 data-tour="mission-devis-price"
               />
@@ -3985,13 +4034,17 @@ function LineEditor({
                 <Minus size={18} strokeWidth={2.4} aria-hidden />
               </button>
               <input
-                id="line-qty"
+                id="devis-ligne-quantite"
+                name="devis-ligne-quantite"
                 type="text"
                 className="nouveau-doc__qty-stepper-value"
                 inputMode="decimal"
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
                 autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                data-lpignore="true"
                 aria-label="Quantité"
                 data-tour="mission-devis-qty"
               />
@@ -4048,7 +4101,7 @@ function LineEditor({
             />
           </div>
         </div>
-        <div className="nouveau-doc__line-totals-outside">
+        <div ref={totalsRef} className="nouveau-doc__line-totals-outside">
           <p className="nouveau-doc__line-total-ht">
             Total HT&nbsp;&nbsp;{formatMontantFr(totalHt)}
           </p>
@@ -4161,6 +4214,10 @@ function RemiseEditor({
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder="0"
+            name="devis-remise-valeur"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
           />
         </div>
         <button
@@ -4515,6 +4572,8 @@ export function NouveauDoc({
   const [lines, setLines] = useState<LocalLine[]>([]);
   const [remise, setRemise] = useState<RemiseState>({ mode: "percent", value: 0 });
   const [acomptePercent, setAcomptePercent] = useState(0);
+  /** TVA des nouvelles lignes : 20 %, ou 0 % si l'entreprise est en « TVA non applicable » (art. 293 B). */
+  const [defaultLineTva, setDefaultLineTva] = useState<LineTva>(20);
 
   const [enteringLineIds, setEnteringLineIds] = useState<Set<string>>(
     () => new Set(),
@@ -4682,6 +4741,28 @@ export function NouveauDoc({
     }
   }, [applyDevisSeed, applyFactureSeed, mode, sourceId, type]);
 
+  /* Nouveau devis uniquement (jamais en modification / duplication) : valeurs par défaut de
+     Facturation → Réglages. On ne remplace que les valeurs encore « d'usine » (rien modifié à la main). */
+  useEffect(() => {
+    if (mode !== "create" || type !== "devis") return;
+    let alive = true;
+    void loadDevisCreationDefaults().then((d) => {
+      if (!alive || !d) return;
+      setAcomptePercent((prev) => (prev === 0 ? d.acomptePct : prev));
+      setValidityDays((prev) => (prev === 30 ? d.validiteJours : prev));
+      const delayId = (
+        { 0: "reception", 15: "15", 30: "30", 60: "60" } as Record<number, PaymentDelayId>
+      )[d.delaiPaiementJours];
+      if (delayId) {
+        setPaymentForm((prev) => (prev.delayId === "30" ? { ...prev, delayId } : prev));
+      }
+      if (d.tvaNonApplicable) setDefaultLineTva(0);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [mode, type]);
+
   const canCreate = clientName != null && clientName.length > 0 && lines.length > 0;
   const canPreview = canCreate;
 
@@ -4792,7 +4873,7 @@ export function NouveauDoc({
             designation: article.nom,
             quantity: 1,
             unitPriceHt: article.prixVenteHt,
-            tva: article.tva,
+            tva: (defaultLineTva === 0 ? 0 : article.tva) as LineTva,
             unite: article.unite,
           };
         });
@@ -4800,7 +4881,7 @@ export function NouveauDoc({
       });
       setEnteringLineIds((prev) => new Set([...prev, ...newIds]));
     },
-    [activeSectionId],
+    [activeSectionId, defaultLineTva],
   );
 
   const handleEditLine = useCallback((line: LocalLine) => {
@@ -4836,11 +4917,11 @@ export function NouveauDoc({
         designation: "",
         quantity: 1,
         unitPriceHt: 0,
-        tva: 20,
+        tva: defaultLineTva,
         unite: "u",
       },
     });
-  }, [activeSectionId]);
+  }, [activeSectionId, defaultLineTva]);
 
   const openNewSectionEditor = useCallback(() => {
     setPushScreen({ kind: "section", draft: "" });
@@ -5846,7 +5927,7 @@ export function NouveauDoc({
                   <span>
                     {acomptePercent > 0
                       ? `${acomptePercent} % (${formatMontantFr(totals.acompteAmount)})`
-                      : "0 %"}
+                      : "Aucun"}
                   </span>
                 </button>
               ) : null}
@@ -6129,7 +6210,7 @@ export function NouveauDoc({
           <OptionList
             options={ACOMPTE_OPTIONS.map((p) => ({
               id: String(p),
-              label: `${p} %`,
+              label: p === 0 ? "Aucun" : `${p} %`,
             }))}
             value={String(acomptePercent)}
             onPick={(id) => {
@@ -6271,7 +6352,10 @@ function PhotoCaptionPushBody({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder="Description de la photo"
+          name="devis-photo-legende"
           autoComplete="off"
+          autoCorrect="on"
+          autoCapitalize="sentences"
         />
       </div>
       <button

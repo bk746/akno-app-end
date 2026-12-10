@@ -58,61 +58,89 @@ export const sirenOf = (siret?: string) => {
   return d.length >= 9 ? d.slice(0, 9) : "";
 };
 
+/* Met à jour CO depuis une ligne `artisans` (complète) OU depuis un objet partiel :
+   une clé absente laisse la valeur actuelle de CO (sinon un appel partiel remettait
+   l'accent en turquoise, la TVA, le médiateur, etc. à leur valeur par défaut). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function setCO(a: Record<string, any>) {
+  const has = (...keys: string[]) => keys.some((k) => k in a);
+  const set = (patch: Partial<typeof CO>, ...keys: string[]) => {
+    if (has(...keys)) Object.assign(CO, patch);
+  };
   const tarifs =
     a.tarifs && typeof a.tarifs === "object"
       ? (a.tarifs as { devisGratuit?: boolean })
       : {};
-  Object.assign(CO, {
-    name: a.entreprise_nom || a.nom_entreprise || "",
-    owner: a.prenom || "",
-    form: a.entreprise_forme || "",
-    capital: a.entreprise_capital || "",
-    addr: a.entreprise_adresse || "",
-    city: a.entreprise_cp_ville || "",
-    phone: a.entreprise_telephone || a.telephone || "",
-    email: a.entreprise_email || a.email || "",
-    siret: a.entreprise_siret || "",
-    tva: a.entreprise_tva || "",
-    rm: a.entreprise_rcs_rm || "",
-    ape: a.entreprise_ape || "",
-    mediateur: a.entreprise_mediateur || "",
-    ei: !!a.entreprise_ei,
-    tvaNA: !!a.tva_non_applicable,
-    devisGratuit:
-      typeof tarifs.devisGratuit === "boolean" ? tarifs.devisGratuit : undefined,
-    iban: a.iban || "",
-    delai: Number(a.delai_paiement_jours) || 30,
-    validite:
-      Number(a.devis_validite_jours) > 0 ? Number(a.devis_validite_jours) : 30,
-    conditions:
-      typeof a.devis_conditions === "string" ? a.devis_conditions.trim() : "",
-    taux: (() => {
-      const v = (tarifs as { tauxHoraire?: unknown }).tauxHoraire;
-      const n =
-        v == null || v === "" ? NaN : Number(String(v).replace(",", "."));
-      return Number.isFinite(n) && n > 0 ? n : null;
-    })(),
-  });
-  Object.assign(CO, {
-    bic: a.bic || "",
-    tvaDebits: !!a.tva_sur_debits,
-    accent: /^#[0-9a-f]{6}$/i.test(String(a.devis_couleur || ""))
-      ? String(a.devis_couleur)
-      : "#0E8F8F",
-    pied: typeof a.devis_pied === "string" ? a.devis_pied.trim() : "",
-  });
-  Object.assign(CO.ins, {
-    by: a.assurance_nom || "",
-    pol: a.assurance_numero || "",
-    zone: a.assurance_zone || "",
-    addr: a.assurance_adresse || "",
-  });
-  const path = a.logo_path || "";
-  if (path !== CO.logoPath) {
-    CO.logoPath = path;
-    CO.logo = "";
+  set({ name: a.entreprise_nom || a.nom_entreprise || "" }, "entreprise_nom", "nom_entreprise");
+  set({ owner: a.prenom || "" }, "prenom");
+  set({ form: a.entreprise_forme || "" }, "entreprise_forme");
+  set({ capital: a.entreprise_capital || "" }, "entreprise_capital");
+  set({ addr: a.entreprise_adresse || "" }, "entreprise_adresse");
+  set({ city: a.entreprise_cp_ville || "" }, "entreprise_cp_ville");
+  set({ phone: a.entreprise_telephone || a.telephone || "" }, "entreprise_telephone", "telephone");
+  set({ email: a.entreprise_email || a.email || "" }, "entreprise_email", "email");
+  set({ siret: a.entreprise_siret || "" }, "entreprise_siret");
+  set({ tva: a.entreprise_tva || "" }, "entreprise_tva");
+  set({ rm: a.entreprise_rcs_rm || "" }, "entreprise_rcs_rm");
+  set({ ape: a.entreprise_ape || "" }, "entreprise_ape");
+  set({ mediateur: a.entreprise_mediateur || "" }, "entreprise_mediateur");
+  set({ ei: !!a.entreprise_ei }, "entreprise_ei");
+  set({ tvaNA: !!a.tva_non_applicable }, "tva_non_applicable");
+  set(
+    {
+      devisGratuit:
+        typeof tarifs.devisGratuit === "boolean" ? tarifs.devisGratuit : undefined,
+    },
+    "tarifs",
+  );
+  set({ iban: a.iban || "" }, "iban");
+  set({ delai: Number(a.delai_paiement_jours) || 30 }, "delai_paiement_jours");
+  set(
+    {
+      validite:
+        Number(a.devis_validite_jours) > 0 ? Number(a.devis_validite_jours) : 30,
+    },
+    "devis_validite_jours",
+  );
+  set(
+    {
+      conditions:
+        typeof a.devis_conditions === "string" ? a.devis_conditions.trim() : "",
+    },
+    "devis_conditions",
+  );
+  set(
+    {
+      taux: (() => {
+        const v = (tarifs as { tauxHoraire?: unknown }).tauxHoraire;
+        const n =
+          v == null || v === "" ? NaN : Number(String(v).replace(",", "."));
+        return Number.isFinite(n) && n > 0 ? n : null;
+      })(),
+    },
+    "tarifs",
+  );
+  set({ bic: a.bic || "" }, "bic");
+  set({ tvaDebits: !!a.tva_sur_debits }, "tva_sur_debits");
+  set(
+    {
+      accent: /^#[0-9a-f]{6}$/i.test(String(a.devis_couleur || ""))
+        ? String(a.devis_couleur)
+        : "#0E8F8F",
+    },
+    "devis_couleur",
+  );
+  set({ pied: typeof a.devis_pied === "string" ? a.devis_pied.trim() : "" }, "devis_pied");
+  if ("assurance_nom" in a) CO.ins.by = a.assurance_nom || "";
+  if ("assurance_numero" in a) CO.ins.pol = a.assurance_numero || "";
+  if ("assurance_zone" in a) CO.ins.zone = a.assurance_zone || "";
+  if ("assurance_adresse" in a) CO.ins.addr = a.assurance_adresse || "";
+  if ("logo_path" in a) {
+    const path = a.logo_path || "";
+    if (path !== CO.logoPath) {
+      CO.logoPath = path;
+      CO.logo = "";
+    }
   }
 }
 

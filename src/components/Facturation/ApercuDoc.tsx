@@ -9,7 +9,10 @@ import {
   type DLine,
 } from "../../lib/devisDoc";
 import { makePdf } from "../../lib/devisPdf";
-import { readFacturationSettingsFromStorage } from "../../store/facturationSettings";
+import {
+  ensureDocumentCoFromArtisans,
+  readFacturationSettingsFromStorage,
+} from "../../store/facturationSettings";
 import { UNIT_LABEL, type ArticleUnite } from "../../store/prix";
 import type { DevisClientSnapshot } from "../../store/devis";
 import { getFactureDetail } from "../../store/factures";
@@ -103,12 +106,13 @@ function frDate(d: Date): string {
 function syncCompanyFromSettings() {
   const s = readFacturationSettingsFromStorage();
   const e = s.entreprise;
+  /* Champs « entreprise » uniquement : la couleur du modèle, l'assurance, la TVA, le CP / ville… restent
+     ceux de la ligne artisans (voir ensureDocumentCoFromArtisans). */
   setCO({
     entreprise_nom: e.raisonSociale,
     entreprise_forme: e.formeJuridique,
     entreprise_capital: e.capital,
     entreprise_adresse: e.adresse,
-    entreprise_cp_ville: "",
     entreprise_telephone: e.telephone,
     entreprise_email: e.email,
     entreprise_siret: e.siret,
@@ -116,10 +120,6 @@ function syncCompanyFromSettings() {
     entreprise_rcs_rm: e.rcsRm,
     iban: e.iban,
     bic: e.bic,
-    assurance_nom: s.assurance.assureur,
-    assurance_numero: s.assurance.numeroContrat,
-    assurance_zone: s.assurance.zoneCouverte,
-    devis_validite_jours: s.devis.validityDays,
   });
   if (e.logoDataUrl) {
     CO.logo = e.logoDataUrl;
@@ -292,6 +292,13 @@ function buildDDocFromProps(props: ApercuDocProps): DDoc {
 export function ApercuDoc(props: ApercuDocProps) {
   useEffect(() => {
     syncCompanyFromSettings();
+    let alive = true;
+    void ensureDocumentCoFromArtisans().then(() => {
+      if (alive) window.dispatchEvent(new Event("akno-logo"));
+    });
+    return () => {
+      alive = false;
+    };
   }, []);
 
   const doc = useMemo(() => buildDDocFromProps(props), [props]);

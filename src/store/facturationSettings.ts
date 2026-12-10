@@ -433,15 +433,15 @@ export async function saveEntrepriseSettingsToArtisans(
 export function applyEntrepriseSettingsToDocumentCo(
   entreprise: EntrepriseSettings,
 ): void {
-  const s = readFacturationSettingsFromStorage();
   const name = entreprise.raisonSociale.trim();
+  /* Uniquement les champs « entreprise » : adresse CP/ville, assurance, validité, couleur… viennent de la
+     ligne artisans (setCO partiel) et ne doivent plus être écrasés par les valeurs locales. */
   setCO({
     nom_entreprise: name,
     entreprise_nom: name,
     entreprise_forme: entreprise.formeJuridique,
     entreprise_capital: entreprise.capital,
     entreprise_adresse: entreprise.adresse,
-    entreprise_cp_ville: "",
     entreprise_telephone: entreprise.telephone,
     entreprise_email: entreprise.email,
     entreprise_siret: entreprise.siret,
@@ -449,15 +449,40 @@ export function applyEntrepriseSettingsToDocumentCo(
     entreprise_rcs_rm: entreprise.rcsRm,
     iban: entreprise.iban,
     bic: entreprise.bic,
-    assurance_nom: s.assurance.assureur,
-    assurance_numero: s.assurance.numeroContrat,
-    assurance_zone: s.assurance.zoneCouverte,
-    devis_validite_jours: s.devis.validityDays,
   });
   if (entreprise.logoDataUrl) {
     CO.logo = entreprise.logoDataUrl;
     CO.logoPath = "artisan-logo";
   }
+}
+
+export type DevisCreationDefaults = {
+  acomptePct: number;
+  validiteJours: number;
+  delaiPaiementJours: number;
+  tvaNonApplicable: boolean;
+};
+
+/** Valeurs par défaut d'un NOUVEAU devis, lues dans Facturation → Réglages (table artisans). */
+export async function loadDevisCreationDefaults(): Promise<DevisCreationDefaults | null> {
+  const user = await getAuthUser();
+  if (!user) return null;
+  const { data, error } = await supabase
+    .from("artisans")
+    .select("acompte_pct, devis_validite_jours, delai_paiement_jours, tva_non_applicable")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (error || !data) return null;
+  const row = data as Record<string, unknown>;
+  const acompte = Number(row.acompte_pct);
+  const validite = Number(row.devis_validite_jours);
+  const delai = Number(row.delai_paiement_jours);
+  return {
+    acomptePct: Number.isFinite(acompte) && acompte >= 0 && acompte <= 100 ? acompte : 0,
+    validiteJours: Number.isInteger(validite) && validite > 0 ? validite : 30,
+    delaiPaiementJours: Number.isInteger(delai) && delai >= 0 ? delai : 30,
+    tvaNonApplicable: row.tva_non_applicable === true,
+  };
 }
 
 let documentCoSyncInflight: Promise<void> | null = null;
@@ -468,6 +493,17 @@ export async function ensureDocumentCoFromArtisans(): Promise<void> {
     documentCoSyncInflight = (async () => {
       const entreprise = await loadEntrepriseSettingsFromArtisans();
       if (!entreprise) return;
+      /* Ligne artisans complète (couleur du modèle, TVA, assurance, médiateur, pied de page…) :
+         sans elle l'aperçu et le PDF retombaient sur l'accent turquoise par défaut. */
+      const user = await getAuthUser();
+      if (user) {
+        const { data: row } = await supabase
+          .from("artisans")
+          .select("*")
+          .eq("id", user.id)
+          .maybeSingle();
+        if (row) setCO(row as Record<string, unknown>);
+      }
       applyEntrepriseSettingsToDocumentCo(entreprise);
       const current = readFacturationSettingsFromStorage();
       applyFacturationSettings({ ...current, entreprise });
