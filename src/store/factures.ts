@@ -1814,6 +1814,60 @@ export function getFactureSeedFromDevis(
   };
 
   if (mode === "solde") {
+    /* Facture de solde « à la BTP » : toutes les lignes du devis, puis une ligne de déduction par
+       facture d'acompte (même taux de TVA). Les situations et les remises globales gardent l'ancien calcul. */
+    const acomptes = getAllFactures().filter((f) => {
+      if (f.factureType !== "acompte") return false;
+      const extra = USER_FACTURE_EXTRA[f.id];
+      if (extra?.statusHeader === "Annulée" || extra?.statusHeader === "Brouillon") return false;
+      return factureMatchesDevis(f, devisId, devis.number, extra?.sourceDevisId);
+    });
+    const hasSituation = sumSituationFactureTtcForDevis(devisId) > 0.004;
+    if (acomptes.length > 0 && !hasSituation && !(remise.value > 0)) {
+      const sectionId = sections[sections.length - 1]?.id ?? "sec-default";
+      const deductions: FactureEditorLineStored[] = [];
+      for (const f of acomptes) {
+        const detail = getFactureDetail(f.id);
+        if (!detail) continue;
+        const label = `Déduction de l'acompte${f.number ? ` (facture ${f.number})` : ""}`;
+        const src = detail.draftForm?.editorLines;
+        const parts =
+          src && src.length > 0
+            ? src.map((l) => ({ ht: l.quantity * l.unitPriceHt, rate: l.tvaRate }))
+            : [
+                {
+                  ht: detail.totalHt,
+                  rate:
+                    detail.totalHt > 0.004
+                      ? Math.round((detail.tva / detail.totalHt) * 1000) / 10
+                      : defaultTvaRate,
+                },
+              ];
+        parts.forEach((part, i) => {
+          if (!(part.ht > 0.004)) return;
+          deductions.push({
+            id: `line-deduction-${f.id}-${i}`,
+            sectionId,
+            articleId: null,
+            designation: label,
+            quantity: 1,
+            unitPriceHt: -roundCents(part.ht),
+            tvaRate: part.rate,
+            unite: "forfait",
+          });
+        });
+      }
+      if (deductions.length > 0) {
+        return {
+          ...base,
+          docKind: "solde",
+          sections,
+          editorLines: [...baseLines.map((l) => ({ ...l })), ...deductions],
+          remise,
+        };
+      }
+    }
+
     const invoicedTtc = sumAlreadyInvoicedTtcForDevis(devisId);
     const targetTtc = Math.max(0, devis.amountTtc - invoicedTtc);
     const referenceTtc =
@@ -2366,8 +2420,11 @@ export function createFactureFromDevis(
     mode === "solde"
       ? Math.max(0, devis.amountTtc - sumAlreadyInvoicedTtcForDevis(devisId))
       : computed.totalTtc;
+  const hasDeductionLines = seed.editorLines.some((l) => l.unitPriceHt < 0);
   const totalTtc =
-    mode === "solde" ? Math.round(soldeTargetTtc) : computed.totalTtc;
+    mode === "solde" && !hasDeductionLines
+      ? Math.round(soldeTargetTtc)
+      : roundCents(computed.totalTtc);
 
   const billingOptions = seed.billingOptions ?? billingOptionsFromDevisId(seed.sourceDevisId);
 
