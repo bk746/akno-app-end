@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Ellipsis, Pause, Pencil, Send } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { Ellipsis, Pause, Send } from "lucide-react";
 import {
   RELANCE_BUCKET_COLOR,
+  fetchRelancesForArtisan,
   formatRelanceAmount,
   getRelanceDetail,
   type RelanceDetail,
 } from "../../store/relances";
+import { postManualRelance, postPauseRelance } from "../../lib/relancesApi";
 
 const BG = "#f2f2f7";
 const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
@@ -74,8 +76,28 @@ const CARD: CSSProperties = {
   overflow: "hidden",
 };
 
-function logAction(action: string, relance: RelanceDetail) {
-  console.log(`[RelanceFiche] ${action}`, relance.id);
+const TOAST_STYLE: CSSProperties = {
+  position: "fixed",
+  left: "50%",
+  bottom: `calc(${SCROLL_PAD_BOTTOM} + 16px)`,
+  transform: "translateX(-50%)",
+  zIndex: 5000,
+  margin: 0,
+  padding: "10px 16px",
+  borderRadius: 10,
+  background: "rgba(0, 0, 0, 0.82)",
+  color: "#fff",
+  fontSize: 15,
+  fontWeight: 500,
+  pointerEvents: "none",
+  maxWidth: "min(320px, calc(100vw - 32px))",
+  textAlign: "center",
+};
+
+function docRef(relance: RelanceDetail): { devis_id?: string; facture_id?: string } {
+  if (relance.devisId) return { devis_id: relance.devisId };
+  if (relance.factureId) return { facture_id: relance.factureId };
+  return {};
 }
 
 function statusDotColor(relance: RelanceDetail): string {
@@ -93,6 +115,7 @@ function TopNav({
   menuOpen,
   onMenuToggle,
   onMenuClose,
+  onStop,
 }: {
   clientName: string;
   scrollProgress: number;
@@ -100,6 +123,7 @@ function TopNav({
   menuOpen: boolean;
   onMenuToggle: () => void;
   onMenuClose: () => void;
+  onStop: () => void;
 }) {
   return (
     <header
@@ -213,7 +237,7 @@ function TopNav({
                   cursor: "pointer",
                 }}
                 onClick={() => {
-                  logAction("Arrêter les relances", relance);
+                  onStop();
                   onMenuClose();
                 }}
               >
@@ -334,8 +358,14 @@ function GroupedRow({
   );
 }
 
-function FixedPrimaryAction({ relance }: { relance: RelanceDetail }) {
-  const label = "Envoyer maintenant";
+function FixedPrimaryAction({
+  busy,
+  onSend,
+}: {
+  busy: boolean;
+  onSend: () => void;
+}) {
+  const label = busy ? "Envoi…" : "Envoyer maintenant";
 
   return (
     <div
@@ -362,7 +392,8 @@ function FixedPrimaryAction({ relance }: { relance: RelanceDetail }) {
         <button
           type="button"
           data-tour="mission-relance-envoyer"
-          onClick={() => logAction(label, relance)}
+          disabled={busy}
+          onClick={onSend}
           style={{
             display: "flex",
             alignItems: "center",
@@ -391,14 +422,76 @@ function FixedPrimaryAction({ relance }: { relance: RelanceDetail }) {
 
 type RelanceFicheProps = {
   relanceId: string;
+  /** Rafraîchit la liste de l'onglet Relance après un envoi ou un arrêt. */
+  onChanged?: () => void;
 };
 
-export function RelanceFiche({ relanceId }: RelanceFicheProps) {
+export function RelanceFiche({ relanceId, onChanged }: RelanceFicheProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [, setTick] = useState(0);
+  const toastTimer = useRef<number | null>(null);
+  const [stopped, setStopped] = useState(false);
+  const lastRelance = useRef<RelanceDetail | undefined>(undefined);
 
-  const relance = getRelanceDetail(relanceId);
+  const live = getRelanceDetail(relanceId);
+  if (live) lastRelance.current = live;
+  // Après « Pause », la relance n'est plus programmée : on garde la fiche affichée avec son nouvel état.
+  const relance: RelanceDetail | undefined =
+    live && !stopped
+      ? live
+      : stopped && lastRelance.current
+        ? {
+            ...lastRelance.current,
+            statusHeader: "Arrêtée",
+            nextRelanceLabel: "Aucune",
+          }
+        : live;
+
+  const showToast = useCallback((text: string) => {
+    setToast(text);
+    if (toastTimer.current != null) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (toastTimer.current != null) window.clearTimeout(toastTimer.current);
+    },
+    [],
+  );
+
+  const run = useCallback(
+    async (kind: "send" | "stop") => {
+      if (!relance || busy) return;
+      const ref = docRef(relance);
+      if (!ref.devis_id && !ref.facture_id) {
+        showToast("Document introuvable.");
+        return;
+      }
+      setBusy(true);
+      const res =
+        kind === "send" ? await postManualRelance(ref) : await postPauseRelance(ref);
+      if (res.ok) {
+        if (kind === "stop") setStopped(true);
+        await fetchRelancesForArtisan();
+        setTick((t) => t + 1);
+        onChanged?.();
+      }
+      setBusy(false);
+      showToast(
+        res.ok
+          ? kind === "send"
+            ? "Relance envoyée"
+            : "Relances arrêtées"
+          : res.error || "Action impossible. Réessaie.",
+      );
+    },
+    [busy, onChanged, relance, showToast],
+  );
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -436,6 +529,7 @@ export function RelanceFiche({ relanceId }: RelanceFicheProps) {
         menuOpen={menuOpen}
         onMenuToggle={() => setMenuOpen((v) => !v)}
         onMenuClose={() => setMenuOpen(false)}
+        onStop={() => void run("stop")}
       />
 
       <div ref={scrollRef} style={SCROLL}>
@@ -498,17 +592,12 @@ export function RelanceFiche({ relanceId }: RelanceFicheProps) {
           <ActionChip
             icon={Send}
             label="Envoyer maintenant"
-            onPress={() => logAction("Envoyer maintenant", relance)}
-          />
-          <ActionChip
-            icon={Pencil}
-            label="Modifier"
-            onPress={() => logAction("Modifier", relance)}
+            onPress={() => void run("send")}
           />
           <ActionChip
             icon={Pause}
             label="Pause"
-            onPress={() => logAction("Pause", relance)}
+            onPress={() => void run("stop")}
           />
         </div>
 
@@ -601,7 +690,12 @@ export function RelanceFiche({ relanceId }: RelanceFicheProps) {
         </section>
       </div>
 
-      <FixedPrimaryAction relance={relance} />
+      <FixedPrimaryAction busy={busy} onSend={() => void run("send")} />
+      {toast ? (
+        <p style={TOAST_STYLE} role="status">
+          {toast}
+        </p>
+      ) : null}
     </div>
   );
 }

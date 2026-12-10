@@ -118,6 +118,16 @@ function ctaBlock(acceptUrl: string, company: string, accent?: string, attached 
 <p style="color:#555;font-size:14px">La signature se fait en ligne en quelques secondes, depuis votre téléphone ou votre ordinateur. Vous pouvez aussi refuser le devis en ligne, ou répondre à cet e-mail pour échanger avec ${escapeHtml(company)}.</p>`
 }
 
+/** Fin de validité d'un devis : même calcul que l'aperçu (date de création + meta.validite, 30 j par défaut). */
+export function devisValidUntil(devis: { lignes?: unknown; created_at?: string | null }): string | null {
+  const meta = Array.isArray(devis.lignes) ? (devis.lignes.find(x => x && typeof x === "object" && (x as { k?: string }).k === "meta") as { m?: { validite?: unknown } } | undefined) : undefined
+  const days = Number(meta?.m?.validite) > 0 ? Number(meta?.m?.validite) : 30
+  const d = devis.created_at ? new Date(devis.created_at) : new Date()
+  if (Number.isNaN(d.getTime())) return null
+  d.setDate(d.getDate() + days)
+  return d.toISOString()
+}
+
 function devisSummary(input: { montant?: number; validUntil?: string | null }) {
   const parts: string[] = []
   if (typeof input.montant === "number" && input.montant > 0) parts.push(`Montant : <strong>${euro(input.montant)} TTC</strong>`)

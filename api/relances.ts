@@ -1,7 +1,7 @@
 import { normStatut, withStatut } from "./_lib/devisStatut.js"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import {
-  addDaysYmd, adminClient, appUrl, devisAcceptUrl, env, formatEuro, frDate, impayeTemplate,   garantieReminderEmailHtml, monthlyReportHtml,
+  addDaysYmd, adminClient, appUrl, devisAcceptUrl, devisValidUntil, emailShell, env, formatEuro, frDate, impayeTemplate,   garantieReminderEmailHtml, monthlyReportHtml,
   parisDayStart, parisYmd, reminderEmailHtml, replyToFor, reviewEmailHtml, reviewUrlOf,
   samePhone, sendResend, simpleHtml, stopDevisReminders, textToHtml,
 } from "./_lib/mail.js"
@@ -13,6 +13,7 @@ import { notifyArtisan } from "./_lib/push.js"
 import { reportError } from "./_lib/monitoring.js"
 import { sweepPhoneNumbers, twilioNumbers } from "./_lib/phoneProvision.js"
 import { authed, isResult, parseBody, type Session } from "./_lib/http.js"
+import { dueOfRow } from "./_lib/chain.js"
 
 type Json = Record<string, unknown>
 type ApiResult = { status: number; body: Json }
@@ -31,12 +32,17 @@ type DevisRow = {
   relances_off: boolean | null
   reponse_client: string | null
   repondu_le: string | null
+  total_ttc?: number | null
+  lignes?: unknown
+  created_at?: string | null
+  derniere_relance?: string | null
 }
 
 type ArtisanRow = {
   id: string; prenom?: string | null; email?: string | null; entreprise_email?: string | null; entreprise_nom?: string | null
   nom_entreprise?: string | null; entreprise_telephone?: string | null; telephone?: string | null; avis_url?: string | null
   sms_enabled?: boolean | null; sms_sender?: string | null; rapport_mensuel?: boolean | null; iban?: string | null
+  devis_couleur?: string | null
   conservation_enregistrements_jours?: number | null
   relances_auto?: boolean | null // update71 (migration 20261122_14) : relances d'impayés J+1/J+7/J+15 envoyées automatiquement
 }
@@ -106,7 +112,7 @@ async function shouldStop(sb: SupabaseClient, d: DevisRow): Promise<string | nul
 }
 
 async function loadDevis(sb: SupabaseClient, id: string) {
-  const { data } = await sb.from("devis").select("id, artisan_id, numero, client_nom, client_email, client_telephone, objet, statut, token, envoye_le, relances, relances_off, reponse_client, repondu_le").eq("id", id).maybeSingle()
+  const { data } = await sb.from("devis").select("id, artisan_id, numero, client_nom, client_email, client_telephone, objet, statut, token, envoye_le, relances, relances_off, reponse_client, repondu_le, total_ttc, lignes, created_at, derniere_relance").eq("id", id).maybeSingle()
   const row = (data || null) as DevisRow | null
   if (row) row.statut = normStatut(row.statut)
   return row
@@ -148,7 +154,11 @@ async function processDueReminders(sb: SupabaseClient, ctx: Ctx, now: Date) {
     const wave = Number(/j\+(\d+)/i.exec(type)?.[1] || 0)
     const { count: remaining } = await sb.from("relances").select("id", { count: "exact", head: true }).eq("devis_id", devis.id).eq("statut", "prog").neq("id", relId)
     const last = !remaining
-    const acceptUrl = devis.token ? devisAcceptUrl(devis.token) : appUrl()
+    const acceptUrl = devis.token ? devisAcceptUrl(devis.token) : ""
+    // Anti-doublon : on « réserve » la relance avant l'envoi ; une exécution parallèle ne la renverra pas.
+    const { data: claimed } = await sb.from("relances").update({ sent_at: now.toISOString() }).eq("id", relId).eq("statut", "prog").is("sent_at", null).select("id")
+    if (!claimed?.length) continue
+    const release = () => sb.from("relances").update({ sent_at: null }).eq("id", relId).eq("statut", "prog")
     const email = (devis.client_email || "").trim()
     let ok = false
     let canal = ""
@@ -156,17 +166,18 @@ async function processDueReminders(sb: SupabaseClient, ctx: Ctx, now: Date) {
       const mailed = await sendResend({
         to: email,
         subject: `Rappel — devis n° ${devis.numero} — ${company}`,
-        html: reminderEmailHtml({ client: devis.client_nom, numero: devis.numero, objet: devis.objet || undefined, company, acceptUrl, wave, last }),
+        html: reminderEmailHtml({ client: devis.client_nom, numero: devis.numero, objet: devis.objet || undefined, company, acceptUrl, wave, last, accent: artisan?.devis_couleur || undefined, montant: Number(devis.total_ttc) || 0, validUntil: devisValidUntil(devis) }),
         replyTo: replyToFor(devis.token, artisan?.entreprise_email || artisan?.email || undefined),
         company,
       })
       if (mailed.ok) { ok = true; canal = "E-mail" } else errors.push(`${devis.numero}: ${mailed.error}`)
     }
     // Complément SMS (update47) : seulement si activé et configuré
-    const smsOk = await trySms(sb, ctx, devis.artisan_id, devis.client_telephone,
-      `${company} : petit rappel concernant notre devis n° ${devis.numero}. Vous pouvez le consulter et l'accepter ici : ${acceptUrl}`, "relance_devis")
+    const smsOk = acceptUrl ? await trySms(sb, ctx, devis.artisan_id, devis.client_telephone,
+      `${company} : petit rappel concernant notre devis n° ${devis.numero}. Vous pouvez le consulter et le signer ici : ${acceptUrl}`, "relance_devis") : false
     if (smsOk) { ok = true; canal = canal ? "E-mail + SMS" : "SMS" }
     if (!ok) {
+      await release()
       if (!email && !devis.client_telephone) {
         await sb.from("relances").update({ statut: "pause" }).eq("id", relId)
         stopped.push(devis.id)
@@ -349,10 +360,38 @@ async function processAppointmentReminders(sb: SupabaseClient, ctx: Ctx, now: Da
    mise en demeure à J+30 TOUJOURS à valider par l'artisan. Avant la migration 20261122_14 : tout reste à valider (comportement update46). */
 export const IMPAYE_STEPS = [{ niveau: 1, days: 1 }, { niveau: 2, days: 7 }, { niveau: 3, days: 15 }, { niveau: 4, days: 30 }]
 
+/** Jours minimum entre deux relances d'impayé : l'écart prévu entre les étapes (1 → 7 → 15 → 30). Une facture déjà très en
+    retard ne reçoit donc pas trois relances trois jours de suite. */
+function impayeGapOk(next: { niveau: number; days: number }, existing: { niveau: number; prepared_at?: string | null; sent_at?: string | null }[], now: Date) {
+  const prev = IMPAYE_STEPS.find(s => s.niveau === next.niveau - 1)
+  if (!prev) return true
+  const lastAt = Math.max(0, ...existing.map(r => Date.parse(r.sent_at || r.prepared_at || "") || 0))
+  if (!lastAt) return true
+  return now.getTime() - lastAt >= (next.days - prev.days) * 86400e3 - 6 * 3600e3
+}
+
+/** Ligne visible dans l'onglet Relance de l'app (la table facture_relances n'y est pas lue). */
+async function upsertImpayeRelanceRow(sb: SupabaseClient, f: { id: string; artisan_id: string; client_nom?: string | null }, input: { niveau: number; days: number; sent: boolean; canal?: string; at: string }) {
+  const row: Record<string, unknown> = {
+    artisan_id: f.artisan_id,
+    client: f.client_nom || "Client",
+    type: input.niveau === 4 ? "Mise en demeure" : `Relance impayé ${input.niveau}/3`,
+    canal: input.canal || "E-mail",
+    statut: input.sent ? "env" : "prog",
+    date_label: input.sent ? `Envoyée · J+${input.days}` : "À valider",
+    facture_id: f.id,
+    sent_at: input.sent ? input.at : null,
+    ...(input.sent ? {} : { scheduled_for: input.at }),
+  }
+  const { data: pending } = await sb.from("relances").select("id").eq("facture_id", f.id).eq("statut", "prog").limit(1).maybeSingle()
+  if (pending?.id) await sb.from("relances").update(row).eq("id", pending.id)
+  else await sb.from("relances").insert(row)
+}
+
 export async function prepareFactureRelances(sb: SupabaseClient, ctx: Ctx, now: Date) {
   const today = parisYmd(now)
   const { data: due } = await sb.from("factures")
-    .select("id, artisan_id, numero, client_nom, client_pro, client_email, client_telephone, total_ttc, acompte_deduit, date_echeance, type, token")
+    .select("id, artisan_id, numero, client_nom, client_pro, client_email, client_telephone, total_ttc, acompte_deduit, retenue_garantie_pct, date_echeance, type, token")
     .in("statut", ["emise", "envoyee"])
     .eq("relances_off", false)
     .neq("type", "avoir")
@@ -362,28 +401,36 @@ export async function prepareFactureRelances(sb: SupabaseClient, ctx: Ctx, now: 
   for (const f of due || []) {
     if (!f.numero || !f.date_echeance) continue
     if (!await ctx.can(f.artisan_id, "relances_impayes")) continue
+    const ttc = dueOfRow(f)
+    if (ttc <= 0) continue
     const late = Math.round((parisDayStart(today).getTime() - parisDayStart(String(f.date_echeance)).getTime()) / 86400e3)
-    const { data: existing } = await sb.from("facture_relances").select("niveau, statut").eq("facture_id", f.id)
+    const { data: existing } = await sb.from("facture_relances").select("niveau, statut, prepared_at, sent_at").eq("facture_id", f.id)
     if ((existing || []).some(r => r.statut === "a_valider")) continue   // l'artisan n'a pas encore traité la précédente
     const maxLevel = Math.max(0, ...(existing || []).map(r => Number(r.niveau)))
     const next = IMPAYE_STEPS.find(s => s.niveau === maxLevel + 1)
     if (!next || late < next.days) continue
+    if (!impayeGapOk(next, existing || [], now)) continue
     const artisan = await ctx.artisan(f.artisan_id)
     const company = companyOf(artisan)
-    const ttc = Number(f.total_ttc || 0) - Number(f.acompte_deduit || 0)
     const link = f.token && appUrl() ? `${appUrl()}/payer/${f.token}` : undefined
     const tpl = impayeTemplate({ niveau: next.niveau, client: f.client_nom || undefined, numero: f.numero, company, ttc, echeance: f.date_echeance, pro: !!f.client_pro, iban: artisan?.iban, payUrl: link })
     // update71 : envoi automatique des 3 premières relances (jamais la mise en demeure)
     if (artisan?.relances_auto === true && next.niveau < 4 && f.client_email && !await ctx.isLite(f.artisan_id)) {
-      const mailed = await sendResend({ to: f.client_email, subject: tpl.sujet, html: textToHtml(tpl.corps), replyTo: artisan.entreprise_email || artisan.email || undefined, company })
+      const mailed = await sendResend({ to: f.client_email, subject: tpl.sujet, html: emailShell(textToHtml(tpl.corps)), replyTo: artisan.entreprise_email || artisan.email || undefined, company })
       const sms = await trySms(sb, ctx, f.artisan_id, f.client_telephone, `${company} : rappel, la facture n° ${f.numero} (${formatEuro(ttc)}) reste à régler.${link ? ` ${link}` : ""}`, "relance_facture")
       if (mailed.ok || sms) {
-        const { error } = await sb.from("facture_relances").insert({ artisan_id: f.artisan_id, facture_id: f.id, niveau: next.niveau, statut: "envoyee", canal: mailed.ok && sms ? "E-mail + SMS" : mailed.ok ? "E-mail" : "SMS", sujet: tpl.sujet, corps: tpl.corps, sent_at: now.toISOString() })
-        if (!error) { sent++; continue }
+        const canal = mailed.ok && sms ? "E-mail + SMS" : mailed.ok ? "E-mail" : "SMS"
+        const { error } = await sb.from("facture_relances").insert({ artisan_id: f.artisan_id, facture_id: f.id, niveau: next.niveau, statut: "envoyee", canal, sujet: tpl.sujet, corps: tpl.corps, sent_at: now.toISOString() })
+        if (!error) {
+          await upsertImpayeRelanceRow(sb, f, { niveau: next.niveau, days: next.days, sent: true, canal, at: now.toISOString() })
+          sent++
+          continue
+        }
       }
     }
     const { error } = await sb.from("facture_relances").insert({ artisan_id: f.artisan_id, facture_id: f.id, niveau: next.niveau, statut: "a_valider", sujet: tpl.sujet, corps: tpl.corps })
     if (error) continue
+    await upsertImpayeRelanceRow(sb, f, { niveau: next.niveau, days: next.days, sent: false, at: now.toISOString() })
     prepared++
     await notifyArtisan(f.artisan_id, {
       title: next.niveau === 4 ? "Mise en demeure à valider" : "Relance d'impayé à valider",
@@ -521,10 +568,8 @@ async function executeDevisRelanceSend(
   now: Date,
 ): Promise<{ ok: boolean; error?: string }> {
   if (!await ctx.can(devis.artisan_id, "relances_devis")) {
-    return { ok: false, error: "Les relances devis ne sont pas incluses dans votre offre." }
+    return { ok: false, error: "Les relances de devis ne sont pas incluses dans ton offre." }
   }
-  const stop = await shouldStop(sb, devis)
-  if (stop) return { ok: false, error: "Ce devis ne peut plus être relancé." }
 
   const artisan = await ctx.artisan(devis.artisan_id)
   const company = companyOf(artisan)
@@ -542,7 +587,7 @@ async function executeDevisRelanceSend(
     last = !remaining
   }
 
-  const acceptUrl = devis.token ? devisAcceptUrl(devis.token) : appUrl()
+  const acceptUrl = devis.token ? devisAcceptUrl(devis.token) : ""
   const email = (devis.client_email || "").trim()
   let ok = false
   let canal = ""
@@ -558,28 +603,31 @@ async function executeDevisRelanceSend(
         acceptUrl,
         wave,
         last,
+        accent: artisan?.devis_couleur || undefined,
+        montant: Number(devis.total_ttc) || 0,
+        validUntil: devisValidUntil(devis),
       }),
       replyTo: replyToFor(devis.token, artisan?.entreprise_email || artisan?.email || undefined),
       company,
     })
     if (mailed.ok) { ok = true; canal = "E-mail" }
-    else return { ok: false, error: mailed.error || "L'e-mail n'a pas pu être envoyé." }
+    else return { ok: false, error: "L'e-mail de relance n'a pas pu partir. Réessaie dans un instant." }
   }
-  const smsOk = await trySms(
+  const smsOk = acceptUrl ? await trySms(
     sb,
     ctx,
     devis.artisan_id,
     devis.client_telephone,
-    `${company} : petit rappel concernant notre devis n° ${devis.numero}. Vous pouvez le consulter et l'accepter ici : ${acceptUrl}`,
+    `${company} : petit rappel concernant notre devis n° ${devis.numero}. Vous pouvez le consulter et le signer ici : ${acceptUrl}`,
     "relance_devis",
-  )
+  ) : false
   if (smsOk) { ok = true; canal = canal ? "E-mail + SMS" : "SMS" }
   if (!ok) {
     return {
       ok: false,
       error: !email && !devis.client_telephone
-        ? "Aucun e-mail ni téléphone client pour envoyer la relance."
-        : "La relance n'a pas pu être envoyée.",
+        ? "Ajoute l'e-mail ou le portable du client pour pouvoir le relancer."
+        : "La relance n'a pas pu partir. Réessaie dans un instant.",
     }
   }
 
@@ -625,6 +673,15 @@ async function manualDevisRelance(
   if (!devis || devis.artisan_id !== artisanId) {
     return { status: 404, body: { error: "Devis introuvable." } }
   }
+  // Relance manuelle : l'artisan décide (un devis « sans réponse » ou « perdu » peut être relancé), sauf cas absurdes.
+  if (devis.statut === "val") return { status: 409, body: { error: "Ce devis est signé : plus besoin de relancer." } }
+  if (devis.statut === "ref") return { status: 409, body: { error: "Ce devis a été refusé par ton client." } }
+  if (devis.statut === "brouillon" || devis.statut === "aval" || !devis.envoye_le) {
+    return { status: 409, body: { error: "Envoie d'abord le devis : il n'est pas encore parti chez ton client." } }
+  }
+  if (devis.derniere_relance && now.getTime() - Date.parse(devis.derniere_relance) < 20 * 3600e3) {
+    return { status: 409, body: { error: "Ton client a déjà été relancé aujourd'hui. Réessaie demain." } }
+  }
   const { data: rel } = await sb
     .from("relances")
     .select("id, type")
@@ -644,6 +701,21 @@ async function manualDevisRelance(
   return { status: 200, body: { ok: true } }
 }
 
+/** « Pause » / « Arrêter les relances » depuis l'app : plus aucune relance automatique pour ce document. */
+async function pauseRelances(sb: SupabaseClient, artisanId: string, body: Json): Promise<ApiResult> {
+  const devisId = String(body.devis_id || "").trim()
+  const factureId = String(body.facture_id || "").trim()
+  if (!devisId && !factureId) return { status: 400, body: { error: "Document manquant." } }
+  const table = devisId ? "devis" : "factures"
+  const id = devisId || factureId
+  const { data: doc } = await sb.from(table).select("id").eq("id", id).eq("artisan_id", artisanId).maybeSingle()
+  if (!doc) return { status: 404, body: { error: devisId ? "Devis introuvable." : "Facture introuvable." } }
+  await sb.from(table).update({ relances_off: true }).eq("id", id)
+  await sb.from("relances").update({ statut: "pause" }).eq(devisId ? "devis_id" : "facture_id", id).eq("statut", "prog")
+  if (factureId) await sb.from("facture_relances").update({ statut: "ignoree" }).eq("facture_id", id).eq("statut", "a_valider")
+  return { status: 200, body: { ok: true } }
+}
+
 async function manualFactureRelance(
   sb: SupabaseClient,
   ctx: Ctx,
@@ -654,31 +726,52 @@ async function manualFactureRelance(
   const { data: f } = await sb
     .from("factures")
     .select(
-      "id, artisan_id, numero, client_nom, client_pro, client_email, client_telephone, total_ttc, acompte_deduit, date_echeance, type, token, statut, relances_off",
+      "id, artisan_id, numero, client_nom, client_pro, client_email, client_telephone, total_ttc, acompte_deduit, retenue_garantie_pct, date_echeance, type, token, statut, relances_off",
     )
     .eq("id", factureId)
     .eq("artisan_id", artisanId)
     .maybeSingle()
   if (!f) return { status: 404, body: { error: "Facture introuvable." } }
   if (f.statut === "payee" || f.statut === "annulee") {
-    return { status: 409, body: { error: "Cette facture est réglée ou annulée." } }
+    return { status: 409, body: { error: f.statut === "payee" ? "Cette facture est réglée : plus besoin de relancer." : "Cette facture est annulée." } }
   }
-  if (f.relances_off) return { status: 409, body: { error: "Les relances sont désactivées sur cette facture." } }
   if (!await ctx.can(f.artisan_id, "relances_impayes")) {
-    return { status: 403, body: { error: "Les relances d'impayés ne sont pas incluses dans votre offre." } }
+    return { status: 403, body: { error: "Les relances d'impayés ne sont pas incluses dans ton offre." } }
   }
 
+  if (!f.numero) return { status: 409, body: { error: "Émets et envoie la facture avant de la relancer." } }
+  if (f.type === "avoir") return { status: 409, body: { error: "Un avoir ne se relance pas." } }
+
   const today = parisYmd(now)
-  const { data: existing } = await sb
+  const ttc = dueOfRow(f)
+  if (ttc <= 0) return { status: 409, body: { error: "Il ne reste rien à régler sur cette facture." } }
+  if (f.date_echeance && String(f.date_echeance) >= today) {
+    return { status: 409, body: { error: `La facture n'est pas encore échue (échéance le ${frDate(f.date_echeance)}).` } }
+  }
+  const late = f.date_echeance ? Math.round((parisDayStart(today).getTime() - parisDayStart(String(f.date_echeance)).getTime()) / 86400e3) : 0
+  const { data: existingRaw } = await sb
     .from("facture_relances")
-    .select("niveau, statut")
+    .select("id, niveau, statut, prepared_at, sent_at")
     .eq("facture_id", f.id)
-  const maxLevel = Math.max(0, ...(existing || []).map((r) => Number(r.niveau)))
-  const next = IMPAYE_STEPS.find((s) => s.niveau === maxLevel + 1) ?? IMPAYE_STEPS[IMPAYE_STEPS.length - 1]
+  const existing = existingRaw || []
+  const lastSent = Math.max(0, ...existing.map((r) => Date.parse(r.sent_at || "") || 0))
+  if (lastSent && now.getTime() - lastSent < 20 * 3600e3) {
+    return { status: 409, body: { error: "Ton client a déjà été relancé aujourd'hui. Réessaie demain." } }
+  }
+  // Une relance préparée (« à valider ») est celle qu'on envoie ; sinon l'étape suivante.
+  const pending = existing.find((r) => r.statut === "a_valider")
+  const maxSent = Math.max(0, ...existing.filter((r) => r.statut !== "a_valider").map((r) => Number(r.niveau)))
+  const niveau = pending ? Number(pending.niveau) : maxSent + 1
+  const next = IMPAYE_STEPS.find((s) => s.niveau === niveau)
+  if (!next) {
+    return { status: 409, body: { error: "La mise en demeure a déjà été envoyée. Étape suivante : courrier recommandé ou injonction de payer." } }
+  }
+  if (next.niveau === 4 && !pending && late < next.days) {
+    return { status: 409, body: { error: `Les 3 relances sont parties. La mise en demeure sera proposée à J+${next.days} après l'échéance.` } }
+  }
 
   const artisan = await ctx.artisan(f.artisan_id)
   const company = companyOf(artisan)
-  const ttc = Number(f.total_ttc || 0) - Number(f.acompte_deduit || 0)
   const link = f.token && appUrl() ? `${appUrl()}/payer/${f.token}` : undefined
   const tpl = impayeTemplate({
     niveau: next.niveau,
@@ -699,12 +792,12 @@ async function manualFactureRelance(
     const mailed = await sendResend({
       to: email,
       subject: tpl.sujet,
-      html: textToHtml(tpl.corps),
+      html: emailShell(textToHtml(tpl.corps)),
       replyTo: artisan?.entreprise_email || artisan?.email || undefined,
       company,
     })
     if (mailed.ok) { ok = true; canal = "E-mail" }
-    else return { status: 502, body: { ok: false, error: mailed.error || "L'e-mail n'a pas pu être envoyé." } }
+    else return { status: 502, body: { ok: false, error: "L'e-mail de relance n'a pas pu partir. Réessaie dans un instant." } }
   }
   const sms = await trySms(
     sb,
@@ -721,33 +814,28 @@ async function manualFactureRelance(
       body: {
         ok: false,
         error: !email && !f.client_telephone
-          ? "Aucun e-mail ni téléphone client pour envoyer la relance."
-          : "La relance n'a pas pu être envoyée.",
+          ? "Ajoute l'e-mail ou le portable du client pour pouvoir le relancer."
+          : "La relance n'a pas pu partir. Réessaie dans un instant.",
       },
     }
   }
 
   const sentAt = now.toISOString()
-  await sb.from("facture_relances").insert({
-    artisan_id: f.artisan_id,
-    facture_id: f.id,
-    niveau: next.niveau,
-    statut: "envoyee",
-    canal,
-    sujet: tpl.sujet,
-    corps: tpl.corps,
-    sent_at: sentAt,
-  })
-  await sb.from("relances").insert({
-    artisan_id: f.artisan_id,
-    client: f.client_nom || "Client",
-    type: `Relance impayé J+${next.days}`,
-    canal,
-    statut: "env",
-    date_label: `Envoyée · J+${next.days}`,
-    facture_id: f.id,
-    sent_at: sentAt,
-  })
+  if (pending) {
+    await sb.from("facture_relances").update({ statut: "envoyee", canal, sujet: tpl.sujet, corps: tpl.corps, sent_at: sentAt }).eq("id", pending.id)
+  } else {
+    await sb.from("facture_relances").insert({
+      artisan_id: f.artisan_id,
+      facture_id: f.id,
+      niveau: next.niveau,
+      statut: "envoyee",
+      canal,
+      sujet: tpl.sujet,
+      corps: tpl.corps,
+      sent_at: sentAt,
+    })
+  }
+  await upsertImpayeRelanceRow(sb, f, { niveau: next.niveau, days: next.days, sent: true, canal, at: sentAt })
   return { status: 200, body: { ok: true } }
 }
 
@@ -761,7 +849,7 @@ export async function handleManualRelance(
     return { status: 400, body: { error: "devis_id ou facture_id requis." } }
   }
   if (devisId && factureId) {
-    return { status: 400, body: { error: "Indiquez un seul document." } }
+    return { status: 400, body: { error: "Un seul document à la fois." } }
   }
 
   let sb: SupabaseClient
@@ -772,6 +860,7 @@ export async function handleManualRelance(
   }
   const ctx = makeCtx(sb)
   const now = new Date()
+  if (String(body.action || "") === "pause") return pauseRelances(sb, session.userId, body)
   if (devisId) return manualDevisRelance(sb, ctx, session.userId, devisId, now)
   return manualFactureRelance(sb, ctx, session.userId, factureId, now)
 }
@@ -966,7 +1055,7 @@ export default async function handler(
 
   if (req.method === "POST") {
     const input = parseBody(req.body)
-    if (String(input.action || "") === "manual") {
+    if (String(input.action || "") === "manual" || String(input.action || "") === "pause") {
       const session = await authed(auth)
       if (isResult(session)) {
         res.status(session.status).json(session.body)

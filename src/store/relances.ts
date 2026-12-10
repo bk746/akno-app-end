@@ -21,12 +21,20 @@ export type Relance = {
   /** Colonne droite : Auj. · date prévue · date d'envoi */
   rightLine: string;
   rightAccentBlue?: boolean;
+  /** Document relancé (pour « Envoyer maintenant » / « Pause »). */
+  devisId?: string | null;
+  factureId?: string | null;
+  canal?: string;
+  /** « À valider » pour une relance d'impayé préparée. */
+  dateLabel?: string;
 };
 
 export type RelanceHistoryEntry = {
   label: string;
   date: string;
 };
+
+type RelanceInternal = { scheduledTs?: number; sentTs?: number };
 
 export type RelanceDetail = Relance & {
   statusHeader: string;
@@ -68,7 +76,7 @@ type RelanceDbRow = {
 
 export const NEW_RELANCE_DRAFT_ID = "new";
 
-let relanceCache: Relance[] = [];
+let relanceCache: (Relance & RelanceInternal)[] = [];
 
 function emptyRelanceDraft(): Relance {
   return {
@@ -122,9 +130,17 @@ function shortFrDate(iso: string): string {
 function bucketForRow(row: RelanceDbRow): RelanceBucket {
   const statut = (row.statut || "").toLowerCase();
   if (statut === "env" || row.sent_at) return "envoyee";
+  if (row.date_label === "À valider") return "aujourdhui";
   const sched = row.scheduled_for;
-  if (sched && parisYmd(new Date(sched)) === parisYmd()) return "aujourdhui";
+  // Prévue aujourd'hui ou en retard (ex. offre suspendue) : à traiter aujourd'hui.
+  if (sched && parisYmd(new Date(sched)) <= parisYmd()) return "aujourdhui";
   return "programmee";
+}
+
+/** Relances arrêtées (devis signé/refusé, facture réglée, pause) : elles ne partiront plus, on ne les affiche pas. */
+function isLiveRow(row: RelanceDbRow): boolean {
+  const statut = (row.statut || "").toLowerCase();
+  return statut === "prog" || statut === "env" || Boolean(row.sent_at);
 }
 
 function docKindForRow(row: RelanceDbRow): RelanceDocKind {
@@ -138,19 +154,60 @@ function statusHeader(bucket: RelanceBucket): string {
   return "Programmée";
 }
 
+function relancesOfSameDoc(base: Relance): (Relance & RelanceInternal)[] {
+  return relanceCache.filter(
+    (r) =>
+      r.id !== NEW_RELANCE_DRAFT_ID &&
+      ((base.devisId && r.devisId === base.devisId) ||
+        (base.factureId && r.factureId === base.factureId)),
+  );
+}
+
+function firstName(name: string): string {
+  const n = name.trim();
+  return n && n !== "Client" ? ` ${n}` : "";
+}
+
+/** Aperçu fidèle au message réellement envoyé (vouvoiement, mêmes formules que le serveur). */
+function messagePreviewFor(base: Relance): string {
+  if (base.id === NEW_RELANCE_DRAFT_ID) return "";
+  const who = firstName(base.clientName);
+  if (base.docKind === "impaye") {
+    return `Bonjour${who}, sauf erreur de notre part, la facture n° ${base.documentNumber} d'un montant de ${formatFactureAmountTtc(base.amountTtc)} TTC reste à régler. Si le paiement a été effectué entre-temps, merci de ne pas tenir compte de ce message.`;
+  }
+  return `Bonjour${who}, nous nous permettons de revenir vers vous au sujet du devis n° ${base.documentNumber}. Avez-vous pu le consulter ? Vous pouvez le signer en ligne en quelques secondes.`;
+}
+
 function buildDetail(base: Relance): RelanceDetail {
   const linked =
     base.docKind === "impaye"
       ? `Facture ${base.documentNumber}`
       : `Devis ${base.documentNumber}`;
+  const group = relancesOfSameDoc(base);
+  const next = group
+    .filter((r) => r.bucket !== "envoyee")
+    .sort((a, b) => (a.scheduledTs ?? 0) - (b.scheduledTs ?? 0))[0];
+  const sent = group
+    .filter((r) => r.bucket === "envoyee")
+    .sort((a, b) => (a.sentTs ?? 0) - (b.sentTs ?? 0));
   return {
     ...base,
-    statusHeader: statusHeader(base.bucket),
+    statusHeader:
+      base.dateLabel === "À valider" && base.bucket !== "envoyee"
+        ? "À valider"
+        : statusHeader(base.bucket),
     linkedLabel: linked,
-    channelLabel: "—",
-    nextRelanceLabel: base.bucket === "envoyee" ? "—" : base.rightLine,
-    messagePreview: "",
-    sentHistory: [],
+    channelLabel: base.canal?.trim() || "E-mail",
+    nextRelanceLabel: next
+      ? next.dateLabel === "À valider"
+        ? "À valider"
+        : next.rightLine
+      : "Aucune",
+    messagePreview: messagePreviewFor(base),
+    sentHistory: sent.map((r, i) => ({
+      label: `Relance ${i + 1} · ${r.canal?.trim() || "E-mail"}`,
+      date: r.rightLine,
+    })),
   };
 }
 
@@ -214,7 +271,7 @@ export async function fetchRelancesForArtisan(): Promise<Relance[]> {
     return [];
   }
 
-  const rows = (data as RelanceDbRow[] | null) ?? [];
+  const rows = ((data as RelanceDbRow[] | null) ?? []).filter(isLiveRow);
   const counts = relanceCounts(rows);
 
   const devisIds = [
@@ -242,18 +299,22 @@ export async function fetchRelancesForArtisan(): Promise<Relance[]> {
   if (factureIds.length) {
     const { data: factureRows } = await supabase
       .from("factures")
-      .select("id, numero, total_ttc, acompte_deduit")
+      .select("id, numero, total_ttc, acompte_deduit, retenue_garantie_pct")
       .in("id", factureIds);
     for (const f of factureRows || []) {
+      const ttc = Number(f.total_ttc || 0);
+      const retenue =
+        Math.round(ttc * (Number(f.retenue_garantie_pct) || 0)) / 100;
       factureMap.set(String(f.id), {
         numero: String(f.numero || "—"),
-        ttc: Number(f.total_ttc || 0) - Number(f.acompte_deduit || 0),
+        // Montant réellement dû : acompte et retenue de garantie déduits (comme l'e-mail de relance).
+        ttc: Math.max(0, Math.round((ttc - Number(f.acompte_deduit || 0) - retenue) * 100) / 100),
       });
     }
   }
 
   const mapped = rows
-    .map((row): Relance | null => {
+    .map((row): (Relance & RelanceInternal) | null => {
       const bucket = bucketForRow(row);
       const docKind = docKindForRow(row);
       const doc =
@@ -275,11 +336,22 @@ export async function fetchRelancesForArtisan(): Promise<Relance[]> {
         documentNumber: doc?.numero ?? "—",
         relanceIndex: count.index,
         relanceTotal: count.total,
-        rightLine: rightIso ? shortFrDate(rightIso) : "—",
+        rightLine:
+          bucket !== "envoyee" && row.date_label === "À valider"
+            ? "À valider"
+            : rightIso
+              ? shortFrDate(rightIso)
+              : "—",
         rightAccentBlue: bucket === "aujourdhui",
+        devisId: row.devis_id,
+        factureId: row.facture_id,
+        canal: row.canal ?? undefined,
+        dateLabel: row.date_label ?? undefined,
+        scheduledTs: Date.parse(row.scheduled_for || "") || 0,
+        sentTs: Date.parse(row.sent_at || "") || 0,
       };
     })
-    .filter((r): r is Relance => r != null);
+    .filter((r): r is Relance & RelanceInternal => r != null);
 
   const rowTs = (row: RelanceDbRow) => {
     const iso = row.sent_at || row.scheduled_for || "";

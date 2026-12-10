@@ -1,7 +1,7 @@
 import { dueOfRow, payUrl } from "./_lib/chain.js"
 import { sendSmsMetered, smsConfigured, toE164 } from "./_lib/sms.js"
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { adminClient, devisAcceptUrl, devisEmailHtml, env, factureEmailHtml, looksLikeEmail, reminderDelays, replyToFor, scheduleDevisReminders, sendResend, textToHtml } from "./_lib/mail.js"
+import { adminClient, devisAcceptUrl, devisEmailHtml, devisValidUntil, env, factureEmailHtml, looksLikeEmail, reminderDelays, replyToFor, scheduleDevisReminders, sendResend, textToHtml } from "./_lib/mail.js"
 import { notifyArtisan } from "./_lib/push.js"
 import { authed as authSession, isResult, nativeCors } from "./_lib/http.js"
 import { can, loadEntitlements, upgradeError, type Entitlements } from "./_lib/plans.js"
@@ -503,16 +503,6 @@ async function handleDraft(supabase: SupabaseClient, userId: string, body: Json,
   }
 }
 
-/** Fin de validité affichée dans l'e-mail : même calcul que l'aperçu (date de création + meta.validite, 30 j par défaut). */
-function devisValidUntil(devis: { lignes?: unknown; created_at?: string | null }): string | null {
-  const meta = Array.isArray(devis.lignes) ? (devis.lignes.find(x => x && typeof x === "object" && (x as { k?: string }).k === "meta") as { m?: { validite?: unknown } } | undefined) : undefined
-  const days = Number(meta?.m?.validite) > 0 ? Number(meta?.m?.validite) : 30
-  const d = devis.created_at ? new Date(devis.created_at) : new Date()
-  if (Number.isNaN(d.getTime())) return null
-  d.setDate(d.getDate() + days)
-  return d.toISOString()
-}
-
 async function handleSend(supabase: SupabaseClient, userId: string, body: Json): Promise<ApiResult> {
   const plan = await aknoPlanFromSession(supabase)
   const blocked = await assertLiteEnvoisAllowed(userId, plan)
@@ -715,6 +705,7 @@ async function factureEmit(supabase: SupabaseClient, body: Json): Promise<ApiRes
     if (orig && orig.statut !== "payee" && Math.abs(Number(orig.total_ttc) - Number(f.total_ttc)) < 0.01) {
       await supabase.from("factures").update({ statut: "annulee" }).eq("id", f.facture_origine_id)
       await supabase.from("facture_relances").update({ statut: "ignoree" }).eq("facture_id", f.facture_origine_id).eq("statut", "a_valider")
+      await supabase.from("relances").update({ statut: "pause" }).eq("facture_id", f.facture_origine_id).eq("statut", "prog")
     }
   }
   const { data: row } = await supabase.from("factures").select("*").eq("id", id).maybeSingle()
@@ -826,6 +817,7 @@ async function facturePaid(supabase: SupabaseClient, body: Json): Promise<ApiRes
     : { statut: "envoyee", payee_le: null }).eq("id", id)
   if (error) return { status: 500, body: { error: "Mise à jour impossible." } }
   if (paid) await supabase.from("facture_relances").update({ statut: "ignoree" }).eq("facture_id", id).eq("statut", "a_valider")
+  if (paid) await supabase.from("relances").update({ statut: "pause" }).eq("facture_id", id).eq("statut", "prog")
   return { status: 200, body: { ok: true } }
 }
 

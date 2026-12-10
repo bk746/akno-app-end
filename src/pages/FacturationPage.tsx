@@ -2418,7 +2418,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
           transparentHeader
         >
           {relanceFicheId ? (
-            <RelanceFiche relanceId={relanceFicheId} />
+            <RelanceFiche relanceId={relanceFicheId} onChanged={refreshLists} />
           ) : null}
         </PushPage>,
         document.body,
