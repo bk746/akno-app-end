@@ -1122,7 +1122,8 @@ function upsertChantierList(
     next[index] = chantier;
     list = next;
   } else {
-    list = [...list, chantier];
+    // Le plus récent en tête, comme le chargement Supabase (created_at desc).
+    list = [chantier, ...list];
   }
   return dedupeChantiersById(list);
 }

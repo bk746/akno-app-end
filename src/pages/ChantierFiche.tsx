@@ -161,7 +161,11 @@ function cityFromAdresse(adresse: string) {
 
 export function clientCityLine(chantier: Chantier) {
   const city = cityFromAdresse(chantier.adresse || chantier.address);
-  return `${chantier.client} · ${city}`;
+  const client = (chantier.client ?? "").trim();
+  const hasClient = client.length > 0 && client !== "Aucun client";
+  if (!hasClient) return city;
+  if (!city) return client;
+  return `${client} · ${city}`;
 }
 
 function stripCountryFromParts(parts: string[]): string[] {
@@ -1475,12 +1479,12 @@ function ChantierFicheSurface({
               </p>
             ) : null}
 
-            <section className="chantier-fiche__section">
+            <section className="chantier-fiche__section chantier-fiche__section--actions">
               <div className="chantier-fiche__group">
                 {!displayedStatus.finished ? (
                   <button
                     type="button"
-                    className="chantier-fiche__row chantier-fiche__row--action"
+                    className="chantier-fiche__row chantier-fiche__row--action chantier-fiche__row--centered"
                     onClick={handleMarkDone}
                   >
                     <span className="chantier-fiche__action-label">
@@ -1490,7 +1494,7 @@ function ChantierFicheSurface({
                 ) : (
                   <button
                     type="button"
-                    className="chantier-fiche__row chantier-fiche__row--action"
+                    className="chantier-fiche__row chantier-fiche__row--action chantier-fiche__row--centered"
                     onClick={() => setRapportOpen(true)}
                   >
                     <span className="chantier-fiche__action-label">

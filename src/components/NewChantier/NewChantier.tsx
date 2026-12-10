@@ -4,7 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type FocusEvent,
   type FocusEventHandler,
   type PointerEvent as ReactPointerEvent,
 } from "react";
@@ -47,7 +46,11 @@ import {
   digitsFr,
   formatPhonePairs,
 } from "../ClientFiche/phone";
-import { AddressAutocomplete, type AddressPickResult } from "./AddressAutocomplete";
+import {
+  AddressAutocomplete,
+  type AddressFields,
+  type AddressPickResult,
+} from "./AddressAutocomplete";
 import { InlineCalendar } from "./InlineCalendar";
 import "../ui/PrimaryButton.css";
 import "./AddressAutocomplete.css";
@@ -180,13 +183,40 @@ export type NewChantierDraft = Omit<NewChantierInput, "lat" | "lng"> & {
   lng?: number;
 };
 
+/** État complet du formulaire, pour le rouvrir à l'identique si l'enregistrement échoue. */
+export type NewChantierSeed = {
+  title: string;
+  contactId: string | null;
+  devisId: string | null;
+  street: string;
+  postalCode: string;
+  city: string;
+  phone: string;
+  startDate: string;
+  endDate: string;
+  status: ChantierStatusInput;
+  teamIds: string[];
+  notes: string;
+  lat?: number;
+  lng?: number;
+};
+
 export type NewChantierProps = {
   onClose: () => void;
-  onSave: (draft: NewChantierDraft) => Promise<void>;
+  onSave: (draft: NewChantierDraft, seed?: NewChantierSeed) => Promise<void>;
   initial?: Chantier;
   heading?: string;
   submitLabel?: string;
   savingLabel?: string;
+  /**
+   * Création : la feuille descend dès l'appui sur Ajouter, l'enregistrement
+   * continue derrière (le parent rouvre le formulaire en cas d'échec).
+   */
+  optimisticCreate?: boolean;
+  /** Valeurs de départ (réouverture après échec). */
+  seed?: NewChantierSeed | null;
+  /** Message affiché sous la barre (ex. échec d'enregistrement). */
+  errorMessage?: string | null;
 };
 
 function isoToday(offsetDays = 0) {
@@ -197,12 +227,21 @@ function isoToday(offsetDays = 0) {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
+const COUNTRY_TAIL_RE =
+  /,\s*(france|france métropolitaine|belgique|suisse|monaco|italie|espagne)\s*$/i;
+
+function stripCountryTail(full: string): string {
+  let t = full.trim();
+  while (COUNTRY_TAIL_RE.test(t)) t = t.replace(COUNTRY_TAIL_RE, "").trim();
+  return t;
+}
+
 function parseFrenchAddress(full: string): {
   address?: string;
   postalCode?: string;
   city?: string;
 } {
-  const t = full.trim();
+  const t = stripCountryTail(full);
   const m = t.match(/^(.+?),\s*(\d{5})\s+(.+)$/);
   if (m) {
     return { address: m[1]?.trim(), postalCode: m[2], city: m[3]?.trim() };
@@ -408,6 +447,9 @@ export function NewChantier({
   heading = "Nouveau chantier",
   submitLabel = "Ajouter",
   savingLabel = "Ajout…",
+  optimisticCreate = false,
+  seed = null,
+  errorMessage = null,
 }: NewChantierProps) {
   const { members } = useTeam();
   const titleRef = useRef<HTMLInputElement>(null);
@@ -419,38 +461,48 @@ export function NewChantier({
     null,
   );
 
-  const [title, setTitle] = useState(initial?.title ?? "");
-  const [contactId, setContactId] = useState<string | null>(null);
+  const [title, setTitle] = useState(seed?.title ?? initial?.title ?? "");
+  const [contactId, setContactId] = useState<string | null>(
+    seed?.contactId ?? null,
+  );
   const [clientSnapshot, setClientSnapshot] =
-    useState<DevisClientSnapshot | null>(null);
-  const [devisId, setDevisId] = useState<string | null>(null);
+    useState<DevisClientSnapshot | null>(() =>
+      seed?.contactId
+        ? (getClientSnapshotByContactId(seed.contactId) ?? null)
+        : null,
+    );
+  const [devisId, setDevisId] = useState<string | null>(seed?.devisId ?? null);
   const initialAddress = parseFrenchAddress(initial?.adresse ?? "");
   const [streetAddress, setStreetAddress] = useState(
-    initialAddress.address ?? "",
+    seed?.street ?? initialAddress.address ?? "",
   );
   const [postalCode, setPostalCode] = useState(
-    initialAddress.postalCode ?? "",
+    seed?.postalCode ?? initialAddress.postalCode ?? "",
   );
-  const [city, setCity] = useState(initialAddress.city ?? "");
-  const [addressSearchPaused, setAddressSearchPaused] = useState(false);
-  const [geoLat, setGeoLat] = useState<number | undefined>();
-  const [geoLng, setGeoLng] = useState<number | undefined>();
+  const [city, setCity] = useState(seed?.city ?? initialAddress.city ?? "");
+  const [geoLat, setGeoLat] = useState<number | undefined>(seed?.lat);
+  const [geoLng, setGeoLng] = useState<number | undefined>(seed?.lng);
   const [phone, setPhone] = useState(() =>
-    formatPhonePairs(initial?.phone ?? "") || initial?.phone?.trim() || "",
+    seed?.phone ??
+    (formatPhonePairs(initial?.phone ?? "") || initial?.phone?.trim() || ""),
   );
   const postalCodeRef = useRef<HTMLInputElement>(null);
   const cityRef = useRef<HTMLInputElement>(null);
+  /** CP tapé à la main (et non rempli par une suggestion) : sert à filtrer les suggestions. */
+  const [postalTyped, setPostalTyped] = useState(false);
   const [startDate, setStartDate] = useState(
-    () => initial?.startDate ?? isoToday(),
+    () => seed?.startDate ?? initial?.startDate ?? isoToday(),
   );
   const [endDate, setEndDate] = useState(
-    () => initial?.endDate ?? isoToday(30),
+    () => seed?.endDate ?? initial?.endDate ?? isoToday(30),
   );
   const [status, setStatus] = useState<ChantierStatusInput>(
-    initial?.status ?? "À venir",
+    seed?.status ?? initial?.status ?? "À venir",
   );
-  const [teamIds, setTeamIds] = useState<string[]>(initial?.equipe ?? []);
-  const [notes, setNotes] = useState(initial?.notes ?? "");
+  const [teamIds, setTeamIds] = useState<string[]>(
+    seed?.teamIds ?? initial?.equipe ?? [],
+  );
+  const [notes, setNotes] = useState(seed?.notes ?? initial?.notes ?? "");
   const [saving, setSaving] = useState(false);
   const saveLockRef = useRef(false);
   const saveBtnRef = useRef<HTMLButtonElement>(null);
@@ -460,6 +512,8 @@ export function NewChantier({
   const [clientPickerOpen, setClientPickerOpen] = useState(false);
   const [devisPickerOpen, setDevisPickerOpen] = useState(false);
   const [newClientOpen, setNewClientOpen] = useState(false);
+  const [newClientCanSave, setNewClientCanSave] = useState(false);
+  const newClientSubmitRef = useRef<(() => void) | null>(null);
   const [openCalendar, setOpenCalendar] = useState<OpenCalendarTarget>(null);
   const [statusOpen, setStatusOpen] = useState(false);
   const [present, setPresent] = useState(true);
@@ -495,12 +549,12 @@ export function NewChantier({
     [city, postalCode, streetAddress],
   );
 
-  const canSave =
+  const canSaveFields =
     title.trim().length > 0 &&
     streetAddress.trim().length > 0 &&
     postalCode.trim().length === 5 &&
-    city.trim().length > 0 &&
-    !saving;
+    city.trim().length > 0;
+  const canSave = canSaveFields && !saving;
 
   const sortedMembers = useMemo(
     () =>
@@ -514,6 +568,7 @@ export function NewChantier({
 
   const applyAddressFromFormatted = useCallback((formatted: string) => {
     const parsed = parseFrenchAddress(formatted);
+    setPostalTyped(false);
     if (parsed.address) setStreetAddress(parsed.address);
     if (parsed.postalCode) setPostalCode(parsed.postalCode);
     if (parsed.city) setCity(parsed.city);
@@ -531,14 +586,6 @@ export function NewChantier({
         setGeoLng(found.lng);
       }
     });
-  }, []);
-
-  const focusPostalAfterAddress = useCallback(() => {
-    setAddressSearchPaused(true);
-    window.setTimeout(() => {
-      setAddressSearchPaused(false);
-      postalCodeRef.current?.focus();
-    }, 80);
   }, []);
 
   const applyClient = useCallback((id: string) => {
@@ -586,8 +633,28 @@ export function NewChantier({
     setNewClientOpen(false);
   }, []);
 
+  /**
+   * Fermeture de la feuille avec l'animation native de ModalSheet (feuille,
+   * fond et voile ensemble, même courbe que le glisser vers le bas).
+   */
   const finishDismiss = useCallback(() => {
-    dismissChantierModalSheet(Boolean(reduceMotion), onClose);
+    const active = document.activeElement as HTMLElement | null;
+    if (active && formShellRef.current?.contains(active)) active.blur();
+    const sheet = formShellRef.current?.closest(
+      ".modal-sheet",
+    ) as HTMLElement | null;
+    const closeBtn = sheet?.querySelector<HTMLButtonElement>(
+      ".modal-sheet-close",
+    );
+    if (!sheet || !closeBtn || reduceMotion) {
+      dismissChantierModalSheet(Boolean(reduceMotion), onClose);
+      return;
+    }
+    closeBtn.click();
+    // Filet de sécurité si transitionend n'arrive jamais.
+    window.setTimeout(() => {
+      if (mountedRef.current) onClose();
+    }, 900);
   }, [onClose, reduceMotion]);
 
   const requestClose = useCallback(() => {
@@ -656,49 +723,22 @@ export function NewChantier({
     setDevisId(id);
   }, [applyAddressFromFormatted]);
 
-  const handleAddressPick = useCallback(
-    (pick: AddressPickResult) => {
-      const parsed = parseFrenchAddress(pick.address);
-      const street = parsed.address ?? pick.address.trim();
-      const cp = parsed.postalCode ?? "";
-      const town = parsed.city ?? "";
-      setStreetAddress(street);
-      if (cp) setPostalCode(cp);
-      if (town) setCity(town);
-      setGeoLat(undefined);
-      setGeoLng(undefined);
-
-      const query = formatChantierAdresse(street, cp, town);
-      const verifyPostal = cp || postalCode;
-      void geocodeAddressForDraft(query, verifyPostal || undefined).then(
-        (found) => {
-          if (found) {
-            setGeoLat(found.lat);
-            setGeoLng(found.lng);
-          }
-        },
-      );
-      focusPostalAfterAddress();
-    },
-    [focusPostalAfterAddress, postalCode],
-  );
-
-  const pauseAddressSuggestions = useCallback(() => {
-    setAddressSearchPaused(true);
-    requestAnimationFrame(() => {
-      setAddressSearchPaused(false);
-    });
+  const handleSuggestionPick = useCallback((fields: AddressFields) => {
+    setStreetAddress(fields.street);
+    setPostalTyped(false);
+    setPostalCode(fields.postalCode);
+    setCity(fields.city);
+    setGeoLat(undefined);
+    setGeoLng(undefined);
   }, []);
 
-  const onAddressShellBlur = useCallback(
-    (event: FocusEvent<HTMLDivElement>) => {
-      const next = event.relatedTarget as HTMLElement | null;
-      if (next === postalCodeRef.current || next === cityRef.current) {
-        pauseAddressSuggestions();
-      }
-    },
-    [pauseAddressSuggestions],
-  );
+  const handleAddressPick = useCallback((pick: AddressPickResult) => {
+    if (pick.street) setStreetAddress(pick.street);
+    if (pick.postalCode) setPostalCode(pick.postalCode);
+    if (pick.city) setCity(pick.city);
+    setGeoLat(pick.lat);
+    setGeoLng(pick.lng);
+  }, []);
 
   const handleFieldFocus = useCallback<FocusEventHandler<HTMLElement>>((e) => {
     const el = e.currentTarget;
@@ -814,6 +854,10 @@ export function NewChantier({
   };
 
   useEffect(() => {
+    if (seed) requestAnimationFrame(() => growNotes());
+  }, [seed]);
+
+  useEffect(() => {
     if (!initial) return;
     const meta = decodeChantierMeta(initial.notes);
     setNotes(stripChantierMeta(initial.notes));
@@ -844,7 +888,7 @@ export function NewChantier({
   const handleSave = async () => {
     if (saveLockRef.current) return;
     const saveContactId = resolvedContactId;
-    if (!title.trim() || !fullAdresse.trim()) {
+    if (!canSaveFields) {
       return;
     }
     const phoneSaved = digitsFr(phone);
@@ -853,49 +897,79 @@ export function NewChantier({
       setSaveBtnMinWidth(measuredWidth);
     }
     saveLockRef.current = true;
+    const clientName = saveContactId
+      ? clientLabel.trim() ||
+        getClientSnapshotByContactId(saveContactId)?.name ||
+        initial?.client ||
+        "Aucun client"
+      : "Aucun client";
+    const metaNotes = encodeChantierMeta(notes, {
+      ...(saveContactId ? { clientId: saveContactId } : {}),
+      devisId: devisId ?? undefined,
+      lat: geoLat,
+      lng: geoLng,
+    });
+    const draft: NewChantierDraft = {
+      title: title.trim(),
+      client: clientName,
+      adresse: fullAdresse.trim(),
+      phone: phoneSaved,
+      startDate,
+      endDate: endDate < startDate ? startDate : endDate,
+      status,
+      statutId: statutIdForFormStatus(status),
+      equipe: teamIds,
+      notes: metaNotes,
+      ...(saveContactId ? { clientId: saveContactId } : {}),
+      devisId: devisId ?? undefined,
+      lat: geoLat,
+      lng: geoLng,
+    };
+    const formSeed: NewChantierSeed = {
+      title,
+      contactId: saveContactId,
+      devisId,
+      street: streetAddress,
+      postalCode,
+      city,
+      phone,
+      startDate,
+      endDate,
+      status,
+      teamIds,
+      notes: stripChantierMeta(notes),
+      lat: geoLat,
+      lng: geoLng,
+    };
+    const rememberDemoLink = () => {
+      if (initial?.id) return;
+      window.setTimeout(() => {
+        persistChantierDemoLink({
+          title: draft.title,
+          client: clientName,
+          clientId: saveContactId ?? "",
+          devisId: devisId ?? undefined,
+          lat: geoLat,
+          lng: geoLng,
+          createdAt: new Date().toISOString(),
+        });
+      }, 0);
+    };
+
+    if (optimisticCreate && !initial) {
+      // Comme Calendrier / Rappels : la feuille descend tout de suite,
+      // l'enregistrement continue derrière (réouverture si échec).
+      closeIntentRef.current = "user";
+      const pending = onSave(draft, formSeed);
+      finishDismiss();
+      void pending.then(rememberDemoLink, () => undefined);
+      return;
+    }
+
     setSaving(true);
     try {
-      const clientName = saveContactId
-        ? clientLabel.trim() ||
-          getClientSnapshotByContactId(saveContactId)?.name ||
-          initial?.client ||
-          "Aucun client"
-        : "Aucun client";
-      const metaNotes = encodeChantierMeta(notes, {
-        ...(saveContactId ? { clientId: saveContactId } : {}),
-        devisId: devisId ?? undefined,
-        lat: geoLat,
-        lng: geoLng,
-      });
-      await onSave({
-        title: title.trim(),
-        client: clientName,
-        adresse: fullAdresse.trim(),
-        phone: phoneSaved,
-        startDate,
-        endDate: endDate < startDate ? startDate : endDate,
-        status,
-        statutId: statutIdForFormStatus(status),
-        equipe: teamIds,
-        notes: metaNotes,
-        ...(saveContactId ? { clientId: saveContactId } : {}),
-        devisId: devisId ?? undefined,
-        lat: geoLat,
-        lng: geoLng,
-      });
-      if (!initial?.id) {
-        window.setTimeout(() => {
-          persistChantierDemoLink({
-            title: title.trim(),
-            client: clientName,
-            clientId: saveContactId ?? "",
-            devisId: devisId ?? undefined,
-            lat: geoLat,
-            lng: geoLng,
-            createdAt: new Date().toISOString(),
-          });
-        }, 0);
-      }
+      await onSave(draft, formSeed);
+      rememberDemoLink();
       closeIntentRef.current = "user";
       finishDismiss();
     } catch {
@@ -964,11 +1038,7 @@ export function NewChantier({
       return;
     }
     if (saveLockRef.current || saving || !canSave) return;
-    const measuredWidth = saveBtnRef.current?.offsetWidth;
-    if (measuredWidth && measuredWidth > 0) {
-      setSaveBtnMinWidth(measuredWidth);
-    }
-    setSaving(true);
+    suppressNavClickRef.current = true;
     void handleSave();
   };
 
@@ -1044,10 +1114,27 @@ export function NewChantier({
             </button>
           </div>
           <h1 className="nouveau-doc__nav-title">
-            {newClientOpen ? "" : "Clients"}
+            {newClientOpen ? "Nouveau client" : "Clients"}
           </h1>
           {newClientOpen ? (
-            <div style={{ flex: "none", minWidth: 52 }} aria-hidden />
+            <div
+              style={{
+                flex: "none",
+                display: "flex",
+                justifyContent: "flex-end",
+                minWidth: 76,
+                pointerEvents: "auto",
+              }}
+            >
+              <button
+                type="button"
+                className="chantier-form__nav-btn chantier-form__nav-btn--save chantier-form__nav-btn--push"
+                disabled={!newClientCanSave}
+                onClick={() => newClientSubmitRef.current?.()}
+              >
+                Ajouter
+              </button>
+            </div>
           ) : (
             <div
               style={{
@@ -1124,6 +1211,11 @@ export function NewChantier({
         </header>
       )}
 
+      {errorMessage && !clientPickerOpen && !devisPickerOpen ? (
+        <p className="chantier-form__error" role="alert">
+          {errorMessage}
+        </p>
+      ) : null}
       <div className="nouveau-doc__stack">
         <div
           className={`nouveau-doc__stack-root${
@@ -1137,8 +1229,8 @@ export function NewChantier({
           <input
             ref={titleRef}
             type="text"
-            id="akno-chantier-objet"
-            name="akno-chantier-objet"
+            id="akno-search-chantier-objet"
+            name="akno-search-chantier-objet"
             className="chantier-form__field chantier-form__field--solo"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -1146,6 +1238,9 @@ export function NewChantier({
             autoComplete="off"
             autoCorrect="on"
             autoCapitalize="sentences"
+            enterKeyHint="next"
+            data-form-type="other"
+            data-lpignore="true"
             onFocus={handleFieldFocus}
           />
         </section>
@@ -1192,56 +1287,59 @@ export function NewChantier({
         </section>
 
         <section className="chantier-form__group">
-          <div className="chantier-form__row chantier-form__row--icon">
+          <div className="chantier-form__row chantier-form__row--icon chantier-form__row--address">
             <MapPin
               className="chantier-form__row-icon"
               size={17}
               strokeWidth={2}
               aria-hidden
             />
-            <div
-              className="chantier-form__row-fill"
-              onBlur={onAddressShellBlur}
-            >
+            <div className="chantier-form__row-fill">
               <AddressAutocomplete
                 value={streetAddress}
                 deferSuggestionsUntilEdit={Boolean(initial)}
-                disabled={addressSearchPaused}
                 placeholder="Adresse"
+                ariaLabel="Adresse du chantier"
+                fieldName="akno-search-chantier-rue"
+                postalCodeHint={postalTyped ? postalCode : undefined}
                 onChange={(v) => {
                   setStreetAddress(v);
                   setGeoLat(undefined);
                   setGeoLng(undefined);
                 }}
+                onSuggestionPick={handleSuggestionPick}
                 onPick={handleAddressPick}
                 onFocus={handleFieldFocus}
               />
             </div>
           </div>
-          <div className="chantier-form__row">
+          <div className="chantier-form__row chantier-form__row--indent">
             <input
               ref={postalCodeRef}
               type="text"
               inputMode="numeric"
-              className="chantier-form__field"
+              pattern="[0-9]*"
+              name="akno-search-chantier-cp"
+              className="chantier-form__field chantier-form__field--postal"
               value={postalCode}
               onChange={(e) => {
                 const next = e.target.value.replace(/\D/g, "").slice(0, 5);
+                setPostalTyped(true);
                 setPostalCode(next);
                 setGeoLat(undefined);
                 setGeoLng(undefined);
               }}
               placeholder="Code postal"
-              autoComplete="postal-code"
+              aria-label="Code postal"
+              autoComplete="off"
               maxLength={5}
-              onFocus={(e) => {
-                pauseAddressSuggestions();
-                handleFieldFocus(e);
-              }}
+              enterKeyHint="next"
+              onFocus={handleFieldFocus}
             />
             <input
               ref={cityRef}
               type="text"
+              name="akno-search-chantier-ville"
               className="chantier-form__field"
               value={city}
               onChange={(e) => {
@@ -1250,11 +1348,11 @@ export function NewChantier({
                 setGeoLng(undefined);
               }}
               placeholder="Ville"
-              autoComplete="address-level2"
-              onFocus={(e) => {
-                pauseAddressSuggestions();
-                handleFieldFocus(e);
-              }}
+              aria-label="Ville"
+              autoComplete="off"
+              autoCapitalize="words"
+              enterKeyHint="next"
+              onFocus={handleFieldFocus}
             />
           </div>
           <div className="chantier-form__row chantier-form__row--icon">
@@ -1267,6 +1365,7 @@ export function NewChantier({
             <input
               type="text"
               inputMode="tel"
+              name="akno-search-chantier-tel"
               className="chantier-form__field"
               value={phone}
               onChange={(e) =>
@@ -1276,9 +1375,11 @@ export function NewChantier({
                 )
               }
               placeholder="Téléphone"
+              aria-label="Téléphone"
               autoComplete="off"
               autoCorrect="off"
               autoCapitalize="off"
+              enterKeyHint="done"
               onFocus={handleFieldFocus}
             />
           </div>
@@ -1458,6 +1559,9 @@ export function NewChantier({
             <NewClient
               onClose={() => setNewClientOpen(false)}
               onSave={handleNewClientSave}
+              embedded
+              submitRef={newClientSubmitRef}
+              onCanSaveChange={setNewClientCanSave}
             />
           </div>
         ) : null}

@@ -258,6 +258,20 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Bouton d'action seul dans son groupe, centré (comme les lignes d'action iOS). */
+.chantier-fiche__section--actions {
+  margin-top: 32px;
+}
+
+.chantier-fiche__row--action.chantier-fiche__row--centered {
+  justify-content: center;
+  text-align: center;
+}
+
+.chantier-fiche__row--centered .chantier-fiche__action-label {
+  justify-content: center;
+}
+
 .chantier-fiche__row--action:disabled {
   opacity: 0.45;
   cursor: default;

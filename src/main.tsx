@@ -79,3 +79,24 @@ createRoot(document.getElementById("root")!).render(
     <Root />
   </StrictMode>,
 );
+/**
+ * Précharge le module de l'onglet Chantier quand l'app est au repos, pour que
+ * sa première ouverture n'affiche pas d'écran noir pendant le chargement.
+ */
+function preloadChantierTab() {
+  const path = window.location.pathname;
+  if (publicBookingFromPathname(path) || legalDocFromPathname(path)) return;
+  const run = () => {
+    void import("./pages/ChantierPage").catch(() => undefined);
+  };
+  const idle = (
+    window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    }
+  ).requestIdleCallback;
+  window.setTimeout(() => {
+    if (idle) idle(run, { timeout: 3000 });
+    else run();
+  }, 1500);
+}
+preloadChantierTab();

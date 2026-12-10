@@ -439,6 +439,65 @@ function setMapRegionWithPadding(
   setMapRegion(centerLat, centerLng, spanLat, spanLng, animate);
 }
 
+/** Éléments DOM des repères (pour éviter que les libellés se chevauchent). */
+const markerRootsById = new Map<string, HTMLElement>();
+let declutterSelectedId: string | null = null;
+let declutterRaf = 0;
+
+function rectsOverlap(a: DOMRect, b: DOMRect, pad = 2): boolean {
+  return !(
+    a.right + pad <= b.left ||
+    b.right + pad <= a.left ||
+    a.bottom + pad <= b.top ||
+    b.bottom + pad <= a.top
+  );
+}
+
+/**
+ * Comme Plans : le repère sélectionné passe devant et garde son libellé ;
+ * un libellé qui chevauche un libellé déjà placé ou un autre repère est masqué
+ * (le repère, lui, reste toujours visible).
+ */
+function declutterMarkerLabels(): void {
+  const entries = [...markerRootsById.entries()].filter(([, el]) => el.isConnected);
+  if (entries.length === 0) return;
+  entries.sort(([a], [b]) => {
+    if (a === declutterSelectedId) return -1;
+    if (b === declutterSelectedId) return 1;
+    return 0;
+  });
+  const dots = entries.map(([id, el]) => ({
+    id,
+    rect: el
+      .querySelector<HTMLElement>(".chantier-plans-marker__dot")
+      ?.getBoundingClientRect(),
+  }));
+  const placed: DOMRect[] = [];
+  for (const [id, el] of entries) {
+    const selected = id === declutterSelectedId;
+    const wrapper = el.parentElement;
+    if (wrapper) wrapper.style.zIndex = selected ? "1000" : "";
+    const label = el.querySelector<HTMLElement>(".chantier-plans-marker__label");
+    if (!label) continue;
+    const r = label.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) continue;
+    const hitsLabel = placed.some((p) => rectsOverlap(p, r));
+    const hitsDot = dots.some(
+      (d) => d.id !== id && d.rect && rectsOverlap(d.rect, r, 0),
+    );
+    const hide = !selected && (hitsLabel || hitsDot);
+    label.style.visibility = hide ? "hidden" : "";
+    if (!hide) placed.push(r);
+  }
+}
+
+function scheduleMarkerDeclutter(): void {
+  cancelAnimationFrame(declutterRaf);
+  declutterRaf = requestAnimationFrame(() => {
+    declutterRaf = requestAnimationFrame(declutterMarkerLabels);
+  });
+}
+
 function createPlansMarkerElement(
   label: string,
   color: string,
@@ -447,6 +506,10 @@ function createPlansMarkerElement(
   chantierId?: string,
 ): HTMLElement {
   const root = document.createElement("div");
+  if (chantierId) {
+    markerRootsById.set(chantierId, root);
+    scheduleMarkerDeclutter();
+  }
   root.className = "chantier-plans-marker__factory-root";
   root.dataset.chantierId = chantierId ?? "";
   root.setAttribute("aria-label", label);
@@ -908,10 +971,11 @@ export function ChantierMapMarkers({
       if (toAdd.length > 0) addAllToMap(map, toAdd);
       rowsRef.current = spreadRows;
       prevSelectedIdRef.current = selectedId;
-
-      if (!selectedId) {
-        scheduleOverviewRegionFit(chantiers, mapRootRef.current, true);
+      for (const id of [...markerRootsById.keys()]) {
+        if (!spreadRows.has(id)) markerRootsById.delete(id);
       }
+      declutterSelectedId = selectedId;
+      scheduleMarkerDeclutter();
     };
 
     onMapkitMapReady = () => {
@@ -932,10 +996,33 @@ export function ChantierMapMarkers({
     };
   }, [chantiers, mapRootRef, mapkitFailed, selectedChantierId, visible]);
 
+  /**
+   * Cadrage d'ensemble seulement quand la liste des repères change sans fiche
+   * ouverte (chargement, suppression…). Fermer une fiche ne bouge pas la carte.
+   */
+  const fittedSignatureRef = useRef<string | null>(null);
   useEffect(() => {
-    if (mapkitFailed || selectedChantierId) return;
+    if (mapkitFailed) return;
+    const signature = visible
+      .map((c) => `${c.id}:${Number(c.lat).toFixed(5)},${Number(c.lng).toFixed(5)}`)
+      .sort()
+      .join("|");
+    if (signature === fittedSignatureRef.current) return;
+    fittedSignatureRef.current = signature;
+    if (selectedChantierId) return;
     scheduleOverviewRegionFit(chantiers, mapRootRef.current, true);
   }, [chantiers, mapkitFailed, mapRootRef, selectedChantierId, visible]);
+
+  useEffect(() => {
+    if (mapkitFailed) return undefined;
+    const map = mapkitMapRef.current;
+    if (!map?.addEventListener) return undefined;
+    const onRegion = () => scheduleMarkerDeclutter();
+    map.addEventListener("region-change-end", onRegion);
+    return () => {
+      map.removeEventListener?.("region-change-end", onRegion);
+    };
+  }, [mapkitFailed, visible]);
 
   useEffect(() => {
     if (mapkitFailed || !onChantierMarkerSelect) {
@@ -954,8 +1041,9 @@ export function ChantierMapMarkers({
 
   useEffect(() => {
     if (selectedChantierId !== null) return;
+    // Pas de remise à zéro du padding ici : la carte ne doit pas sauter
+    // quand la fiche se ferme (les cadrages suivants posent leur padding).
     clearMapkitMarkerSelection();
-    resetChantierMapFichePadding();
     lastFocusedChantierCoord = null;
   }, [selectedChantierId]);
 

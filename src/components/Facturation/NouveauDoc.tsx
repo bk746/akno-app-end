@@ -3379,13 +3379,16 @@ export function ClientsPickerPushBody({
         />
         <input
           type="search"
-          id="akno-clients-q"
-          name="akno-clients-q"
+          id="akno-search-clients"
+          name="akno-search-clients"
           className="nouveau-doc__clients-search-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Nom, téléphone ou e-mail"
+          placeholder="Rechercher"
+          aria-label="Rechercher un client"
           autoComplete="off"
+          enterKeyHint="search"
+          data-form-type="other"
           autoCorrect="off"
           spellCheck={false}
         />

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import "./NewClient.css";
 
 export type NewClientDraft = {
@@ -13,9 +13,24 @@ export type NewClientDraft = {
 export type NewClientProps = {
   onClose: () => void;
   onSave: (draft: NewClientDraft) => void;
+  /**
+   * Intégré dans une feuille avec barre de navigation : pas de grand titre ni
+   * de bouton en bas (le parent affiche « Ajouter » en haut à droite), et pas
+   * de préremplissage de contact iOS.
+   */
+  embedded?: boolean;
+  /** Reçoit la fonction d'enregistrement (bouton de la barre du parent). */
+  submitRef?: MutableRefObject<(() => void) | null>;
+  onCanSaveChange?: (canSave: boolean) => void;
 };
 
-export function NewClient({ onClose, onSave }: NewClientProps) {
+export function NewClient({
+  onClose,
+  onSave,
+  embedded = false,
+  submitRef,
+  onCanSaveChange,
+}: NewClientProps) {
   const firstRef = useRef<HTMLInputElement>(null);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -24,8 +39,9 @@ export function NewClient({ onClose, onSave }: NewClientProps) {
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
 
-  const canSave =
-    firstName.trim().length > 0 && lastName.trim().length > 0;
+  const canSave = embedded
+    ? firstName.trim().length > 0 || lastName.trim().length > 0
+    : firstName.trim().length > 0 && lastName.trim().length > 0;
 
   const handleSave = () => {
     if (!canSave) return;
@@ -40,9 +56,26 @@ export function NewClient({ onClose, onSave }: NewClientProps) {
     onClose();
   };
 
+  if (submitRef) submitRef.current = handleSave;
+
+  useEffect(() => {
+    onCanSaveChange?.(canSave);
+  }, [canSave, onCanSaveChange]);
+
+  useEffect(
+    () => () => {
+      if (submitRef) submitRef.current = null;
+    },
+    [submitRef],
+  );
+
+  const ac = (value: string) => (embedded ? "off" : value);
+  const fieldName = (value: string) =>
+    embedded ? `akno-search-client-${value}` : undefined;
+
   return (
     <div className="new-client">
-      <h1 className="new-client__title">Nouveau client</h1>
+      {embedded ? null : <h1 className="new-client__title">Nouveau client</h1>}
 
       <div className="new-client__scroll">
         <div className="new-client__card">
@@ -53,7 +86,8 @@ export function NewClient({ onClose, onSave }: NewClientProps) {
             value={firstName}
             onChange={(e) => setFirstName(e.target.value)}
             placeholder="Prénom"
-            autoComplete="given-name"
+            autoComplete={ac("given-name")}
+            name={fieldName("prenom")}
             enterKeyHint="next"
           />
           <div className="new-client__sep" />
@@ -63,7 +97,8 @@ export function NewClient({ onClose, onSave }: NewClientProps) {
             value={lastName}
             onChange={(e) => setLastName(e.target.value)}
             placeholder="Nom"
-            autoComplete="family-name"
+            autoComplete={ac("family-name")}
+            name={fieldName("nom")}
             enterKeyHint="next"
           />
           <div className="new-client__sep" />
@@ -73,7 +108,8 @@ export function NewClient({ onClose, onSave }: NewClientProps) {
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="Téléphone"
-            autoComplete="tel"
+            autoComplete={ac("tel")}
+            name={fieldName("tel")}
             enterKeyHint="next"
           />
           <div className="new-client__sep" />
@@ -83,7 +119,8 @@ export function NewClient({ onClose, onSave }: NewClientProps) {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="E-mail"
-            autoComplete="email"
+            autoComplete={ac("email")}
+            name={fieldName("email")}
             enterKeyHint="next"
           />
           <div className="new-client__sep" />
@@ -93,7 +130,8 @@ export function NewClient({ onClose, onSave }: NewClientProps) {
             value={address}
             onChange={(e) => setAddress(e.target.value)}
             placeholder="Adresse"
-            autoComplete="street-address"
+            autoComplete={ac("street-address")}
+            name={fieldName("adresse")}
             enterKeyHint="next"
           />
         </div>
@@ -109,6 +147,7 @@ export function NewClient({ onClose, onSave }: NewClientProps) {
         </div>
       </div>
 
+      {embedded ? null : (
       <div className="new-client__footer">
         <button
           type="button"
@@ -119,6 +158,7 @@ export function NewClient({ onClose, onSave }: NewClientProps) {
           Enregistrer
         </button>
       </div>
+      )}
     </div>
   );
 }

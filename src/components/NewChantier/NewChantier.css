@@ -443,13 +443,75 @@
   color: #c7c7cc;
 }
 
+/* Suggestions : pleine largeur du groupe, texte aligné sur le champ (après l'icône). */
 .chantier-form .address-autocomplete__list {
-  margin: 0 -16px 8px;
+  margin: 0 -16px 0 -43px;
   border-top: 0.5px solid #c6c6c8;
 }
 
 .chantier-form .address-autocomplete__option {
-  padding-left: 43px;
+  position: relative;
+  padding: 10px 16px 10px 43px;
+}
+
+.chantier-form .address-autocomplete__list li + li .address-autocomplete__option::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 43px;
+  height: 0.5px;
+  background: #c6c6c8;
+}
+
+/* Icônes alignées sur la 1re ligne de leur champ (comme Contacts). */
+.chantier-form__row--icon {
+  align-items: flex-start;
+}
+
+.chantier-form__row--icon > .chantier-form__row-icon {
+  margin-top: 12.5px;
+}
+
+.chantier-form__row--icon .chantier-form__field,
+.chantier-form__row--icon .address-autocomplete__input {
+  line-height: 22px;
+}
+
+.chantier-form .chantier-form__row--address .address-autocomplete__field-wrap {
+  min-height: 42px;
+}
+
+/* Code postal | Ville, alignés sur le texte de l'adresse. */
+.chantier-form__row.chantier-form__row--indent {
+  margin-left: 43px;
+  width: calc(100% - 43px);
+  padding-left: 0;
+}
+
+.chantier-form__field.chantier-form__field--postal {
+  flex: 0 0 104px;
+  width: 104px;
+  margin-right: 12px;
+  border-right: 0.5px solid #c6c6c8;
+  font-variant-numeric: tabular-nums;
+}
+
+.chantier-form__error {
+  margin: 0;
+  padding: 10px 16px;
+  font-size: 15px;
+  line-height: 20px;
+  color: #ff3b30;
+  background: #f2f2f7;
+}
+
+.chantier-form__nav-btn--push {
+  padding: 8px 0 8px 8px;
+}
+
+.chantier-form__nav-btn--push:disabled {
+  color: #c7c7cc;
 }
 
 /* --- Pousse client / devis (inchangé fonctionnellement) --- */

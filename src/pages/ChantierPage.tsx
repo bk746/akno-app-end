@@ -23,6 +23,7 @@ import { ModalSheet } from "../components/ModalSheet/ModalSheet";
 import {
   NewChantier,
   type NewChantierDraft,
+  type NewChantierSeed,
 } from "../components/NewChantier/NewChantier";
 import { PushPage } from "../components/PushPage/PushPage";
 import { ReglagesChantier } from "../ReglagesChantier";
@@ -255,6 +256,41 @@ function ficheMapFocusPadding(
     bottom,
     left: MAP_FLY_SIDE_PX,
   };
+}
+
+/** Padding carte calculé pour la position finale de la fiche (avant son montage). */
+function ficheTargetMapPadding(
+  mapRoot: HTMLDivElement | null,
+  ficheTranslateY: number,
+): { top: number; right: number; bottom: number; left: number } {
+  const base = ficheMapFocusPadding(mapRoot);
+  const mapRect = mapRoot?.getBoundingClientRect();
+  const listSheet = chantierListSheetEl();
+  const host =
+    listSheet?.parentElement ??
+    document.querySelector<HTMLElement>(".app-pages");
+  if (!mapRect || !host) return base;
+  const hostRect = host.getBoundingClientRect();
+  const ficheTop =
+    hostRect.top + hostRect.height * CHANTIER_LIST_SHEET_CSS_LOW_TOP + ficheTranslateY;
+  return { ...base, bottom: Math.max(0, mapRect.bottom - ficheTop) };
+}
+
+function revealListSheetInstant(translateY: number) {
+  const listSheet = chantierListSheetEl();
+  const veil = chantierListSheetVeilEl();
+  for (const el of [listSheet, veil]) {
+    if (!el) continue;
+    el.style.transition = "none";
+    el.classList.remove("chantier-list-sheet--selection-hidden");
+  }
+  if (listSheet) {
+    listSheet.style.transform = `translate3d(0, ${translateY}px, 0)`;
+    void listSheet.offsetHeight;
+  }
+  for (const el of [listSheet, veil]) {
+    if (el) el.style.transition = "";
+  }
 }
 
 function mapSheetCoverFraction(mapRoot: HTMLDivElement | null): number {
@@ -502,8 +538,19 @@ function ChantierPageContent({
   }, [chantiers, selectedChantierId]);
 
   const listSheetRestYRef = useRef(0);
+  const selectedChantierIdRef = useRef(selectedChantierId);
+  selectedChantierIdRef.current = selectedChantierId;
 
   const [newOpen, setNewOpen] = useState(false);
+  const [newSeed, setNewSeed] = useState<NewChantierSeed | null>(null);
+  const [newError, setNewError] = useState<string | null>(null);
+  /** Création en cours : la fiche s'ouvre quand la feuille est descendue ET le chantier enregistré. */
+  const createFlowRef = useRef<{
+    modalClosed: boolean;
+    chantier: Chantier | null;
+    failed: boolean;
+    seed: NewChantierSeed | null;
+  } | null>(null);
   const [liteUpgradeSheet, setLiteUpgradeSheet] =
     useState<LiteUpgradeSheetKind | null>(null);
   const [plan, setPlan] = useState<PlanId | null>(null);
@@ -522,7 +569,7 @@ function ChantierPageContent({
   }, []);
 
   const focusMapOnChantier = useCallback(
-    (chantier: Chantier) => {
+    (chantier: Chantier, ficheTranslateY?: number) => {
       if (mapkitFailed) return;
       const lat = Number(chantier.lat);
       const lng = Number(chantier.lng);
@@ -530,7 +577,9 @@ function ChantierPageContent({
       appleMapRef.current?.focusChantierForFiche(
         lat,
         lng,
-        ficheMapFocusPadding(mapRootRef.current),
+        typeof ficheTranslateY === "number"
+          ? ficheTargetMapPadding(mapRootRef.current, ficheTranslateY)
+          : ficheMapFocusPadding(mapRootRef.current),
       );
     },
     [mapkitFailed],
@@ -574,7 +623,7 @@ function ChantierPageContent({
       ficheOpenedAtRef.current = performance.now();
       setFichePresent(true);
       setSelectedChantierId(chantier.id);
-      focusMapOnChantier(chantier);
+      focusMapOnChantier(chantier, translateY);
     },
     [focusMapOnChantier, selectedChantierId],
   );
@@ -600,11 +649,12 @@ function ChantierPageContent({
 
   const handleCloseChantierFiche = useCallback(() => {
     pendingCreatedChantierRef.current = null;
+    // La liste réapparaît tout de suite sous la fiche qui descend (pas de trou),
+    // et la carte reste où elle est (comme Plans).
+    revealListSheetInstant(listSheetRestYRef.current);
     setFichePresent(false);
     setSelectedChantierId(null);
-    restoreListSheetPosition();
-    fitMapOverview();
-  }, [fitMapOverview, restoreListSheetPosition]);
+  }, []);
 
   const handleChantierMarkerSelect = useCallback(
     (chantierId: string) => {
@@ -639,6 +689,8 @@ function ChantierPageContent({
         }
       }
     }
+    setNewSeed(null);
+    setNewError(null);
     setNewOpen(true);
   }, [chantiers, plan]);
 
@@ -692,67 +744,108 @@ function ChantierPageContent({
     };
   }, [headerRef]);
 
+  const revealCreatedChantier = useCallback(() => {
+    const flow = createFlowRef.current;
+    if (!flow || !flow.modalClosed) return;
+    if (flow.failed) {
+      createFlowRef.current = null;
+      setNewSeed(flow.seed);
+      setNewError(
+        "Le chantier n'a pas pu être enregistré. Vérifie ta connexion et réessaie.",
+      );
+      setNewOpen(true);
+      return;
+    }
+    const created = flow.chantier;
+    if (!created) return;
+    createFlowRef.current = null;
+    pendingCreatedChantierRef.current = created;
+    // Même ouverture qu'un appui sur la liste : un seul mouvement de carte,
+    // la fiche monte depuis le bas, la liste s'efface dessous.
+    if (selectedChantierIdRef.current != null) {
+      // Une fiche est déjà ouverte : on bascule simplement sur la nouvelle.
+      commitChantierToStore(created);
+      ficheOpenedAtRef.current = performance.now();
+      setFichePresent(true);
+      setSelectedChantierId(created.id);
+      focusMapOnChantier(created);
+      return;
+    }
+    const { translateY, snap } = computeFicheOpenFromListSheet(listSheetRestYRef);
+    commitChantierToStore(created);
+    setFicheOpenTranslateY(translateY);
+    setFicheOpenSnap(snap);
+    ficheOpenedAtRef.current = performance.now();
+    setFichePresent(true);
+    setSelectedChantierId(created.id);
+    focusMapOnChantier(created, translateY);
+  }, [commitChantierToStore, focusMapOnChantier]);
+
+  const revealCreatedChantierRef = useRef(revealCreatedChantier);
+  revealCreatedChantierRef.current = revealCreatedChantier;
+
   const handleCreateChantier = useCallback(
-    async (draft: NewChantierDraft) => {
+    async (draft: NewChantierDraft, seed?: NewChantierSeed) => {
+      const flow = {
+        modalClosed: false,
+        chantier: null as Chantier | null,
+        failed: false,
+        seed: seed ?? null,
+      };
+      createFlowRef.current = flow;
       const t0 = performance.now();
-      let lat = draft.lat;
-      let lng = draft.lng;
-      if (
-        typeof lat !== "number" ||
-        typeof lng !== "number" ||
-        !Number.isFinite(lat) ||
-        !Number.isFinite(lng)
-      ) {
-        const parsed = parseChantierDraftAddress(draft.adresse);
-        const geo = await geocodeChantierDraftAddress(
-          draft.adresse,
-          parsed.postalCode,
-        );
-        if (geo) {
-          lat = geo.lat;
-          lng = geo.lng;
+      try {
+        let lat = draft.lat;
+        let lng = draft.lng;
+        if (
+          typeof lat !== "number" ||
+          typeof lng !== "number" ||
+          !Number.isFinite(lat) ||
+          !Number.isFinite(lng)
+        ) {
+          const parsed = parseChantierDraftAddress(draft.adresse);
+          const geo = await geocodeChantierDraftAddress(
+            draft.adresse,
+            parsed.postalCode,
+          );
+          if (geo) {
+            lat = geo.lat;
+            lng = geo.lng;
+          }
         }
-      }
-      const {
-        clientId: _clientId,
-        devisId: _devisId,
-        lat: _draftLat,
-        lng: _draftLng,
-        ...input
-      } = draft;
-      const result = await addChantierAsync(
-        { ...input, lat: lat ?? null, lng: lng ?? null },
-        { lat: lat ?? null, lng: lng ?? null },
-        { deferStoreUpdate: true },
-      );
-      const tInsert = performance.now();
-      if (!result.ok) {
-        throw new Error(result.error);
-      }
-
-      commitChantierToStore(result.chantier);
-      pendingCreatedChantierRef.current = result.chantier;
-      const limits = snapLimitsForListSheet(chantierListSheetEl());
-      listSheetRestYRef.current = limits.maxY;
-      setFicheOpenTranslateY(limits.minY);
-      setFicheOpenSnap("top");
-      setSelectedChantierId(result.chantier.id);
-      const createdLat = Number(result.chantier.lat);
-      const createdLng = Number(result.chantier.lng);
-      if (Number.isFinite(createdLat) && Number.isFinite(createdLng)) {
-        appleMapRef.current?.placeChantierDuringCreate(
-          createdLat,
-          createdLng,
-          reduceMotion,
+        const {
+          clientId: _clientId,
+          devisId: _devisId,
+          lat: _draftLat,
+          lng: _draftLng,
+          ...input
+        } = draft;
+        const result = await addChantierAsync(
+          { ...input, lat: lat ?? null, lng: lng ?? null },
+          { lat: lat ?? null, lng: lng ?? null },
+          { deferStoreUpdate: true },
         );
+        if (!result.ok) {
+          throw new Error(result.error);
+        }
+        console.info(
+          `[chantier-create] total=${Math.round(performance.now() - t0)}ms`,
+        );
+        if (createFlowRef.current !== flow) {
+          commitChantierToStore(result.chantier);
+          return;
+        }
+        flow.chantier = result.chantier;
+        revealCreatedChantierRef.current();
+      } catch (error) {
+        if (createFlowRef.current === flow) {
+          flow.failed = true;
+          revealCreatedChantierRef.current();
+        }
+        throw error;
       }
-
-      const tDone = performance.now();
-      console.info(
-        `[chantier-create] insert=${Math.round(tInsert - t0)}ms total=${Math.round(tDone - t0)}ms`,
-      );
     },
-    [addChantierAsync, commitChantierToStore, reduceMotion],
+    [addChantierAsync, commitChantierToStore],
   );
 
   const reglagesButton =
@@ -777,10 +870,10 @@ function ChantierPageContent({
 
   const handleNewChantierModalClose = useCallback(() => {
     setNewOpen(false);
-    const created = pendingCreatedChantierRef.current;
-    if (!created) return;
-    ficheOpenedAtRef.current = performance.now();
-    setFichePresent(true);
+    const flow = createFlowRef.current;
+    if (!flow || flow.modalClosed) return;
+    flow.modalClosed = true;
+    revealCreatedChantierRef.current();
   }, []);
 
   const listVisible = selectedChantierId === null;
@@ -860,6 +953,9 @@ function ChantierPageContent({
           <NewChantier
             onClose={handleNewChantierModalClose}
             onSave={handleCreateChantier}
+            optimisticCreate
+            seed={newSeed}
+            errorMessage={newError}
           />
         ) : null}
       </ModalSheet>

@@ -44,6 +44,7 @@ function sortChantiers(a: Chantier, b: Chantier) {
   const ra = sa.late ? 0 : 1;
   const rb = sb.late ? 0 : 1;
   if (ra !== rb) return ra - rb;
+  // Même date de début : ordre du store (le plus récent créé en premier).
   return a.startDate.localeCompare(b.startDate);
 }
 
