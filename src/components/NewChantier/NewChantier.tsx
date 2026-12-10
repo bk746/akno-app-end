@@ -347,6 +347,8 @@ export function NewChantier({
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const [saving, setSaving] = useState(false);
   const saveLockRef = useRef(false);
+  const saveBtnRef = useRef<HTMLButtonElement>(null);
+  const [saveBtnMinWidth, setSaveBtnMinWidth] = useState<number | undefined>();
 
   const [clientPickerOpen, setClientPickerOpen] = useState(false);
   const [devisPickerOpen, setDevisPickerOpen] = useState(false);
@@ -653,6 +655,10 @@ export function NewChantier({
     ) {
       return;
     }
+    const measuredWidth = saveBtnRef.current?.offsetWidth;
+    if (measuredWidth && measuredWidth > 0) {
+      setSaveBtnMinWidth(measuredWidth);
+    }
     saveLockRef.current = true;
     setSaving(true);
     try {
@@ -684,15 +690,17 @@ export function NewChantier({
         lng: geoLng,
       });
       if (!initial?.id) {
-        persistChantierDemoLink({
-          title: title.trim(),
-          client: clientName,
-          clientId: saveContactId,
-          devisId: devisId ?? undefined,
-          lat: geoLat,
-          lng: geoLng,
-          createdAt: new Date().toISOString(),
-        });
+        window.setTimeout(() => {
+          persistChantierDemoLink({
+            title: title.trim(),
+            client: clientName,
+            clientId: saveContactId,
+            devisId: devisId ?? undefined,
+            lat: geoLat,
+            lng: geoLng,
+            createdAt: new Date().toISOString(),
+          });
+        }, 0);
       }
       hideFormShellImmediate();
       requestClose();
@@ -789,10 +797,14 @@ export function NewChantier({
           </button>
           <h1 className="chantier-form__nav-title">{heading}</h1>
           <button
+            ref={saveBtnRef}
             type="button"
             className="chantier-form__nav-btn chantier-form__nav-btn--save ui-primary-button--plain"
             data-tour="mission-chantier-save"
             disabled={!canSave || saving}
+            style={
+              saveBtnMinWidth ? { minWidth: saveBtnMinWidth } : undefined
+            }
             onClick={() => void handleSave()}
           >
             {saving ? (

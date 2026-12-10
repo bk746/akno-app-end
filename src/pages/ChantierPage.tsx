@@ -369,8 +369,12 @@ type ChantierPageProps = {
 };
 
 function ChantierPageContent({ headerRef }: ChantierPageProps) {
-  const { chantiers, addChantierAsync, refreshChantiersFromSupabase } =
-    useChantiers();
+  const {
+    chantiers,
+    addChantierAsync,
+    commitChantierToStore,
+    refreshChantiersFromSupabase,
+  } = useChantiers();
 
   const [selectedChantierId, setSelectedChantierId] = useState<string | null>(
     null,
@@ -568,6 +572,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
 
   const handleCreateChantier = useCallback(
     async (draft: NewChantierDraft) => {
+      const t0 = performance.now();
       let lat = draft.lat;
       let lng = draft.lng;
       if (
@@ -590,14 +595,44 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       const result = await addChantierAsync(
         { ...input, lat: lat ?? 0, lng: lng ?? 0 },
         { lat: lat ?? null, lng: lng ?? null },
+        { deferStoreUpdate: true },
       );
+      const tInsert = performance.now();
       if (!result.ok) {
         throw new Error(result.error);
       }
+
       setNewOpen(false);
-      handleOpenChantierFiche(result.chantier);
+
+      if (selectedChantierId === result.chantier.id) {
+        commitChantierToStore(result.chantier);
+      } else {
+        const { translateY, snap } = computeFicheOpenFromListSheet(
+          listSheetRestYRef,
+        );
+        setFicheOpenTranslateY(translateY);
+        setFicheOpenSnap(snap);
+        ficheOpenedAtRef.current = performance.now();
+        setSelectedChantierId(result.chantier.id);
+        commitChantierToStore(result.chantier);
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            focusMapOnChantier(result.chantier);
+          });
+        });
+      }
+
+      const tDone = performance.now();
+      console.info(
+        `[chantier-create] insert=${Math.round(tInsert - t0)}ms total=${Math.round(tDone - t0)}ms`,
+      );
     },
-    [addChantierAsync, handleOpenChantierFiche],
+    [
+      addChantierAsync,
+      commitChantierToStore,
+      focusMapOnChantier,
+      selectedChantierId,
+    ],
   );
 
   const reglagesButton =

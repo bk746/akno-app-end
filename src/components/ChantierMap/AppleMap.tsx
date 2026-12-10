@@ -474,6 +474,7 @@ function revealMapSurface(
   preloadFlag: boolean,
 ) {
   if (preloadFlag) {
+    mapSurfaceWasRevealed = true;
     setDisplayed(true);
     return () => undefined;
   }
@@ -1216,7 +1217,9 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
     const mount = el.current;
     if (!mount) return undefined;
 
-    if (!preload && !sharedMap && !mapSurfaceWasRevealed) {
+    if (!preload && sharedMap && mapSurfaceWasRevealed) {
+      setMapDisplayed(true);
+    } else if (!preload && !sharedMap && !mapSurfaceWasRevealed) {
       setMapDisplayed(false);
     }
 
@@ -1301,12 +1304,16 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         const m = sharedMap ?? map.current;
         if (m) {
           revealCleanupRef.current?.();
-          revealCleanupRef.current = revealMapSurface(
-            m,
-            () => cancelled,
-            setMapDisplayed,
-            preload,
-          );
+          if (mapSurfaceWasRevealed) {
+            setMapDisplayed(true);
+          } else {
+            revealCleanupRef.current = revealMapSurface(
+              m,
+              () => cancelled,
+              setMapDisplayed,
+              preload,
+            );
+          }
         }
       })
       .catch((err) => {

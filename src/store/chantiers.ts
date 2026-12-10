@@ -489,8 +489,17 @@ type ChantiersContextValue = {
   addChantierAsync: (
     input: NewChantierInput,
     coords: ChantierCoordsInput,
-    opts?: { replaceOptimisticId?: string },
+    opts?: {
+      replaceOptimisticId?: string;
+      /** L’appelant fait le setChantiers (ex. ouverture fiche dans le même batch). */
+      deferStoreUpdate?: boolean;
+    },
   ) => Promise<AddChantierResult>;
+  /** Ajoute ou remplace un chantier dans la liste locale. */
+  commitChantierToStore: (
+    chantier: Chantier,
+    opts?: { replaceId?: string },
+  ) => void;
   /** Recharge depuis Supabase (source de vérité) et nettoie le cache local. */
   refreshChantiersFromSupabase: () => Promise<void>;
   /** Décale la date de fin (+N jours ou nouvelle date) et journalise. */
@@ -664,8 +673,6 @@ async function insertChantierRemote(
       return { ok: false, error: insErr.message };
     }
   }
-
-  await seedDefaultChecklistForChantier(chantierId, user.id);
 
   return { ok: true, id: chantierId };
 }
@@ -1383,28 +1390,50 @@ function useChantiersState(): ChantiersContextValue {
     [],
   );
 
+  const commitChantierToStore = useCallback(
+    (chantier: Chantier, opts?: { replaceId?: string }) => {
+      setChantiers((prev) =>
+        upsertChantierList(prev, withCompatFields(chantier), opts),
+      );
+    },
+    [],
+  );
+
   const addChantierAsync = useCallback(
     async (
       input: NewChantierInput,
       coords: ChantierCoordsInput,
-      opts?: { replaceOptimisticId?: string },
+      opts?: {
+        replaceOptimisticId?: string;
+        deferStoreUpdate?: boolean;
+      },
     ): Promise<AddChantierResult> => {
       const remote = await insertChantierRemote(input, coords);
       if (!remote.ok) return remote;
-      const user = await getAuthUser();
-      const seeded =
-        user && remote.id
-          ? await seedDefaultChecklistForChantier(remote.id, user.id)
-          : null;
       const created = withCompatFields({
         ...buildChantierFromInput(input, remote.id, coords),
-        checklist: seeded ?? [],
+        checklist: [],
       });
-      setChantiers((prev) =>
-        upsertChantierList(prev, created, {
-          replaceId: opts?.replaceOptimisticId,
-        }),
-      );
+      if (!opts?.deferStoreUpdate) {
+        setChantiers((prev) =>
+          upsertChantierList(prev, created, {
+            replaceId: opts?.replaceOptimisticId,
+          }),
+        );
+      }
+      void getAuthUser().then((user) => {
+        if (!user) return;
+        void seedDefaultChecklistForChantier(remote.id, user.id).then(
+          (seeded) => {
+            if (!seeded?.length) return;
+            setChantiers((prev) =>
+              prev.map((c) =>
+                c.id === remote.id ? { ...c, checklist: seeded } : c,
+              ),
+            );
+          },
+        );
+      });
       return { ok: true, chantier: created };
     },
     [],
@@ -1897,6 +1926,7 @@ function useChantiersState(): ChantiersContextValue {
     updatePhotoPhase,
     addChantier,
     addChantierAsync,
+    commitChantierToStore,
     refreshChantiersFromSupabase,
     extendChantier,
     markChantierDone,
