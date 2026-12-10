@@ -102,9 +102,11 @@ const PAPER_CSS = `
 export type DevisPaperProps = {
   d: DDoc;
   sig?: { nom: string; at: string; png?: string | null };
+  /** Vue client (page publique) : pas de rappel « Complétez … dans Réglages ». */
+  forClient?: boolean;
 };
 
-export function DevisPaper({ d, sig }: DevisPaperProps) {
+export function DevisPaper({ d, sig, forClient }: DevisPaperProps) {
   const TEAL = /^#[0-9a-f]{6}$/i.test(CO.accent) ? CO.accent : "#0E8F8F";
   const wrap = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
@@ -181,10 +183,12 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
                   )}
                   {cl1 && <div className="devis-paper-mut">{cl1}</div>}
                   {cl2 && <div className="devis-paper-mut">{cl2}</div>}
-                  <div className={`devis-paper-legal-hint devis-paper-mut`}>
-                    {legal ||
-                      "Complétez SIRET, TVA et assurance dans Réglages → Entreprise"}
-                  </div>
+                  {legal || !forClient ? (
+                    <div className={`devis-paper-legal-hint devis-paper-mut`}>
+                      {legal ||
+                        "Complétez SIRET, TVA et assurance dans Réglages → Entreprise"}
+                    </div>
+                  ) : null}
                 </div>
               </div>
               <div className="devis-paper-head-right">
@@ -565,7 +569,7 @@ export function DevisPaper({ d, sig }: DevisPaperProps) {
                     .filter(Boolean)
                     .join(" · ")}
               </span>
-              <span style={{ flexShrink: 0 }}>Devis n° {d.num}</span>
+              <span style={{ flexShrink: 0 }}>{headerCap} n° {numberLabel}</span>
             </div>
           </div>
         </div>

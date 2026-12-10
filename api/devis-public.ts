@@ -28,13 +28,25 @@ function publicArtisan(a: Record<string, unknown> | null) {
   return out
 }
 
+/** Lignes envoyées au client : l'historique interne de l'artisan (meta.akno.history) n'en sort pas. */
+function clientLignes(raw: unknown) {
+  if (!Array.isArray(raw)) return raw
+  return raw.map(x => {
+    const m = x && typeof x === "object" && (x as { k?: string }).k === "meta" ? (x as { m?: Record<string, unknown> }).m : null
+    const akno = m && typeof m.akno === "object" && m.akno ? (m.akno as Record<string, unknown>) : null
+    if (!akno || !("history" in akno)) return x
+    const { history: _h, ...rest } = akno
+    return { ...(x as object), m: { ...m, akno: rest } }
+  })
+}
+
 function publicBody(devis: Record<string, unknown>, company: string) {
   return {
     ok: true,
     numero: devis.numero,
     objet: devis.objet,
     client_nom: devis.client_nom,
-    lignes: devis.lignes,
+    lignes: clientLignes(devis.lignes),
     total_ht: devis.total_ht,
     total_ttc: devis.total_ttc,
     tva_taux: devis.tva_taux,

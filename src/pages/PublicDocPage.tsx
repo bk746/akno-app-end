@@ -134,6 +134,18 @@ function SignaturePad({ onChange }: { onChange: (png: string | null) => void }) 
 
   useEffect(() => {
     setup();
+    const c = canvasRef.current;
+    if (!c || typeof ResizeObserver === "undefined") return;
+    let w = c.clientWidth;
+    // Rotation de l'écran : le cadre change de taille, on repart d'un cadre propre (sinon trait décalé).
+    const ro = new ResizeObserver(() => {
+      if (c.clientWidth !== w) {
+        w = c.clientWidth;
+        setup();
+      }
+    });
+    ro.observe(c);
+    return () => ro.disconnect();
   }, [setup]);
 
   const pos = (e: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -342,7 +354,7 @@ export function PublicDevisPage({ token }: { token: string }) {
         ) : null}
 
         <div className="pdoc-paper">
-          <DevisPaper d={doc} sig={sig} />
+          <DevisPaper d={doc} sig={sig} forClient />
         </div>
 
         <button type="button" className="pdoc-btn pdoc-btn--plain" onClick={download}>
@@ -424,6 +436,7 @@ type FacturePublic = {
   total_ht?: number;
   total_tva?: number;
   total_ttc?: number;
+  acompte_deduit?: number;
   reste?: number;
   date_emission?: string | null;
   date_echeance?: string | null;
@@ -602,6 +615,26 @@ export function PublicFacturePage({ token }: { token: string }) {
               <span>Total TTC</span>
               <span>{e2(Number(data.total_ttc) || 0)}</span>
             </div>
+            {Number(data.acompte_deduit) > 0 ? (
+              <div className="pdoc-row">
+                <span>Acompte déjà réglé</span>
+                <span className="pdoc-row__amount">−{e2(Number(data.acompte_deduit))}</span>
+              </div>
+            ) : null}
+            {Math.abs(reste - (Number(data.total_ttc) || 0) + (Number(data.acompte_deduit) || 0)) > 0.004 ? (
+              <div className="pdoc-row">
+                <span>Retenue de garantie</span>
+                <span className="pdoc-row__amount">
+                  −{e2((Number(data.total_ttc) || 0) - (Number(data.acompte_deduit) || 0) - reste)}
+                </span>
+              </div>
+            ) : null}
+            {!data.payee && Math.abs(reste - (Number(data.total_ttc) || 0)) > 0.004 ? (
+              <div className="pdoc-row pdoc-row--total">
+                <span>Reste à régler</span>
+                <span>{e2(reste)}</span>
+              </div>
+            ) : null}
           </section>
         ) : null}
         <p className="pdoc-footer">
