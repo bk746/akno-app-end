@@ -72,6 +72,7 @@ import {
   type DevisNouveauDocSeed,
   type DevisRemiseMode,
   listAllContactRows,
+  refreshContactRowsFromSupabase,
   listDevisNumbers,
 } from "../../store/devis";
 import {
@@ -3263,16 +3264,33 @@ const NouveauDocLineItem = memo(function NouveauDocLineItem({
 export function ClientsPickerPushBody({
   selectedContactId,
   onSelect,
+  onCreate,
 }: {
   selectedContactId: string | null;
   onSelect: (contactId: string) => void;
+  onCreate?: () => void;
 }) {
   const scrollPad = useNouveauDocScrollPadding();
   const scrollRef = useRef<HTMLDivElement>(null);
   const indexRef = useRef<HTMLDivElement>(null);
   const indexLetterRef = useRef<string | null>(null);
   const [query, setQuery] = useState("");
-  const allRows = useMemo(() => listAllContactRows(), []);
+  const [allRows, setAllRows] = useState(() => listAllContactRows());
+  const [contactsReady, setContactsReady] = useState(
+    () => listAllContactRows().length > 0,
+  );
+
+  useEffect(() => {
+    let active = true;
+    void refreshContactRowsFromSupabase().then((rows) => {
+      if (!active) return;
+      setAllRows(rows);
+      setContactsReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     const q = normalizeClientSearch(query.trim());
@@ -3361,6 +3379,8 @@ export function ClientsPickerPushBody({
         />
         <input
           type="search"
+          id="akno-clients-q"
+          name="akno-clients-q"
           className="nouveau-doc__clients-search-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -3376,10 +3396,36 @@ export function ClientsPickerPushBody({
           className={`nouveau-doc__clients-scroll ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
           style={scrollPad}
         >
-          {noResults ? (
+          {!contactsReady && allRows.length === 0 ? null : !isSearching &&
+            allRows.length === 0 ? (
+            <>
+              <p className="nouveau-doc__clients-empty">Aucun client</p>
+              {onCreate ? (
+                <button
+                  type="button"
+                  className="nouveau-doc__clients-row"
+                  onClick={onCreate}
+                >
+                  <Plus size={17} strokeWidth={2.2} aria-hidden />
+                  Nouveau client
+                </button>
+              ) : null}
+            </>
+          ) : noResults ? (
             <p className="nouveau-doc__clients-empty">Aucun résultat</p>
           ) : (
-            sections.map(({ letter, items }) => (
+            <>
+              {onCreate && !isSearching ? (
+                <button
+                  type="button"
+                  className="nouveau-doc__clients-row"
+                  onClick={onCreate}
+                >
+                  <Plus size={17} strokeWidth={2.2} aria-hidden />
+                  Nouveau client
+                </button>
+              ) : null}
+              {sections.map(({ letter, items }) => (
               <section
                 key={letter}
                 data-clients-section={letter}
@@ -3444,7 +3490,8 @@ export function ClientsPickerPushBody({
                   })}
                 </ul>
               </section>
-            ))
+            ))}
+            </>
           )}
         </div>
         {!isSearching && indexLetters.length > 0 ? (
@@ -5932,6 +5979,7 @@ export function NouveauDoc({
                   <ClientsPickerPushBody
                     selectedContactId={selectedPickerContactId}
                     onSelect={selectClientFromPicker}
+                    onCreate={openNewClient}
                   />
                 ) : null}
                 {pushScreen.kind === "library" ? (

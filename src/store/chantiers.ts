@@ -474,6 +474,8 @@ export function chantierHasAvantApresPhotos(
 
 type ChantiersContextValue = {
   chantiers: Chantier[];
+  /** Premier chargement Supabase terminé. */
+  chantiersLoaded: boolean;
   addPhotos: (
     chantierId: string,
     files: File[],
@@ -1231,12 +1233,14 @@ function useChantiersState(): ChantiersContextValue {
   const [rawChantiers, setChantiers] = useState<Chantier[]>(() =>
     readStorage(),
   );
+  const [chantiersLoaded, setChantiersLoaded] = useState(false);
 
   useEffect(() => {
     writeStorage(dedupeChantiersById(rawChantiers));
   }, [rawChantiers]);
 
   const refreshChantiersFromSupabase = useCallback(async () => {
+    try {
     const localSnapshot = readStorage();
     const remote = await fetchChantiersFromSupabase();
     const user = await getAuthUser();
@@ -1252,6 +1256,7 @@ function useChantiersState(): ChantiersContextValue {
           ),
         );
       }
+      setChantiersLoaded(true);
       return;
     }
     const remoteIds = new Set(remote.map((c) => c.id));
@@ -1271,6 +1276,9 @@ function useChantiersState(): ChantiersContextValue {
         checklistMap,
       ),
     );
+    } finally {
+      setChantiersLoaded(true);
+    }
   }, []);
 
   useEffect(() => {
@@ -1922,6 +1930,7 @@ function useChantiersState(): ChantiersContextValue {
 
   return {
     chantiers,
+    chantiersLoaded,
     addPhotos,
     updatePhotoPhase,
     addChantier,

@@ -29,6 +29,7 @@ import {
   formatClientSnapshotAddress,
   formatDevisAmountTtc,
   getClientSnapshotByContactId,
+  appendUserContactRow,
   getDevisDetail,
   listAllDevisForArtisan,
   listDevisForClientContact,
@@ -436,7 +437,6 @@ export function NewChantier({
   const canSave =
     title.trim().length > 0 &&
     address.trim().length > 0 &&
-    Boolean(resolvedContactId) &&
     !saving;
 
   const sortedMembers = useMemo(
@@ -524,10 +524,26 @@ export function NewChantier({
       return;
     }
 
-    const cid =
+    let cid =
       resolveDocumentClientContactId(detail.client, detail.clientName) ??
       resolveContactIdByName(detail.clientName);
-    if (cid) {
+    const devisClientName = detail.clientName?.trim() ?? "";
+    if (!cid && devisClientName) {
+      cid = `contact-${Date.now()}`;
+      appendUserContactRow({ id: cid, name: devisClientName });
+      const created: DevisClientSnapshot = {
+        contactId: cid,
+        name: devisClientName,
+        phone: detail.client?.phone,
+        email: detail.client?.email,
+        address: detail.client?.address,
+        postalCode: detail.client?.postalCode,
+        city: detail.client?.city,
+      };
+      registerUserClientProfile(created);
+      setContactId(cid);
+      setClientSnapshot(created);
+    } else if (cid) {
       const snap =
         getClientSnapshotByContactId(cid) ??
         (detail.client ? { ...detail.client, contactId: cid } : null);
@@ -702,11 +718,7 @@ export function NewChantier({
   const handleSave = async () => {
     if (saveLockRef.current) return;
     const saveContactId = resolvedContactId;
-    if (
-      !title.trim() ||
-      !address.trim() ||
-      !saveContactId
-    ) {
+    if (!title.trim() || !address.trim()) {
       return;
     }
     const measuredWidth = saveBtnRef.current?.offsetWidth;
@@ -716,13 +728,14 @@ export function NewChantier({
     saveLockRef.current = true;
     setSaving(true);
     try {
-      const clientName =
-        clientLabel.trim() ||
-        getClientSnapshotByContactId(saveContactId)?.name ||
-        initial?.client ||
-        "";
+      const clientName = saveContactId
+        ? clientLabel.trim() ||
+          getClientSnapshotByContactId(saveContactId)?.name ||
+          initial?.client ||
+          "Aucun client"
+        : "Aucun client";
       const metaNotes = encodeChantierMeta(notes, {
-        clientId: saveContactId,
+        ...(saveContactId ? { clientId: saveContactId } : {}),
         devisId: devisId ?? undefined,
         lat: geoLat,
         lng: geoLng,
@@ -738,7 +751,7 @@ export function NewChantier({
         statutId: statutIdForFormStatus(status),
         equipe: teamIds,
         notes: metaNotes,
-        clientId: saveContactId,
+        ...(saveContactId ? { clientId: saveContactId } : {}),
         devisId: devisId ?? undefined,
         lat: geoLat,
         lng: geoLng,
@@ -748,7 +761,7 @@ export function NewChantier({
           persistChantierDemoLink({
             title: title.trim(),
             client: clientName,
-            clientId: saveContactId,
+            clientId: saveContactId ?? "",
             devisId: devisId ?? undefined,
             lat: geoLat,
             lng: geoLng,
@@ -889,6 +902,8 @@ export function NewChantier({
           <input
             ref={titleRef}
             type="text"
+            id="akno-chantier-objet"
+            name="akno-chantier-objet"
             className="chantier-form__field chantier-form__field--solo"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -1150,6 +1165,7 @@ export function NewChantier({
             <ClientsPickerPushBody
               selectedContactId={contactId}
               onSelect={applyClient}
+              onCreate={() => setNewClientOpen(true)}
             />
           </div>
         ) : null}

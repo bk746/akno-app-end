@@ -256,6 +256,7 @@ export type ChantierListProps = {
 export function ChantierList({ onSelect, listVisible = true }: ChantierListProps) {
   const {
     chantiers,
+    chantiersLoaded,
     updateChantier,
     deleteChantier,
     toggleChantierFavorite,
@@ -328,6 +329,15 @@ export function ChantierList({ onSelect, listVisible = true }: ChantierListProps
   }, []);
 
   const menuChantierId = hiddenRowId;
+
+  if (rows.length === 0 && !chantiersLoaded) {
+    return (
+      <div
+        className={`chantier-list-host${listVisible ? "" : " chantier-list-host--hidden"}`}
+        aria-hidden={!listVisible}
+      />
+    );
+  }
 
   if (rows.length === 0) {
     return (
