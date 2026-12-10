@@ -228,12 +228,13 @@ export function App() {
             <AgendaPage headerRef={agendaTopBarRef} />
           </>
         )}
-        {tab === "chantier" && (
-          <>
-            <ChantierTopBar ref={chantierTopBarRef} />
-            <ChantierPage headerRef={chantierTopBarRef} />
-          </>
-        )}
+        <div hidden={tab !== "chantier"}>
+          <ChantierTopBar ref={chantierTopBarRef} />
+          <ChantierPage
+            headerRef={chantierTopBarRef}
+            tabActive={tab === "chantier"}
+          />
+        </div>
         {tab === "devis" && (
           <>
             <FacturationTopBar ref={facturationTopBarRef} />

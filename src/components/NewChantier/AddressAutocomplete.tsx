@@ -172,6 +172,10 @@ export type AddressAutocompleteProps = {
   disabled?: boolean;
   /** En édition : pas de suggestions tant que l'utilisateur n'a pas tapé. */
   deferSuggestionsUntilEdit?: boolean;
+  fieldName?: string;
+  placeholder?: string;
+  inputClassName?: string;
+  ariaLabel?: string;
 };
 
 type SuggestionRow = {
@@ -181,6 +185,27 @@ type SuggestionRow = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   completion: any;
 };
+
+function coordinateFromCompletion(
+  completion: unknown,
+): { lat: number; lng: number } | null {
+  const c = completion as {
+    coordinate?: { latitude?: number; longitude?: number };
+    location?: { coordinate?: { latitude?: number; longitude?: number } };
+  };
+  const coord = c.coordinate ?? c.location?.coordinate;
+  const lat = Number(coord?.latitude);
+  const lng = Number(coord?.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return { lat, lng };
+}
+
+function distanceSqToDepot(lat: number, lng: number): number {
+  if (!depotZone) return 0;
+  const dLat = lat - depotZone.lat;
+  const dLng = lng - depotZone.lng;
+  return dLat * dLat + dLng * dLng;
+}
 
 function linesFromCompletion(completion: unknown): { line1: string; line2: string } {
   const c = completion as {
@@ -207,6 +232,10 @@ export function AddressAutocomplete({
   onFocus,
   disabled,
   deferSuggestionsUntilEdit = false,
+  fieldName,
+  placeholder = "Adresse",
+  inputClassName = "new-note__field new-note__field--subject address-autocomplete__input",
+  ariaLabel,
 }: AddressAutocompleteProps) {
   const [loading, setLoading] = useState(false);
   const [suggestions, setSuggestions] = useState<SuggestionRow[]>([]);
@@ -275,6 +304,7 @@ export function AddressAutocomplete({
       }
       const reqId = ++requestIdRef.current;
       setLoading(true);
+      void loadDepotZone();
       const region = readSearchRegion(mk);
       const france = franceBoundingRegion(mk);
       search.autocomplete(
@@ -288,13 +318,26 @@ export function AddressAutocomplete({
             return;
           }
           const rows: SuggestionRow[] = [];
-          for (const item of data.results.slice(0, 5)) {
+          for (const item of data.results.slice(0, 8)) {
             const { line1, line2 } = linesFromCompletion(item);
             if (!line1) continue;
             const key = [line1, line2, item.title].join("|");
             rows.push({ key, line1, line2, completion: item });
           }
-          setSuggestions(rows);
+          if (depotZone) {
+            rows.sort((a, b) => {
+              const ca = coordinateFromCompletion(a.completion);
+              const cb = coordinateFromCompletion(b.completion);
+              if (!ca && !cb) return 0;
+              if (!ca) return 1;
+              if (!cb) return -1;
+              return (
+                distanceSqToDepot(ca.lat, ca.lng) -
+                distanceSqToDepot(cb.lat, cb.lng)
+              );
+            });
+          }
+          setSuggestions(rows.slice(0, 5));
         },
         {
           limit: 5,
@@ -384,15 +427,17 @@ export function AddressAutocomplete({
         <textarea
           ref={fieldRef}
           rows={1}
-          className="new-note__field new-note__field--subject address-autocomplete__input"
+          className={inputClassName}
+          name={fieldName}
           value={value}
           onChange={(e) => {
             suppressQueryRef.current = null;
             userEditedRef.current = true;
             onChange(e.target.value);
           }}
-          placeholder="Adresse"
+          placeholder={placeholder}
           autoComplete="off"
+          aria-label={ariaLabel}
           onFocus={onFocus}
           disabled={disabled}
         />

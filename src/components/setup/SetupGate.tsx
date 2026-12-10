@@ -58,7 +58,7 @@ const GATE_META: Record<
   chantier: {
     Icon: HardHat,
     title: "Configure tes chantiers",
-    body: "Ton métier, ta zone sur la carte et ton équipe. 3 minutes.",
+    body: "Ton métier et ta zone sur la carte. 3 minutes.",
   },
 };
 

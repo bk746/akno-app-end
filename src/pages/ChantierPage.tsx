@@ -389,9 +389,13 @@ export const ChantierTopBar = forwardRef<HTMLDivElement>(
 
 type ChantierPageProps = {
   headerRef: RefObject<HTMLElement | null>;
+  tabActive?: boolean;
 };
 
-function ChantierPageContent({ headerRef }: ChantierPageProps) {
+function ChantierPageContent({
+  headerRef,
+  tabActive = true,
+}: ChantierPageProps) {
   const {
     chantiers,
     addChantierAsync,
@@ -428,6 +432,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const appleMapRef = useRef<AppleMapApi>(null);
   const mapRootRef = useRef<HTMLDivElement>(null);
   const ficheOpenedAtRef = useRef(0);
+  const pendingCreatedChantierRef = useRef<Chantier | null>(null);
 
   const handleMapkitUnavailable = useCallback(() => {
     setMapkitFailed(true);
@@ -630,24 +635,9 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
         throw new Error(result.error);
       }
 
-      setNewOpen(false);
-
-      if (selectedChantierId === result.chantier.id) {
-        commitChantierToStore(result.chantier);
-      } else {
-        const { translateY, snap } = computeFicheOpenFromListSheet(
-          listSheetRestYRef,
-        );
-        setFicheOpenTranslateY(translateY);
-        setFicheOpenSnap(snap);
-        ficheOpenedAtRef.current = performance.now();
-        setSelectedChantierId(result.chantier.id);
-        commitChantierToStore(result.chantier);
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            focusMapOnChantier(result.chantier);
-          });
-        });
+      commitChantierToStore(result.chantier);
+      if (selectedChantierId !== result.chantier.id) {
+        pendingCreatedChantierRef.current = result.chantier;
       }
 
       const tDone = performance.now();
@@ -682,6 +672,24 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       </button>,
       topBarPill,
     );
+
+  const handleNewChantierModalClose = useCallback(() => {
+    setNewOpen(false);
+    const created = pendingCreatedChantierRef.current;
+    pendingCreatedChantierRef.current = null;
+    if (!created) return;
+
+    const { translateY, snap } = computeFicheOpenFromListSheet(
+      listSheetRestYRef,
+    );
+    setFicheOpenTranslateY(translateY);
+    setFicheOpenSnap(snap);
+    ficheOpenedAtRef.current = performance.now();
+    focusMapOnChantier(created);
+    requestAnimationFrame(() => {
+      setSelectedChantierId(created.id);
+    });
+  }, [focusMapOnChantier]);
 
   const listVisible = selectedChantierId === null;
   const ficheVisible = selectedChantierId !== null;
@@ -719,7 +727,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
                   : undefined
               }
               onUnavailable={handleMapkitUnavailable}
-              active
+              active={tabActive}
             />
           )}
           <ChantierMapMarkers
@@ -751,13 +759,13 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       </AnimatePresence>
       <ModalSheet
         open={newOpen}
-        onClose={() => setNewOpen(false)}
+        onClose={handleNewChantierModalClose}
         title=""
         headerBackground="#F2F2F7"
       >
         {newOpen ? (
           <NewChantier
-            onClose={() => setNewOpen(false)}
+            onClose={handleNewChantierModalClose}
             onSave={handleCreateChantier}
           />
         ) : null}
@@ -803,10 +811,13 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   );
 }
 
-export function ChantierPage({ headerRef }: ChantierPageProps) {
+export function ChantierPage({
+  headerRef,
+  tabActive = true,
+}: ChantierPageProps) {
   return (
     <ChantiersProvider>
-      <ChantierPageContent headerRef={headerRef} />
+      <ChantierPageContent headerRef={headerRef} tabActive={tabActive} />
       <SetupGate page="chantier" />
     </ChantiersProvider>
   );

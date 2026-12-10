@@ -17,6 +17,11 @@ import {
   tradeProfile,
   type TradeId,
 } from "./tradeProfiles";
+import {
+  AddressAutocomplete,
+  type AddressPickResult,
+} from "../NewChantier/AddressAutocomplete";
+import "../NewChantier/AddressAutocomplete.css";
 import { ListGroup, ListRow, MenuRow, PrimaryButton } from "../ui";
 import {
   SetupCheckRows,
@@ -32,6 +37,10 @@ const SAVE_ERROR = "Enregistrement impossible, réessaie.";
 const DEPOT_GEOCODE_ERROR =
   "Adresse introuvable. Ajoute le code postal et la ville.";
 const RAYON_OPTIONS: ChantierRayonKm[] = [10, 20, 30, 50];
+
+function depotHasPostalCode(value: string): boolean {
+  return /\b\d{5}\b/.test(value.trim());
+}
 
 const STEPS = [
   {
@@ -97,6 +106,11 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
 
   const current = STEPS[step] ?? STEPS[0]!;
   const last = STEPS.length - 1;
+  const zoneContinueReady =
+    depot.trim().length > 0 &&
+    depotHasPostalCode(depot) &&
+    depotLat != null &&
+    depotLng != null;
 
   useEffect(() => {
     let active = true;
@@ -127,17 +141,17 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
       if (resolved) setTradeId(resolved);
 
       const zone = chantierFromRaw(row.reception_config);
-      if (zone?.depot) setDepot(zone.depot);
-      else {
-        const addr = (row.entreprise_adresse ?? "").trim();
-        const cp = (row.entreprise_cp_ville ?? "").trim();
-        setDepot([addr, cp].filter(Boolean).join(", "));
+      if (zone?.depot && depotHasPostalCode(zone.depot)) {
+        setDepot(zone.depot);
+        if (
+          typeof zone.depot_lat === "number" &&
+          typeof zone.depot_lng === "number"
+        ) {
+          setDepotLat(zone.depot_lat);
+          setDepotLng(zone.depot_lng);
+        }
       }
       if (zone?.rayon_km) setRayonKm(zone.rayon_km);
-      if (typeof zone?.depot_lat === "number" && typeof zone?.depot_lng === "number") {
-        setDepotLat(zone.depot_lat);
-        setDepotLng(zone.depot_lng);
-      }
     })();
     return () => {
       active = false;
@@ -200,8 +214,10 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
       setMetierError("Choisis ton métier.");
       return false;
     }
-    if (current.id === "zone" && !depot.trim()) {
-      setDepotError("Indique l'adresse de ton dépôt.");
+    if (current.id === "zone" && !zoneContinueReady) {
+      setDepotError(
+        "Choisis une adresse dans les suggestions (avec code postal).",
+      );
       return false;
     }
     return true;
@@ -265,23 +281,21 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
   };
 
   const advanceFromZone = async () => {
-    if (!depot.trim()) {
-      setDepotError("Indique l'adresse de ton dépôt.");
+    if (!zoneContinueReady) {
+      setDepotError(
+        "Choisis une adresse dans les suggestions (avec code postal).",
+      );
       requestAnimationFrame(() => scrollToFirstSetupFieldError());
       return;
     }
-    setZoneGeocoding(true);
-    setDepotError(null);
-    const geo = await geocodeDepotAddress(depot.trim());
-    setZoneGeocoding(false);
-    if (!geo) {
-      setDepotError(DEPOT_GEOCODE_ERROR);
-      requestAnimationFrame(() => scrollToFirstSetupFieldError());
-      return;
-    }
-    setDepotLat(geo.lat);
-    setDepotLng(geo.lng);
     advance();
+  };
+
+  const handleDepotPick = (pick: AddressPickResult) => {
+    setDepot(pick.address);
+    setDepotLat(pick.lat);
+    setDepotLng(pick.lng);
+    setDepotError(null);
   };
 
   const onPrimary = () => {
@@ -346,7 +360,18 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
           iconFor(stepItem.id as StepId)
         )
       }
-      footer={<PrimaryButton onClick={onPrimary}>{cta}</PrimaryButton>}
+      footer={
+        <PrimaryButton
+          disabled={
+            zoneGeocoding ||
+            creatingChantier ||
+            (current.id === "zone" && !zoneContinueReady)
+          }
+          onClick={onPrimary}
+        >
+          {cta}
+        </PrimaryButton>
+      }
     >
       {current.id === "metier" ? (
         <div className="reception-setup__list">
@@ -372,41 +397,20 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
         <div className="reception-setup__list">
           <div className="ui-textfield">
             <ListGroup title="Dépôt (ton atelier ou ton entreprise)">
-              <div className="ui-textfield__row">
-                <input
-                  className="ui-textfield__input"
-                  name="akno-chantier-depot"
-                  autoComplete="street-address"
-                  autoCapitalize="sentences"
-                  autoCorrect="on"
-                  data-form-type="other"
-                  value={depot}
-                  placeholder="Rue, code postal, ville"
-                  aria-label="Adresse du dépôt (ton atelier ou ton entreprise)"
-                  aria-invalid={depotError ? true : undefined}
-                  onChange={(event) => {
-                    setDepot(event.target.value);
-                    setDepotLat(null);
-                    setDepotLng(null);
-                    setDepotError(null);
-                  }}
-                />
-                {depot.length > 0 ? (
-                  <button
-                    type="button"
-                    className="ui-textfield__clear"
-                    aria-label="Effacer"
-                    onClick={() => {
-                      setDepot("");
-                      setDepotLat(null);
-                      setDepotLng(null);
-                      setDepotError(null);
-                    }}
-                  >
-                    ×
-                  </button>
-                ) : null}
-              </div>
+              <AddressAutocomplete
+                fieldName="akno-depot-zone"
+                value={depot}
+                placeholder="Rue, code postal, ville"
+                ariaLabel="Dépôt (ton atelier ou ton entreprise)"
+                inputClassName="ui-textfield__input address-autocomplete__input"
+                onChange={(next) => {
+                  setDepot(next);
+                  setDepotLat(null);
+                  setDepotLng(null);
+                  setDepotError(null);
+                }}
+                onPick={handleDepotPick}
+              />
             </ListGroup>
             {depotError ? (
               <p className="ui-textfield__error" role="alert">

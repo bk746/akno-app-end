@@ -88,6 +88,56 @@ const STATUS_OPTIONS: ChantierStatusInput[] = [
 
 const FORM_EXIT_MS = 280;
 const SHEET_DISMISS_HIDE_PX = 20;
+const MODAL_DISMISS_MS = 400;
+const MODAL_DISMISS_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+
+function dismissChantierModalSheet(
+  reduceMotion: boolean,
+  onDone: () => void,
+) {
+  const sheet = document.querySelector<HTMLElement>(
+    ".modal-sheet:has(.chantier-form)",
+  );
+  const overlay = document.querySelector<HTMLElement>(".modal-sheet-overlay");
+  const root = document.querySelector<HTMLElement>(".root");
+  if (!sheet || reduceMotion) {
+    onDone();
+    return;
+  }
+
+  const ms = MODAL_DISMISS_MS;
+  sheet.style.transition = `transform ${ms}ms ${MODAL_DISMISS_EASE}`;
+  sheet.style.transform = "translate3d(0, 100%, 0)";
+  if (root) {
+    root.style.transition = `transform ${ms}ms ${MODAL_DISMISS_EASE}, border-radius ${ms}ms ${MODAL_DISMISS_EASE}`;
+    root.style.transform = "scale(1)";
+    root.style.borderRadius = "0px";
+  }
+  if (overlay) {
+    overlay.style.transition = `opacity ${ms}ms ${MODAL_DISMISS_EASE}`;
+    overlay.style.opacity = "0";
+  }
+
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    sheet.removeEventListener("transitionend", onEnd);
+    document.documentElement.classList.remove("modal-sheet-open");
+    if (root) {
+      root.style.transition = "";
+      root.style.transform = "";
+      root.style.borderRadius = "";
+    }
+    onDone();
+  };
+  const onEnd = (e: TransitionEvent) => {
+    if (e.target !== sheet || e.propertyName !== "transform") return;
+    finish();
+  };
+  sheet.addEventListener("transitionend", onEnd);
+  window.setTimeout(finish, ms + 60);
+}
 
 const AKNO_USER_CONTACTS_KEY = "akno-user-contacts";
 const CHANTIER_DEMO_LINKS_KEY = "akno.chantier.demo-links.v1";
@@ -446,17 +496,21 @@ export function NewChantier({
     formShellRef.current?.classList.add("chantier-form--gone");
   }, []);
 
+  const finishDismiss = useCallback(() => {
+    dismissChantierModalSheet(Boolean(reduceMotion), onClose);
+  }, [onClose, reduceMotion]);
+
   const requestClose = useCallback(() => {
     closeIntentRef.current = "user";
-    setPresent(false);
-  }, []);
+    hideFormShellImmediate();
+    finishDismiss();
+  }, [finishDismiss, hideFormShellImmediate]);
 
   const handleExitComplete = useCallback(() => {
     if (closeIntentRef.current === "user") {
       closeIntentRef.current = null;
-      onClose();
     }
-  }, [onClose]);
+  }, []);
 
   const handleDevisSelect = useCallback((id: string | null) => {
     setDevisPickerOpen(false);
@@ -701,11 +755,9 @@ export function NewChantier({
             createdAt: new Date().toISOString(),
           });
         }, 0);
-        onClose();
-        return;
       }
       hideFormShellImmediate();
-      requestClose();
+      finishDismiss();
     } catch {
       saveLockRef.current = false;
       if (mountedRef.current) setSaving(false);
@@ -814,6 +866,10 @@ export function NewChantier({
                 className="ui-primary-button__spinner"
                 role="status"
                 aria-label={savingLabel}
+                style={{
+                  borderColor: "rgba(142, 142, 147, 0.35)",
+                  borderTopColor: "#8E8E93",
+                }}
               />
             ) : (
               submitLabel
