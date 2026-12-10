@@ -48,9 +48,12 @@ function ensureParkedMapHostRoot(): HTMLDivElement {
   return parkedMapHostRoot;
 }
 
-function parkMapHost(host: HTMLDivElement) {
+let mapMountGeneration = 0;
+
+function parkMapHost(host: HTMLDivElement, resize = true) {
   const park = ensureParkedMapHostRoot();
   park.appendChild(host);
+  if (!resize) return;
   if (sharedMap && typeof sharedMap.resize === "function") {
     try {
       sharedMap.resize();
@@ -464,8 +467,6 @@ export type MapEdgePadding = {
 };
 
 const FICHE_FOCUS_SPAN_DEG = 0.025;
-const CREATE_PLACE_FAR_M = 5000;
-const CREATE_PLACE_FLY_MS = 300;
 
 export type AppleMapApi = MapApi & {
   /** Demande la position, affiche le point bleu et centre la carte (vol doux). */
@@ -703,65 +704,13 @@ function runFocusChantierForFiche(
 }
 
 function runPlaceChantierDuringCreate(
-  m: any,
+  _m: any,
   lat: number,
   lng: number,
-  reduceMotion: boolean,
+  _reduceMotion: boolean,
 ) {
-  const mk = window.mapkit;
-  if (!mk) return;
   cancelChantierFlyAnimation();
-  const from = readMapRegion(m);
-  const spanLat = from
-    ? Math.min(from.latSpan, FICHE_FOCUS_SPAN_DEG)
-    : FICHE_FOCUS_SPAN_DEG;
-  const spanLng = from
-    ? Math.min(from.lngSpan, FICHE_FOCUS_SPAN_DEG)
-    : FICHE_FOCUS_SPAN_DEG;
-  const to: MapRegionState = {
-    lat,
-    lng,
-    latSpan: spanLat,
-    lngSpan: spanLng,
-  };
   chantierFlyTarget = { lat, lng };
-  const far =
-    !from ||
-    haversineMeters(from.lat, from.lng, lat, lng) > CREATE_PLACE_FAR_M;
-  if (reduceMotion || far || !from) {
-    applyMapRegionState(m, mk, to, false);
-    return;
-  }
-  const t0 = performance.now();
-  const frame = (now: number) => {
-    const p = Math.min(1, Math.max(0, (now - t0) / CREATE_PLACE_FLY_MS));
-    const eased = easeInOutCubic(p);
-    const ok = applyMapRegionState(
-      m,
-      mk,
-      {
-        lat: lerp(from.lat, to.lat, eased),
-        lng: lerp(from.lng, to.lng, eased),
-        latSpan: from.latSpan,
-        lngSpan: from.lngSpan,
-      },
-      false,
-    );
-    if (!ok || p >= 1) {
-      if (ok) {
-        applyMapRegionState(m, mk, {
-          lat,
-          lng,
-          latSpan: from.latSpan,
-          lngSpan: from.lngSpan,
-        }, false);
-      }
-      chantierFlyRafId = null;
-      return;
-    }
-    chantierFlyRafId = requestAnimationFrame(frame);
-  };
-  chantierFlyRafId = requestAnimationFrame(frame);
 }
 
 function chantierFlyPaddingPx(): {
@@ -1386,6 +1335,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
     let cancelled = false;
     const mount = el.current;
     if (!mount) return undefined;
+    const generation = ++mapMountGeneration;
 
     if (!preload && sharedMap && mapSurfaceWasRevealed) {
       setMapDisplayed(true);
@@ -1395,7 +1345,8 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
 
     const ensureMap = (mk: any) => {
       const host = getMapHost();
-      if (host.parentElement !== mount) {
+      const reattached = host.parentElement !== mount;
+      if (reattached) {
         mount.appendChild(host);
       }
 
@@ -1419,15 +1370,12 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         unlockCameraZoomRange(m, mk);
         applyMapPadding(m);
       } else {
-        if (host.parentElement !== mount) {
-          mount.appendChild(host);
-        }
         m.showsUserLocationControl = false;
         m.showsUserLocation = false;
         applyNoPointsOfInterest(m, mk);
         unlockCameraZoomRange(m, mk);
         applyMapPadding(m);
-        if (typeof m.resize === "function") m.resize();
+        if (!reattached && typeof m.resize === "function") m.resize();
       }
 
       attachMapkitInfoControlHider(host);
@@ -1524,8 +1472,18 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       window.removeEventListener("resize", onPadResize);
       const host = mapMountEl;
       if (!preload && host?.parentElement) {
-        host.parentElement.removeChild(host);
-        parkMapHost(host);
+        parkMapHost(host, false);
+        const parkedGeneration = generation;
+        queueMicrotask(() => {
+          if (mapMountGeneration !== parkedGeneration) return;
+          if (sharedMap && typeof sharedMap.resize === "function") {
+            try {
+              sharedMap.resize();
+            } catch {
+              /* ignore */
+            }
+          }
+        });
       }
       map.current = sharedMap;
     };

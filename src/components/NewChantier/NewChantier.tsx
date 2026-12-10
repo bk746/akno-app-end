@@ -102,6 +102,13 @@ function dismissChantierModalSheet(
   );
   const overlay = document.querySelector<HTMLElement>(".modal-sheet-overlay");
   const root = document.querySelector<HTMLElement>(".root");
+  if (root) {
+    root.style.transition = "none";
+    root.style.transform = "";
+    root.style.borderRadius = "";
+    root.style.overflow = "";
+  }
+  document.documentElement.classList.remove("modal-sheet-open");
   if (!sheet || reduceMotion) {
     onDone();
     return;
@@ -110,13 +117,8 @@ function dismissChantierModalSheet(
   const ms = MODAL_DISMISS_MS;
   sheet.style.transition = `transform ${ms}ms ${MODAL_DISMISS_EASE}`;
   sheet.style.transform = "translate3d(0, 100%, 0)";
-  if (root) {
-    root.style.transition = `transform ${ms}ms ${MODAL_DISMISS_EASE}, border-radius ${ms}ms ${MODAL_DISMISS_EASE}`;
-    root.style.transform = "scale(1)";
-    root.style.borderRadius = "0px";
-  }
   if (overlay) {
-    overlay.style.transition = `opacity ${ms}ms ${MODAL_DISMISS_EASE}`;
+    overlay.style.transition = "none";
     overlay.style.opacity = "0";
   }
 
@@ -125,12 +127,6 @@ function dismissChantierModalSheet(
     if (finished) return;
     finished = true;
     sheet.removeEventListener("transitionend", onEnd);
-    document.documentElement.classList.remove("modal-sheet-open");
-    if (root) {
-      root.style.transition = "";
-      root.style.transform = "";
-      root.style.borderRadius = "";
-    }
     onDone();
   };
   const onEnd = (e: TransitionEvent) => {
@@ -400,6 +396,7 @@ export function NewChantier({
   const [saving, setSaving] = useState(false);
   const saveLockRef = useRef(false);
   const saveBtnRef = useRef<HTMLButtonElement>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
   const [saveBtnMinWidth, setSaveBtnMinWidth] = useState<number | undefined>();
 
   const [clientPickerOpen, setClientPickerOpen] = useState(false);
@@ -784,6 +781,20 @@ export function NewChantier({
     navPressRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
   };
 
+  useEffect(() => {
+    const stop = (event: Event) => {
+      event.stopPropagation();
+    };
+    const cancelBtn = cancelBtnRef.current;
+    const saveBtn = saveBtnRef.current;
+    cancelBtn?.addEventListener("pointerdown", stop);
+    saveBtn?.addEventListener("pointerdown", stop);
+    return () => {
+      cancelBtn?.removeEventListener("pointerdown", stop);
+      saveBtn?.removeEventListener("pointerdown", stop);
+    };
+  }, [clientPickerOpen, present]);
+
   const navPressRejected = (e: ReactPointerEvent<HTMLButtonElement>) => {
     const start = navPressRef.current;
     navPressRef.current = null;
@@ -905,6 +916,7 @@ export function NewChantier({
       ) : (
         <header className="chantier-form__nav">
           <button
+            ref={cancelBtnRef}
             type="button"
             className="chantier-form__nav-btn chantier-form__nav-btn--cancel"
             onPointerDown={onNavPointerDown}

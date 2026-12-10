@@ -406,17 +406,19 @@ function ChantierPageContent({
   const [selectedChantierId, setSelectedChantierId] = useState<string | null>(
     null,
   );
+  const [fichePresent, setFichePresent] = useState(false);
   const [ficheOpenTranslateY, setFicheOpenTranslateY] = useState(0);
   const [ficheOpenSnap, setFicheOpenSnap] =
     useState<ChantierFicheOpenSnap>("mid");
+  const pendingCreatedChantierRef = useRef<Chantier | null>(null);
 
-  const selectedChantier = useMemo(
-    () =>
-      selectedChantierId
-        ? (chantiers.find((c) => c.id === selectedChantierId) ?? null)
-        : null,
-    [chantiers, selectedChantierId],
-  );
+  const selectedChantier = useMemo(() => {
+    if (!selectedChantierId) return null;
+    const stored = chantiers.find((c) => c.id === selectedChantierId);
+    if (stored) return stored;
+    const pending = pendingCreatedChantierRef.current;
+    return pending?.id === selectedChantierId ? pending : null;
+  }, [chantiers, selectedChantierId]);
 
   const listSheetRestYRef = useRef(0);
 
@@ -432,7 +434,6 @@ function ChantierPageContent({
   const appleMapRef = useRef<AppleMapApi>(null);
   const mapRootRef = useRef<HTMLDivElement>(null);
   const ficheOpenedAtRef = useRef(0);
-  const pendingCreatedChantierRef = useRef<Chantier | null>(null);
   const reduceMotion = useReducedMotion() ?? false;
 
   const handleMapkitUnavailable = useCallback(() => {
@@ -480,6 +481,7 @@ function ChantierPageContent({
 
       if (selectedChantierId != null) {
         ficheOpenedAtRef.current = performance.now();
+        setFichePresent(true);
         setSelectedChantierId(chantier.id);
         focusMapOnChantier(chantier);
         return;
@@ -489,6 +491,7 @@ function ChantierPageContent({
       setFicheOpenTranslateY(translateY);
       setFicheOpenSnap(snap);
       ficheOpenedAtRef.current = performance.now();
+      setFichePresent(true);
       setSelectedChantierId(chantier.id);
       focusMapOnChantier(chantier);
     },
@@ -507,12 +510,16 @@ function ChantierPageContent({
   useEffect(() => {
     if (selectedChantierId == null) return;
     if (chantiers.some((c) => c.id === selectedChantierId)) return;
+    if (pendingCreatedChantierRef.current?.id === selectedChantierId) return;
+    setFichePresent(false);
     setSelectedChantierId(null);
     restoreListSheetPosition();
     fitMapOverview();
   }, [chantiers, fitMapOverview, restoreListSheetPosition, selectedChantierId]);
 
   const handleCloseChantierFiche = useCallback(() => {
+    pendingCreatedChantierRef.current = null;
+    setFichePresent(false);
     setSelectedChantierId(null);
     restoreListSheetPosition();
     fitMapOverview();
@@ -637,9 +644,12 @@ function ChantierPageContent({
       }
 
       commitChantierToStore(result.chantier);
-      if (selectedChantierId !== result.chantier.id) {
-        pendingCreatedChantierRef.current = result.chantier;
-      }
+      pendingCreatedChantierRef.current = result.chantier;
+      const limits = snapLimitsForListSheet(chantierListSheetEl());
+      listSheetRestYRef.current = limits.maxY;
+      setFicheOpenTranslateY(limits.minY);
+      setFicheOpenSnap("top");
+      setSelectedChantierId(result.chantier.id);
       const createdLat = Number(result.chantier.lat);
       const createdLng = Number(result.chantier.lng);
       if (Number.isFinite(createdLat) && Number.isFinite(createdLng)) {
@@ -655,12 +665,7 @@ function ChantierPageContent({
         `[chantier-create] insert=${Math.round(tInsert - t0)}ms total=${Math.round(tDone - t0)}ms`,
       );
     },
-    [
-      addChantierAsync,
-      commitChantierToStore,
-      reduceMotion,
-      selectedChantierId,
-    ],
+    [addChantierAsync, commitChantierToStore, reduceMotion],
   );
 
   const reglagesButton =
@@ -686,15 +691,9 @@ function ChantierPageContent({
   const handleNewChantierModalClose = useCallback(() => {
     setNewOpen(false);
     const created = pendingCreatedChantierRef.current;
-    pendingCreatedChantierRef.current = null;
     if (!created) return;
-
-    const limits = snapLimitsForListSheet(chantierListSheetEl());
-    listSheetRestYRef.current = limits.maxY;
-    setFicheOpenTranslateY(limits.minY);
-    setFicheOpenSnap("top");
     ficheOpenedAtRef.current = performance.now();
-    setSelectedChantierId(created.id);
+    setFichePresent(true);
   }, []);
 
   const listVisible = selectedChantierId === null;
@@ -753,7 +752,7 @@ function ChantierPageContent({
         />
       </AppleSheet>
       <AnimatePresence>
-        {ficheVisible && selectedChantier ? (
+        {fichePresent && ficheVisible && selectedChantier ? (
           <ChantierFiche
             key="chantier-fiche"
             chantier={selectedChantier}
