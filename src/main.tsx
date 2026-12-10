@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import Legal from "./components/Legal";
 import { PublicBookingPage } from "./pages/PublicBookingPage";
+import { PublicDevisPage, PublicFacturePage } from "./pages/PublicDocPage";
 import { PremiersPasProvider } from "./components/onboarding/PremiersPas";
 import { GuidedMissionHost, GuidedTourHost } from "./components/tour/GuidedTour";
 import { LEGAL_DOC_BY_PATH } from "./lib/legal";
@@ -27,7 +28,26 @@ function publicBookingFromPathname(
   return null;
 }
 
+/** Pages client : signature du devis (/accept/:token) et règlement de la facture (/payer/:token). */
+function publicDocFromPathname(
+  pathname: string,
+): { kind: "devis" | "facture"; token: string } | null {
+  const normalized = pathname.replace(/\/$/, "") || "/";
+  const devis = /^\/accept\/([^/]+)$/.exec(normalized);
+  if (devis) return { kind: "devis", token: decodeURIComponent(devis[1]) };
+  const facture = /^\/payer\/([^/]+)$/.exec(normalized);
+  if (facture) return { kind: "facture", token: decodeURIComponent(facture[1]) };
+  return null;
+}
+
 function Root() {
+  const publicDoc = publicDocFromPathname(window.location.pathname);
+  if (publicDoc)
+    return publicDoc.kind === "devis" ? (
+      <PublicDevisPage token={publicDoc.token} />
+    ) : (
+      <PublicFacturePage token={publicDoc.token} />
+    );
   const publicBooking = publicBookingFromPathname(window.location.pathname);
   if (publicBooking) return <PublicBookingPage {...publicBooking} />;
   const doc = legalDocFromPathname(window.location.pathname);
@@ -85,7 +105,12 @@ createRoot(document.getElementById("root")!).render(
  */
 function preloadChantierTab() {
   const path = window.location.pathname;
-  if (publicBookingFromPathname(path) || legalDocFromPathname(path)) return;
+  if (
+    publicBookingFromPathname(path) ||
+    publicDocFromPathname(path) ||
+    legalDocFromPathname(path)
+  )
+    return;
   const run = () => {
     void import("./pages/ChantierPage").catch(() => undefined);
   };

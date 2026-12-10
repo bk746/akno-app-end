@@ -1031,6 +1031,63 @@ function hydrateDevisFromRow(row: DevisDbRow): void {
   };
 }
 
+/** Détail d'un devis reconstruit depuis la ligne publique (page client /accept/:token),
+    sans toucher aux stores : même modèle que l'aperçu de l'app → document identique. */
+export function devisDetailFromPublicRow(row: {
+  numero: string;
+  client_nom?: string | null;
+  client_adresse?: string | null;
+  objet?: string | null;
+  lignes: unknown;
+  total_ttc?: number | string | null;
+  created_at?: string | null;
+}): DevisDetail {
+  const meta = metaFromLignes(row.lignes);
+  const akno =
+    meta.akno && typeof meta.akno === "object"
+      ? (meta.akno as Record<string, unknown>)
+      : {};
+  const draftForm = akno.draftForm as DevisDraftFormData | undefined;
+  const chantierName =
+    (typeof akno.chantierName === "string" ? akno.chantierName : null) ??
+    (typeof meta.site === "string" ? meta.site : null);
+  const lines = linesFromLignesJson(row.lignes);
+  const amountTtc = num(row.total_ttc);
+  const created = row.created_at ? new Date(row.created_at) : new Date();
+  const clientName = row.client_nom?.trim() || "Client";
+  const parsedAddr = parseFrenchAddress(row.client_adresse ?? "");
+  const days = Number(meta.validite) > 0 ? Number(meta.validite) : 30;
+  const validDate = new Date(created);
+  validDate.setDate(validDate.getDate() + days);
+  const totalHt = sumLinesHt(lines);
+  return {
+    id: "public",
+    number: row.numero,
+    clientName,
+    initials: initialsFromName(clientName),
+    subject: row.objet?.trim() || "Devis",
+    amountTtc,
+    status: "en_attente",
+    dateShort: formatDocDateShort(created),
+    section: "recent",
+    issuedAt: formatDocDateLong(created),
+    validUntil: formatDocDateLong(validDate),
+    chantierName,
+    lines,
+    totalHt,
+    tva: Math.max(0, amountTtc - totalHt),
+    history: [],
+    draftForm,
+    client: {
+      contactId: "",
+      name: clientName,
+      address: parsedAddr.address,
+      postalCode: parsedAddr.postalCode,
+      city: parsedAddr.city,
+    },
+  };
+}
+
 async function upsertDevisRow(
   id: string,
   input: AddDevisDraftInput,
