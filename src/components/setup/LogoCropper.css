@@ -1,0 +1,239 @@
+/* Recadrage du logo (configuration Facturation) : style iOS, fond noir. */
+
+.logo-crop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2147483200;
+  display: flex;
+  flex-direction: column;
+  background: #000;
+  color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  opacity: 0;
+  transform: scale(1.04);
+  transition:
+    opacity 0.24s cubic-bezier(0.25, 0.1, 0.25, 1),
+    transform 0.24s cubic-bezier(0.25, 0.1, 0.25, 1);
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.logo-crop--visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.logo-crop--reduce {
+  transform: none;
+  transition: opacity 0.12s linear;
+}
+
+.logo-crop__top {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(env(safe-area-inset-top, 0px) + 4px) 8px 4px;
+  box-sizing: border-box;
+}
+
+.logo-crop__btn {
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 10px;
+  border: none;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 17px;
+  line-height: 22px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.logo-crop__btn--strong {
+  font-weight: 600;
+}
+
+.logo-crop__btn:active {
+  opacity: 0.5;
+}
+
+.logo-crop__stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
+.logo-crop__canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.logo-crop__bottom {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+  padding: 16px 16px calc(env(safe-area-inset-bottom, 0px) + 20px);
+  box-sizing: border-box;
+}
+
+.logo-crop__segment {
+  position: relative;
+  display: flex;
+  width: 220px;
+  height: 44px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(118, 118, 128, 0.3);
+  box-sizing: border-box;
+}
+
+.logo-crop__segment-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  height: calc(100% - 6px);
+  border-radius: 9px;
+  background: rgba(99, 99, 102, 0.9);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  transition: transform 0.22s cubic-bezier(0.25, 0.1, 0.25, 1);
+  pointer-events: none;
+}
+
+.logo-crop__segment-btn {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- Feuille d'actions du logo ---------- */
+
+.logo-actions {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2147483100;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+}
+
+.logo-actions__backdrop {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: rgba(0, 0, 0, 0.4);
+  opacity: 0;
+  transition: opacity 0.22s ease;
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.logo-actions--visible .logo-actions__backdrop {
+  opacity: 1;
+}
+
+.logo-actions__stack {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 0 8px calc(env(safe-area-inset-bottom, 0px) + 8px);
+  box-sizing: border-box;
+  transform: translateY(100%);
+  transition: transform 0.26s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.logo-actions--visible .logo-actions__stack {
+  transform: translateY(0);
+}
+
+.logo-actions--reduce .logo-actions__stack {
+  transform: none;
+  opacity: 0;
+  transition: opacity 0.12s linear;
+}
+
+.logo-actions--reduce.logo-actions--visible .logo-actions__stack {
+  opacity: 1;
+}
+
+.logo-actions__group {
+  overflow: hidden;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+
+.logo-actions__btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 57px;
+  margin: 0;
+  padding: 0 16px;
+  border: none;
+  background: transparent;
+  color: #007aff;
+  font: inherit;
+  font-size: 20px;
+  line-height: 25px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.logo-actions__btn:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0.5px;
+  background: rgba(60, 60, 67, 0.29);
+}
+
+.logo-actions__btn:active {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.logo-actions__btn--destructive {
+  color: #ff3b30;
+}
+
+.logo-actions__btn--cancel {
+  font-weight: 600;
+}

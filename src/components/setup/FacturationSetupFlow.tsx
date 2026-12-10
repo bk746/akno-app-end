@@ -36,6 +36,9 @@ import {
 import "./ReceptionSetupFlow.css";
 import "./FacturationSetupFlow.css";
 import { FacturationDevisPreview } from "./FacturationDevisPreview";
+import { LogoCropper, type LogoCropFormat } from "./LogoCropper";
+import { LogoActionSheet } from "./LogoActionSheet";
+import { loadLogoImage, type LoadedLogo } from "./logoImage";
 
 const SAVE_ERROR = "Enregistrement impossible, réessaie.";
 const LOGO_ERROR = "Le logo n'a pas pu être enregistré. Le reste est enregistré.";
@@ -226,6 +229,9 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   const reduceMotion = useReducedMotion() ?? false;
   const fileRef = useRef<HTMLInputElement>(null);
   const savedLogoRef = useRef<string | null>(null);
+  /** Image d'origine (avant recadrage) gardée pendant la session pour « Recadrer ». */
+  const logoOriginalRef = useRef<LoadedLogo | null>(null);
+  const logoFormatRef = useRef<LogoCropFormat | null>(null);
   const [step, setStep] = useState(0);
   const [navDir, setNavDir] = useState(1);
   const [bannerError, setBannerError] = useState<string | null>(null);
@@ -269,6 +275,9 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   const [devisCouleur, setDevisCouleur] = useState("#007aff");
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
+  const [cropLogo, setCropLogo] = useState<LoadedLogo | null>(null);
+  const [logoRemoved, setLogoRemoved] = useState(false);
+  const [logoActionsOpen, setLogoActionsOpen] = useState(false);
 
   const [iban, setIban] = useState("");
   const [ibanError, setIbanError] = useState<string | null>(null);
@@ -450,6 +459,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
     assuranceAdresse,
     devisCouleur,
     logoDataUrl,
+    logoRemoved,
     iban,
     bic,
     delaiPaiementJours: delaiPaiement,
@@ -619,22 +629,51 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
     advance();
   };
 
-  const onLogoPick = (file: File | undefined) => {
-    if (!file || !file.type.startsWith("image/")) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = typeof reader.result === "string" ? reader.result : null;
-      if (url) {
-        setLogoPreview(url);
-        setLogoDataUrl(url);
-      }
-    };
-    reader.readAsDataURL(file);
+  const openCropper = async (input: Blob | string) => {
+    try {
+      const loaded = await loadLogoImage(input);
+      logoOriginalRef.current = loaded;
+      logoFormatRef.current = null;
+      setCropLogo(loaded);
+    } catch (err) {
+      console.error("[facturation-setup] lecture du logo impossible :", err);
+    }
   };
 
-  const cancelNewLogo = () => {
+  const onLogoPick = (file: File | undefined) => {
+    if (fileRef.current) fileRef.current.value = "";
+    if (!file || !file.type.startsWith("image/")) return;
+    void openCropper(file);
+  };
+
+  /** Logo déjà présent : repart de l'image d'origine de la session, sinon du logo affiché. */
+  const recropLogo = () => {
+    if (logoOriginalRef.current) {
+      setCropLogo(logoOriginalRef.current);
+      return;
+    }
+    if (logoPreview) void openCropper(logoPreview);
+  };
+
+  const onLogoRowPress = () => {
+    if (logoPreview) setLogoActionsOpen(true);
+    else fileRef.current?.click();
+  };
+
+  const onCropValidate = (dataUrl: string, format: LogoCropFormat) => {
+    logoFormatRef.current = format;
+    setLogoRemoved(false);
+    setLogoDataUrl(dataUrl);
+    setLogoPreview(dataUrl);
+    setCropLogo(null);
+  };
+
+  const deleteLogo = () => {
     setLogoDataUrl(null);
-    setLogoPreview(savedLogoRef.current);
+    setLogoPreview(null);
+    logoOriginalRef.current = null;
+    logoFormatRef.current = null;
+    setLogoRemoved(true);
     if (fileRef.current) fileRef.current.value = "";
   };
 
@@ -667,6 +706,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   const accent = /^#[0-9a-f]{6}$/i.test(devisCouleur) ? devisCouleur : "#007aff";
 
   return (
+    <>
     <FacturationShell
       reduceMotion={reduceMotion}
       steps={[...STEPS]}
@@ -1116,11 +1156,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                   ) : undefined
                 }
                 accessory="chevron"
-                onPress={() => fileRef.current?.click()}
+                onPress={onLogoRowPress}
               />
-              {logoDataUrl ? (
-                <ListRow label="Retirer ce logo" destructive onPress={cancelNewLogo} />
-              ) : null}
               <div className="ui-list-row facturation-setup__color-row">
                 <div className="ui-list-row__main">
                   <span className="ui-list-row__label">Couleur des documents</span>
@@ -1175,5 +1212,26 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
         </div>
       ) : null}
     </FacturationShell>
+    {cropLogo ? (
+      <LogoCropper
+        logo={cropLogo}
+        initialFormat={logoFormatRef.current}
+        reduceMotion={reduceMotion}
+        onCancel={() => setCropLogo(null)}
+        onValidate={onCropValidate}
+      />
+    ) : null}
+    {logoActionsOpen ? (
+      <LogoActionSheet
+        reduceMotion={reduceMotion}
+        onClose={() => setLogoActionsOpen(false)}
+        actions={[
+          { label: "Recadrer", onSelect: recropLogo },
+          { label: "Changer", onSelect: () => fileRef.current?.click() },
+          { label: "Supprimer", destructive: true, onSelect: deleteLogo },
+        ]}
+      />
+    ) : null}
+    </>
   );
 }

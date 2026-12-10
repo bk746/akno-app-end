@@ -95,6 +95,8 @@ export type FacturationSetupSaveInput = {
   assuranceAdresse: string;
   devisCouleur: string;
   logoDataUrl: string | null;
+  /** « Supprimer » sur un logo déjà enregistré : logo_path repasse à null. */
+  logoRemoved?: boolean;
   iban: string;
   bic: string;
   delaiPaiementJours: number;
@@ -176,6 +178,8 @@ export async function saveFacturationSetup(
       logoFailed = true;
       console.error("[facturation-setup] envoi du logo impossible :", err);
     }
+  } else if (input.logoRemoved) {
+    patch.logo_path = null;
   }
 
   const { error } = await supabase.from("artisans").update(patch).eq("id", userId);
