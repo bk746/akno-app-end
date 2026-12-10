@@ -10,7 +10,7 @@ import {
   docHeaderCap,
   docNumberLabel,
   docSituationTitle,
-  e2,
+  e2 as e2Doc,
   legalLine,
   legalName,
   pct,
@@ -36,6 +36,19 @@ const EV: Record<string, string> = { envoi: "Devis envoyé", ouverture: "Devis c
    totaux (HT, TVA par taux, TTC, acompte) + conditions · zone de signature · mentions légales discrètes · pied paginé.
    Une seule couleur d'accent, hauteurs calculées (aucun débordement), sauts de page propres sur plusieurs pages. */
 export const conditionsText = (d: DDoc) => (MENTIONS(d).find(([h]) => h === "Conditions de paiement") || ["", ""])[1]
+/** Les polices standard du PDF (WinAnsi) n'ont pas le signe moins typographique « − » ni l'espace fine :
+    sans ce remplacement, « −360,00 € » s'affiche « "360,00 € » sur les avoirs et déductions d'acompte. */
+const pdfSafe = (s: string) =>
+  String(s ?? "")
+    .replace(/\u2212/g, "-")
+    .replace(/[\u202f\u2009\u200a]/g, " ")
+    .replace(/\u2192/g, "->")
+    .replace(/[\u2264]/g, "<=")
+    .replace(/[\u2265]/g, ">=")
+
+/** Montant pour le PDF : « -360,00 € » (signe compatible avec la police du PDF). */
+const e2 = (n: number) => pdfSafe(e2Doc(n))
+
 export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
   const onsite = !sig ? resolveOnSiteSignForDDoc(d) : null
   const sigInk: SignProof | undefined =
@@ -53,8 +66,8 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
   const ACC: [number, number, number] = accentRgb(), INK: [number, number, number] = [22, 22, 26], MUT: [number, number, number] = [108, 108, 116], LINE: [number, number, number] = [228, 228, 233], SOFT: [number, number, number] = [247, 247, 249]
   const font = (sz: number, b = false, c: number[] = INK) => { pdf.setFont("helvetica", b ? "bold" : "normal"); pdf.setFontSize(sz); pdf.setTextColor(...(c as [number, number, number])) }
   const lh = (sz: number) => sz * .3528 * 1.38 // hauteur de ligne en mm
-  const wrap = (s: string, w: number, sz: number, b = false) => { font(sz, b); return pdf.splitTextToSize(s || "", w) as string[] }
-  const txt = (s: string | string[], x: number, y: number, o: { sz?: number; b?: boolean; c?: number[]; al?: "right" | "left" | "center"; w?: number } = {}) => { const sz = o.sz || 9; const lines = typeof s === "string" ? (o.w ? wrap(s, o.w, sz, o.b) : [s]) : s; font(sz, o.b, o.c || INK); pdf.text(lines, x, y, { align: o.al || "left", lineHeightFactor: 1.38 }); return lines.length * lh(sz) }
+  const wrap = (s: string, w: number, sz: number, b = false) => { font(sz, b); return pdf.splitTextToSize(pdfSafe(s || ""), w) as string[] }
+  const txt = (s: string | string[], x: number, y: number, o: { sz?: number; b?: boolean; c?: number[]; al?: "right" | "left" | "center"; w?: number } = {}) => { const sz = o.sz || 9; const lines = (typeof s === "string" ? (o.w ? wrap(s, o.w, sz, o.b) : [s]) : s).map(pdfSafe); font(sz, o.b, o.c || INK); pdf.text(lines, x, y, { align: o.al || "left", lineHeightFactor: 1.38 }); return lines.length * lh(sz) }
   let y = 0
   const newPage = () => { pdf.addPage(); pdf.setFillColor(...ACC); pdf.rect(0, 0, W, 1.6, "F"); y = 18 }
   const ensure = (h: number) => { if (y + h > BOT) newPage() }
@@ -271,7 +284,7 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
       while (i < items.length) {
         const it = items[i], lim = col === 0 ? y0 + target : BOT
         if (yc + L > lim && !(it.b === false && items[i - 1]?.b)) { if (col === 0) { col = 1; yc = y0; continue } break }
-        font(SZ, it.b, MUT); pdf.text(it.s, M + col * (colW + 8), yc); yc += L + it.gap; maxY = Math.max(maxY, yc); i++
+        font(SZ, it.b, MUT); pdf.text(pdfSafe(it.s), M + col * (colW + 8), yc); yc += L + it.gap; maxY = Math.max(maxY, yc); i++
       }
       y = maxY
       if (i < items.length) newPage()
