@@ -336,6 +336,83 @@ function geocodeAddress(address: string): Promise<{ lat: number; lng: number }> 
   });
 }
 
+function parseChantierDraftAddress(full: string): {
+  address?: string;
+  postalCode?: string;
+  city?: string;
+} {
+  const t = full.trim();
+  const m = t.match(/^(.+?),\s*(\d{5})\s+(.+)$/);
+  if (m) {
+    return { address: m[1]?.trim(), postalCode: m[2], city: m[3]?.trim() };
+  }
+  const m2 = t.match(/(\d{5})\s+(.+)$/);
+  if (m2) {
+    return {
+      address: t.slice(0, m2.index).replace(/,\s*$/, "").trim() || undefined,
+      postalCode: m2[1],
+      city: m2[2]?.trim(),
+    };
+  }
+  return { address: t || undefined };
+}
+
+function readPostalFromGeocodeData(data: unknown): string | null {
+  const r = (data as { results?: Record<string, unknown>[] })?.results?.[0];
+  if (!r) return null;
+  const direct = String(r.postalCode ?? "").trim();
+  if (/^\d{5}$/.test(direct)) return direct;
+  const formatted = String(r.formattedAddress ?? "").trim();
+  const m = formatted.match(/\b(\d{5})\b/);
+  return m ? m[1] : null;
+}
+
+function geocodeChantierDraftAddress(
+  address: string,
+  expectedPostal?: string,
+): Promise<{ lat: number; lng: number } | null> {
+  return new Promise((resolve) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const mk = (window as any).mapkit;
+    if (!mk?.Geocoder) {
+      resolve(null);
+      return;
+    }
+    let done = false;
+    const finish = (v: { lat: number; lng: number } | null) => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      resolve(v);
+    };
+    const timer = window.setTimeout(() => finish(null), GEOCODE_TIMEOUT_MS);
+    try {
+      new mk.Geocoder({ language: "fr-FR" }).lookup(
+        address,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (error: unknown, data: any) => {
+          const coord = data?.results?.[0]?.coordinate;
+          if (error || !coord) {
+            finish(null);
+            return;
+          }
+          const expected = expectedPostal?.trim();
+          if (expected && /^\d{5}$/.test(expected)) {
+            const found = readPostalFromGeocodeData(data);
+            if (!found || found !== expected) {
+              finish(null);
+              return;
+            }
+          }
+          finish({ lat: coord.latitude, lng: coord.longitude });
+        },
+      );
+    } catch {
+      finish(null);
+    }
+  });
+}
+
 export const ChantierTopBar = forwardRef<HTMLDivElement>(
   function ChantierTopBar(_props, ref) {
     return (
@@ -622,9 +699,15 @@ function ChantierPageContent({
         !Number.isFinite(lat) ||
         !Number.isFinite(lng)
       ) {
-        const geo = await geocodeAddress(draft.adresse);
-        lat = geo.lat;
-        lng = geo.lng;
+        const parsed = parseChantierDraftAddress(draft.adresse);
+        const geo = await geocodeChantierDraftAddress(
+          draft.adresse,
+          parsed.postalCode,
+        );
+        if (geo) {
+          lat = geo.lat;
+          lng = geo.lng;
+        }
       }
       const {
         clientId: _clientId,
@@ -634,7 +717,7 @@ function ChantierPageContent({
         ...input
       } = draft;
       const result = await addChantierAsync(
-        { ...input, lat: lat ?? 0, lng: lng ?? 0 },
+        { ...input, lat: lat ?? null, lng: lng ?? null },
         { lat: lat ?? null, lng: lng ?? null },
         { deferStoreUpdate: true },
       );
