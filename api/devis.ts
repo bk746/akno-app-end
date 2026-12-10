@@ -68,7 +68,7 @@ function assertEmailPdfAttachment(
   if (bytes.length < MIN_PDF_BYTES) {
     return {
       error:
-        "Le PDF est vide ou illisible. Ouvrez la fiche, vérifiez le bouton PDF, puis réessayez l'envoi.",
+        "Le PDF est vide ou illisible. Ouvre la fiche, vérifie le bouton PDF, puis réessaie l'envoi.",
     }
   }
   if (bytes.subarray(0, 5).toString("ascii") !== "%PDF-") {
@@ -407,7 +407,7 @@ async function handleGenerate(
   if (!ent.access) return { status: 402, body: { error: upgradeError("reception", ent), code: "upgrade" } }
   if (!can(ent, "reception")) return { status: 402, body: { error: upgradeError("reception", ent), code: "upgrade" } }
   if (!await rateLimit(userId, "reception-script", 10)) {
-    return { status: 429, body: { error: "Trop de demandes d'affilée. Patientez une minute." } }
+    return { status: 429, body: { error: "Trop de demandes d'affilée. Patiente une minute." } }
   }
   const services = Array.isArray(body.services)
     ? (body.services as unknown[])
@@ -453,7 +453,7 @@ async function handleDraft(supabase: SupabaseClient, userId: string, body: Json,
   const { data: call, error: cErr } = await supabase.from("calls").select("id, nom_client, telephone_client, email_client, adresse, ville, code_postal, motif, besoin_detail, resume, notes, transcript").eq("id", callId).maybeSingle()
   if (cErr || !call) return { status: 404, body: { error: "Appel introuvable." } }
 
-  if (!await rateLimit(userId, "devis-draft", 6)) return { status: 429, body: { error: "Trop de brouillons d'affilée. Patientez une minute." } }
+  if (!await rateLimit(userId, "devis-draft", 6)) return { status: 429, body: { error: "Trop de brouillons d'affilée. Patiente une minute." } }
   if (!await consume(userId, "devis_drafts", monthKey(), ent.quotas.devis_drafts)) {
     return { status: 429, body: { error: `Quota de ${ent.quotas.devis_drafts} brouillons IA atteint ce mois-ci.`, code: "quota" } }
   }
@@ -503,21 +503,32 @@ async function handleDraft(supabase: SupabaseClient, userId: string, body: Json,
   }
 }
 
+/** Fin de validité affichée dans l'e-mail : même calcul que l'aperçu (date de création + meta.validite, 30 j par défaut). */
+function devisValidUntil(devis: { lignes?: unknown; created_at?: string | null }): string | null {
+  const meta = Array.isArray(devis.lignes) ? (devis.lignes.find(x => x && typeof x === "object" && (x as { k?: string }).k === "meta") as { m?: { validite?: unknown } } | undefined) : undefined
+  const days = Number(meta?.m?.validite) > 0 ? Number(meta?.m?.validite) : 30
+  const d = devis.created_at ? new Date(devis.created_at) : new Date()
+  if (Number.isNaN(d.getTime())) return null
+  d.setDate(d.getDate() + days)
+  return d.toISOString()
+}
+
 async function handleSend(supabase: SupabaseClient, userId: string, body: Json): Promise<ApiResult> {
   const plan = await aknoPlanFromSession(supabase)
   const blocked = await assertLiteEnvoisAllowed(userId, plan)
   if (blocked) return blocked
   const devisId = String(body.devis_id || "").trim()
   if (!devisId) return { status: 400, body: { error: "devis_id manquant." } }
-  const { data: devis, error } = await supabase.from("devis").select("id, numero, client_nom, client_email, objet, statut, token").eq("id", devisId).maybeSingle()
+  const { data: devis, error } = await supabase.from("devis").select("id, numero, client_nom, client_email, objet, statut, token, total_ttc, lignes, created_at").eq("id", devisId).maybeSingle()
   if (error || !devis) return { status: 404, body: { error: "Devis introuvable." } }
-  if (normStatut(devis.statut) === "env") {
-    return { status: 409, body: { error: "Ce devis a déjà été envoyé." } }
-  }
+  // Un devis déjà envoyé peut être renvoyé (client qui ne le retrouve pas, nouvelle adresse) ; les relances ne sont pas doublées.
+  const stNow = normStatut(devis.statut)
+  if (stNow === "val") return { status: 409, body: { error: "Ce devis est déjà signé : inutile de le renvoyer." } }
+  if (stNow === "ref") return { status: 409, body: { error: "Ce devis a été refusé par ton client." } }
 
   const email = String(body.email || devis.client_email || "").trim()
   if (!looksLikeEmail(email)) {
-    return { status: 400, body: { error: "Indiquez un e-mail client valide avant d'envoyer." } }
+    return { status: 400, body: { error: "Indique un e-mail client valide avant d'envoyer." } }
   }
 
   const key = env("RESEND_API_KEY")
@@ -527,7 +538,7 @@ async function handleSend(supabase: SupabaseClient, userId: string, body: Json):
       body: {
         ok: false,
         download: true,
-        error: "L'envoi d'e-mail n'est pas configuré (RESEND_API_KEY manquante). Téléchargez le PDF et envoyez-le vous-même.",
+        error: "L'envoi d'e-mail n'est pas encore activé. Télécharge le PDF et envoie-le toi-même.",
       },
     }
   }
@@ -539,7 +550,7 @@ async function handleSend(supabase: SupabaseClient, userId: string, body: Json):
   )
   if ("error" in pdfParsed) return { status: 400, body: { error: pdfParsed.error } }
 
-  const { data: artisan } = await supabase.from("artisans").select("nom_entreprise, prenom, entreprise_email, email, relance_delais").eq("id", userId).maybeSingle()
+  const { data: artisan } = await supabase.from("artisans").select("nom_entreprise, prenom, entreprise_email, email, relance_delais, devis_couleur").eq("id", userId).maybeSingle()
   const company = artisanDisplayName(artisan)
   const token = String(devis.token || "")
   const acceptUrl = token ? devisAcceptUrl(token) : ""
@@ -547,7 +558,7 @@ async function handleSend(supabase: SupabaseClient, userId: string, body: Json):
   const mailed = await sendResend({
     to: email,
     subject: `Devis n° ${devis.numero} — ${company}`,
-    html: devisEmailHtml({ client: devis.client_nom, numero: String(devis.numero), objet: devis.objet || undefined, company, acceptUrl }),
+    html: devisEmailHtml({ client: devis.client_nom, numero: String(devis.numero), objet: devis.objet || undefined, company, acceptUrl, accent: artisan?.devis_couleur, montant: Number(devis.total_ttc) || 0, validUntil: devisValidUntil(devis) }),
     replyTo: replyToFor(token, artisan?.entreprise_email || artisan?.email || undefined),
     company,
     attachments: [
@@ -559,7 +570,7 @@ async function handleSend(supabase: SupabaseClient, userId: string, body: Json):
     ] as unknown as { filename: string; content: string }[],
   })
   if (!mailed.ok) {
-    return { status: mailed.missingKey ? 503 : 502, body: { error: mailed.missingKey ? "L'envoi d'e-mail n'est pas configuré (RESEND_API_KEY manquante). Téléchargez le PDF et envoyez-le vous-même." : "L'e-mail n'a pas pu être envoyé. Téléchargez le PDF et envoyez-le vous-même.", download: true } }
+    return { status: mailed.missingKey ? 503 : 502, body: { error: mailed.missingKey ? "L'envoi d'e-mail n'est pas encore activé. Télécharge le PDF et envoie-le toi-même." : "L'e-mail n'a pas pu partir. Vérifie l'adresse, puis réessaie ou télécharge le PDF.", download: true } }
   }
 
   const sentAt = new Date().toISOString()
@@ -569,7 +580,7 @@ async function handleSend(supabase: SupabaseClient, userId: string, body: Json):
     client_email: email,
   }).eq("id", devisId))
   if (uErr) return { status: 500, body: { error: "E-mail envoyé, mais le statut n'a pas pu être mis à jour." } }
-  try { await scheduleDevisReminders(supabase, { artisanId: userId, devisId, client: devis.client_nom, envoyeLe: sentAt, delays: reminderDelays(artisan?.relance_delais) }) } catch { /* le devis est déjà parti */ }
+  if (stNow !== "env") try { await scheduleDevisReminders(supabase, { artisanId: userId, devisId, client: devis.client_nom, envoyeLe: sentAt, delays: reminderDelays(artisan?.relance_delais) }) } catch { /* le devis est déjà parti */ }
   // update61 : journal de preuve de la signature électronique (envoi du devis)
   try { const { data: full } = await supabase.from("devis").select("*").eq("id", devisId).maybeSingle(); if (full) await logEvent(adminClient(), { artisan_id: userId, devis_id: devisId, event: "envoi", signataire: email, document_hash: await devisHash(full), at: sentAt }) } catch { /* journal facultatif */ }
   await recordEnvoisSuccess(userId)
@@ -616,7 +627,7 @@ function factureTotals(lines: FLine[], zeroTva = false) {
   const t = computeFacture(lines, { zeroTva })
   return { total_ht: t.ht, total_tva: t.tva, total_ttc: t.ttc }
 }
-const MIGRATION_61 = "Fonction indisponible : appliquez la migration 20261121_10 (voir UPDATE61-LISEZMOI)."
+const MIGRATION_61 = "Fonction pas encore disponible sur ton compte. Réessaie plus tard."
 
 /** update61 · Facture depuis un devis accepté : facture complète, acompte (une ligne par taux),
     situation d'avancement (pourcentage cumulé), solde (reste exact, acomptes déduits). */
@@ -648,7 +659,7 @@ async function factureFromDevis(supabase: SupabaseClient, userId: string, body: 
     if (type === "acompte") lignes = acompteLines(lines, Number(body.pourcentage) || 30, String(devis.numero || ""), devis.objet || undefined)
     else if (type === "situation") {
       avancement = Math.round(Number(body.avancement) * 100) / 100
-      if (!Number.isFinite(avancement)) return { status: 400, body: { error: "Indiquez l'avancement cumulé (en %)." } }
+      if (!Number.isFinite(avancement)) return { status: 400, body: { error: "Indique l'avancement cumulé (en %)." } }
       lignes = situationLines(lines, prevCum, avancement, situations.length + 1)
     } else if (type === "solde") lignes = soldeLines(lines, prevCum)
   } catch (e) { return { status: 400, body: { error: e instanceof Error ? e.message : "Avancement invalide." } } }
@@ -721,26 +732,28 @@ async function factureSend(supabase: SupabaseClient, userId: string, body: Json)
   const id = String(body.facture_id || "").trim()
   const { data: f } = await supabase.from("factures").select("*").eq("id", id).maybeSingle()
   if (!f) return { status: 404, body: { error: "Facture introuvable." } }
-  if (!f.numero) return { status: 409, body: { error: "Émettez la facture avant de l'envoyer." } }
+  if (!f.numero) return { status: 409, body: { error: "Émets la facture avant de l'envoyer." } }
   const email = String(body.email || f.client_email || "").trim()
-  if (!looksLikeEmail(email)) return { status: 400, body: { error: "Indiquez un e-mail client valide." } }
+  if (!looksLikeEmail(email)) return { status: 400, body: { error: "Indique un e-mail client valide." } }
   const pdf = cleanPdf(body.pdf_base64)
-  if (!pdf || pdf.length < 80) return { status: 400, body: { error: "PDF manquant." } }
+  if (!pdf || pdf.length < 80) return { status: 400, body: { error: "Le PDF n'a pas pu être préparé. Réessaie." } }
   if (!env("RESEND_API_KEY")) {
-    return { status: 503, body: { ok: false, download: true, error: "L'envoi d'e-mail n'est pas configuré (RESEND_API_KEY manquante). Téléchargez le PDF et envoyez-le vous-même." } }
+    return { status: 503, body: { ok: false, download: true, error: "L'envoi d'e-mail n'est pas encore activé. Télécharge le PDF et envoie-le toi-même." } }
   }
-  const { data: artisan } = await supabase.from("artisans").select("nom_entreprise, prenom, entreprise_email, email, iban").eq("id", userId).maybeSingle()
+  const { data: artisan } = await supabase.from("artisans").select("nom_entreprise, prenom, entreprise_email, email, iban, bic, devis_couleur").eq("id", userId).maybeSingle()
   const company = artisanDisplayName(artisan)
   const avoir = f.type === "avoir"
+  const acompte = f.type === "acompte"
+  const label = avoir ? "Avoir" : acompte ? "Facture d'acompte" : "Facture"
   const mailed = await sendResend({
     to: email,
-    subject: `${avoir ? "Avoir" : "Facture"} n° ${f.numero} — ${company}`,
-    html: factureEmailHtml({ payUrl: avoir || !f.token ? undefined : payUrl(String(f.token)), client: f.client_nom || undefined, numero: String(f.numero), objet: f.objet || undefined, company, ttc: r2(Number(f.total_ttc) - Number(f.acompte_deduit || 0) - r2(Number(f.total_ttc) * (Number(f.retenue_garantie_pct) || 0) / 100)), echeance: f.date_echeance, iban: artisan?.iban || null, avoir }),
+    subject: `${label} n° ${f.numero} — ${company}`,
+    html: factureEmailHtml({ payUrl: avoir || !f.token ? undefined : payUrl(String(f.token)), client: f.client_nom || undefined, numero: String(f.numero), objet: f.objet || undefined, company, ttc: avoir ? Math.abs(Number(f.total_ttc) || 0) : dueOfRow(f), echeance: f.date_echeance, iban: artisan?.iban || null, bic: artisan?.bic || null, avoir, acompte, accent: artisan?.devis_couleur }),
     replyTo: artisan?.entreprise_email || artisan?.email || undefined,
     company,
-    attachments: [{ filename: `${avoir ? "Avoir" : "Facture"}-${f.numero}.pdf`, content: pdf }],
+    attachments: [{ filename: `${label.replace(/[^A-Za-z]+/g, "-")}-${f.numero}.pdf`, content: pdf }],
   })
-  if (!mailed.ok) return { status: mailed.missingKey ? 503 : 502, body: { error: "L'e-mail n'a pas pu être envoyé. Téléchargez le PDF et envoyez-le vous-même.", download: true } }
+  if (!mailed.ok) return { status: mailed.missingKey ? 503 : 502, body: { error: "L'e-mail n'a pas pu partir. Vérifie l'adresse, puis réessaie ou télécharge le PDF.", download: true } }
   const now = new Date().toISOString()
   await supabase.from("factures").update({ envoyee_le: now, client_email: email, ...(f.statut === "emise" ? { statut: "envoyee" } : {}) }).eq("id", id)
   await recordEnvoisSuccess(userId)
@@ -758,8 +771,8 @@ async function handleSendSms(supabase: SupabaseClient, userId: string, body: Jso
   const st = normStatut(devis.statut)
   if (st === "val" || st === "ref") return { status: 409, body: { error: "Ce devis a déjà reçu une réponse." } }
   const phone = String(body.phone || devis.client_telephone || "").trim()
-  if (!toE164(phone)) return { status: 400, body: { error: "Indiquez le numéro de portable du client." } }
-  if (!smsConfigured()) return { status: 503, body: { error: "L'envoi de SMS n'est pas encore activé. Envoyez le devis par e-mail ou copiez le lien.", copy: true } }
+  if (!toE164(phone)) return { status: 400, body: { error: "Indique le numéro de portable du client." } }
+  if (!smsConfigured()) return { status: 503, body: { error: "L'envoi de SMS n'est pas encore activé. Envoie le devis par e-mail ou copie le lien.", copy: true } }
   const { data: artisan } = await supabase.from("artisans").select("nom_entreprise, prenom, sms_sender, relance_delais").eq("id", userId).maybeSingle()
   const company = artisanDisplayName(artisan)
   const link = devis.token ? devisAcceptUrl(String(devis.token)) : ""
@@ -787,8 +800,8 @@ async function factureSendSms(supabase: SupabaseClient, userId: string, body: Js
   if (!f) return { status: 404, body: { error: "Facture introuvable." } }
   if (!f.numero) return { status: 409, body: { error: "Émettez la facture avant de l'envoyer." } }
   const phone = String(body.phone || f.client_telephone || "").trim()
-  if (!toE164(phone)) return { status: 400, body: { error: "Indiquez le numéro de portable du client." } }
-  if (!smsConfigured()) return { status: 503, body: { error: "L'envoi de SMS n'est pas encore activé. Envoyez la facture par e-mail.", copy: true } }
+  if (!toE164(phone)) return { status: 400, body: { error: "Indique le numéro de portable du client." } }
+  if (!smsConfigured()) return { status: 503, body: { error: "L'envoi de SMS n'est pas encore activé. Envoie la facture par e-mail.", copy: true } }
   const link = f.token ? payUrl(String(f.token)) : ""
   if (!link) return { status: 409, body: { error: "Lien de paiement indisponible." } }
   const { data: artisan } = await supabase.from("artisans").select("nom_entreprise, prenom, sms_sender").eq("id", userId).maybeSingle()
@@ -825,7 +838,7 @@ async function factureRelanceSend(supabase: SupabaseClient, userId: string, body
   if (!f) return { status: 404, body: { error: "Facture introuvable." } }
   if (f.statut === "payee" || f.statut === "annulee") return { status: 409, body: { error: "Cette facture est réglée ou annulée." } }
   const email = String(body.email || f.client_email || "").trim()
-  if (!looksLikeEmail(email)) return { status: 400, body: { error: "Indiquez l'e-mail du client sur la facture." } }
+  if (!looksLikeEmail(email)) return { status: 400, body: { error: "Indique l'e-mail du client sur la facture." } }
   const sujet = String(body.sujet || rel.sujet || `Facture n° ${f.numero}`).slice(0, 200)
   const corps = String(body.corps || rel.corps || "").slice(0, 6000)
   if (!corps.trim()) return { status: 400, body: { error: "Le message est vide." } }
@@ -841,7 +854,7 @@ async function factureRelanceSend(supabase: SupabaseClient, userId: string, body
     ...(pdf.length > 80 ? { attachments: [{ filename: `Facture-${f.numero}.pdf`, content: pdf }] } : {}),
   })
   if (!mailed.ok) {
-    return { status: mailed.missingKey ? 503 : 502, body: { error: mailed.missingKey ? "L'envoi d'e-mail n'est pas configuré (RESEND_API_KEY manquante). Copiez le texte et envoyez-le vous-même." : "L'e-mail n'a pas pu être envoyé.", copy: true } }
+    return { status: mailed.missingKey ? 503 : 502, body: { error: mailed.missingKey ? "L'envoi d'e-mail n'est pas encore activé. Copie le texte et envoie-le toi-même." : "L'e-mail n'a pas pu être envoyé.", copy: true } }
   }
   const now = new Date().toISOString()
   await supabase.from("facture_relances").update({ statut: "envoyee", sent_at: now, sujet, corps }).eq("id", id)

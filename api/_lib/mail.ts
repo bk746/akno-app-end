@@ -82,14 +82,47 @@ export async function sendResend(input: {
   return { ok: true }
 }
 
-function ctaBlock(acceptUrl: string, company: string) {
-  if (!acceptUrl) {
-    return `<p>Le devis PDF est joint ou vous a déjà été transmis. Pour toute question, répondez simplement à cet e-mail.</p>`
-  }
+/** Couleur des documents de l'artisan (Réglages → devis_couleur), sinon bleu système. */
+export function emailAccent(raw?: unknown) {
+  const c = String(raw || "").trim()
+  return /^#[0-9a-f]{6}$/i.test(c) ? c : "#007AFF"
+}
+
+/** Texte lisible sur la couleur du bouton (contraste) : blanc sur couleur foncée, noir sur couleur claire. */
+function onAccent(hex: string) {
+  const n = parseInt(hex.slice(1), 16)
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4) })
+  const l = 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
+  return l > 0.45 ? "#000000" : "#ffffff"
+}
+
+export function emailButton(url: string, label: string, accent?: string) {
+  const bg = emailAccent(accent)
   return `<p style="margin:28px 0 12px">
-  <a href="${escapeHtml(acceptUrl)}" style="display:inline-block;background:#0E8F8F;color:#ffffff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:600;font-size:15px">Accepter le devis</a>
-</p>
-<p style="color:#555;font-size:14px">Vous pouvez aussi <a href="${escapeHtml(acceptUrl)}" style="color:#0E8F8F">consulter le devis</a> et le refuser en ligne, ou répondre à cet e-mail pour échanger avec ${escapeHtml(company)}.</p>`
+  <a href="${escapeHtml(url)}" style="display:inline-block;background:${bg};color:${onAccent(bg)};padding:14px 24px;border-radius:12px;text-decoration:none;font-weight:600;font-size:16px">${escapeHtml(label)}</a>
+</p>`
+}
+
+/** Enveloppe commune des e-mails client : police système, largeur lisible, fond blanc. */
+export function emailShell(inner: string) {
+  return `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55;color:#1c1c1e;max-width:560px">
+${inner}
+</div>`
+}
+
+function ctaBlock(acceptUrl: string, company: string, accent?: string, attached = true) {
+  if (!acceptUrl) {
+    return `<p>${attached ? "Le devis PDF est joint à cet e-mail. " : ""}Pour toute question, il vous suffit de répondre à ce message.</p>`
+  }
+  return `${emailButton(acceptUrl, "Consulter et signer le devis", accent)}
+<p style="color:#555;font-size:14px">La signature se fait en ligne en quelques secondes, depuis votre téléphone ou votre ordinateur. Vous pouvez aussi refuser le devis en ligne, ou répondre à cet e-mail pour échanger avec ${escapeHtml(company)}.</p>`
+}
+
+function devisSummary(input: { montant?: number; validUntil?: string | null }) {
+  const parts: string[] = []
+  if (typeof input.montant === "number" && input.montant > 0) parts.push(`Montant : <strong>${euro(input.montant)} TTC</strong>`)
+  if (input.validUntil) parts.push(`Valable jusqu'au <strong>${escapeHtml(frDate(input.validUntil))}</strong>`)
+  return parts.length ? `<p>${parts.join("<br/>")}</p>` : ""
 }
 
 export function chantierRapportEmailHtml(input: {
@@ -105,23 +138,26 @@ export function chantierRapportEmailHtml(input: {
 <p>Cordialement,<br/>${escapeHtml(input.company)}</p>`
 }
 
-export function devisEmailHtml(input: { client?: string; numero: string; objet?: string; company: string; acceptUrl: string }) {
+export function devisEmailHtml(input: { client?: string; numero: string; objet?: string; company: string; acceptUrl: string; accent?: string; montant?: number; validUntil?: string | null }) {
   const who = input.client ? ` ${escapeHtml(input.client)}` : ""
-  return `<p>Bonjour${who},</p>
+  return emailShell(`<p>Bonjour${who},</p>
 <p>Veuillez trouver ci-joint le devis n° ${escapeHtml(String(input.numero))}${input.objet ? ` concernant « ${escapeHtml(input.objet)} »` : ""}.</p>
-${ctaBlock(input.acceptUrl, input.company)}
-<p>Cordialement,<br/>${escapeHtml(input.company)}</p>`
+${devisSummary(input)}
+${ctaBlock(input.acceptUrl, input.company, input.accent)}
+<p>Cordialement,<br/>${escapeHtml(input.company)}</p>`)
 }
 
-export function reminderEmailHtml(input: { client?: string; numero: string; objet?: string; company: string; acceptUrl: string; wave?: number; last?: boolean }) {
+export function reminderEmailHtml(input: { client?: string; numero: string; objet?: string; company: string; acceptUrl: string; wave?: number; last?: boolean; accent?: string; montant?: number; validUntil?: string | null }) {
   const who = input.client ? ` ${escapeHtml(input.client)}` : ""
   const intro = !input.last
     ? `Nous nous permettons de revenir vers vous au sujet du devis n° ${escapeHtml(String(input.numero))}${input.objet ? ` concernant « ${escapeHtml(input.objet)} »` : ""}. Avez-vous pu le consulter ?`
     : `Nous vous envoyons un dernier rappel au sujet du devis n° ${escapeHtml(String(input.numero))}${input.objet ? ` (« ${escapeHtml(input.objet)} »)` : ""}. Il reste à votre disposition si vous souhaitez l'accepter ou l'ajuster.`
-  return `<p>Bonjour${who},</p>
+  return emailShell(`<p>Bonjour${who},</p>
 <p>${intro}</p>
-${ctaBlock(input.acceptUrl, input.company)}
-<p>Cordialement,<br/>${escapeHtml(input.company)}</p>`
+${devisSummary(input)}
+${ctaBlock(input.acceptUrl, input.company, input.accent, false)}
+<p>Si vous avez déjà répondu, merci de ne pas tenir compte de ce message.</p>
+<p>Cordialement,<br/>${escapeHtml(input.company)}</p>`)
 }
 
 export function reviewEmailHtml(input: { client?: string; company: string; reviewUrl: string; title?: string }) {
@@ -296,15 +332,17 @@ const euro = (n: number) => `${(Math.round(n * 100) / 100).toLocaleString("fr-FR
 export const formatEuro = euro
 export const frDate = (iso?: string | null) => iso ? new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso).toLocaleDateString("fr-FR", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric" }) : ""
 
-export function factureEmailHtml(input: { client?: string; numero: string; objet?: string; company: string; ttc: number; echeance?: string | null; iban?: string | null; avoir?: boolean; payUrl?: string }) {
+export function factureEmailHtml(input: { client?: string; numero: string; objet?: string; company: string; ttc: number; echeance?: string | null; iban?: string | null; bic?: string | null; avoir?: boolean; payUrl?: string; accent?: string; acompte?: boolean }) {
   const who = input.client ? ` ${escapeHtml(input.client)}` : ""
-  const what = input.avoir ? "l'avoir" : "la facture"
-  return `<p>Bonjour${who},</p>
-<p>Veuillez trouver ci-joint ${what} n° ${escapeHtml(input.numero)}${input.objet ? ` concernant « ${escapeHtml(input.objet)} »` : ""}, d'un montant de <strong>${euro(input.ttc)} TTC</strong>.</p>
+  const what = input.avoir ? "l'avoir" : input.acompte ? "la facture d'acompte" : "la facture"
+  const amountLabel = input.avoir ? "d'un montant de" : "d'un montant à régler de"
+  return emailShell(`<p>Bonjour${who},</p>
+<p>Veuillez trouver ci-joint ${what} n° ${escapeHtml(input.numero)}${input.objet ? ` concernant « ${escapeHtml(input.objet)} »` : ""}, ${amountLabel} <strong>${euro(input.ttc)} TTC</strong>.</p>
 ${!input.avoir && input.echeance ? `<p>Date d'échéance : <strong>${escapeHtml(frDate(input.echeance))}</strong>.</p>` : ""}
-${!input.avoir && input.payUrl ? `<p><a href="${escapeHtml(input.payUrl)}" style="display:inline-block;background:#111;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:600">Voir et régler la facture</a></p>` : ""}
-${!input.avoir && input.iban ? `<p>Règlement par virement : IBAN ${escapeHtml(input.iban)}</p>` : ""}${!input.avoir && input.iban ? `<p>Référence à indiquer : <strong>${escapeHtml(input.numero)}</strong></p>` : ""}
-<p>Cordialement,<br/>${escapeHtml(input.company)}</p>`
+${!input.avoir && input.payUrl ? emailButton(input.payUrl, "Voir et régler la facture", input.accent) : ""}
+${!input.avoir && input.iban ? `<p>Règlement par virement :<br/>IBAN <strong>${escapeHtml(input.iban)}</strong>${input.bic ? `<br/>BIC <strong>${escapeHtml(input.bic)}</strong>` : ""}<br/>Référence à indiquer : <strong>${escapeHtml(input.numero)}</strong></p>` : ""}
+${input.avoir ? "<p>Cet avoir annule ou réduit le montant de la facture concernée.</p>" : ""}
+<p>Cordialement,<br/>${escapeHtml(input.company)}</p>`)
 }
 
 /** Modèles de relance d'impayé. Niveau 1 : rappel courtois · 2 : relance · 3 : relance ferme · 4 : mise en demeure. */

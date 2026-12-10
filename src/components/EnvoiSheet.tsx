@@ -89,11 +89,11 @@ function sendErrorMessage(
   if (err) return err;
   if (status === 404) {
     return kind === "devis"
-      ? "Ce devis est introuvable en base. Enregistrez-le avant l'envoi."
-      : "Cette facture est introuvable en base. Enregistrez-la avant l'envoi.";
+      ? "Ce devis n'est pas encore enregistré. Enregistre-le avant de l'envoyer."
+      : "Cette facture n'est pas encore enregistrée. Enregistre-la avant de l'envoyer.";
   }
-  if (status === 401) return "Connectez-vous pour envoyer.";
-  return "L'envoi a échoué. Réessayez.";
+  if (status === 401) return "Reconnecte-toi pour envoyer.";
+  return "L'envoi a échoué. Réessaie.";
 }
 
 async function fetchEnvoisQuota(): Promise<EnvoisQuota | null> {
@@ -148,19 +148,19 @@ function stripPdfBase64Client(raw: string): string {
 function validatePdfBase64BeforeSend(b64: string): string | null {
   const clean = stripPdfBase64Client(b64);
   if (!clean) {
-    return "Impossible de préparer le PDF. Ouvrez la fiche et vérifiez le bouton PDF.";
+    return "Impossible de préparer le PDF. Ouvre la fiche et vérifie le bouton PDF.";
   }
   try {
     const head = atob(clean.slice(0, 12));
     if (!head.startsWith("%PDF-")) {
-      return "Le PDF généré est invalide. Réessayez après avoir ouvert l'aperçu PDF.";
+      return "Le PDF n'a pas pu être préparé. Ouvre l'aperçu PDF puis réessaie.";
     }
   } catch {
-    return "Le PDF généré est invalide. Réessayez après avoir ouvert l'aperçu PDF.";
+    return "Le PDF n'a pas pu être préparé. Ouvre l'aperçu PDF puis réessaie.";
   }
   const approxBytes = Math.floor((clean.length * 3) / 4);
   if (approxBytes < MIN_PDF_BYTES) {
-    return "Le PDF est vide ou trop petit pour être envoyé. Complétez le devis puis réessayez.";
+    return "Le PDF est vide ou trop petit pour être envoyé. Complète le devis puis réessaie.";
   }
   return null;
 }
@@ -173,7 +173,7 @@ async function postDevisApi(
   } = await supabase.auth.getSession();
   const token = session?.access_token;
   if (!token) {
-    return { ok: false, status: 401, error: "Connectez-vous pour envoyer." };
+    return { ok: false, status: 401, error: "Reconnecte-toi pour envoyer." };
   }
   try {
     const res = await fetch("/api/devis", {
@@ -424,8 +424,8 @@ export function EnvoiSheet({
     if (!documentId.trim()) {
       setError(
         kind === "devis"
-          ? "Ce devis est introuvable en base. Enregistrez-le avant l'envoi."
-          : "Cette facture est introuvable en base. Enregistrez-la avant l'envoi.",
+          ? "Ce devis n'est pas encore enregistré. Enregistre-le avant de l'envoyer."
+          : "Cette facture n'est pas encore enregistrée. Enregistre-la avant de l'envoyer.",
       );
       return;
     }
