@@ -71,7 +71,7 @@ const DOC_LABEL: Record<string, string> = { urssaf: "Attestation de vigilance Ur
 async function handleDossier(token: string): Promise<ApiResult> {
   if (!UUID.test(token)) return { status: 400, body: { error: "Lien invalide." } }
   let sb
-  try { sb = adminClient() } catch { return { status: 503, body: { error: "Configuration serveur manquante." } } }
+  try { sb = adminClient() } catch { return { status: 503, body: { error: "Service momentanément indisponible. Réessayez dans quelques minutes." } } }
   const { data: artisan } = await sb.from("artisans").select("id, entreprise_nom, nom_entreprise, entreprise_siret, entreprise_adresse, entreprise_cp_ville").eq("dossier_token", token).maybeSingle()
   if (!artisan) return { status: 404, body: { error: "Ce dossier n'est plus partagé." } }
   const { data: docs } = await sb.from("documents_conformite").select("id, type, libelle, file_path, date_emission, date_expiration").eq("artisan_id", artisan.id).order("type")
@@ -91,19 +91,19 @@ async function handleDossier(token: string): Promise<ApiResult> {
 export async function handleDevisPublic(method?: string, url?: string, body?: unknown, headers?: Headers): Promise<ApiResult> {
   const dossier = param(url, "dossier")
   if (dossier) {
-    if (!await publicRate(`dossier:${await sha256Hex(clientIp(headers))}`, 60)) return { status: 429, body: { error: "Trop de requêtes." } }
+    if (!await publicRate(`dossier:${await sha256Hex(clientIp(headers))}`, 60)) return { status: 429, body: { error: "Trop de demandes. Réessayez dans une minute." } }
     return handleDossier(dossier.trim())
   }
   const factureTok = param(url, "facture") || (body && typeof body === "object" ? String((body as { facture?: string }).facture || "") : "")
   if (factureTok) {
-    if (!await publicRate(`payer:${await sha256Hex(clientIp(headers))}`, 60)) return { status: 429, body: { error: "Trop de requêtes." } }
+    if (!await publicRate(`payer:${await sha256Hex(clientIp(headers))}`, 60)) return { status: 429, body: { error: "Trop de demandes. Réessayez dans une minute." } }
     return handleFacturePublic(method, factureTok.trim(), body, headers)
   }
   const token = tokenOf(url, body)
   if (!UUID.test(token)) return { status: 400, body: { error: "Lien invalide." } }
   let sb
   try { sb = adminClient() }
-  catch { return { status: 503, body: { error: "Configuration serveur manquante." } } }
+  catch { return { status: 503, body: { error: "Service momentanément indisponible. Réessayez dans quelques minutes." } } }
 
   // update61 : select("*") pour rester compatible avant/après la migration 20261121_10 (colonnes de signature)
   const { data: devis, error } = await sb.from("devis").select("*").eq("token", token).maybeSingle()
@@ -203,7 +203,7 @@ async function handleSign(sb: ReturnType<typeof adminClient>, devis: Record<stri
 async function handleFacturePublic(method: string | undefined, token: string, body: unknown, headers?: Headers): Promise<ApiResult> {
   if (!UUID.test(token)) return { status: 400, body: { error: "Lien invalide." } }
   let sb
-  try { sb = adminClient() } catch { return { status: 503, body: { error: "Configuration serveur manquante." } } }
+  try { sb = adminClient() } catch { return { status: 503, body: { error: "Service momentanément indisponible. Réessayez dans quelques minutes." } } }
   const { data: f } = await sb.from("factures").select("*").eq("token", token).maybeSingle()
   if (!f || !f.numero || f.type === "avoir" || f.statut === "annulee") return { status: 404, body: { error: "Cette facture est introuvable." } }
   const verb = (method || "GET").toUpperCase()
