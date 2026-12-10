@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type FocusEventHandler,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Check, ChevronRight, MapPin, Phone, Plus } from "lucide-react";
@@ -772,6 +773,59 @@ export function NewChantier({
     }
   };
 
+  const cancelLockRef = useRef(false);
+  const navPressRef = useRef<{ id: number; x: number; y: number } | null>(
+    null,
+  );
+  const suppressNavClickRef = useRef(false);
+
+  const onNavPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    navPressRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
+
+  const navPressRejected = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const start = navPressRef.current;
+    navPressRef.current = null;
+    if (!start || start.id !== e.pointerId) return true;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (dx * dx + dy * dy > 100) return true;
+    const rect = e.currentTarget.getBoundingClientRect();
+    return (
+      e.clientX < rect.left ||
+      e.clientX > rect.right ||
+      e.clientY < rect.top ||
+      e.clientY > rect.bottom
+    );
+  };
+
+  const onCancelPointerUp = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (navPressRejected(e)) {
+      suppressNavClickRef.current = true;
+      return;
+    }
+    if (cancelLockRef.current) return;
+    cancelLockRef.current = true;
+    requestClose();
+  };
+
+  const onSavePointerUp = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (navPressRejected(e)) {
+      suppressNavClickRef.current = true;
+      return;
+    }
+    if (saveLockRef.current || saving || !canSave) return;
+    const measuredWidth = saveBtnRef.current?.offsetWidth;
+    if (measuredWidth && measuredWidth > 0) {
+      setSaveBtnMinWidth(measuredWidth);
+    }
+    setSaving(true);
+    void handleSave();
+  };
+
   const popClientsPush = useCallback(() => {
     if (newClientOpen) {
       setNewClientOpen(false);
@@ -853,7 +907,17 @@ export function NewChantier({
           <button
             type="button"
             className="chantier-form__nav-btn chantier-form__nav-btn--cancel"
-            onClick={requestClose}
+            onPointerDown={onNavPointerDown}
+            onPointerUp={onCancelPointerUp}
+            onClick={() => {
+              if (suppressNavClickRef.current) {
+                suppressNavClickRef.current = false;
+                return;
+              }
+              if (cancelLockRef.current) return;
+              cancelLockRef.current = true;
+              requestClose();
+            }}
           >
             Annuler
           </button>
@@ -867,7 +931,15 @@ export function NewChantier({
             style={
               saveBtnMinWidth ? { minWidth: saveBtnMinWidth } : undefined
             }
-            onClick={() => void handleSave()}
+            onPointerDown={onNavPointerDown}
+            onPointerUp={onSavePointerUp}
+            onClick={() => {
+              if (suppressNavClickRef.current) {
+                suppressNavClickRef.current = false;
+                return;
+              }
+              void handleSave();
+            }}
           >
             {saving ? (
               <span
