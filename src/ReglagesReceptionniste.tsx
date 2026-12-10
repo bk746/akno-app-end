@@ -100,6 +100,7 @@ import {
   SECTION_TITLE,
   SEP,
   SHELL,
+  SwitchRow,
   useReglagesScroll,
 } from "./components/Facturation/ReglageChamp";
 import {
@@ -1565,6 +1566,18 @@ function ReglagesHome({
         <ReglagesLargeTitle opacity={Math.max(0, 1 - scrollProgress)}>
           Réglages
         </ReglagesLargeTitle>
+
+        <section className="reception-reglages__card" style={CARD}>
+          <SwitchRow
+            label="Réceptionniste active"
+            checked={receptionConfig.enabled}
+            onChange={(enabled) => void onReceptionConfigPatch({ enabled })}
+            last
+          />
+        </section>
+        <p style={FOOTNOTE}>
+          En pause, l&apos;IA ne répond plus. Tes clients peuvent laisser un message vocal.
+        </p>
 
         <p style={SECTION_TITLE}>Mon numéro Akno</p>
         <section className="reception-reglages__card" style={CARD}>

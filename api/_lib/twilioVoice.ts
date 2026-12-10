@@ -12,6 +12,15 @@ export function sayHangup(text: string) {
   return xml(`${say(text)}<Hangup/>`)
 }
 
+/** Messagerie vocale (enregistrement sur /api/twilio?event=voicemail). */
+export function voicemail(base: string, company: string) {
+  const entreprise = company.trim() || "votre artisan"
+  const text = `Bonjour, vous êtes bien chez ${entreprise}. Nous ne pouvons pas vous répondre pour le moment. Laissez votre message après le bip, nous vous rappellerons.`
+  return xml(
+    `${say(text)}<Record maxLength="120" playBeep="true" timeout="5" action="${escapeHtml(`${base}/api/twilio?event=voicemail`)}" />${say("Nous n'avons pas reçu de message. Au revoir.")}`,
+  )
+}
+
 /** Fait sonner un numéro (portable de l'artisan) puis revient sur action. Jamais de relais IA. */
 export function dialNumberTwiml(to: string, opts: { callerId: string; action: string; timeout?: number }) {
   const t = Math.min(30, Math.max(5, Number(opts.timeout) || 25))

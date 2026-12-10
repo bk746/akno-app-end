@@ -3,7 +3,7 @@ import { verifyTwilioSignature, toE164 } from "./_lib/sms.js"
 import { can, loadEffectiveAknoPlan, loadEntitlements } from "./_lib/plans.js"
 import { monthKey, usage } from "./_lib/limits.js"
 import { reportError } from "./_lib/monitoring.js"
-import { bridgeStreamUrl, connectStreamTwiml, dialNumberTwiml, sayHangup, signBridgeToken } from "./_lib/twilioVoice.js"
+import { bridgeStreamUrl, connectStreamTwiml, dialNumberTwiml, sayHangup, signBridgeToken, voicemail } from "./_lib/twilioVoice.js"
 import { forwardLoopRisk } from "../src/lib/voice/forward.js"
 import {
   SILENT_CLIENT_CALL_SUMMARY,
@@ -49,7 +49,8 @@ async function incoming(p: Record<string, string>, base: string) {
   const ent = await loadEntitlements(sb, artisanId)
   if (!can(ent, "reception")) return sayHangup(UNAVAILABLE)
   // update74/75 · enabled absent = l'IA répond. Si l'IA est coupée : Dial le portable seulement s'il n'y a pas de boucle.
-  const { data: rec, error: recErr } = await sb.from("artisans").select("reception_config, telephone, entreprise_telephone").eq("id", artisanId).maybeSingle()
+  const { data: rec, error: recErr } = await sb.from("artisans").select("reception_config, telephone, entreprise_telephone, entreprise_nom, nom_entreprise").eq("id", artisanId).maybeSingle()
+  const company = String(rec?.entreprise_nom || rec?.nom_entreprise || "")
   const raw = rec?.reception_config
   const cfg = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {}
   const iaOn = recErr || !rec ? true : cfg.enabled !== false
@@ -58,7 +59,7 @@ async function incoming(p: Record<string, string>, base: string) {
     const applied = cfg.forwardApplied === "off" || cfg.forwardApplied === "direct" || cfg.forwardApplied === "fallback" ? cfg.forwardApplied : ""
     const loop = !mobile || mobile === (toE164(p.To || "") || p.To) || forwardLoopRisk({ artisanMobile: mobile, forwardedFrom: p.ForwardedFrom, from: p.From, forwardApplied: applied })
     if (!loop) return dialNumberTwiml(mobile, { callerId: p.To || "", action: `${base}/api/twilio-voice?event=dial-off`, timeout: 25 })
-    return sayHangup(UNAVAILABLE)
+    return voicemail(base, company)
   }
   if (ent.quotas.voice_minutes > 0 && await usage(artisanId, "voice_seconds", monthKey()) >= ent.quotas.voice_minutes * 60) {
     return sayHangup("Bonjour, l'assistante a atteint sa limite d'appels ce mois-ci. Merci de rappeler l'entreprise un peu plus tard. Au revoir.")
@@ -146,7 +147,13 @@ export async function POST(request: Request) {
     // update75 · retour du Dial vers le portable (IA coupée) : pas de relais IA, pour éviter une boucle.
     if (event === "dial-off") {
       if (params.DialCallStatus === "completed") return twiml("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Hangup/></Response>")
-      return twiml(sayHangup(UNAVAILABLE))
+      const artisanId = await artisanForNumber(params.To || "")
+      let company = ""
+      if (artisanId) {
+        const { data: art } = await adminClient().from("artisans").select("entreprise_nom, nom_entreprise").eq("id", artisanId).maybeSingle()
+        company = String(art?.entreprise_nom || art?.nom_entreprise || "")
+      }
+      return twiml(voicemail(base, company))
     }
     return twiml(await incoming(params, base))
   } catch (e) {

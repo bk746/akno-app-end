@@ -2,6 +2,7 @@ import { adminClient, appUrl, escapeHtml } from "./_lib/mail.js"
 import { verifyTwilioSignature, toE164 } from "./_lib/sms.js"
 import { notifyArtisan } from "./_lib/push.js"
 import { reportError } from "./_lib/monitoring.js"
+import { voicemail } from "./_lib/twilioVoice.js"
 
 /* update48 · Préparation de la vraie ligne téléphonique (débordement), SANS toucher à la
    réceptionniste vocale de l'app (xAI Grok Voice, inchangée).
@@ -14,6 +15,7 @@ import { reportError } from "./_lib/monitoring.js"
    Toutes les requêtes sont vérifiées avec la signature X-Twilio-Signature. */
 
 const xml = (body: string) => new Response(`<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`, { status: 200, headers: { "Content-Type": "text/xml; charset=utf-8", "Cache-Control": "no-store" } })
+const twimlDoc = (doc: string) => new Response(doc, { status: 200, headers: { "Content-Type": "text/xml; charset=utf-8", "Cache-Control": "no-store" } })
 const say = (t: string) => `<Say language="fr-FR" voice="Polly.Lea">${escapeHtml(t)}</Say>`
 
 function callbackUrls(request: Request): string[] {
@@ -45,11 +47,6 @@ async function findArtisan(to: string) {
   return { id: String(data.artisan_id), forward: String(data.forward_to || ""), company: a?.entreprise_nom || a?.nom_entreprise || "", accueil: a?.message_accueil || "" }
 }
 
-function voicemail(base: string, company: string, accueil: string) {
-  const hello = accueil || `Bonjour, vous êtes bien chez ${company || "votre artisan"}. Nous ne pouvons pas répondre pour le moment.`
-  return xml(`${say(`${hello} Cet appel peut être enregistré pour le suivi de votre demande. Laissez votre nom, votre numéro et votre besoin après le bip.`)}<Record maxLength="120" playBeep="true" timeout="5" action="${escapeHtml(`${base}/api/twilio?event=voicemail`)}" />${say("Nous n'avons pas reçu de message. Au revoir.")}`)
-}
-
 export async function POST(request: Request) {
   const url = new URL(request.url)
   const event = url.searchParams.get("event") || ""
@@ -68,12 +65,12 @@ export async function POST(request: Request) {
       if (a.forward) {
         return xml(`<Dial timeout="20" answerOnBridge="true" callerId="${escapeHtml(params.To || "")}" action="${escapeHtml(`${base}/api/twilio?event=voice-fallback`)}"><Number>${escapeHtml(a.forward)}</Number></Dial>`)
       }
-      return voicemail(base, a.company, a.accueil)
+      return twimlDoc(voicemail(base, a.company))
     }
     if (event === "voice-fallback") {
       if (params.DialCallStatus === "completed") return xml("<Hangup/>")
       const a = await findArtisan(params.To || "")
-      return voicemail(base, a?.company || "", a?.accueil || "")
+      return twimlDoc(voicemail(base, a?.company || ""))
     }
     if (event === "voicemail") {
       const a = await findArtisan(params.To || "")

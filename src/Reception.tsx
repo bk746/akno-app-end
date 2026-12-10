@@ -29,6 +29,7 @@ import {
   subscribeCallsWeekCount,
   type CallListRow,
 } from "./store/calls";
+import { loadReception } from "./store/reception";
 
 const RECEPTION_SEGMENTS = ["Récents", "À rappeler"] as const;
 const SEG_SPRING = { stiffness: 400, damping: 32 };
@@ -160,6 +161,21 @@ export function Reception({ headerRef }: ReceptionProps) {
   const [callsThisWeek, setCallsThisWeek] = useState<number | undefined>(
     undefined,
   );
+  const [receptionEnabled, setReceptionEnabled] = useState(true);
+
+  const refreshReceptionEnabled = useCallback(() => {
+    void loadReception().then((data) => {
+      if (data) setReceptionEnabled(data.config.enabled);
+    });
+  }, []);
+
+  useEffect(() => {
+    refreshReceptionEnabled();
+  }, [refreshReceptionEnabled]);
+
+  useEffect(() => {
+    if (!reglagesOpen) refreshReceptionEnabled();
+  }, [reglagesOpen, refreshReceptionEnabled]);
 
   useEffect(() => {
     return subscribeCallsWeekCount((count) => {
@@ -234,7 +250,7 @@ export function Reception({ headerRef }: ReceptionProps) {
       <BotHeader
         image={botReceptionImage}
         label="Réceptionniste"
-        status="En ligne"
+        status={receptionEnabled ? "En ligne" : "Hors ligne"}
         value={callsThisWeek}
         caption="appels reçus cette semaine"
       />
