@@ -1093,6 +1093,11 @@ export function ChantierFiche({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
   const c = chantiers.find((x) => x.id === chantierProp.id) ?? chantierProp;
+
+  useEffect(() => {
+    if (chantiers.some((x) => x.id === chantierProp.id)) return;
+    onClose();
+  }, [chantiers, chantierProp.id, onClose]);
   const displayedStatus = resolveChantierStatus({
     ...c,
     statutId: c.statutId ?? null,

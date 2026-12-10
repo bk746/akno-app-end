@@ -399,6 +399,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const mapRef = useRef<MapApi>(null);
   const appleMapRef = useRef<AppleMapApi>(null);
   const mapRootRef = useRef<HTMLDivElement>(null);
+  const ficheOpenedAtRef = useRef(0);
 
   const handleMapkitUnavailable = useCallback(() => {
     setMapkitFailed(true);
@@ -439,6 +440,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       if (selectedChantierId === chantier.id) return;
 
       if (selectedChantierId != null) {
+        ficheOpenedAtRef.current = performance.now();
         setSelectedChantierId(chantier.id);
         focusMapOnChantier(chantier);
         return;
@@ -447,6 +449,7 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
       const { translateY, snap } = computeFicheOpenFromListSheet(listSheetRestYRef);
       setFicheOpenTranslateY(translateY);
       setFicheOpenSnap(snap);
+      ficheOpenedAtRef.current = performance.now();
       setSelectedChantierId(chantier.id);
       focusMapOnChantier(chantier);
     },
@@ -461,6 +464,14 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
     clearChantierDeepLink();
     handleOpenChantierFiche(chantier);
   }, [chantiers, handleOpenChantierFiche]);
+
+  useEffect(() => {
+    if (selectedChantierId == null) return;
+    if (chantiers.some((c) => c.id === selectedChantierId)) return;
+    setSelectedChantierId(null);
+    restoreListSheetPosition();
+    fitMapOverview();
+  }, [chantiers, fitMapOverview, restoreListSheetPosition, selectedChantierId]);
 
   const handleCloseChantierFiche = useCallback(() => {
     setSelectedChantierId(null);
@@ -600,6 +611,14 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
               me={null}
               initial={{ lat: ANNECY.lat, lng: ANNECY.lng, zoom: 12 }}
               onSelect={handleChantierMarkerSelect}
+              onBackgroundTap={
+                selectedChantierId != null
+                  ? () => {
+                      if (performance.now() - ficheOpenedAtRef.current < 500) return;
+                      handleCloseChantierFiche();
+                    }
+                  : undefined
+              }
               onUnavailable={handleMapkitUnavailable}
               active
             />

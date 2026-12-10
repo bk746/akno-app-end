@@ -159,6 +159,31 @@ function shortChantierLabel(title: string) {
   return `${t.slice(0, 13)}…`;
 }
 
+/** Écarte les chantiers quasi superposés pour que chaque repère garde son DOM. */
+function spreadMarkerRows(rows: Map<string, PlansMarkerRow>): Map<string, PlansMarkerRow> {
+  const placed: { lat: number; lng: number }[] = [];
+  const out = new Map<string, PlansMarkerRow>();
+  for (const [id, row] of rows) {
+    let lat = row.lat;
+    let lng = row.lng;
+    let n = 0;
+    while (
+      placed.some(
+        (p) => Math.abs(p.lat - lat) < 0.00012 && Math.abs(p.lng - lng) < 0.00012,
+      )
+    ) {
+      n += 1;
+      const angle = n * 2.399963;
+      const d = 0.00015 * n;
+      lat = row.lat + Math.cos(angle) * d;
+      lng = row.lng + Math.sin(angle) * d;
+    }
+    placed.push({ lat, lng });
+    out.set(id, { ...row, lat, lng });
+  }
+  return out;
+}
+
 function warnIgnoredChantier(
   c: Chantier,
   reason: string,
@@ -423,6 +448,8 @@ function createPlansMarkerElement(
 ): HTMLElement {
   const root = document.createElement("div");
   root.className = "chantier-plans-marker__factory-root";
+  root.dataset.chantierId = chantierId ?? "";
+  root.setAttribute("aria-label", label);
   root.style.pointerEvents = "auto";
   root.style.cursor = "pointer";
   if (selected) {
@@ -811,6 +838,8 @@ export function ChantierMapMarkers({
         });
       }
 
+      const spreadRows = spreadMarkerRows(nextRows);
+
       const owned = globalAnnotations;
       const prevRows = rowsRef.current;
       const toRemove: MkAnnotation[] = [];
@@ -818,7 +847,7 @@ export function ChantierMapMarkers({
       const prevSelectedId = prevSelectedIdRef.current;
 
       for (const [id, annotation] of owned) {
-        const row = nextRows.get(id);
+        const row = spreadRows.get(id);
         const prev = prevRows.get(id);
         const wasSelected = id === prevSelectedId;
         const isSelected = id === selectedId;
@@ -844,7 +873,7 @@ export function ChantierMapMarkers({
       if (toRemove.length > 0) removeAllFromMap(map, toRemove);
 
       const toAdd: MkAnnotation[] = [];
-      for (const [id, row] of nextRows) {
+      for (const [id, row] of spreadRows) {
         if (owned.has(id)) continue;
         const color = row.color;
         const label = row.label;
@@ -862,11 +891,14 @@ export function ChantierMapMarkers({
           {
             calloutEnabled: false,
             draggable: false,
+            clusteringIdentifier: null,
+            collisionMode: mk.Annotation?.CollisionMode?.None,
             displayPriority: isSelected
               ? mk.Annotation?.DisplayPriority?.Required
               : mk.Annotation?.DisplayPriority?.Default,
             anchorOffset: new DOMPoint(0, -DOT_CENTER_TO_ANCHOR_Y),
-            data: { planMarker: id, id },
+            title: label,
+            data: { planMarker: id, id, label, color },
           },
         );
         owned.set(id, annotation);
@@ -874,7 +906,7 @@ export function ChantierMapMarkers({
       }
 
       if (toAdd.length > 0) addAllToMap(map, toAdd);
-      rowsRef.current = nextRows;
+      rowsRef.current = spreadRows;
       prevSelectedIdRef.current = selectedId;
 
       if (!selectedId) {

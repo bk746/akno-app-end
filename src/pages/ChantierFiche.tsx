@@ -266,6 +266,8 @@ function ChantierFicheSurface({
   const isPresent = useIsPresent();
   const reduceMotion = useReducedMotion();
   const sheetRef = useRef<HTMLDivElement>(null);
+  const userDismissedRef = useRef(false);
+  const userTouchedRef = useRef(false);
   const springAnimRef = useRef<ReturnType<typeof animate> | null>(null);
   const prevChantierIdRef = useRef<string | null>(null);
   const contentCrossfade =
@@ -368,6 +370,11 @@ function ChantierFicheSurface({
     contentRef,
     topBarRef: topBarFallbackRef,
     initialSnap: openSnap,
+    openTop: CSS_LOW_TOP,
+    onDismiss: () => {
+      userDismissedRef.current = true;
+      onClose();
+    },
   });
 
   useEffect(() => {
@@ -458,25 +465,35 @@ function ChantierFicheSurface({
     const { closedY } = readSheetMotionOffsets(sheet);
     const targetY = openTranslateY;
 
+    const parkOpenIfStuckClosed = () => {
+      if (userDismissedRef.current || !sheet.isConnected) return;
+      const y =
+        readTranslateYFromTransform(getComputedStyle(sheet).transform) ?? targetY;
+      if (y > closedY - 24) setSheetTranslate(sheet, targetY);
+    };
+
     if (!openedRef.current) {
       openedRef.current = true;
       setSheetTranslate(sheet, closedY);
-      runSheetSpring(closedY, targetY, finishSheetMotion);
-      return () => {
+      runSheetSpring(closedY, targetY, () => {
+        finishSheetMotion();
+        parkOpenIfStuckClosed();
+      });
+    } else {
+      const currentY = readSheetTranslateY(sheet);
+      if (Math.abs(currentY - targetY) > 2) {
         springAnimRef.current?.stop();
-        springAnimRef.current = null;
-      };
-    }
-
-    const currentY = readSheetTranslateY(sheet);
-    if (Math.abs(currentY - targetY) > 2) {
-      springAnimRef.current?.stop();
-      runSheetSpring(currentY, targetY, finishSheetMotion);
+        runSheetSpring(currentY, targetY, () => {
+          finishSheetMotion();
+          parkOpenIfStuckClosed();
+        });
+      }
     }
 
     return () => {
       springAnimRef.current?.stop();
       springAnimRef.current = null;
+      if (isPresent && !userDismissedRef.current) parkOpenIfStuckClosed();
     };
   }, [
     isPresent,
@@ -485,6 +502,28 @@ function ChantierFicheSurface({
     readSheetTranslateY,
     runSheetSpring,
   ]);
+
+  useEffect(() => {
+    if (!isPresent) return undefined;
+    const sheet = sheetRef.current;
+    if (!sheet) return undefined;
+    const onDown = (event: PointerEvent) => {
+      if (event.isTrusted) userTouchedRef.current = true;
+    };
+    sheet.addEventListener("pointerdown", onDown);
+    const timer = window.setTimeout(() => {
+      if (userTouchedRef.current || userDismissedRef.current) return;
+      const { closedY } = readSheetMotionOffsets(sheet);
+      const y =
+        readTranslateYFromTransform(getComputedStyle(sheet).transform) ??
+        openTranslateY;
+      if (y > closedY - 24) setSheetTranslate(sheet, openTranslateY);
+    }, 700);
+    return () => {
+      window.clearTimeout(timer);
+      sheet.removeEventListener("pointerdown", onDown);
+    };
+  }, [isPresent, openTranslateY]);
 
   useLayoutEffect(() => {
     if (isPresent) return undefined;
@@ -503,6 +542,7 @@ function ChantierFicheSurface({
   }, [isPresent, readSheetTranslateY, runSheetSpring]);
 
   const requestDismiss = () => {
+    userDismissedRef.current = true;
     onClose();
   };
 

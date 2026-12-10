@@ -413,7 +413,10 @@ function setView(
   m.setRegionAnimated(new mk.CoordinateRegion(center, span), animate);
 }
 
-const FLY_SPAN_NEAR = 0.006;
+/** En dessous de ~300 m, MapKit n’a plus de tuiles satellite (grille vide). */
+const MIN_CAMERA_DISTANCE_M = 300;
+const MIN_SPAN_DEG = MIN_CAMERA_DISTANCE_M / 111_320;
+const FLY_SPAN_NEAR = Math.max(0.006, MIN_SPAN_DEG);
 const FLY_SPAN_MID_BULGE = 1.4;
 const MAP_REVEAL_MS = 1500;
 const FLY_DURATION_BASE_MS = 1100;
@@ -589,21 +592,22 @@ function cancelChantierFlyAnimation() {
 }
 
 function findChantierAnnotation(lat: number, lng: number): any | null {
+  let best: any = null;
+  let bestD = Infinity;
   for (const a of chantierFlyAnnotations.values()) {
     const c = a?.coordinate;
     if (!c) continue;
     const la = Number(c.latitude);
     const lo = Number(c.longitude);
-    if (
-      Number.isFinite(la) &&
-      Number.isFinite(lo) &&
-      Math.abs(la - lat) < 1e-4 &&
-      Math.abs(lo - lng) < 1e-4
-    ) {
-      return a;
+    if (!Number.isFinite(la) || !Number.isFinite(lo)) continue;
+    const d = Math.abs(la - lat) + Math.abs(lo - lng);
+    if (d < bestD) {
+      bestD = d;
+      best = a;
     }
   }
-  return null;
+  if (!best || bestD > 2e-4) return null;
+  return best;
 }
 
 function chantierFlyPaddingPx(): {
@@ -684,7 +688,7 @@ function regionForChantier(
   const latN = Number(lat);
   const lngN = Number(lng);
   const span = Number.isFinite(spanDeg)
-    ? Math.min(120, Math.max(0.0001, spanDeg))
+    ? Math.min(120, Math.max(FLY_SPAN_NEAR, spanDeg))
     : FLY_SPAN_NEAR;
   if (
     ![latN, lngN, span].every((n) => typeof n === "number" && Number.isFinite(n))
@@ -711,7 +715,7 @@ function unlockCameraZoomRange(m: any, mk: any) {
   try {
     const ZRange = mk.MapCameraZoomRange;
     if (ZRange) {
-      m.cameraZoomRange = new ZRange(50, 500_000);
+      m.cameraZoomRange = new ZRange(MIN_CAMERA_DISTANCE_M, 500_000);
     }
   } catch {
     /* ignore */
@@ -897,9 +901,11 @@ type PinParts = { pin: HTMLDivElement; circle: HTMLDivElement; tip: HTMLDivEleme
 const pinParts = new WeakMap<HTMLElement, PinParts>();
 
 /** Élément DOM du repère : une seule annotation, seule l'échelle change. */
-function createChantierPinElement(color: string): HTMLElement {
+function createChantierPinElement(color: string, label: string, chantierId: string): HTMLElement {
   const root = document.createElement("div");
   root.style.cssText = `position:relative;width:${PIN_BIG_PX}px;height:${PIN_BIG_PX}px;pointer-events:none;`;
+  root.dataset.chantierId = chantierId;
+  root.setAttribute("aria-label", label);
   const pin = document.createElement("div");
   pin.style.cssText =
     "position:absolute;inset:0;transform-origin:50% 100%;will-change:transform;pointer-events:auto;cursor:pointer;";
@@ -920,6 +926,33 @@ function createChantierPinElement(color: string): HTMLElement {
   pinParts.set(root, { pin, circle, tip });
   setPinColor(root, color);
   return root;
+}
+
+/** Décale les repères quasi superposés pour que MapKit n’en fusionne pas le DOM. */
+function spreadCoincidentPoints<T extends { id: string; lat: number; lng: number }>(
+  items: T[],
+): Map<string, { lat: number; lng: number }> {
+  const placed: { lat: number; lng: number }[] = [];
+  const out = new Map<string, { lat: number; lng: number }>();
+  for (const it of items) {
+    let lat = it.lat;
+    let lng = it.lng;
+    let n = 0;
+    while (
+      placed.some(
+        (p) => Math.abs(p.lat - lat) < 0.00012 && Math.abs(p.lng - lng) < 0.00012,
+      )
+    ) {
+      n += 1;
+      const angle = n * 2.399963;
+      const d = 0.00015 * n;
+      lat = it.lat + Math.cos(angle) * d;
+      lng = it.lng + Math.sin(angle) * d;
+    }
+    placed.push({ lat, lng });
+    out.set(it.id, { lat, lng });
+  }
+  return out;
 }
 
 function setPinColor(root: HTMLElement, color: string) {
@@ -1008,6 +1041,8 @@ type Props = {
   me: { lat: number; lng: number; acc?: number } | null;
   initial: { lat: number; lng: number; zoom: number };
   onSelect: (id: string) => void;
+  /** Appui sur la carte, hors repère chantier. */
+  onBackgroundTap?: () => void;
   onLongPress?: (lat: number, lng: number) => void;
   onMoveStart?: () => void;
   draft?: { lat: number; lng: number } | null;
@@ -1033,6 +1068,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
     selected,
     initial,
     onSelect,
+    onBackgroundTap,
     onMoveStart,
     className = "",
     onUnavailable,
@@ -1045,10 +1081,11 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
   const map = useRef<any>(sharedMap);
   const annotations = useRef(new Map<string, any>());
   const pending = useRef<((m: any) => void)[]>([]);
-  const cb = useRef({ onSelect, onMoveStart, onUnavailable });
-  cb.current = { onSelect, onMoveStart, onUnavailable };
+  const cb = useRef({ onSelect, onMoveStart, onUnavailable, onBackgroundTap });
+  cb.current = { onSelect, onMoveStart, onUnavailable, onBackgroundTap };
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  const ignoreMapBackgroundUntil = useRef(0);
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const mapListenersAttached = useRef(false);
@@ -1056,6 +1093,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
     map: any;
     select: (e: any) => void;
     moveStart: () => void;
+    backgroundTap: (e: any) => void;
   } | null>(null);
   const appliedRef = useRef(
     new Map<
@@ -1229,14 +1267,24 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         const select = (e: any) => {
           const ann = e?.annotation;
           const id = ann?.data?.id;
+          if (id) ignoreMapBackgroundUntil.current = performance.now() + 400;
           if (id && id !== selectedRef.current) cb.current.onSelect(id);
           if (ann?.selected) ann.selected = false;
           m.selectedAnnotation = null;
         };
         const moveStart = () => cb.current.onMoveStart?.();
+        const backgroundTap = (e: any) => {
+          if (performance.now() < ignoreMapBackgroundUntil.current) return;
+          const target = e?.domEvents?.[0]?.target as HTMLElement | undefined;
+          if (target?.closest?.("[data-chantier-id], .chantier-plans-marker__factory-root")) {
+            return;
+          }
+          cb.current.onBackgroundTap?.();
+        };
         m.addEventListener("select", select);
+        m.addEventListener("single-tap", backgroundTap);
         m.addEventListener("region-change-start", moveStart);
-        listenersRef.current = { map: m, select, moveStart };
+        listenersRef.current = { map: m, select, moveStart, backgroundTap };
       }
 
       const queue = pending.current;
@@ -1277,6 +1325,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       const attached = listenersRef.current;
       if (attached) {
         attached.map.removeEventListener("select", attached.select);
+        attached.map.removeEventListener("single-tap", attached.backgroundTap);
         attached.map.removeEventListener("region-change-start", attached.moveStart);
         listenersRef.current = null;
       }
@@ -1314,31 +1363,38 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       }
       const seen = new Set<string>();
       let structural = false;
+      const displayAt = spreadCoincidentPoints(items);
+      const collisionNone = mk.Annotation?.CollisionMode?.None;
       for (const it of items) {
         seen.add(it.id);
         const isSelected = it.id === selected;
+        const at = displayAt.get(it.id) ?? { lat: it.lat, lng: it.lng };
         let a = annotations.current.get(it.id);
         const prev = appliedRef.current.get(it.id);
         if (a && prev) {
-          if (prev.lat !== it.lat || prev.lng !== it.lng) {
-            a.coordinate = new mk.Coordinate(it.lat, it.lng);
+          if (prev.lat !== at.lat || prev.lng !== at.lng) {
+            a.coordinate = new mk.Coordinate(at.lat, at.lng);
           }
-          if (prev.label !== it.label) a.title = it.label;
-          if (prev.color !== it.color && a.__pinRoot) {
+          a.title = it.label;
+          a.data = { id: it.id, label: it.label, color: it.color };
+          if (a.__pinRoot) {
             setPinColor(a.__pinRoot, it.color);
+            a.__pinRoot.setAttribute("aria-label", it.label);
+            a.__pinRoot.dataset.chantierId = it.id;
           }
+          if (collisionNone != null) a.collisionMode = collisionNone;
           if (prev.selected !== isSelected) {
             applyAnnotationStyle(a, isSelected, mk, true);
           }
         } else {
           structural = true;
-          const pinRoot = createChantierPinElement(it.color);
+          const pinRoot = createChantierPinElement(it.color, it.label, it.id);
           a = new mk.Annotation(
-            new mk.Coordinate(it.lat, it.lng),
+            new mk.Coordinate(at.lat, at.lng),
             () => pinRoot,
             {
               title: it.label,
-              data: { id: it.id },
+              data: { id: it.id, label: it.label, color: it.color },
               calloutEnabled: false,
               anchorOffset: new DOMPoint(0, -PIN_BIG_PX / 2),
               displayPriority: isSelected
@@ -1346,6 +1402,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
                 : mk.Annotation?.DisplayPriority?.Default,
             },
           );
+          if (collisionNone != null) a.collisionMode = collisionNone;
           a.__pinRoot = pinRoot;
           m.addAnnotation(a);
           annotations.current.set(it.id, a);
@@ -1353,8 +1410,8 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         }
         chantierFlyAnnotations.set(it.id, a);
         appliedRef.current.set(it.id, {
-          lat: it.lat,
-          lng: it.lng,
+          lat: at.lat,
+          lng: at.lng,
           color: it.color,
           label: it.label,
           selected: isSelected,
