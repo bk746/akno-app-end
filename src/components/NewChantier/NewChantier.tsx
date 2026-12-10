@@ -137,7 +137,7 @@ function dismissChantierModalSheet(
     finish();
   };
   sheet.addEventListener("transitionend", onEnd);
-  window.setTimeout(finish, ms + 60);
+  window.setTimeout(finish, ms);
 }
 
 const AKNO_USER_CONTACTS_KEY = "akno-user-contacts";
@@ -492,19 +492,14 @@ export function NewChantier({
     setNewClientOpen(false);
   }, []);
 
-  const hideFormShellImmediate = useCallback(() => {
-    formShellRef.current?.classList.add("chantier-form--gone");
-  }, []);
-
   const finishDismiss = useCallback(() => {
     dismissChantierModalSheet(Boolean(reduceMotion), onClose);
   }, [onClose, reduceMotion]);
 
   const requestClose = useCallback(() => {
     closeIntentRef.current = "user";
-    hideFormShellImmediate();
     finishDismiss();
-  }, [finishDismiss, hideFormShellImmediate]);
+  }, [finishDismiss]);
 
   const handleExitComplete = useCallback(() => {
     if (closeIntentRef.current === "user") {
@@ -769,7 +764,7 @@ export function NewChantier({
           });
         }, 0);
       }
-      hideFormShellImmediate();
+      closeIntentRef.current = "user";
       finishDismiss();
     } catch {
       saveLockRef.current = false;

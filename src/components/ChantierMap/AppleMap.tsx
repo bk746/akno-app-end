@@ -464,6 +464,8 @@ export type MapEdgePadding = {
 };
 
 const FICHE_FOCUS_SPAN_DEG = 0.025;
+const CREATE_PLACE_FAR_M = 5000;
+const CREATE_PLACE_FLY_MS = 300;
 
 export type AppleMapApi = MapApi & {
   /** Demande la position, affiche le point bleu et centre la carte (vol doux). */
@@ -479,6 +481,12 @@ export type AppleMapApi = MapApi & {
     lat: number,
     lng: number,
     padding: MapEdgePadding,
+  ) => void;
+  /** Après création : saut immédiat si > 5 km, sinon vol court (≤ 300 ms). */
+  placeChantierDuringCreate: (
+    lat: number,
+    lng: number,
+    reduceMotion?: boolean,
   ) => void;
 };
 
@@ -686,6 +694,68 @@ function runFocusChantierForFiche(
       false,
     );
     if (!ok || p >= 1) {
+      chantierFlyRafId = null;
+      return;
+    }
+    chantierFlyRafId = requestAnimationFrame(frame);
+  };
+  chantierFlyRafId = requestAnimationFrame(frame);
+}
+
+function runPlaceChantierDuringCreate(
+  m: any,
+  lat: number,
+  lng: number,
+  reduceMotion: boolean,
+) {
+  const mk = window.mapkit;
+  if (!mk) return;
+  cancelChantierFlyAnimation();
+  const from = readMapRegion(m);
+  const spanLat = from
+    ? Math.min(from.latSpan, FICHE_FOCUS_SPAN_DEG)
+    : FICHE_FOCUS_SPAN_DEG;
+  const spanLng = from
+    ? Math.min(from.lngSpan, FICHE_FOCUS_SPAN_DEG)
+    : FICHE_FOCUS_SPAN_DEG;
+  const to: MapRegionState = {
+    lat,
+    lng,
+    latSpan: spanLat,
+    lngSpan: spanLng,
+  };
+  chantierFlyTarget = { lat, lng };
+  const far =
+    !from ||
+    haversineMeters(from.lat, from.lng, lat, lng) > CREATE_PLACE_FAR_M;
+  if (reduceMotion || far || !from) {
+    applyMapRegionState(m, mk, to, false);
+    return;
+  }
+  const t0 = performance.now();
+  const frame = (now: number) => {
+    const p = Math.min(1, Math.max(0, (now - t0) / CREATE_PLACE_FLY_MS));
+    const eased = easeInOutCubic(p);
+    const ok = applyMapRegionState(
+      m,
+      mk,
+      {
+        lat: lerp(from.lat, to.lat, eased),
+        lng: lerp(from.lng, to.lng, eased),
+        latSpan: from.latSpan,
+        lngSpan: from.lngSpan,
+      },
+      false,
+    );
+    if (!ok || p >= 1) {
+      if (ok) {
+        applyMapRegionState(m, mk, {
+          lat,
+          lng,
+          latSpan: from.latSpan,
+          lngSpan: from.lngSpan,
+        }, false);
+      }
       chantierFlyRafId = null;
       return;
     }
@@ -1146,6 +1216,7 @@ const noopApi: AppleMapApi = {
   zoom: () => 12,
   flyToChantier: () => {},
   focusChantierForFiche: () => {},
+  placeChantierDuringCreate: () => {},
 };
 
 const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
@@ -1297,6 +1368,14 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
           const lngN = Number(lng);
           if (!Number.isFinite(latN) || !Number.isFinite(lngN)) return;
           run((m) => runFocusChantierForFiche(m, latN, lngN, padding));
+        },
+        placeChantierDuringCreate: (lat, lng, reduceMotion = false) => {
+          const latN = Number(lat);
+          const lngN = Number(lng);
+          if (!Number.isFinite(latN) || !Number.isFinite(lngN)) return;
+          run((m) =>
+            runPlaceChantierDuringCreate(m, latN, lngN, reduceMotion),
+          );
         },
       };
     },

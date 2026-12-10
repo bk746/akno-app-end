@@ -9,7 +9,7 @@ import {
   type MutableRefObject,
   type RefObject,
 } from "react";
-import { AnimatePresence } from "motion/react";
+import { AnimatePresence, useReducedMotion } from "motion/react";
 import { createPortal } from "react-dom";
 import { History } from "lucide-react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
@@ -433,6 +433,7 @@ function ChantierPageContent({
   const mapRootRef = useRef<HTMLDivElement>(null);
   const ficheOpenedAtRef = useRef(0);
   const pendingCreatedChantierRef = useRef<Chantier | null>(null);
+  const reduceMotion = useReducedMotion() ?? false;
 
   const handleMapkitUnavailable = useCallback(() => {
     setMapkitFailed(true);
@@ -639,6 +640,15 @@ function ChantierPageContent({
       if (selectedChantierId !== result.chantier.id) {
         pendingCreatedChantierRef.current = result.chantier;
       }
+      const createdLat = Number(result.chantier.lat);
+      const createdLng = Number(result.chantier.lng);
+      if (Number.isFinite(createdLat) && Number.isFinite(createdLng)) {
+        appleMapRef.current?.placeChantierDuringCreate(
+          createdLat,
+          createdLng,
+          reduceMotion,
+        );
+      }
 
       const tDone = performance.now();
       console.info(
@@ -648,7 +658,7 @@ function ChantierPageContent({
     [
       addChantierAsync,
       commitChantierToStore,
-      focusMapOnChantier,
+      reduceMotion,
       selectedChantierId,
     ],
   );
@@ -679,17 +689,13 @@ function ChantierPageContent({
     pendingCreatedChantierRef.current = null;
     if (!created) return;
 
-    const { translateY, snap } = computeFicheOpenFromListSheet(
-      listSheetRestYRef,
-    );
-    setFicheOpenTranslateY(translateY);
-    setFicheOpenSnap(snap);
+    const limits = snapLimitsForListSheet(chantierListSheetEl());
+    listSheetRestYRef.current = limits.maxY;
+    setFicheOpenTranslateY(limits.minY);
+    setFicheOpenSnap("top");
     ficheOpenedAtRef.current = performance.now();
-    focusMapOnChantier(created);
-    requestAnimationFrame(() => {
-      setSelectedChantierId(created.id);
-    });
-  }, [focusMapOnChantier]);
+    setSelectedChantierId(created.id);
+  }, []);
 
   const listVisible = selectedChantierId === null;
   const ficheVisible = selectedChantierId !== null;
