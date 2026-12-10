@@ -4,6 +4,7 @@ import {
 } from "../lib/numerotation";
 import { supabase } from "../lib/supabase";
 import { CO } from "../lib/devisDoc";
+import { api } from "../lib/accountApi";
 import {
   clientSnapshotForName,
   computeRetenueGarantieAmount,
@@ -1193,6 +1194,34 @@ export async function refreshFactureFromSupabase(
     applyDbRowToLocal(data as FactureDbRow);
     notifyFactureStore();
   }
+}
+
+export type FacturePaymentMode = "Virement" | "Chèque" | "Espèces" | "Carte bancaire";
+
+/** Encaissement : statut « payée » + date + mode de règlement côté serveur, puis resynchronisation. */
+export async function markFacturePaid(
+  factureId: string,
+  mode: FacturePaymentMode,
+): Promise<string | null> {
+  const detail = getFactureDetail(factureId);
+  if (!detail) return "Facture introuvable.";
+  if (!factureHasOfficialNumero(detail.number)) {
+    return "Envoie d'abord la facture : elle reçoit son numéro à l'envoi.";
+  }
+  const res = await api("/api/devis", {
+    action: "facture_paid",
+    facture_id: factureId,
+    mode,
+  });
+  if (!res.ok) {
+    if (res.status === 402) return "Le suivi des paiements n'est pas inclus dans ton offre.";
+    return "Paiement non enregistré. Vérifie ta connexion et réessaie.";
+  }
+  await refreshFactureFromSupabase(factureId);
+  const extra = USER_FACTURE_EXTRA[factureId];
+  if (extra) USER_FACTURE_EXTRA[factureId] = { ...extra, paymentMode: mode };
+  notifyFactureStore();
+  return null;
 }
 
 function queuePersistFacture(

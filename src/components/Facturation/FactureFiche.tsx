@@ -34,7 +34,11 @@ import {
   bootstrapEntrepriseDocumentCoOnAuth,
   ensureDocumentCoFromArtisans,
 } from "../../store/facturationSettings";
-import { resolveFactureClientContactId } from "../../store/factures";
+import {
+  markFacturePaid,
+  resolveFactureClientContactId,
+  type FacturePaymentMode,
+} from "../../store/factures";
 import { postManualRelance } from "../../lib/relancesApi";
 import { FactureApercuFromDetail } from "./ApercuDoc";
 import { ClientFicheScreen } from "./ClientFiche";
@@ -383,7 +387,7 @@ function AvoirChoiceAlert({
               color: "rgba(60, 60, 67, 0.85)",
             }}
           >
-            Choisissez le type d&apos;avoir à émettre.
+            Choisis le type d&apos;avoir à émettre.
           </p>
         </div>
         <div style={{ borderTop: "0.5px solid rgba(60, 60, 67, 0.16)" }}>
@@ -1072,10 +1076,116 @@ const TotalRow = memo(function TotalRow({
   );
 });
 
-function FixedPrimaryAction({ facture }: { facture: FactureDetail }) {
+const PAYMENT_MODES: FacturePaymentMode[] = [
+  "Virement",
+  "Chèque",
+  "Espèces",
+  "Carte bancaire",
+];
+
+/** Feuille d'actions iOS : choix du mode de règlement avant de passer la facture en « payée ». */
+function PaymentModeActionSheet({
+  open,
+  amountLabel,
+  onPick,
+  onCancel,
+}: {
+  open: boolean;
+  amountLabel: string;
+  onPick: (mode: FacturePaymentMode) => void;
+  onCancel: () => void;
+}) {
+  if (!open) return null;
+  const btn: CSSProperties = {
+    display: "block",
+    width: "100%",
+    minHeight: 57,
+    margin: 0,
+    padding: "0 16px",
+    border: "none",
+    background: "transparent",
+    font: "inherit",
+    fontSize: 20,
+    color: "#007aff",
+    cursor: "pointer",
+    WebkitTapHighlightColor: "transparent",
+  };
+  return (
+    <div
+      role="dialog"
+      aria-modal
+      aria-label="Mode de règlement"
+      onClick={onCancel}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 3000,
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "flex-end",
+        padding: "0 8px calc(env(safe-area-inset-bottom, 0px) + 8px)",
+        background: "rgba(0, 0, 0, 0.4)",
+        boxSizing: "border-box",
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          borderRadius: 14,
+          overflow: "hidden",
+          background: "rgba(255, 255, 255, 0.96)",
+          textAlign: "center",
+        }}
+      >
+        <div style={{ padding: "14px 16px" }}>
+          <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "rgba(60, 60, 67, 0.6)" }}>
+            Encaisser {amountLabel}
+          </p>
+          <p style={{ margin: "2px 0 0", fontSize: 13, color: "rgba(60, 60, 67, 0.6)" }}>
+            Comment ton client a-t-il payé ?
+          </p>
+        </div>
+        {PAYMENT_MODES.map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            onClick={() => onPick(mode)}
+            style={{ ...btn, borderTop: "0.5px solid rgba(60, 60, 67, 0.2)" }}
+          >
+            {mode}
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        onClick={onCancel}
+        style={{
+          ...btn,
+          marginTop: 8,
+          borderRadius: 14,
+          background: "#fff",
+          fontWeight: 600,
+        }}
+      >
+        Annuler
+      </button>
+    </div>
+  );
+}
+
+function FixedPrimaryAction({
+  facture,
+  busy,
+  onMarkPaid,
+  onOpenDocument,
+}: {
+  facture: FactureDetail;
+  busy: boolean;
+  onMarkPaid: () => void;
+  onOpenDocument: () => void;
+}) {
   const isPaid = facture.status === "payee";
-  const label = isPaid ? "Télécharger le reçu" : "Marquer comme payée";
-  const action = label;
+  const label = isPaid ? "Voir la facture" : busy ? "Enregistrement…" : "Marquer comme payée";
 
   return (
     <div
@@ -1099,7 +1209,8 @@ function FixedPrimaryAction({ facture }: { facture: FactureDetail }) {
       >
         <button
           type="button"
-          onClick={() => logAction(action, facture)}
+          disabled={busy}
+          onClick={isPaid ? onOpenDocument : onMarkPaid}
           style={{
             display: "flex",
             alignItems: "center",
@@ -1171,6 +1282,28 @@ export function FactureFiche({
   const [detailTick, setDetailTick] = useState(0);
   const [relanceToast, setRelanceToast] = useState<string | null>(null);
   const [relanceBusy, setRelanceBusy] = useState(false);
+  const [paidSheetOpen, setPaidSheetOpen] = useState(false);
+  const [paidBusy, setPaidBusy] = useState(false);
+
+  const handlePaymentMode = useCallback(
+    (mode: FacturePaymentMode) => {
+      setPaidSheetOpen(false);
+      if (paidBusy) return;
+      setPaidBusy(true);
+      void markFacturePaid(displayFactureId, mode).then((error) => {
+        setPaidBusy(false);
+        if (error) {
+          setRelanceToast(error);
+          window.setTimeout(() => setRelanceToast(null), 3200);
+          return;
+        }
+        setSuccessHud({ title: "Facture payée", subtitle: mode });
+        setDetailTick((t) => t + 1);
+        onDocumentsChanged?.();
+      });
+    },
+    [displayFactureId, onDocumentsChanged, paidBusy],
+  );
   const deferredDocTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -1901,7 +2034,14 @@ export function FactureFiche({
         </section>
       </div>
 
-      {!isAvoir ? <FixedPrimaryAction facture={facture} /> : null}
+      {!isAvoir ? (
+        <FixedPrimaryAction
+          facture={facture}
+          busy={paidBusy}
+          onMarkPaid={() => setPaidSheetOpen(true)}
+          onOpenDocument={() => setApercuOpen(true)}
+        />
+      ) : null}
         </motion.div>
         <AnimatePresence>
           {partialAvoirOpen ? (
@@ -1933,6 +2073,13 @@ export function FactureFiche({
           ) : null}
         </AnimatePresence>
       </div>
+
+      <PaymentModeActionSheet
+        open={paidSheetOpen}
+        amountLabel={facture ? formatFactureAmountTtc(facture.remainingToPay > 0 ? facture.remainingToPay : facture.amountTtc) : ""}
+        onPick={handlePaymentMode}
+        onCancel={() => setPaidSheetOpen(false)}
+      />
 
       <AvoirChoiceAlert
         open={avoirChoiceOpen}
