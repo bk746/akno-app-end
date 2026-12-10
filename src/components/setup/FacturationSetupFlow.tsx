@@ -24,7 +24,6 @@ import {
   SetupDoneCheck,
   SetupMultiCheckRows,
   setupHapticLight,
-  useSetupBackgroundSave,
 } from "./SetupFlowShell";
 import { FacturationShell } from "./FacturationShell";
 import { revealFirstFacturationError } from "./facturationScroll";
@@ -39,6 +38,7 @@ import "./FacturationSetupFlow.css";
 import { FacturationDevisPreview } from "./FacturationDevisPreview";
 
 const SAVE_ERROR = "Enregistrement impossible, réessaie.";
+const LOGO_ERROR = "Le logo n'a pas pu être enregistré. Le reste est enregistré.";
 
 const FORME_OPTIONS = ["EI", "EURL", "SASU", "SARL", "SAS"] as const;
 const DELAI_OPTIONS = [30, 45, 60] as const;
@@ -228,7 +228,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   const savedLogoRef = useRef<string | null>(null);
   const [step, setStep] = useState(0);
   const [navDir, setNavDir] = useState(1);
-  const { bannerError, startSave, setBannerError } = useSetupBackgroundSave(SAVE_ERROR);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [entrepriseNomError, setEntrepriseNomError] = useState<string | null>(null);
   const [formeError, setFormeError] = useState<string | null>(null);
   const [adresseError, setAdresseError] = useState<string | null>(null);
@@ -391,12 +392,15 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
 
       setRelancesAuto(row.relances_auto !== false);
       const delaisRaw = row.relance_delais;
-      if (delaisRaw && typeof delaisRaw === "object" && !Array.isArray(delaisRaw)) {
-        const devis = (delaisRaw as { devis?: unknown }).devis;
-        if (Array.isArray(devis)) {
-          const parsed = devis.map(Number).filter((n) => RELANCE_DELAIS.includes(n as 7 | 15 | 30));
-          if (parsed.length) setRelanceDelais(parsed);
-        }
+      // integer[] en base ; ancien format objet { devis: [...] } accepté aussi.
+      const devisList = Array.isArray(delaisRaw)
+        ? delaisRaw
+        : delaisRaw && typeof delaisRaw === "object"
+          ? (delaisRaw as { devis?: unknown }).devis
+          : undefined;
+      if (Array.isArray(devisList)) {
+        const parsed = devisList.map(Number).filter((n) => RELANCE_DELAIS.includes(n as 7 | 15 | 30));
+        if (parsed.length) setRelanceDelais(parsed);
       }
 
       const logoPath = text("logo_path");
@@ -572,11 +576,28 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
     setStep((value) => Math.min(last, value + 1));
   };
 
-  const persist = async (): Promise<boolean> => {
-    const res = await saveFacturationSetup(buildPayload());
-    if (!res.ok) return false;
+  /** Enregistre puis passe à « C'est prêt » seulement si l'enregistrement a réussi. */
+  const saveAndFinish = async () => {
+    if (saving) return;
+    setSaving(true);
+    setBannerError(null);
+    let res: Awaited<ReturnType<typeof saveFacturationSetup>>;
+    try {
+      res = await saveFacturationSetup(buildPayload());
+    } catch (err) {
+      console.error("[facturation-setup] enregistrement impossible :", err);
+      res = { ok: false, error: SAVE_ERROR };
+    }
+    setSaving(false);
+    if (!res.ok) {
+      setBannerError(SAVE_ERROR);
+      return;
+    }
+    if (res.logoFailed) {
+      setBannerError(LOGO_ERROR);
+    }
     setupHapticLight();
-    return true;
+    advance();
   };
 
   const onPrimary = () => {
@@ -588,8 +609,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
       return;
     }
     if (current.id === "apparence") {
-      advance();
-      startSave(() => persist());
+      void saveAndFinish();
       return;
     }
     if (current.id === "done") {
@@ -656,7 +676,13 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
       titleId="facturation-setup-title"
       saveBanner={
         bannerError
-          ? { message: bannerError, onRetry: () => startSave(() => persist()) }
+          ? {
+              message: bannerError,
+              onRetry: () => {
+                if (bannerError === LOGO_ERROR) setBannerError(null);
+                else void saveAndFinish();
+              },
+            }
           : null
       }
       titleAppearExtra={current.id === "done" && !reduceMotion ? 0.22 : 0}
@@ -668,7 +694,11 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
           iconFor(stepItem.id as StepId)
         )
       }
-      footer={<PrimaryButton onClick={onPrimary}>{cta}</PrimaryButton>}
+      footer={
+        <PrimaryButton onClick={onPrimary} loading={saving}>
+          {cta}
+        </PrimaryButton>
+      }
     >
       {current.id === "entreprise" ? (
         <div className="reception-setup__list facturation-setup__list">

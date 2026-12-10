@@ -63,6 +63,17 @@ async function uploadLogo(
   return { path, error: null };
 }
 
+export const RELANCE_DELAIS_DEFAUT = [3, 7];
+
+/** Entiers ≥ 1, uniques, triés ; [3, 7] si vide. */
+export function normalizeRelanceDelais(values: readonly unknown[]): number[] {
+  const parsed = values
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n >= 1);
+  const uniq = [...new Set(parsed)].sort((a, b) => a - b);
+  return uniq.length ? uniq : [...RELANCE_DELAIS_DEFAUT];
+}
+
 export type FacturationSetupSaveInput = {
   entrepriseNom: string;
   forme: string;
@@ -97,7 +108,7 @@ export type FacturationSetupSaveInput = {
 
 export async function saveFacturationSetup(
   input: FacturationSetupSaveInput,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true; logoFailed: boolean } | { ok: false; error: string }> {
   const {
     data: { session },
   } = await supabase.auth.getSession();
@@ -145,27 +156,39 @@ export async function saveFacturationSetup(
     devis_conditions: input.devisConditions.trim() || null,
     entreprise_mediateur: input.mediateur.trim(),
     relances_auto: input.relancesAuto,
-    relance_delais: {
-      devis: [...input.relanceDelaisDevis],
-      impayes: [7, 15, 30],
-    },
+    // Colonne integer[] : uniquement des entiers (les délais des devis).
+    relance_delais: normalizeRelanceDelais(input.relanceDelaisDevis),
     reception_config,
   };
 
+  // Le logo est envoyé à part : son échec ne doit pas empêcher d'enregistrer le reste.
+  let logoFailed = false;
   if (input.logoDataUrl?.startsWith("data:")) {
-    const logo = await uploadLogo(userId, input.logoDataUrl);
-    if (logo.error) return { ok: false, error: "Enregistrement impossible, réessaie." };
-    if (logo.path) patch.logo_path = logo.path;
+    try {
+      const logo = await uploadLogo(userId, input.logoDataUrl);
+      if (logo.error || !logo.path) {
+        logoFailed = true;
+        console.error("[facturation-setup] envoi du logo impossible :", logo.error);
+      } else {
+        patch.logo_path = logo.path;
+      }
+    } catch (err) {
+      logoFailed = true;
+      console.error("[facturation-setup] envoi du logo impossible :", err);
+    }
   }
 
   const { error } = await supabase.from("artisans").update(patch).eq("id", userId);
-  if (error) return { ok: false, error: error.message || "save_failed" };
+  if (error) {
+    console.error("[facturation-setup] enregistrement impossible :", error);
+    return { ok: false, error: error.message || "save_failed" };
+  }
 
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("akno-refresh"));
   }
 
-  return { ok: true };
+  return { ok: true, logoFailed };
 }
 
 export const FACTURATION_SETUP_SELECT =

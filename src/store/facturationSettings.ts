@@ -6,6 +6,7 @@ export type DefaultVatRate = 20 | 10 | 5.5;
 
 import { CO, setCO } from "../lib/devisDoc";
 import { getAuthUser, supabase } from "../lib/supabase";
+import { normalizeRelanceDelais } from "../components/setup/facturationSetupSave";
 
 export type EntrepriseSettings = {
   raisonSociale: string;
@@ -383,10 +384,8 @@ export async function saveRelancesSettingsToArtisans(
     .from("artisans")
     .update({
       relances_auto: relances.automaticEnabled,
-      relance_delais: {
-        devis: [...relances.devisDelayDays],
-        impayes: [...relances.impayesDelayDays],
-      },
+      // Colonne integer[] : délais des devis uniquement (impayés : constante côté code).
+      relance_delais: normalizeRelanceDelais(relances.devisDelayDays),
     })
     .eq("id", user.id);
   if (error) return "Enregistrement impossible, réessaie.";
