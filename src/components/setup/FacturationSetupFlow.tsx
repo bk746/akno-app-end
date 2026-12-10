@@ -1,15 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Bell,
-  Building2,
-  CreditCard,
-  Eye,
-  FileText,
-  Image as ImageIcon,
-  Percent,
-  ScrollText,
-  Shield,
-} from "lucide-react";
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type InputHTMLAttributes,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { Building2, CreditCard, FileText, Palette, ScrollText, Shield } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { formatSiretDisplay, isValidSiret, parseSiretInput } from "../../onboarding/siretUtils";
 import {
@@ -17,8 +15,9 @@ import {
   validateTvaIntra,
 } from "../../store/facturationSettings";
 import { supabase } from "../../lib/supabase";
+import { formatPhonePairs } from "../ClientFiche/phone";
 import { saveFacturationSetup } from "./facturationSetupSave";
-import { ListGroup, PrimaryButton, TextField } from "../ui";
+import { ListGroup, ListRow, MenuRow, PrimaryButton } from "../ui";
 import {
   SetupCheckRows,
   SetupCollapse,
@@ -30,6 +29,7 @@ import {
   useSetupBackgroundSave,
 } from "./SetupFlowShell";
 import "./ReceptionSetupFlow.css";
+import "./FacturationSetupFlow.css";
 
 const SAVE_ERROR = "Enregistrement impossible, réessaie.";
 
@@ -43,17 +43,12 @@ const STEPS = [
   {
     id: "entreprise",
     title: "Ton entreprise",
-    subtitle: "Ces informations apparaissent en haut de tes devis et factures.",
+    subtitle: "Affichée en haut de tes devis et factures.",
   },
   {
-    id: "identifiants",
-    title: "Identifiants légaux",
-    subtitle: "SIRET, code APE et immatriculation au RCS ou au RM.",
-  },
-  {
-    id: "tva",
-    title: "TVA",
-    subtitle: "Franchise en base ou numéro de TVA intracommunautaire.",
+    id: "legal",
+    title: "SIRET et TVA",
+    subtitle: "Les mentions obligatoires de tes documents.",
   },
   {
     id: "assurance",
@@ -61,29 +56,19 @@ const STEPS = [
     subtitle: "Obligatoire sur les devis du BTP.",
   },
   {
-    id: "branding",
-    title: "Ton logo et tes couleurs",
-    subtitle: "Facultatif. Personnalise l'apparence de tes documents.",
-  },
-  {
     id: "paiement",
     title: "Paiement",
-    subtitle: "Coordonnées bancaires, délai et acompte habituel.",
+    subtitle: "Ton IBAN, ton délai et ton acompte habituels.",
   },
   {
     id: "devis",
     title: "Tes devis",
-    subtitle: "Validité, conditions et médiateur de la consommation.",
+    subtitle: "Validité, médiateur et relances automatiques.",
   },
   {
-    id: "relances",
-    title: "Relances",
-    subtitle: "Relances automatiques pour les devis sans réponse.",
-  },
-  {
-    id: "apercu",
-    title: "Aperçu",
-    subtitle: "Vérifie l'en-tête et le pied de page avant de terminer.",
+    id: "apparence",
+    title: "Ton logo",
+    subtitle: "Facultatif. Vérifie le rendu avant d'enregistrer.",
   },
   {
     id: "done",
@@ -94,6 +79,110 @@ const STEPS = [
 
 type StepId = (typeof STEPS)[number]["id"];
 
+/** « 74000 Annecy » → { cp: "74000", ville: "Annecy" } ; sinon tout va dans la ville. */
+function splitCpVille(raw: string): { cp: string; ville: string } {
+  const value = raw.trim();
+  const match = /^(\d{5})\s*(.*)$/.exec(value);
+  if (match) return { cp: match[1]!, ville: match[2]!.trim() };
+  return { cp: "", ville: value };
+}
+
+function formatIbanDisplay(raw: string): string {
+  return raw.replace(/(.{4})/g, "$1 ").trim();
+}
+
+/** Entrée = champ suivant de l'écran, ou fermeture du clavier sur le dernier. */
+function focusNextField(event: KeyboardEvent<HTMLInputElement>) {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  const screen = event.currentTarget.closest(".reception-setup__screen");
+  if (!screen) return;
+  const fields = Array.from(
+    screen.querySelectorAll<HTMLInputElement>("input.facturation-setup__input"),
+  );
+  const index = fields.indexOf(event.currentTarget);
+  const next = index >= 0 ? fields[index + 1] : undefined;
+  if (next) next.focus();
+  else event.currentTarget.blur();
+}
+
+type FieldRowProps = {
+  name: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  invalid?: boolean;
+  type?: string;
+  inputMode?: InputHTMLAttributes<HTMLInputElement>["inputMode"];
+  autoComplete?: string;
+  autoCapitalize?: "off" | "none" | "sentences" | "words" | "characters";
+  maxLength?: number;
+  enterKeyHint?: "next" | "done";
+};
+
+function FieldRow({
+  name,
+  value,
+  onChange,
+  placeholder,
+  invalid,
+  type = "text",
+  inputMode,
+  autoComplete = "off",
+  autoCapitalize = "sentences",
+  maxLength,
+  enterKeyHint = "next",
+}: FieldRowProps) {
+  const noCorrect =
+    autoCapitalize === "none" || autoCapitalize === "characters" || inputMode === "numeric";
+  return (
+    <div className="ui-textfield__row facturation-setup__row">
+      <input
+        className="ui-textfield__input facturation-setup__input"
+        name={name}
+        type={type}
+        inputMode={inputMode}
+        autoComplete={autoComplete}
+        autoCapitalize={autoCapitalize}
+        autoCorrect={noCorrect ? "off" : undefined}
+        spellCheck={noCorrect ? false : undefined}
+        enterKeyHint={enterKeyHint}
+        maxLength={maxLength}
+        value={value}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        aria-invalid={invalid ? true : undefined}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={focusNextField}
+      />
+      {value.length > 0 ? (
+        <button
+          type="button"
+          className="ui-textfield__clear"
+          aria-label={`Effacer ${placeholder}`}
+          onClick={() => onChange("")}
+        >
+          ×
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function Section({ errors, children }: { errors?: (string | null)[]; children: ReactNode }) {
+  const shown = (errors ?? []).filter((message): message is string => Boolean(message));
+  return (
+    <div className="facturation-setup__section">
+      {children}
+      {shown.map((message) => (
+        <p key={message} className="ui-textfield__error" role="alert">
+          {message}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 type FacturationSetupFlowProps = {
   onClose: () => void;
   onSaved: () => void;
@@ -102,6 +191,7 @@ type FacturationSetupFlowProps = {
 export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowProps) {
   const reduceMotion = useReducedMotion() ?? false;
   const fileRef = useRef<HTMLInputElement>(null);
+  const savedLogoRef = useRef<string | null>(null);
   const [step, setStep] = useState(0);
   const [navDir, setNavDir] = useState(1);
   const { bannerError, startSave, setBannerError } = useSetupBackgroundSave(SAVE_ERROR);
@@ -120,7 +210,8 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   const [forme, setForme] = useState<string | null>(null);
   const [capital, setCapital] = useState("");
   const [adresse, setAdresse] = useState("");
-  const [cpVille, setCpVille] = useState("");
+  const [codePostal, setCodePostal] = useState("");
+  const [ville, setVille] = useState("");
   const [telephone, setTelephone] = useState("");
   const [email, setEmail] = useState("");
 
@@ -159,6 +250,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   const current = STEPS[step] ?? STEPS[0]!;
   const last = STEPS.length - 1;
   const isEi = forme === "EI";
+  const cpVille = [codePostal.trim(), ville.trim()].filter(Boolean).join(" ");
 
   useEffect(() => {
     let active = true;
@@ -188,7 +280,9 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
       } else if (row.entreprise_ei === true) setForme("EI");
       setCapital(text("entreprise_capital"));
       setAdresse(text("entreprise_adresse"));
-      setCpVille(text("entreprise_cp_ville"));
+      const split = splitCpVille(text("entreprise_cp_ville"));
+      setCodePostal(split.cp);
+      setVille(split.ville);
       setTelephone(text("entreprise_telephone"));
       setEmail(text("entreprise_email"));
       setSiret(parseSiretInput(text("entreprise_siret")));
@@ -239,7 +333,10 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
           const { data: signed } = await supabase.storage
             .from("logos")
             .createSignedUrl(logoPath, 3600);
-          if (signed?.signedUrl) setLogoPreview(signed.signedUrl);
+          if (active && signed?.signedUrl) {
+            savedLogoRef.current = signed.signedUrl;
+            setLogoPreview((prev) => prev ?? signed.signedUrl);
+          }
         } catch {
           /* logo facultatif */
         }
@@ -252,7 +349,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
 
   const cta = useMemo(() => {
     if (current.id === "done") return "Terminé";
-    if (current.id === "branding") return "Continuer";
+    if (current.id === "apparence") return "Enregistrer";
     return "Continuer";
   }, [current.id]);
 
@@ -288,72 +385,76 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
     relanceDelaisDevis: relanceDelais,
   });
 
-  const validateCurrentStep = (): boolean => {
+  const clearErrors = () => {
     setEntrepriseNomError(null);
     setFormeError(null);
     setAdresseError(null);
     setCpVilleError(null);
+    setSiretError(null);
+    setTvaError(null);
     setAssuranceNomError(null);
     setAssuranceNumeroError(null);
     setAssuranceZoneError(null);
     setAssuranceAdresseError(null);
+    setIbanError(null);
     setMediateurError(null);
     setRelanceDelaisError(null);
+  };
+
+  const validateCurrentStep = (): boolean => {
+    clearErrors();
     if (current.id === "entreprise") {
       let ok = true;
       if (!entrepriseNom.trim()) {
-        setEntrepriseNomError("Renseigne la raison sociale.");
+        setEntrepriseNomError("Indique le nom de ton entreprise.");
         ok = false;
       }
       if (!forme) {
-        setFormeError("Choisis une forme juridique.");
+        setFormeError("Choisis ta forme juridique.");
         ok = false;
       }
       if (!adresse.trim()) {
-        setAdresseError("Renseigne l'adresse.");
+        setAdresseError("Indique ton adresse.");
         ok = false;
       }
-      if (!cpVille.trim()) {
-        setCpVilleError("Renseigne le code postal et la ville.");
+      if (!/^\d{5}$/.test(codePostal.trim()) || !ville.trim()) {
+        setCpVilleError("Indique le code postal (5 chiffres) et la ville.");
         ok = false;
       }
       return ok;
     }
-    if (current.id === "identifiants") {
+    if (current.id === "legal") {
+      let ok = true;
       const digits = parseSiretInput(siret);
       if (!isValidSiret(digits)) {
-        setSiretError("SIRET invalide (14 chiffres, contrôle de Luhn).");
-        return false;
+        setSiretError("SIRET invalide : 14 chiffres, vérifie ton numéro.");
+        ok = false;
       }
-      setSiretError(null);
-      return true;
-    }
-    if (current.id === "tva") {
-      if (tvaFranchise) return true;
-      const err = validateTvaIntra(tvaIntra);
-      if (err || !tvaIntra.trim()) {
-        setTvaError(err || "Indique ton numéro de TVA ou choisis la franchise en base.");
-        return false;
+      if (!tvaFranchise) {
+        const err = validateTvaIntra(tvaIntra);
+        if (err || !tvaIntra.trim()) {
+          setTvaError(err || "Indique ton numéro de TVA ou choisis la franchise.");
+          ok = false;
+        }
       }
-      setTvaError(null);
-      return true;
+      return ok;
     }
     if (current.id === "assurance") {
       let ok = true;
       if (!assuranceNom.trim()) {
-        setAssuranceNomError("Renseigne l'assureur.");
+        setAssuranceNomError("Indique ton assureur.");
         ok = false;
       }
       if (!assuranceNumero.trim()) {
-        setAssuranceNumeroError("Renseigne le n° de contrat.");
+        setAssuranceNumeroError("Indique le numéro de contrat.");
         ok = false;
       }
       if (!assuranceZone.trim()) {
-        setAssuranceZoneError("Renseigne la zone couverte.");
+        setAssuranceZoneError("Indique la zone couverte.");
         ok = false;
       }
       if (!assuranceAdresse.trim()) {
-        setAssuranceAdresseError("Renseigne l'adresse de l'assureur.");
+        setAssuranceAdresseError("Indique l'adresse de l'assureur.");
         ok = false;
       }
       return ok;
@@ -366,28 +467,26 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
           return false;
         }
       }
-      setIbanError(null);
       return true;
     }
     if (current.id === "devis") {
+      let ok = true;
       if (!mediateur.trim()) {
-        setMediateurError("Le médiateur de la consommation est obligatoire pour les devis.");
-        return false;
+        setMediateurError("Le médiateur est obligatoire sur tes devis.");
+        ok = false;
       }
-      return true;
-    }
-    if (current.id === "relances") {
       if (relancesAuto && relanceDelais.length === 0) {
-        setRelanceDelaisError("Choisis au moins un délai de relance.");
-        return false;
+        setRelanceDelaisError("Choisis au moins un délai.");
+        ok = false;
       }
-      return true;
+      return ok;
     }
     return true;
   };
 
   const goBack = () => {
     setBannerError(null);
+    clearErrors();
     if (step === 0) onClose();
     else {
       setNavDir(-1);
@@ -409,11 +508,14 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   };
 
   const onPrimary = () => {
+    if (typeof document !== "undefined") {
+      (document.activeElement as HTMLElement | null)?.blur?.();
+    }
     if (!validateCurrentStep()) {
       requestAnimationFrame(() => scrollToFirstSetupFieldError());
       return;
     }
-    if (current.id === "relances") {
+    if (current.id === "apparence") {
       advance();
       startSave(() => persist());
       return;
@@ -422,11 +524,6 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
       onSaved();
       return;
     }
-    advance();
-  };
-
-  const skipBranding = () => {
-    setLogoDataUrl(null);
     advance();
   };
 
@@ -443,6 +540,12 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
     reader.readAsDataURL(file);
   };
 
+  const cancelNewLogo = () => {
+    setLogoDataUrl(null);
+    setLogoPreview(savedLogoRef.current);
+    if (fileRef.current) fileRef.current.value = "";
+  };
+
   const toggleRelanceDelai = (days: number) => {
     setRelanceDelais((prev) =>
       prev.includes(days) ? prev.filter((value) => value !== days) : [...prev, days].sort((a, b) => a - b),
@@ -454,39 +557,22 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
     switch (id) {
       case "entreprise":
         return <Building2 {...common} />;
-      case "identifiants":
+      case "legal":
         return <ScrollText {...common} />;
-      case "tva":
-        return <Percent {...common} />;
       case "assurance":
         return <Shield {...common} />;
-      case "branding":
-        return <ImageIcon {...common} />;
       case "paiement":
         return <CreditCard {...common} />;
       case "devis":
         return <FileText {...common} />;
-      case "relances":
-        return <Bell {...common} />;
-      case "apercu":
-        return <Eye {...common} />;
+      case "apparence":
+        return <Palette {...common} />;
       default:
         return null;
     }
   };
 
   const accent = /^#[0-9a-f]{6}$/i.test(devisCouleur) ? devisCouleur : "#007aff";
-
-  const footer = (
-    <>
-      {current.id === "branding" ? (
-        <PrimaryButton variant="plain" onClick={skipBranding}>
-          Passer
-        </PrimaryButton>
-      ) : null}
-      <PrimaryButton onClick={onPrimary}>{cta}</PrimaryButton>
-    </>
-  );
 
   return (
     <SetupFlowShell
@@ -510,349 +596,481 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
           iconFor(stepItem.id as StepId)
         )
       }
-      footer={footer}
+      footer={<PrimaryButton onClick={onPrimary}>{cta}</PrimaryButton>}
     >
       {current.id === "entreprise" ? (
-        <div className="reception-setup__list">
-          <TextField
-            label="Raison sociale"
-            value={entrepriseNom}
-            onChange={(value) => {
-              setEntrepriseNom(value);
-              setEntrepriseNomError(null);
-            }}
-            error={entrepriseNomError}
-          />
-          <SetupCheckRows
-            title="Forme juridique"
-            ariaLabel="Forme juridique"
-            options={FORME_OPTIONS}
-            value={forme}
-            onChange={(option) => {
-              setForme(option);
-              setFormeError(null);
-            }}
-          />
-          {formeError ? (
-            <p className="ui-textfield__error" role="alert">
-              {formeError}
-            </p>
-          ) : null}
-          <SetupCollapse show={Boolean(forme && !isEi)} reduceMotion={reduceMotion}>
-            <TextField
-              label="Capital social"
-              value={capital}
-              onChange={setCapital}
-              placeholder="Ex. 1 000 €"
-            />
-          </SetupCollapse>
-          <TextField
-            label="Adresse"
-            value={adresse}
-            onChange={(value) => {
-              setAdresse(value);
-              setAdresseError(null);
-            }}
-            error={adresseError}
-          />
-          <TextField
-            label="Code postal et ville"
-            value={cpVille}
-            onChange={(value) => {
-              setCpVille(value);
-              setCpVilleError(null);
-            }}
-            error={cpVilleError}
-          />
-          <TextField
-            label="Téléphone"
-            value={telephone}
-            onChange={setTelephone}
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-          />
-          <TextField
-            label="E-mail"
-            value={email}
-            onChange={setEmail}
-            type="email"
-            inputMode="email"
-            autoComplete="email"
-          />
+        <div className="reception-setup__list facturation-setup__list">
+          <Section errors={[entrepriseNomError, formeError]}>
+            <ListGroup>
+              <FieldRow
+                name="akno-fact-nom"
+                value={entrepriseNom}
+                onChange={(value) => {
+                  setEntrepriseNom(value);
+                  setEntrepriseNomError(null);
+                }}
+                placeholder="Nom de l'entreprise"
+                autoComplete="organization"
+                autoCapitalize="words"
+                invalid={Boolean(entrepriseNomError)}
+              />
+              <MenuRow
+                label="Forme juridique"
+                value={forme}
+                placeholder="Choisir"
+                ariaLabel="Forme juridique"
+                options={FORME_OPTIONS.map((option) => ({ value: option, label: option }))}
+                error={formeError}
+                onChange={(value) => {
+                  setForme(value);
+                  setFormeError(null);
+                }}
+              />
+              <SetupCollapse show={Boolean(forme && !isEi)} reduceMotion={reduceMotion}>
+                <FieldRow
+                  name="akno-fact-capital"
+                  value={capital}
+                  onChange={setCapital}
+                  placeholder="Capital social (ex. 1 000 €)"
+                  inputMode="text"
+                />
+              </SetupCollapse>
+            </ListGroup>
+          </Section>
+          <Section errors={[adresseError, cpVilleError]}>
+            <ListGroup title="Adresse">
+              <FieldRow
+                name="akno-fact-adresse"
+                value={adresse}
+                onChange={(value) => {
+                  setAdresse(value);
+                  setAdresseError(null);
+                }}
+                placeholder="Adresse"
+                autoComplete="address-line1"
+                invalid={Boolean(adresseError)}
+              />
+              <FieldRow
+                name="akno-fact-cp"
+                value={codePostal}
+                onChange={(value) => {
+                  setCodePostal(value.replace(/\D/g, "").slice(0, 5));
+                  setCpVilleError(null);
+                }}
+                placeholder="Code postal"
+                inputMode="numeric"
+                autoComplete="postal-code"
+                maxLength={5}
+                invalid={Boolean(cpVilleError) && !/^\d{5}$/.test(codePostal)}
+              />
+              <FieldRow
+                name="akno-fact-ville"
+                value={ville}
+                onChange={(value) => {
+                  setVille(value);
+                  setCpVilleError(null);
+                }}
+                placeholder="Ville"
+                autoComplete="address-level2"
+                autoCapitalize="words"
+                invalid={Boolean(cpVilleError) && !ville.trim()}
+              />
+            </ListGroup>
+          </Section>
+          <Section>
+            <ListGroup title="Contact" footer="Facultatif. Affiché sur tes documents.">
+              <FieldRow
+                name="akno-fact-tel"
+                type="tel"
+                value={telephone}
+                onChange={(value) =>
+                  setTelephone(formatPhonePairs(value.replace(/\s/g, "")) || value)
+                }
+                placeholder="Téléphone"
+                inputMode="tel"
+                autoComplete="tel"
+                autoCapitalize="none"
+              />
+              <FieldRow
+                name="akno-fact-email"
+                type="email"
+                value={email}
+                onChange={(value) => setEmail(value.trim())}
+                placeholder="E-mail"
+                inputMode="email"
+                autoComplete="email"
+                autoCapitalize="none"
+                enterKeyHint="done"
+              />
+            </ListGroup>
+          </Section>
         </div>
       ) : null}
 
-      {current.id === "identifiants" ? (
-        <div className="reception-setup__list">
-          <TextField
-            label="SIRET"
-            value={formatSiretDisplay(siret)}
-            onChange={(value) => {
-              setSiret(parseSiretInput(value));
-              setSiretError(null);
-            }}
-            inputMode="numeric"
-            error={siretError}
-          />
-          <TextField label="Code APE" value={ape} onChange={setApe} placeholder="Ex. 4322A" />
-          <TextField label="RCS ou RM" value={rcsRm} onChange={setRcsRm} placeholder="Ex. RCS Annecy" />
-        </div>
-      ) : null}
-
-      {current.id === "tva" ? (
-        <div className="reception-setup__list">
-          <SetupCheckRows
-            ariaLabel="Régime TVA"
-            options={[true, false] as const}
-            value={tvaFranchise}
-            onChange={(on) => {
-              setTvaFranchise(on);
-              setTvaError(null);
-            }}
-            formatLabel={(on) =>
-              on ? "Franchise en base (art. 293 B du CGI)" : "Numéro de TVA intracommunautaire"
-            }
-          />
-          <SetupCollapse show={!tvaFranchise} reduceMotion={reduceMotion}>
-            <TextField
-              label="N° TVA"
-              value={tvaIntra}
-              onChange={(value) => {
-                setTvaIntra(value.toUpperCase());
+      {current.id === "legal" ? (
+        <div className="reception-setup__list facturation-setup__list">
+          <Section errors={[siretError]}>
+            <ListGroup
+              title="Immatriculation"
+              footer="Le SIRET est obligatoire. Code APE et RCS ou RM si tu en as."
+            >
+              <FieldRow
+                name="akno-fact-siret"
+                value={formatSiretDisplay(siret)}
+                onChange={(value) => {
+                  setSiret(parseSiretInput(value));
+                  setSiretError(null);
+                }}
+                placeholder="SIRET (14 chiffres)"
+                inputMode="numeric"
+                maxLength={17}
+                invalid={Boolean(siretError)}
+              />
+              <FieldRow
+                name="akno-fact-ape"
+                value={ape}
+                onChange={(value) => setApe(value.toUpperCase())}
+                placeholder="Code APE (ex. 4322A)"
+                autoCapitalize="characters"
+                maxLength={6}
+              />
+              <FieldRow
+                name="akno-fact-rcs"
+                value={rcsRm}
+                onChange={setRcsRm}
+                placeholder="RCS ou RM (ex. RCS Annecy)"
+                autoCapitalize="words"
+                enterKeyHint={tvaFranchise ? "done" : "next"}
+              />
+            </ListGroup>
+          </Section>
+          <Section>
+            <SetupCheckRows
+              title="TVA"
+              ariaLabel="Régime de TVA"
+              options={[true, false] as const}
+              value={tvaFranchise}
+              onChange={(on) => {
+                setTvaFranchise(on);
                 setTvaError(null);
               }}
-              placeholder="FR12345678901"
-              error={tvaError}
+              formatLabel={(on) =>
+                on ? "Franchise en base, sans TVA" : "Je facture la TVA"
+              }
             />
+          </Section>
+          <SetupCollapse show={!tvaFranchise} reduceMotion={reduceMotion}>
+            <Section errors={[tvaError]}>
+              <ListGroup footer="Encaissements par défaut pour les travaux.">
+                <FieldRow
+                  name="akno-fact-tva"
+                  value={tvaIntra}
+                  onChange={(value) => {
+                    setTvaIntra(value.replace(/\s/g, "").toUpperCase().slice(0, 13));
+                    setTvaError(null);
+                  }}
+                  placeholder="N° de TVA (FR12345678901)"
+                  autoCapitalize="characters"
+                  enterKeyHint="done"
+                  invalid={Boolean(tvaError)}
+                />
+                <MenuRow
+                  label="TVA due sur"
+                  value={tvaSurDebits ? "debits" : "encaissements"}
+                  ariaLabel="TVA due sur"
+                  options={[
+                    { value: "encaissements", label: "Encaissements" },
+                    { value: "debits", label: "Débits" },
+                  ]}
+                  onChange={(value) => setTvaSurDebits(value === "debits")}
+                />
+              </ListGroup>
+            </Section>
           </SetupCollapse>
-          <SetupCheckRows
-            title="TVA sur les débits"
-            ariaLabel="TVA sur les débits"
-            options={[true, false] as const}
-            value={tvaSurDebits}
-            onChange={setTvaSurDebits}
-            formatLabel={(on) => (on ? "TVA sur les débits" : "TVA sur les encaissements")}
-          />
         </div>
       ) : null}
 
       {current.id === "assurance" ? (
-        <div className="reception-setup__list">
-          <TextField
-            label="Assureur"
-            value={assuranceNom}
-            onChange={(value) => {
-              setAssuranceNom(value);
-              setAssuranceNomError(null);
-            }}
-            error={assuranceNomError}
-          />
-          <TextField
-            label="N° de contrat"
-            value={assuranceNumero}
-            onChange={(value) => {
-              setAssuranceNumero(value);
-              setAssuranceNumeroError(null);
-            }}
-            error={assuranceNumeroError}
-          />
-          <TextField
-            label="Zone couverte"
-            value={assuranceZone}
-            onChange={(value) => {
-              setAssuranceZone(value);
-              setAssuranceZoneError(null);
-            }}
-            error={assuranceZoneError}
-          />
-          <TextField
-            label="Adresse de l'assureur"
-            value={assuranceAdresse}
-            onChange={(value) => {
-              setAssuranceAdresse(value);
-              setAssuranceAdresseError(null);
-            }}
-            error={assuranceAdresseError}
-          />
+        <div className="reception-setup__list facturation-setup__list">
+          <Section
+            errors={[
+              assuranceNomError,
+              assuranceNumeroError,
+              assuranceZoneError,
+              assuranceAdresseError,
+            ]}
+          >
+            <ListGroup footer="Ces infos figurent sur ton attestation d'assurance.">
+              <FieldRow
+                name="akno-fact-assureur"
+                value={assuranceNom}
+                onChange={(value) => {
+                  setAssuranceNom(value);
+                  setAssuranceNomError(null);
+                }}
+                placeholder="Assureur"
+                autoCapitalize="words"
+                invalid={Boolean(assuranceNomError)}
+              />
+              <FieldRow
+                name="akno-fact-contrat"
+                value={assuranceNumero}
+                onChange={(value) => {
+                  setAssuranceNumero(value);
+                  setAssuranceNumeroError(null);
+                }}
+                placeholder="N° de contrat"
+                autoCapitalize="characters"
+                invalid={Boolean(assuranceNumeroError)}
+              />
+              <FieldRow
+                name="akno-fact-zone"
+                value={assuranceZone}
+                onChange={(value) => {
+                  setAssuranceZone(value);
+                  setAssuranceZoneError(null);
+                }}
+                placeholder="Zone couverte (ex. France)"
+                invalid={Boolean(assuranceZoneError)}
+              />
+              <FieldRow
+                name="akno-fact-assureur-adresse"
+                value={assuranceAdresse}
+                onChange={(value) => {
+                  setAssuranceAdresse(value);
+                  setAssuranceAdresseError(null);
+                }}
+                placeholder="Adresse de l'assureur"
+                enterKeyHint="done"
+                invalid={Boolean(assuranceAdresseError)}
+              />
+            </ListGroup>
+          </Section>
         </div>
       ) : null}
 
-      {current.id === "branding" ? (
-        <div className="reception-setup__list">
+      {current.id === "paiement" ? (
+        <div className="reception-setup__list facturation-setup__list">
+          <Section errors={[ibanError]}>
+            <ListGroup
+              title="Virement"
+              footer="Facultatif. Affiché sur tes factures pour être payé par virement."
+            >
+              <FieldRow
+                name="akno-fact-iban"
+                value={formatIbanDisplay(iban)}
+                onChange={(value) => {
+                  setIban(value.replace(/[^0-9a-z]/gi, "").toUpperCase().slice(0, 34));
+                  setIbanError(null);
+                }}
+                placeholder="IBAN"
+                autoCapitalize="characters"
+                invalid={Boolean(ibanError)}
+              />
+              <FieldRow
+                name="akno-fact-bic"
+                value={bic}
+                onChange={(value) => setBic(value.replace(/\s/g, "").toUpperCase().slice(0, 11))}
+                placeholder="BIC"
+                autoCapitalize="characters"
+                maxLength={11}
+                enterKeyHint="done"
+              />
+            </ListGroup>
+          </Section>
+          <Section>
+            <ListGroup title="Par défaut" footer="Repris sur chaque nouveau devis.">
+              <MenuRow
+                label="Délai de paiement"
+                value={String(delaiPaiement)}
+                ariaLabel="Délai de paiement"
+                options={DELAI_OPTIONS.map((days) => ({
+                  value: String(days),
+                  label: `${days} jours`,
+                }))}
+                onChange={(value) => setDelaiPaiement(Number(value))}
+              />
+              <MenuRow
+                label="Acompte"
+                value={String(acomptePct)}
+                ariaLabel="Acompte à la commande"
+                options={ACOMPTE_OPTIONS.map((pct) => ({
+                  value: String(pct),
+                  label: pct === 0 ? "Aucun" : `${pct} %`,
+                }))}
+                onChange={(value) => setAcomptePct(Number(value))}
+              />
+            </ListGroup>
+          </Section>
+        </div>
+      ) : null}
+
+      {current.id === "devis" ? (
+        <div className="reception-setup__list facturation-setup__list">
+          <Section errors={[mediateurError]}>
+            <ListGroup footer="Obligatoire : le médiateur que tes clients peuvent saisir en cas de litige.">
+              <MenuRow
+                label="Validité du devis"
+                value={String(validiteJours)}
+                ariaLabel="Validité du devis"
+                options={VALIDITE_OPTIONS.map((days) => ({
+                  value: String(days),
+                  label: `${days} jours`,
+                }))}
+                onChange={(value) => setValiditeJours(Number(value))}
+              />
+              <FieldRow
+                name="akno-fact-mediateur"
+                value={mediateur}
+                onChange={(value) => {
+                  setMediateur(value);
+                  setMediateurError(null);
+                }}
+                placeholder="Médiateur de la consommation"
+                enterKeyHint="done"
+                invalid={Boolean(mediateurError)}
+              />
+            </ListGroup>
+          </Section>
+          <Section errors={[relanceDelaisError]}>
+            <ListGroup footer="Akno relance tes clients qui n'ont pas répondu à un devis.">
+              <ListRow
+                label="Relances automatiques"
+                accessory="switch"
+                switchOn={relancesAuto}
+                switchAriaLabel="Relances automatiques"
+                onSwitchChange={(on) => {
+                  setRelancesAuto(on);
+                  setRelanceDelaisError(null);
+                }}
+              />
+            </ListGroup>
+            <SetupCollapse show={relancesAuto} reduceMotion={reduceMotion}>
+              <div className="facturation-setup__nested">
+                <SetupMultiCheckRows
+                  title="Relancer après"
+                  ariaLabel="Délais de relance"
+                  options={RELANCE_DELAIS}
+                  selected={relanceDelais}
+                  onToggle={(days) => {
+                    toggleRelanceDelai(days);
+                    setRelanceDelaisError(null);
+                  }}
+                  formatLabel={(days) => `${days} jours`}
+                />
+              </div>
+            </SetupCollapse>
+          </Section>
+          <Section>
+            <ListGroup title="Conditions particulières">
+              <div className="ui-textfield__row facturation-setup__row facturation-setup__row--multiline">
+                <textarea
+                  className="ui-textfield__textarea facturation-setup__textarea"
+                  name="akno-fact-conditions"
+                  value={devisConditions}
+                  maxLength={800}
+                  placeholder="Facultatif. Ex. : accès au chantier, évacuation des gravats…"
+                  aria-label="Conditions particulières"
+                  autoCapitalize="sentences"
+                  onChange={(event) => setDevisConditions(event.target.value)}
+                />
+              </div>
+            </ListGroup>
+            <span className="ui-textfield__count">{devisConditions.length}/800</span>
+          </Section>
+        </div>
+      ) : null}
+
+      {current.id === "apparence" ? (
+        <div className="reception-setup__list facturation-setup__list">
           <input
             ref={fileRef}
             type="file"
             accept="image/png,image/jpeg,image/webp"
             className="reception-setup__file"
+            tabIndex={-1}
+            aria-hidden
             onChange={(event) => onLogoPick(event.target.files?.[0])}
           />
-          <PrimaryButton onClick={() => fileRef.current?.click()}>
-            {logoPreview ? "Changer le logo" : "Téléverser un logo"}
-          </PrimaryButton>
-          {logoPreview ? (
-            <img
-              className="reception-setup__logo-preview"
-              src={logoPreview}
-              alt="Aperçu du logo"
-            />
-          ) : null}
-          <ListGroup title="Couleur d'accent">
-            <div className="ui-textfield__row">
-              <input
-                type="color"
-                aria-label="Couleur d'accent"
-                value={devisCouleur}
-                onChange={(event) => setDevisCouleur(event.target.value)}
+          <Section>
+            <ListGroup footer="PNG ou JPG, idéalement sur fond transparent.">
+              <ListRow
+                label="Logo"
+                value={logoPreview ? undefined : "Ajouter"}
+                trailing={
+                  logoPreview ? (
+                    <img className="facturation-setup__logo-thumb" src={logoPreview} alt="" />
+                  ) : undefined
+                }
+                accessory="chevron"
+                onPress={() => fileRef.current?.click()}
               />
-              <span>{devisCouleur}</span>
-            </div>
-          </ListGroup>
-        </div>
-      ) : null}
-
-      {current.id === "paiement" ? (
-        <div className="reception-setup__list">
-          <TextField
-            label="IBAN"
-            value={iban}
-            onChange={(value) => {
-              setIban(value.toUpperCase());
-              setIbanError(null);
-            }}
-            inputMode="text"
-            error={ibanError}
-          />
-          <TextField label="BIC" value={bic} onChange={(value) => setBic(value.toUpperCase())} />
-          <SetupCheckRows
-            title="Délai de paiement"
-            ariaLabel="Délai de paiement"
-            options={DELAI_OPTIONS}
-            value={delaiPaiement}
-            onChange={setDelaiPaiement}
-            formatLabel={(option) => `${option} jours`}
-          />
-          <SetupCheckRows
-            title="Acompte à la commande"
-            ariaLabel="Acompte"
-            options={ACOMPTE_OPTIONS}
-            value={acomptePct}
-            onChange={setAcomptePct}
-            formatLabel={(option) => (option === 0 ? "Aucun acompte" : `${option} %`)}
-          />
-        </div>
-      ) : null}
-
-      {current.id === "devis" ? (
-        <div className="reception-setup__list">
-          <SetupCheckRows
-            title="Validité du devis"
-            ariaLabel="Validité"
-            options={VALIDITE_OPTIONS}
-            value={validiteJours}
-            onChange={setValiditeJours}
-            formatLabel={(option) => `${option} jours`}
-          />
-          <TextField
-            label="Conditions particulières"
-            multiline
-            showCount
-            value={devisConditions}
-            onChange={setDevisConditions}
-            maxLength={800}
-            clearable={false}
-          />
-          <TextField
-            label="Médiateur de la consommation"
-            value={mediateur}
-            onChange={(value) => {
-              setMediateur(value);
-              setMediateurError(null);
-            }}
-            placeholder="Nom et coordonnées du médiateur"
-            error={mediateurError}
-          />
-          <p className="reception-setup__script-preview">
-            Obligatoire pour les clients particuliers : indique comment les contacter en cas de litige.
-          </p>
-        </div>
-      ) : null}
-
-      {current.id === "relances" ? (
-        <div className="reception-setup__list">
-          <SetupCheckRows
-            ariaLabel="Relances automatiques"
-            options={[true, false] as const}
-            value={relancesAuto}
-            onChange={setRelancesAuto}
-            formatLabel={(on) =>
-              on ? "Relances automatiques activées" : "Je relance moi-même"
-            }
-          />
-          <SetupCollapse show={relancesAuto} reduceMotion={reduceMotion}>
-            <SetupMultiCheckRows
-              title="Délais de relance devis"
-              ariaLabel="Délais de relance"
-              options={RELANCE_DELAIS}
-              selected={relanceDelais}
-              onToggle={(days) => {
-                toggleRelanceDelai(days);
-                setRelanceDelaisError(null);
-              }}
-              formatLabel={(days) => `J+${days}`}
-            />
-            {relanceDelaisError ? (
-              <p className="ui-textfield__error" role="alert">
-                {relanceDelaisError}
+              {logoDataUrl ? (
+                <ListRow label="Retirer ce logo" destructive onPress={cancelNewLogo} />
+              ) : null}
+              <div className="ui-list-row facturation-setup__color-row">
+                <div className="ui-list-row__main">
+                  <span className="ui-list-row__label">Couleur des documents</span>
+                </div>
+                <span
+                  className="facturation-setup__swatch"
+                  style={{ background: accent }}
+                  aria-hidden
+                />
+                <input
+                  type="color"
+                  className="facturation-setup__color-input"
+                  aria-label="Couleur des documents"
+                  value={accent}
+                  onChange={(event) => setDevisCouleur(event.target.value)}
+                />
+              </div>
+            </ListGroup>
+          </Section>
+          <Section>
+            <p className="ui-list-group__title facturation-setup__preview-title">Aperçu</p>
+            <div
+              className="reception-setup__doc-preview"
+              style={{ ["--setup-accent" as string]: accent }}
+            >
+              <div
+                className="reception-setup__doc-preview-head"
+                style={{ borderColor: accent }}
+              >
+                {logoPreview ? (
+                  <img className="reception-setup__doc-preview-logo" src={logoPreview} alt="" />
+                ) : null}
+                <p className="reception-setup__doc-preview-title">
+                  {entrepriseNom || "Ton entreprise"}
+                  {forme ? ` — ${forme}` : ""}
+                </p>
+                <p>{adresse}</p>
+                <p>{cpVille}</p>
+                <p>{[telephone, email].filter(Boolean).join(" · ")}</p>
+                <p>SIRET {formatSiretDisplay(siret)}</p>
+                {tvaFranchise ? (
+                  <p>TVA non applicable, art. 293 B du CGI</p>
+                ) : tvaIntra ? (
+                  <p>TVA {tvaIntra}</p>
+                ) : null}
+              </div>
+              <p className="reception-setup__doc-preview-body">
+                Devis · validité {validiteJours} jours
               </p>
-            ) : null}
-          </SetupCollapse>
-        </div>
-      ) : null}
-
-      {current.id === "apercu" ? (
-        <div
-          className="reception-setup__doc-preview"
-          style={{ ["--setup-accent" as string]: accent }}
-        >
-          <div
-            className="reception-setup__doc-preview-head"
-            style={{ borderColor: accent }}
-          >
-            {logoPreview ? (
-              <img className="reception-setup__doc-preview-logo" src={logoPreview} alt="" />
-            ) : null}
-            <p className="reception-setup__doc-preview-title">
-              {entrepriseNom || "Votre entreprise"}
-              {forme ? ` — ${forme}` : ""}
-            </p>
-            <p>{adresse}</p>
-            <p>{cpVille}</p>
-            <p>
-              {[telephone, email].filter(Boolean).join(" · ")}
-            </p>
-            <p>SIRET {formatSiretDisplay(siret)}</p>
-            {tvaFranchise ? (
-              <p>TVA non applicable, art. 293 B du CGI</p>
-            ) : tvaIntra ? (
-              <p>TVA {tvaIntra}</p>
-            ) : null}
-          </div>
-          <p className="reception-setup__doc-preview-body">
-            Devis · validité {validiteJours} jours
-          </p>
-          <div className="reception-setup__doc-preview-foot">
-            <p>
-              Assurance décennale — {assuranceNom} n° {assuranceNumero} ({assuranceZone})
-            </p>
-            {iban ? <p>IBAN {iban}</p> : null}
-            <p>
-              Paiement à {delaiPaiement} jours
-              {acomptePct > 0 ? ` · Acompte ${acomptePct} %` : ""}
-            </p>
-            {mediateur ? <p>Médiateur : {mediateur}</p> : null}
-            {devisConditions ? <p>{devisConditions}</p> : null}
-          </div>
+              <div className="reception-setup__doc-preview-foot">
+                <p>
+                  Assurance décennale — {assuranceNom} n° {assuranceNumero} ({assuranceZone})
+                </p>
+                {iban ? <p>IBAN {formatIbanDisplay(iban)}</p> : null}
+                <p>
+                  Paiement à {delaiPaiement} jours
+                  {acomptePct > 0 ? ` · Acompte ${acomptePct} %` : ""}
+                </p>
+                {mediateur ? <p>Médiateur : {mediateur}</p> : null}
+                {devisConditions ? <p>{devisConditions}</p> : null}
+              </div>
+            </div>
+          </Section>
         </div>
       ) : null}
     </SetupFlowShell>

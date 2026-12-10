@@ -1,0 +1,97 @@
+/* Configuration Facturation : styles propres à ce flux (préfixe facturation-setup__). */
+
+.facturation-setup__list {
+  gap: 0;
+}
+
+.facturation-setup__section {
+  width: 100%;
+  padding-top: 24px;
+  text-align: left;
+}
+
+.facturation-setup__list > .facturation-setup__section:first-child {
+  padding-top: 0;
+}
+
+.facturation-setup__section > .ui-list-group-wrap:first-child > .ui-list-group__title,
+.facturation-setup__section > [role]:first-child .ui-list-group__title,
+.facturation-setup__preview-title {
+  margin-top: 0;
+}
+
+.facturation-setup__section .ui-list-group-wrap,
+.facturation-setup__section [role] {
+  width: 100%;
+}
+
+/* Lignes de saisie : retraits 16 pt et séparateur inset comme les ListRow. */
+.facturation-setup__row {
+  position: relative;
+  padding: 0 16px;
+}
+
+.facturation-setup__row:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 0;
+  bottom: 0;
+  height: 0.5px;
+  background: var(--ui-separator);
+  pointer-events: none;
+}
+
+.facturation-setup__input::placeholder,
+.facturation-setup__textarea::placeholder {
+  color: rgba(60, 60, 67, 0.3);
+}
+
+.facturation-setup__row--multiline {
+  align-items: stretch;
+}
+
+.facturation-setup__textarea {
+  min-height: 88px;
+  resize: none;
+}
+
+.facturation-setup__nested {
+  width: 100%;
+}
+
+.facturation-setup__logo-thumb {
+  display: block;
+  max-width: 64px;
+  max-height: 32px;
+  object-fit: contain;
+}
+
+.facturation-setup__color-row {
+  position: relative;
+}
+
+.facturation-setup__swatch {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.16);
+}
+
+.facturation-setup__color-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  opacity: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.facturation-setup__color-row:active {
+  background: #e5e5ea;
+}
