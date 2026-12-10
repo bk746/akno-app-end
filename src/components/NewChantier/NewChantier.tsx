@@ -776,13 +776,14 @@ export function NewChantier({
   );
   const suppressNavClickRef = useRef(false);
 
-  const onNavPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
-    e.stopPropagation();
-    navPressRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
-  };
-
   useEffect(() => {
     const stop = (event: Event) => {
+      const pointer = event as PointerEvent;
+      navPressRef.current = {
+        id: pointer.pointerId,
+        x: pointer.clientX,
+        y: pointer.clientY,
+      };
       event.stopPropagation();
     };
     const cancelBtn = cancelBtnRef.current;
@@ -919,7 +920,6 @@ export function NewChantier({
             ref={cancelBtnRef}
             type="button"
             className="chantier-form__nav-btn chantier-form__nav-btn--cancel"
-            onPointerDown={onNavPointerDown}
             onPointerUp={onCancelPointerUp}
             onClick={() => {
               if (suppressNavClickRef.current) {
@@ -943,7 +943,6 @@ export function NewChantier({
             style={
               saveBtnMinWidth ? { minWidth: saveBtnMinWidth } : undefined
             }
-            onPointerDown={onNavPointerDown}
             onPointerUp={onSavePointerUp}
             onClick={() => {
               if (suppressNavClickRef.current) {
