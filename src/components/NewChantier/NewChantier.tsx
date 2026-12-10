@@ -29,9 +29,12 @@ import {
   formatClientSnapshotAddress,
   formatDevisAmountTtc,
   getClientSnapshotByContactId,
+  getDevisDetail,
+  listAllDevisForArtisan,
   listDevisForClientContact,
   registerUserClientProfile,
   resolveContactIdByName,
+  resolveDocumentClientContactId,
   type ClientDevisListItem,
   type DevisClientSnapshot,
 } from "../../store/devis";
@@ -43,6 +46,38 @@ import { InlineCalendar } from "./InlineCalendar";
 import "../ui/PrimaryButton.css";
 import "./AddressAutocomplete.css";
 import "./InlineCalendar.css";
+
+function geocodeAddressForDraft(
+  address: string,
+): Promise<{ lat: number; lng: number } | null> {
+  return new Promise((resolve) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const mk = (window as any).mapkit;
+    if (!mk?.Geocoder) {
+      resolve(null);
+      return;
+    }
+    const timer = window.setTimeout(() => resolve(null), 6000);
+    try {
+      new mk.Geocoder({ language: "fr-FR" }).lookup(
+        address,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (error: unknown, data: any) => {
+          window.clearTimeout(timer);
+          const coord = data?.results?.[0]?.coordinate;
+          resolve(
+            error || !coord
+              ? null
+              : { lat: coord.latitude, lng: coord.longitude },
+          );
+        },
+      );
+    } catch {
+      window.clearTimeout(timer);
+      resolve(null);
+    }
+  });
+}
 
 const STATUS_OPTIONS: ChantierStatusInput[] = [
   "En cours",
@@ -329,7 +364,10 @@ export function NewChantier({
   const clientLabel = clientSnapshot?.name ?? "";
 
   const devisItems = useMemo(
-    () => (contactId ? listDevisForClientContact(contactId) : []),
+    () =>
+      contactId
+        ? listDevisForClientContact(contactId)
+        : listAllDevisForArtisan(),
     [contactId, devisPickerOpen, clientPickerOpen],
   );
 
@@ -418,17 +456,52 @@ export function NewChantier({
     }
   }, [onClose]);
 
-  const handleDevisSelect = useCallback(
-    (id: string | null) => {
-      setDevisId(id);
-      if (id) {
-        const item = devisItems.find((d) => d.id === id);
-        if (item && !title.trim()) setTitle(item.subject.trim());
-      }
-      setDevisPickerOpen(false);
-    },
-    [devisItems, title],
-  );
+  const handleDevisSelect = useCallback((id: string | null) => {
+    setDevisPickerOpen(false);
+    if (!id) {
+      setDevisId(null);
+      return;
+    }
+    const detail = getDevisDetail(id);
+    if (!detail) {
+      setDevisId(null);
+      return;
+    }
+
+    const cid =
+      resolveDocumentClientContactId(detail.client, detail.clientName) ??
+      resolveContactIdByName(detail.clientName);
+    if (cid) {
+      const snap =
+        getClientSnapshotByContactId(cid) ??
+        (detail.client ? { ...detail.client, contactId: cid } : null);
+      if (snap) registerUserClientProfile(snap);
+      setContactId(cid);
+      setClientSnapshot(snap);
+    }
+
+    const chantierTitle =
+      detail.chantierName?.trim() || detail.subject.trim();
+    if (chantierTitle) setTitle(chantierTitle);
+
+    const phoneValue = detail.client?.phone?.trim();
+    if (phoneValue) setPhone(phoneValue);
+
+    const formatted = formatClientSnapshotAddress(detail.client);
+    if (formatted) {
+      setAddress(formatted);
+      setGeoLat(undefined);
+      setGeoLng(undefined);
+      void geocodeAddressForDraft(formatted).then((found) => {
+        if (found) {
+          setGeoLat(found.lat);
+          setGeoLng(found.lng);
+        }
+      });
+    }
+
+    setDevisId(id);
+  }, []);
 
   const handleAddressPick = useCallback((pick: AddressPickResult) => {
     setAddress(pick.address);
@@ -781,15 +854,10 @@ export function NewChantier({
           <button
             type="button"
             className="chantier-form__row chantier-form__row--nav"
-            disabled={!contactId}
             onClick={() => setDevisPickerOpen(true)}
           >
             <span className="chantier-form__label">Devis lié</span>
-            <span
-              className={`chantier-form__value chantier-form__value--truncate${
-                !contactId ? " chantier-form__value--faded" : ""
-              }`}
-            >
+            <span className="chantier-form__value chantier-form__value--truncate">
               {selectedDevis
                 ? `${selectedDevis.number} · ${selectedDevis.subject}`
                 : "Facultatif"}
@@ -814,6 +882,7 @@ export function NewChantier({
             <div className="chantier-form__row-fill">
               <AddressAutocomplete
                 value={address}
+                deferSuggestionsUntilEdit={Boolean(initial)}
                 onChange={(v) => {
                   setAddress(v);
                   setGeoLat(undefined);

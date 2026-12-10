@@ -5,8 +5,10 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   AnimatePresence,
   animate,
@@ -14,7 +16,7 @@ import {
   useIsPresent,
   useReducedMotion,
 } from "motion/react";
-import { Check, FileText, Navigation, X } from "lucide-react";
+import { Check, FileText, Navigation, Plus, X } from "lucide-react";
 import { useSheetGesture } from "../components/AppleSheet/useSheetGesture";
 import "../components/AppleSheet/AppleSheet.css";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
@@ -30,6 +32,7 @@ import {
   type Chantier,
   type ChantierDocument,
   type ChantierDocumentStatus,
+  type ChantierPhotoPhase,
   type JournalEntry,
 } from "../store/chantiers";
 import {
@@ -86,6 +89,106 @@ function formatChantierDay(iso: string | undefined): string {
 function chantierAddress(chantier: Chantier): string {
   const raw = (chantier.adresse || chantier.address || "").trim();
   return raw || "—";
+}
+
+const PHOTO_PHASE_GROUPS: { phase: ChantierPhotoPhase; label: string }[] = [
+  { phase: "avant", label: "Avant travaux" },
+  { phase: "pendant", label: "Pendant" },
+  { phase: "apres", label: "Après travaux" },
+];
+
+function PhotoPhaseActionSheet({
+  onSelect,
+  onCancel,
+}: {
+  onSelect: (phase: ChantierPhotoPhase) => void;
+  onCancel: () => void;
+}) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setShown(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  const groupBase: CSSProperties = {
+    borderRadius: 14,
+    background: "rgba(255, 255, 255, 0.96)",
+    overflow: "hidden",
+  };
+  const actionBtn: CSSProperties = {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    width: "100%",
+    height: 57,
+    margin: 0,
+    padding: 0,
+    border: "none",
+    background: "transparent",
+    fontFamily: "inherit",
+    fontSize: 20,
+    cursor: "pointer",
+    WebkitTapHighlightColor: "transparent",
+  };
+  return createPortal(
+    <div
+      role="presentation"
+      onClick={onCancel}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 10000,
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "flex-end",
+        padding: "0 8px calc(8px + env(safe-area-inset-bottom, 0px))",
+        background: shown ? "rgba(0, 0, 0, 0.3)" : "rgba(0, 0, 0, 0)",
+        transition: "background 0.25s ease",
+      }}
+    >
+      <div
+        role="alertdialog"
+        aria-label="Phase de la photo"
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+          transform: shown ? "translateY(0)" : "translateY(110%)",
+          transition: "transform 0.32s cubic-bezier(0.32, 0.72, 0, 1)",
+        }}
+      >
+        <div style={groupBase}>
+          {PHOTO_PHASE_GROUPS.map(({ label, phase }, index) => (
+            <button
+              key={phase}
+              type="button"
+              onClick={() => onSelect(phase)}
+              style={{
+                ...actionBtn,
+                color: "#007AFF",
+                fontWeight: 400,
+                borderTop:
+                  index > 0 ? "0.5px solid rgba(60, 60, 67, 0.2)" : undefined,
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div style={groupBase}>
+          <button
+            type="button"
+            onClick={onCancel}
+            style={{ ...actionBtn, color: "#007AFF", fontWeight: 600 }}
+          >
+            Annuler
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
 }
 
 function geocodeAddressForEdit(
@@ -328,12 +431,74 @@ function ChantierFicheSurface({
   const sheetHeaderRef = useRef<HTMLElement>(null);
   const topBarFallbackRef = useRef<HTMLElement>(null);
   const { members } = useTeam();
-  const { chantiers, updateChantier } = useChantiers();
+  const { chantiers, updateChantier, addPhotos } = useChantiers();
   const liveChantier =
     chantiers.find((c) => c.id === chantier.id) ?? chantier;
   const tasks = useMemo(() => chantierTasks(liveChantier), [liveChantier]);
   const [taskDone, setTaskDone] = useState<Record<string, boolean>>({});
   const [editOpen, setEditOpen] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const [phaseSheetOpen, setPhaseSheetOpen] = useState(false);
+  const [pendingUploadFiles, setPendingUploadFiles] = useState<File[] | null>(
+    null,
+  );
+  const [photoUploadFailed, setPhotoUploadFailed] = useState(false);
+  const photoUploadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+
+  const openPhotoPicker = useCallback(() => {
+    photoInputRef.current?.click();
+  }, []);
+
+  const showPhotoUploadFailed = useCallback(() => {
+    setPhotoUploadFailed(true);
+    if (photoUploadTimerRef.current) {
+      clearTimeout(photoUploadTimerRef.current);
+    }
+    photoUploadTimerRef.current = setTimeout(
+      () => setPhotoUploadFailed(false),
+      3200,
+    );
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (photoUploadTimerRef.current) {
+        clearTimeout(photoUploadTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  const handlePhotoFiles = useCallback((files: FileList | null) => {
+    const list = Array.from(files ?? []).filter((f) =>
+      f.type.startsWith("image/"),
+    );
+    if (photoInputRef.current) photoInputRef.current.value = "";
+    if (list.length === 0) return;
+    setPendingUploadFiles(list);
+    setPhaseSheetOpen(true);
+  }, []);
+
+  const closePhaseSheet = useCallback(() => {
+    setPhaseSheetOpen(false);
+    setPendingUploadFiles(null);
+  }, []);
+
+  const applyPhotoPhase = useCallback(
+    async (phase: ChantierPhotoPhase) => {
+      setPhaseSheetOpen(false);
+      if (!pendingUploadFiles) return;
+      const list = pendingUploadFiles;
+      setPendingUploadFiles(null);
+      const result = await addPhotos(liveChantier.id, list, phase);
+      if (result === "upload_failed") {
+        showPhotoUploadFailed();
+      }
+    },
+    [addPhotos, liveChantier.id, pendingUploadFiles, showPhotoUploadFailed],
+  );
 
   useEffect(() => {
     const initial: Record<string, boolean> = {};
@@ -720,6 +885,14 @@ function ChantierFicheSurface({
             </button>
           </div>
         </header>
+        <input
+          ref={photoInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => void handlePhotoFiles(e.target.files)}
+        />
         <div
           ref={contentRef}
           className="sheet-content chantier-fiche-sheet__content"
@@ -862,6 +1035,13 @@ function ChantierFicheSurface({
 
             <FicheSection title="Photos et notes">
               <div className="chantier-fiche__group">
+                {photoUploadFailed ? (
+                  <div className="chantier-fiche__row chantier-fiche__row--static">
+                    <span className="chantier-fiche__muted">
+                      Envoi impossible, réessaie.
+                    </span>
+                  </div>
+                ) : null}
                 {photos.length === 0 ? (
                   <div className="chantier-fiche__row chantier-fiche__row--static">
                     <span className="chantier-fiche__muted">Aucune photo</span>
@@ -880,6 +1060,16 @@ function ChantierFicheSurface({
                     </div>
                   </div>
                 )}
+                <button
+                  type="button"
+                  className="chantier-fiche__row chantier-fiche__row--action"
+                  onClick={openPhotoPicker}
+                >
+                  <span className="chantier-fiche__action-label">
+                    <Plus size={17} strokeWidth={2.2} aria-hidden />
+                    Ajouter des photos
+                  </span>
+                </button>
                 {noteItems.length > 0
                   ? noteItems.map((note) => (
                       <div
@@ -919,6 +1109,14 @@ function ChantierFicheSurface({
         </div>
       </div>
     </div>
+    {phaseSheetOpen ? (
+      <PhotoPhaseActionSheet
+        onSelect={(phase) => {
+          void applyPhotoPhase(phase);
+        }}
+        onCancel={closePhaseSheet}
+      />
+    ) : null}
     <ModalSheet
       open={editOpen}
       onClose={() => setEditOpen(false)}

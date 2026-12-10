@@ -269,6 +269,33 @@ export function listDevisForClientContact(
     .sort((a, b) => b.number.localeCompare(a.number, "fr"));
 }
 
+export function listAllDevisForArtisan(): ClientDevisListItem[] {
+  return getAllDevis()
+    .map((base) => {
+      const detail = getDevisDetail(base.id);
+      if (!detail) return null;
+      const createdAt = detail.createdAt?.trim();
+      const sortMs = createdAt ? Date.parse(createdAt) : Number.NaN;
+      return {
+        item: {
+          id: base.id,
+          number: base.number,
+          subject: detail.subject,
+          amountTtc: base.amountTtc,
+          status: detail.status,
+        } satisfies ClientDevisListItem,
+        sortMs: Number.isFinite(sortMs) ? sortMs : 0,
+      };
+    })
+    .filter((row): row is NonNullable<typeof row> => row !== null)
+    .sort(
+      (a, b) =>
+        b.sortMs - a.sortMs ||
+        b.item.number.localeCompare(a.item.number, "fr"),
+    )
+    .map((row) => row.item);
+}
+
 export function createBlankDevisForClient(contactId: string): string | undefined {
   const snap = getClientSnapshotByContactId(contactId);
   if (!snap) return undefined;

@@ -170,6 +170,8 @@ export type AddressAutocompleteProps = {
   onPick: (result: AddressPickResult) => void;
   onFocus?: React.FocusEventHandler<HTMLElement>;
   disabled?: boolean;
+  /** En édition : pas de suggestions tant que l'utilisateur n'a pas tapé. */
+  deferSuggestionsUntilEdit?: boolean;
 };
 
 type SuggestionRow = {
@@ -204,6 +206,7 @@ export function AddressAutocomplete({
   onPick,
   onFocus,
   disabled,
+  deferSuggestionsUntilEdit = false,
 }: AddressAutocompleteProps) {
   const [loading, setLoading] = useState(false);
   const [suggestions, setSuggestions] = useState<SuggestionRow[]>([]);
@@ -211,8 +214,17 @@ export function AddressAutocomplete({
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestIdRef = useRef(0);
   const suppressQueryRef = useRef<string | null>(null);
+  const userEditedRef = useRef(!deferSuggestionsUntilEdit);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (deferSuggestionsUntilEdit) {
+      userEditedRef.current = false;
+    } else {
+      userEditedRef.current = true;
+    }
+  }, [deferSuggestionsUntilEdit]);
 
   const fitField = useCallback(() => {
     const el = fieldRef.current;
@@ -298,7 +310,11 @@ export function AddressAutocomplete({
 
   useEffect(() => {
     clearDebounce();
-    if (disabled || suppressQueryRef.current === value) {
+    if (
+      disabled ||
+      suppressQueryRef.current === value ||
+      (deferSuggestionsUntilEdit && !userEditedRef.current)
+    ) {
       setSuggestions([]);
       setLoading(false);
       return;
@@ -307,7 +323,13 @@ export function AddressAutocomplete({
       runAutocomplete(value);
     }, DEBOUNCE_MS);
     return clearDebounce;
-  }, [value, disabled, runAutocomplete, clearDebounce]);
+  }, [
+    value,
+    disabled,
+    deferSuggestionsUntilEdit,
+    runAutocomplete,
+    clearDebounce,
+  ]);
 
   useEffect(() => {
     fitField();
@@ -347,7 +369,10 @@ export function AddressAutocomplete({
     [clearDebounce, onChange, onPick, searcher],
   );
 
-  const showList = !disabled && (loading || suggestions.length > 0);
+  const showList =
+    !disabled &&
+    (!deferSuggestionsUntilEdit || userEditedRef.current) &&
+    (loading || suggestions.length > 0);
 
   const fieldWrapStyle: CSSProperties = {
     position: "relative",
@@ -363,6 +388,7 @@ export function AddressAutocomplete({
           value={value}
           onChange={(e) => {
             suppressQueryRef.current = null;
+            userEditedRef.current = true;
             onChange(e.target.value);
           }}
           placeholder="Adresse"
