@@ -270,6 +270,8 @@ function buildDDocFromProps(props: ApercuDocProps): DDoc {
 
   const doc: DDoc & { photos?: DocPhoto[] } = {
     num: docNumForPaper(props.type),
+    /* Sans docKind, l'aperçu d'une nouvelle facture s'affichait comme un devis (titre et mentions). */
+    docKind: props.type === "facture" ? "facture" : "devis",
     date: issued,
     valid: validUntil,
     validite: props.type === "devis" ? validite : 0,

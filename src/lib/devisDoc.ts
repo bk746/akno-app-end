@@ -540,7 +540,60 @@ export const AUTO_LIQUIDATION_DOC_MENTION = AUTO_LIQUIDATION_LEGAL_MENTION;
 export const devisGratuitLabel = () =>
   CO.devisGratuit === false ? "Devis payant" : "Devis gratuit";
 
+/** Mentions obligatoires d'une facture / situation / avoir (art. L441-9 C. com., 242 nonies A CGI). */
+const FACTURE_MENTIONS = (d: DDoc): [string, string][] => {
+  const out: [string, string][] = [];
+  const kind = d.docKind ?? "facture";
+  if (CO.ins.by || CO.ins.pol)
+    out.push([
+      "Assurance professionnelle (décennale / RC pro)",
+      [CO.ins.by, CO.ins.addr, CO.ins.pol && `Police ${CO.ins.pol}`, CO.ins.zone && `Couverture géographique : ${CO.ins.zone}`]
+        .filter(Boolean)
+        .join(" · ") + ".",
+    ]);
+  if (kind === "avoir") {
+    out.push([
+      "Conditions de paiement",
+      d.avoir?.sourceFactureNumber
+        ? `Avoir à déduire de la facture ${d.avoir.sourceFactureNumber}.`
+        : "Avoir à déduire de votre prochain règlement.",
+    ]);
+  } else {
+    const due = d.valid && d.valid !== "—" ? `Date d'échéance : ${d.valid}.` : "Paiement à réception.";
+    out.push([
+      "Conditions de paiement",
+      `${due} Règlement par virement${CO.iban ? ` (IBAN ${CO.iban}${CO.bic ? `, BIC ${CO.bic}` : ""})` : ""} ou chèque. Pas d'escompte pour paiement anticipé.`,
+    ]);
+    out.push([
+      "Pénalités de retard",
+      "En cas de retard de paiement, pénalités au taux de 3 fois le taux d'intérêt légal, exigibles sans rappel, et, pour les professionnels, indemnité forfaitaire pour frais de recouvrement de 40 € (art. L441-10 et D441-5 du Code de commerce). Pour un particulier : intérêts au taux légal après mise en demeure.",
+    ]);
+  }
+  if (CO.tvaNA) out.push(["TVA", "TVA non applicable, art. 293 B du CGI."]);
+  const red = !CO.tvaNA
+    ? [
+        ...new Set(
+          d.lines
+            .filter((x) => x.k !== "sec" && (x.tv === 10 || x.tv === 5.5))
+            .map((x) => x.tv),
+        ),
+      ]
+    : [];
+  if (red.length)
+    out.push([
+      "Certification du client (TVA à taux réduit)",
+      tvaReduiteFacture(red.includes(5.5)),
+    ]);
+  if (CO.mediateur)
+    out.push([
+      "Médiation de la consommation",
+      `En cas de litige, le client particulier peut recourir gratuitement au médiateur : ${CO.mediateur} (art. L612-1 du Code de la consommation).`,
+    ]);
+  return out;
+};
+
 export const MENTIONS = (d: DDoc) => {
+  if ((d.docKind ?? "devis") !== "devis") return FACTURE_MENTIONS(d);
   const out: [string, string][] = [];
   if (CO.ins.by || CO.ins.pol)
     out.push([
