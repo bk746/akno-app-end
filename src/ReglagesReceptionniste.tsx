@@ -212,14 +212,28 @@ function ReceptionDetailRow({
   detail,
   actionLabel,
   onAction,
+  confirmLabel,
+  onConfirm,
   last,
 }: {
   label: string;
   detail: string;
   actionLabel?: string;
   onAction?: () => void;
+  confirmLabel?: string;
+  onConfirm?: () => void;
   last?: boolean;
 }) {
+  const linkBtn: CSSProperties = {
+    flex: "none",
+    marginLeft: 8,
+    padding: 0,
+    border: "none",
+    background: "transparent",
+    color: "#007aff",
+    fontSize: 17,
+    cursor: "pointer",
+  };
   return (
     <div className="reception-reglages__row reception-reglages__pick-row--plain">
       <span className="reception-reglages__row-label">{label}</span>
@@ -230,21 +244,13 @@ function ReceptionDetailRow({
         {detail}
       </span>
       {actionLabel && onAction ? (
-        <button
-          type="button"
-          onClick={onAction}
-          style={{
-            flex: "none",
-            marginLeft: 8,
-            padding: 0,
-            border: "none",
-            background: "transparent",
-            color: "#007aff",
-            fontSize: 17,
-            cursor: "pointer",
-          }}
-        >
+        <button type="button" onClick={onAction} style={linkBtn}>
           {actionLabel}
+        </button>
+      ) : null}
+      {confirmLabel && onConfirm ? (
+        <button type="button" onClick={onConfirm} style={linkBtn}>
+          {confirmLabel}
         </button>
       ) : null}
       {!last ? <span aria-hidden style={SEP} /> : null}
@@ -1478,6 +1484,8 @@ function ReglagesHome({
       )
     : [];
   const cancelCode = cancelSteps[0]?.code ?? "";
+  const forwardActivationApplied =
+    settings.statut.mode === "a_ma_place" ? "direct" : "fallback";
 
   const requestNumber = () => {
     if (provisionBusy || aknoPending) return;
@@ -1628,6 +1636,12 @@ function ReglagesHome({
                   detail={fallbackCode}
                   actionLabel="Copier"
                   onAction={() => copyText(fallbackCode)}
+                  confirmLabel="C'est fait"
+                  onConfirm={() =>
+                    void onReceptionConfigPatch({
+                      forwardApplied: forwardActivationApplied,
+                    })
+                  }
                 />
               ) : null}
               {cancelCode ? (
@@ -1636,6 +1650,10 @@ function ReglagesHome({
                   detail={cancelCode}
                   actionLabel="Copier"
                   onAction={() => copyText(cancelCode)}
+                  confirmLabel="C'est fait"
+                  onConfirm={() =>
+                    void onReceptionConfigPatch({ forwardApplied: "off" })
+                  }
                   last={!telTest}
                 />
               ) : null}

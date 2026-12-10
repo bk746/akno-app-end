@@ -67,8 +67,19 @@ export function forwardSteps(operator: ForwardOperator, dest: string, from: Forw
     ? step("direct", "Composer le code", "Renvoi immédiat vers Akno. L'IA répond à ta place.", c.direct)
     : to === "fallback"
       ? step("fallback", "Composer le code", `Ton portable sonne environ ${FORWARD_DELAY_SEC} s, puis l'IA prend la demande.`, c.fallback)
-      : step("off", "Composer le code", "Annule le renvoi. Ton portable sonne normalement, personne d'autre ne répond.", c.off)
-  if (to === "off") return [activate]
+      : step("off", "Composer le code", "Annule le renvoi. Ton portable sonne normalement, personne d'autre ne répond.", c.cancelFallback)
+  if (to === "off") {
+    const cancelCode =
+      from === "direct" ? c.cancelDirect : c.cancelFallback
+    return [
+      step(
+        "off",
+        "Composer le code",
+        "Annule le renvoi. Ton portable sonne normalement, personne d'autre ne répond.",
+        cancelCode,
+      ),
+    ]
+  }
   if (!from || from === "off") return [activate]
   const cancel = from === "direct"
     ? step("cancel", "D'abord annuler le renvoi immédiat", "Puis compose le code suivant.", c.cancelDirect)
