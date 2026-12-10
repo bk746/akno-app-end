@@ -8,6 +8,7 @@ import {
   type RelanceBucket,
 } from "../../store/relances";
 import { DocList, type DocListItem, type DocListSection } from "./DocList";
+import { useHoistedSheetTitle } from "./sheetTitle";
 import { FacturationSheetEmpty } from "./FacturationSheetEmpty";
 
 const SECTION_COLOR: Record<RelanceBucket, string> = {
@@ -86,6 +87,8 @@ export function RelancesList({ onOpenRelance, listTick = 0 }: RelancesListProps)
     }
     return out;
   }, [relances]);
+
+  useHoistedSheetTitle(!loading && sections.length === 0 ? "Relances" : null);
 
   if (!loading && sections.length === 0) {
     return <FacturationSheetEmpty segment={2} />;

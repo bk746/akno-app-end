@@ -47,6 +47,10 @@ import {
   type DocListItem,
   type DocListSection,
 } from "../components/Facturation/DocList";
+import {
+  SheetTitleProvider,
+  useHoistedSheetTitle,
+} from "../components/Facturation/sheetTitle";
 import { RelancesList } from "../components/Facturation/RelancesList";
 import { RelanceFiche } from "../components/Facturation/RelanceFiche";
 import { FacturationReglages } from "../components/Facturation/FacturationReglages";
@@ -605,8 +609,17 @@ function devisToListItem(
   };
 }
 
-const DEVIS_LIST_TOP_PAD = 24;
+/** Le 1er titre est dans l'en-tête de la feuille (comme « Récents » sur Réception) : la liste démarre sous l'en-tête. */
+const DEVIS_LIST_TOP_PAD = 0;
 const FACTURATION_LIST_SECTION_GAP = 28;
+/** Titre de section : même style que `.recall-section-title` de Réception (22 pt gras, noir). */
+const FACTURATION_SECTION_TITLE: CSSProperties = {
+  margin: 0,
+  padding: "0 20px 8px",
+  color: "#000",
+  fontSize: 22,
+  fontWeight: 700,
+};
 const FACTURATION_LIST_BOTTOM_PAD =
   "calc(env(safe-area-inset-bottom, 0px) + 120px)";
 
@@ -954,6 +967,7 @@ const DevisHomeDocList = memo(function DevisHomeDocList({
   const reduceMotion = useReducedMotion() ?? false;
   const rootRef = useRef<HTMLDivElement>(null);
   const visible = sections.filter((s) => s.items.length > 0);
+  const hoisted = useHoistedSheetTitle(visible[0]?.title ?? null);
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -982,20 +996,16 @@ const DevisHomeDocList = memo(function DevisHomeDocList({
       <LayoutGroup>
         {visible.map((section, index) => (
           <section key={section.title}>
-            <h3
-              style={{
-                margin: 0,
-                marginTop: index === 0 ? 0 : FACTURATION_LIST_SECTION_GAP,
-                padding: "0 20px 10px",
-                color: section.titleColor ?? "#000",
-                fontSize: 20,
-                fontWeight: 700,
-                lineHeight: 1.2,
-                letterSpacing: -0.02,
-              }}
-            >
-              {section.title}
-            </h3>
+            {index === 0 && hoisted ? null : (
+              <h3
+                style={{
+                  ...FACTURATION_SECTION_TITLE,
+                  marginTop: index === 0 ? 0 : FACTURATION_LIST_SECTION_GAP,
+                }}
+              >
+                {section.title}
+              </h3>
+            )}
             <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
               {(section.items as DevisHomeListItem[]).map((item) => (
                 <DevisHomeListRow
@@ -1063,7 +1073,10 @@ const FacturationDevisList = memo(function FacturationDevisList({
     [onOpenDevis],
   );
 
-  if (sections.every((s) => s.items.length === 0)) {
+  const devisEmpty = sections.every((s) => s.items.length === 0);
+  useHoistedSheetTitle(devisEmpty ? "Devis" : null);
+
+  if (devisEmpty) {
     return <FacturationSheetEmpty segment={0} />;
   }
 
@@ -1222,6 +1235,7 @@ const FactureRecentesSection = memo(function FactureRecentesSection({
   items,
   enteringFactureId,
   hasStatusAbove,
+  hoisted,
   onOpenFacture,
   onSeeAll,
   onEnteringAnimationDone,
@@ -1229,6 +1243,8 @@ const FactureRecentesSection = memo(function FactureRecentesSection({
   items: readonly Facture[];
   enteringFactureId: string | null;
   hasStatusAbove: boolean;
+  /** Titre « Récentes » affiché dans l'en-tête de la feuille : « Tout voir » passe sous la liste. */
+  hoisted: boolean;
   onOpenFacture: (id: string) => void;
   onSeeAll: () => void;
   onEnteringAnimationDone: () => void;
@@ -1238,36 +1254,27 @@ const FactureRecentesSection = memo(function FactureRecentesSection({
 
   return (
     <section>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          gap: 12,
-          marginTop: hasStatusAbove ? FACTURATION_LIST_SECTION_GAP : 0,
-          padding: "0 20px 10px",
-        }}
-      >
-        <h3
+      {hoisted ? null : (
+        <div
           style={{
-            margin: 0,
-            color: "#000",
-            fontSize: 20,
-            fontWeight: 700,
-            lineHeight: 1.2,
-            letterSpacing: -0.02,
+            display: "flex",
+            alignItems: "baseline",
+            justifyContent: "space-between",
+            gap: 12,
+            marginTop: hasStatusAbove ? FACTURATION_LIST_SECTION_GAP : 0,
+            padding: "0 20px 8px",
           }}
         >
-          Récentes
-        </h3>
-        <button
-          type="button"
-          className="facturation-section-see-all"
-          onClick={onSeeAll}
-        >
-          Tout voir
-        </button>
-      </div>
+          <h3 style={{ ...FACTURATION_SECTION_TITLE, padding: 0 }}>Récentes</h3>
+          <button
+            type="button"
+            className="facturation-section-see-all"
+            onClick={onSeeAll}
+          >
+            Tout voir
+          </button>
+        </div>
+      )}
       <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
         {listItems.map((item) =>
           item.id === enteringFactureId ? (
@@ -1291,6 +1298,18 @@ const FactureRecentesSection = memo(function FactureRecentesSection({
           ),
         )}
       </ul>
+      {hoisted ? (
+        <div style={{ padding: "4px 20px 0" }}>
+          <button
+            type="button"
+            className="facturation-section-see-all"
+            style={{ minHeight: 44 }}
+            onClick={onSeeAll}
+          >
+            Tout voir
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 });
@@ -1343,6 +1362,9 @@ const FacturesHomeCombinedList = memo(function FacturesHomeCombinedList({
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const visible = sections.filter((s) => s.items.length > 0);
+  const hoisted = useHoistedSheetTitle(
+    visible[0]?.title ?? (recent.length > 0 ? "Récentes" : null),
+  );
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -1371,20 +1393,16 @@ const FacturesHomeCombinedList = memo(function FacturesHomeCombinedList({
       <LayoutGroup>
         {visible.map((section, index) => (
           <section key={section.title}>
-            <h3
-              style={{
-                margin: 0,
-                marginTop: index === 0 ? 0 : FACTURATION_LIST_SECTION_GAP,
-                padding: "0 20px 10px",
-                color: section.titleColor ?? "#000",
-                fontSize: 20,
-                fontWeight: 700,
-                lineHeight: 1.2,
-                letterSpacing: -0.02,
-              }}
-            >
-              {section.title}
-            </h3>
+            {index === 0 && hoisted ? null : (
+              <h3
+                style={{
+                  ...FACTURATION_SECTION_TITLE,
+                  marginTop: index === 0 ? 0 : FACTURATION_LIST_SECTION_GAP,
+                }}
+              >
+                {section.title}
+              </h3>
+            )}
             <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
               {section.items.map((item) => (
                 <li
@@ -1410,6 +1428,7 @@ const FacturesHomeCombinedList = memo(function FacturesHomeCombinedList({
             items={recent}
             enteringFactureId={enteringFactureId}
             hasStatusAbove={visible.length > 0}
+            hoisted={hoisted && visible.length === 0}
             onOpenFacture={onOpenFacture}
             onSeeAll={onSeeAll}
             onEnteringAnimationDone={onEnteringAnimationDone}
@@ -1485,6 +1504,8 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
   const showRecent = recent.length > 0;
   const isListEmpty =
     sections.every((s) => s.items.length === 0) && recent.length === 0;
+
+  useHoistedSheetTitle(isListEmpty ? "Factures" : null);
 
   if (isListEmpty) {
     return <FacturationSheetEmpty segment={1} />;
@@ -2022,8 +2043,12 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       openFacturationReglagesHandler = null;
     };
   }, []);
-  /** Pas de titre feuille : alignement du 1er titre de section identique sur les 3 onglets. */
-  const sheetTitle = "";
+  /**
+   * Titre de l'en-tête de la feuille = titre du 1er bloc de la liste, au même endroit que « Récents »
+   * sur Réception. Espace insécable tant que la liste n'a pas publié son titre (hauteur d'en-tête stable).
+   */
+  const [hoistedSheetTitle, setHoistedSheetTitle] = useState<string | null>(null);
+  const sheetTitle = hoistedSheetTitle ?? "\u00a0";
 
   const popNav = useCallback(() => {
     setNavStack((stack) => (stack.length > 0 ? stack.slice(0, -1) : stack));
@@ -2346,6 +2371,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
           />
           <SegmentedSwipe active={segment} onChange={setSegment} />
           <AppleSheet title={sheetTitle} headerRef={headerRef}>
+            <SheetTitleProvider value={setHoistedSheetTitle}>
             <div className="facturation-sheet-list">
               {segment === 0 ? (
                 <FacturationDevisList
@@ -2370,6 +2396,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
                 />
               )}
             </div>
+            </SheetTitleProvider>
           </AppleSheet>
         </FacturationCardErrorBoundary>
       </div>

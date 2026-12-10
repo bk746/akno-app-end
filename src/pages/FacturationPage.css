@@ -9,14 +9,12 @@
 /*
  * Alignement vertical du haut de page sur Réception / Agenda (BotHeader.css) :
  * status-row margin 12px 0 0 ; value margin 16px 0 0 (64px/700) ; caption margin 8px 0 0 (20px).
- * Le clip caption animé était plus haut (50px) que le sous-titre statique (~25px) et relevait
- * tout le bloc (justify-content: center).
+ * Les emplacements animés (valeur 64 px, sous-titre 25 px) ont la même hauteur que le bloc statique
+ * de Réception : aucun padding en plus, sinon tout le bloc (centré) descend de la moitié du padding.
  */
 .facturation-page-root .facturation-page__bot-header {
   box-sizing: border-box;
   justify-content: center;
-  /* +18px : hauteur du clip caption (50→25px) + centrage vertical (BotHeader.css). */
-  padding-top: 18px;
 }
 
 .facturation-page-root .facturation-page__bot-header .bot-header__status-row {

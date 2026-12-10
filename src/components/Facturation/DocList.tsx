@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { useHoistedSheetTitle } from "./sheetTitle";
 
 export type DocListItem = {
   id: string;
@@ -24,8 +25,8 @@ export type DocListProps = {
   onOpenItem: (id: string) => void;
 };
 
-/** Espacement au-dessus du 1er titre de section (ex-marginTop/paddingTop du premier h3). */
-const LIST_TOP_PAD = 24;
+/** Le 1er titre est dans l'en-tête de la feuille (comme « Récents » sur Réception) : la liste démarre sous l'en-tête. */
+const LIST_TOP_PAD = 0;
 
 const LIST_ROOT: CSSProperties = {
   margin: 0,
@@ -76,14 +77,13 @@ const DOC_LIST_SHEET_SCROLL_CSS = `
 }
 `;
 
+/** Titre de section : même style que `.recall-section-title` de Réception (22 pt gras, noir). */
 const SECTION_TITLE: CSSProperties = {
   margin: 0,
-  padding: "0 20px 10px",
+  padding: "0 20px 8px",
   color: "#000",
-  fontSize: 20,
+  fontSize: 22,
   fontWeight: 700,
-  lineHeight: 1.2,
-  letterSpacing: -0.02,
 };
 
 const SECTION_TITLE_FIRST: CSSProperties = {
@@ -93,7 +93,7 @@ const SECTION_TITLE_FIRST: CSSProperties = {
 
 const SECTION_TITLE_NEXT: CSSProperties = {
   ...SECTION_TITLE,
-  marginTop: 36,
+  marginTop: 28,
 };
 
 const LIST: CSSProperties = {
@@ -255,20 +255,20 @@ function DocListRow({
 function DocListSectionBlock({
   section,
   first,
+  hoisted,
   onOpen,
 }: {
   section: DocListSection;
   first: boolean;
+  hoisted: boolean;
   onOpen: (id: string) => void;
 }) {
   if (section.items.length === 0) return null;
-  const titleStyle: CSSProperties = {
-    ...(first ? SECTION_TITLE_FIRST : SECTION_TITLE_NEXT),
-    ...(section.titleColor ? { color: section.titleColor } : {}),
-  };
   return (
     <>
-      <h3 style={titleStyle}>{section.title}</h3>
+      {first && hoisted ? null : (
+        <h3 style={first ? SECTION_TITLE_FIRST : SECTION_TITLE_NEXT}>{section.title}</h3>
+      )}
       <ul style={LIST}>
         {section.items.map((item) => (
           <DocListRow key={item.id} item={item} onOpen={onOpen} />
@@ -284,6 +284,7 @@ export function DocList({
 }: DocListProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const visible = sections.filter((s) => s.items.length > 0);
+  const hoisted = useHoistedSheetTitle(visible[0]?.title ?? null);
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -306,6 +307,7 @@ export function DocList({
           key={section.title}
           section={section}
           first={index === 0}
+          hoisted={hoisted}
           onOpen={onOpenItem}
         />
       ))}
