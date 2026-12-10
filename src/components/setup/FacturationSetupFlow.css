@@ -95,3 +95,125 @@
 .facturation-setup__color-row:active {
   background: #e5e5ea;
 }
+
+/* ---------- Coquille : racine fixe, barre du haut fixe, seule la zone de contenu défile ---------- */
+
+.reception-setup.facturation-setup__root {
+  position: fixed;
+  inset: 0 0 auto 0;
+  /* Jamais réduite par le clavier : le fond gris et le pied de page restent derrière lui. */
+  height: max(100%, var(--fact-h, 100%));
+  width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #f2f2f7;
+}
+
+.facturation-setup__root .facturation-setup__top {
+  position: relative;
+  z-index: 3;
+  background: #f2f2f7;
+  touch-action: none;
+}
+
+.facturation-setup__root .facturation-setup__viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+  background: #f2f2f7;
+}
+
+.facturation-setup__root .facturation-setup__screen {
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  /* Marge basse = hauteur du clavier : le dernier champ peut remonter au-dessus de lui. */
+  padding-bottom: calc(24px + var(--fact-kb, 0px));
+}
+
+.facturation-setup__root .facturation-setup__footer {
+  position: relative;
+  z-index: 2;
+  background: #f2f2f7;
+  touch-action: none;
+  transition: opacity 0.18s ease;
+}
+
+/* Clavier ouvert : le bouton reste en place, derrière le clavier, et réapparaît à sa fermeture. */
+.facturation-setup__root[data-keyboard="open"] .facturation-setup__footer {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: none;
+}
+
+.reception-setup--reduce.facturation-setup__root .facturation-setup__footer {
+  transition: none;
+}
+
+/* ---------- Champs ---------- */
+
+.facturation-setup__input {
+  box-sizing: border-box;
+  padding-right: 4px;
+}
+
+/* IBAN : 16 px minimum (pas de zoom iOS) et jamais sous le bouton d'effacement. */
+.facturation-setup__row:has(.facturation-setup__input--iban) {
+  gap: 4px;
+  padding-right: 12px;
+}
+
+.facturation-setup__input--iban {
+  font-size: 16px;
+  letter-spacing: -0.01em;
+  padding-right: 8px;
+  text-overflow: clip;
+}
+
+/* ---------- Suggestions sous le champ actif ---------- */
+
+.facturation-setup__suggest {
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-top: 0.5px solid var(--ui-separator);
+}
+
+.facturation-setup__suggest-item {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 11px 16px;
+  border: none;
+  border-radius: 0;
+  background: #fff;
+  color: #1c1c1e;
+  font: inherit;
+  font-size: 17px;
+  line-height: 22px;
+  text-align: left;
+  cursor: pointer;
+  position: relative;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.facturation-setup__suggest-item:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 0;
+  bottom: 0;
+  height: 0.5px;
+  background: var(--ui-separator);
+  pointer-events: none;
+}
+
+.facturation-setup__suggest-item:active {
+  background: #e5e5ea;
+}

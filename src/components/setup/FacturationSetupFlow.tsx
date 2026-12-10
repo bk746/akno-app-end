@@ -22,12 +22,18 @@ import {
   SetupCheckRows,
   SetupCollapse,
   SetupDoneCheck,
-  SetupFlowShell,
   SetupMultiCheckRows,
-  scrollToFirstSetupFieldError,
   setupHapticLight,
   useSetupBackgroundSave,
 } from "./SetupFlowShell";
+import { FacturationShell } from "./FacturationShell";
+import { revealFirstFacturationError } from "./facturationScroll";
+import {
+  ASSUREURS_DECENNALE,
+  MEDIATEURS_CONSOMMATION,
+  SuggestList,
+  matchSuggestions,
+} from "./facturationSuggest";
 import "./ReceptionSetupFlow.css";
 import "./FacturationSetupFlow.css";
 import { FacturationDevisPreview } from "./FacturationDevisPreview";
@@ -96,7 +102,7 @@ function formatIbanDisplay(raw: string): string {
 function focusNextField(event: KeyboardEvent<HTMLInputElement>) {
   if (event.key !== "Enter") return;
   event.preventDefault();
-  const screen = event.currentTarget.closest(".reception-setup__screen");
+  const screen = event.currentTarget.closest(".facturation-setup__screen");
   if (!screen) return;
   const fields = Array.from(
     screen.querySelectorAll<HTMLInputElement>("input.facturation-setup__input"),
@@ -115,10 +121,17 @@ type FieldRowProps = {
   invalid?: boolean;
   type?: string;
   inputMode?: InputHTMLAttributes<HTMLInputElement>["inputMode"];
+  /** `off` par défaut : iOS ne propose « Préremplir le contact » que sur les vraies coordonnées. */
   autoComplete?: string;
   autoCapitalize?: "off" | "none" | "sentences" | "words" | "characters";
   maxLength?: number;
   enterKeyHint?: "next" | "done";
+  /** Classe en plus sur l'input (ex. IBAN). */
+  inputClassName?: string;
+  /** Suggestions affichées sous le champ actif. */
+  suggestions?: readonly string[];
+  /** Liste de choix (communes) : visible même champ vide ou déjà égal à un choix. */
+  suggestionsPickList?: boolean;
 };
 
 function FieldRow({
@@ -133,40 +146,60 @@ function FieldRow({
   autoCapitalize = "sentences",
   maxLength,
   enterKeyHint = "next",
+  inputClassName,
+  suggestions,
+  suggestionsPickList = false,
 }: FieldRowProps) {
-  const noCorrect =
-    autoCapitalize === "none" || autoCapitalize === "characters" || inputMode === "numeric";
+  const rowRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [focused, setFocused] = useState(false);
+  const noSpell = autoComplete === "off" || autoComplete === "tel" || autoComplete === "email";
+  const items =
+    focused && suggestions
+      ? matchSuggestions(value, suggestions, { pickList: suggestionsPickList })
+      : [];
   return (
-    <div className="ui-textfield__row facturation-setup__row">
-      <input
-        className="ui-textfield__input facturation-setup__input"
-        name={name}
-        type={type}
-        inputMode={inputMode}
-        autoComplete={autoComplete}
-        autoCapitalize={autoCapitalize}
-        autoCorrect={noCorrect ? "off" : undefined}
-        spellCheck={noCorrect ? false : undefined}
-        enterKeyHint={enterKeyHint}
-        maxLength={maxLength}
-        value={value}
-        placeholder={placeholder}
-        aria-label={placeholder}
-        aria-invalid={invalid ? true : undefined}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={focusNextField}
-      />
-      {value.length > 0 ? (
-        <button
-          type="button"
-          className="ui-textfield__clear"
-          aria-label={`Effacer ${placeholder}`}
-          onClick={() => onChange("")}
-        >
-          ×
-        </button>
+    <>
+      <div ref={rowRef} className="ui-textfield__row facturation-setup__row">
+        <input
+          ref={inputRef}
+          className={`ui-textfield__input facturation-setup__input${inputClassName ? ` ${inputClassName}` : ""}`}
+          name={name}
+          type={type}
+          inputMode={inputMode}
+          autoComplete={autoComplete}
+          autoCapitalize={autoCapitalize}
+          autoCorrect="off"
+          spellCheck={noSpell ? false : undefined}
+          enterKeyHint={enterKeyHint}
+          maxLength={maxLength}
+          value={value}
+          placeholder={placeholder}
+          aria-label={placeholder}
+          aria-invalid={invalid ? true : undefined}
+          aria-autocomplete={suggestions ? "list" : undefined}
+          data-1p-ignore={autoComplete === "off" ? "true" : undefined}
+          data-lpignore={autoComplete === "off" ? "true" : undefined}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={focusNextField}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+        />
+        {value.length > 0 ? (
+          <button
+            type="button"
+            className="ui-textfield__clear"
+            aria-label={`Effacer ${placeholder}`}
+            onClick={() => onChange("")}
+          >
+            ×
+          </button>
+        ) : null}
+      </div>
+      {suggestions ? (
+        <SuggestList items={items} rowRef={rowRef} inputRef={inputRef} onPick={onChange} />
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -213,6 +246,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   const [adresse, setAdresse] = useState("");
   const [codePostal, setCodePostal] = useState("");
   const [ville, setVille] = useState("");
+  const [communes, setCommunes] = useState<string[]>([]);
   const [telephone, setTelephone] = useState("");
   const [email, setEmail] = useState("");
 
@@ -252,6 +286,43 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   const last = STEPS.length - 1;
   const isEi = forme === "EI";
   const cpVille = [codePostal.trim(), ville.trim()].filter(Boolean).join(" ");
+
+  /** Code postal à 5 chiffres : communes via l'API publique (3 s max, échec silencieux). */
+  useEffect(() => {
+    const cp = codePostal.trim();
+    if (!/^\d{5}$/.test(cp)) {
+      setCommunes([]);
+      return;
+    }
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 3000);
+    void (async () => {
+      try {
+        const res = await fetch(
+          `https://geo.api.gouv.fr/communes?codePostal=${cp}&fields=nom`,
+          { signal: controller.signal },
+        );
+        if (!res.ok) return;
+        const data: unknown = await res.json();
+        if (!Array.isArray(data)) return;
+        const names = data
+          .map((item) => (item && typeof (item as { nom?: unknown }).nom === "string" ? (item as { nom: string }).nom : ""))
+          .filter(Boolean);
+        if (controller.signal.aborted || names.length === 0) return;
+        setCommunes(names);
+        setVille((prev) => (prev.trim() ? prev : names[0]!));
+        setCpVilleError(null);
+      } catch {
+        /* silencieux : la ville se saisit à la main */
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    })();
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [codePostal]);
 
   useEffect(() => {
     let active = true;
@@ -513,7 +584,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
       (document.activeElement as HTMLElement | null)?.blur?.();
     }
     if (!validateCurrentStep()) {
-      requestAnimationFrame(() => scrollToFirstSetupFieldError());
+      requestAnimationFrame(() => revealFirstFacturationError());
       return;
     }
     if (current.id === "apparence") {
@@ -576,7 +647,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
   const accent = /^#[0-9a-f]{6}$/i.test(devisCouleur) ? devisCouleur : "#007aff";
 
   return (
-    <SetupFlowShell
+    <FacturationShell
       reduceMotion={reduceMotion}
       steps={[...STEPS]}
       step={step}
@@ -604,7 +675,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
           <Section errors={[entrepriseNomError, formeError]}>
             <ListGroup>
               <FieldRow
-                name="akno-fact-nom"
+                name="fx_company_label"
                 value={entrepriseNom}
                 onChange={(value) => {
                   setEntrepriseNom(value);
@@ -629,11 +700,12 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
               />
               <SetupCollapse show={Boolean(forme && !isEi)} reduceMotion={reduceMotion}>
                 <FieldRow
-                  name="akno-fact-capital"
+                  name="fx_share_capital"
                   value={capital}
                   onChange={setCapital}
                   placeholder="Capital social (ex. 1 000 €)"
                   inputMode="text"
+                  autoCapitalize="none"
                 />
               </SetupCollapse>
             </ListGroup>
@@ -641,7 +713,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
           <Section errors={[adresseError, cpVilleError]}>
             <ListGroup title="Adresse">
               <FieldRow
-                name="akno-fact-adresse"
+                name="fx_company_street"
                 value={adresse}
                 onChange={(value) => {
                   setAdresse(value);
@@ -652,7 +724,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 invalid={Boolean(adresseError)}
               />
               <FieldRow
-                name="akno-fact-cp"
+                name="fx_company_zip"
                 value={codePostal}
                 onChange={(value) => {
                   setCodePostal(value.replace(/\D/g, "").slice(0, 5));
@@ -665,15 +737,17 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 invalid={Boolean(cpVilleError) && !/^\d{5}$/.test(codePostal)}
               />
               <FieldRow
-                name="akno-fact-ville"
+                name="fx_company_locality"
                 value={ville}
                 onChange={(value) => {
                   setVille(value);
                   setCpVilleError(null);
                 }}
                 placeholder="Ville"
-                autoComplete="address-level2"
+                autoComplete="off"
                 autoCapitalize="words"
+                suggestions={communes}
+                suggestionsPickList
                 invalid={Boolean(cpVilleError) && !ville.trim()}
               />
             </ListGroup>
@@ -681,7 +755,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
           <Section>
             <ListGroup title="Contact" footer="Facultatif. Affiché sur tes documents.">
               <FieldRow
-                name="akno-fact-tel"
+                name="fx_company_phone"
                 type="tel"
                 value={telephone}
                 onChange={(value) =>
@@ -693,7 +767,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 autoCapitalize="none"
               />
               <FieldRow
-                name="akno-fact-email"
+                name="fx_company_mail"
                 type="email"
                 value={email}
                 onChange={(value) => setEmail(value.trim())}
@@ -716,7 +790,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
               footer="Le SIRET est obligatoire. Code APE et RCS ou RM si tu en as."
             >
               <FieldRow
-                name="akno-fact-siret"
+                name="fx_registry_siret"
                 value={formatSiretDisplay(siret)}
                 onChange={(value) => {
                   setSiret(parseSiretInput(value));
@@ -724,11 +798,12 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 }}
                 placeholder="SIRET (14 chiffres)"
                 inputMode="numeric"
+                autoCapitalize="none"
                 maxLength={17}
                 invalid={Boolean(siretError)}
               />
               <FieldRow
-                name="akno-fact-ape"
+                name="fx_registry_naf"
                 value={ape}
                 onChange={(value) => setApe(value.toUpperCase())}
                 placeholder="Code APE (ex. 4322A)"
@@ -736,7 +811,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 maxLength={6}
               />
               <FieldRow
-                name="akno-fact-rcs"
+                name="fx_registry_rcs_rm"
                 value={rcsRm}
                 onChange={setRcsRm}
                 placeholder="RCS ou RM (ex. RCS Annecy)"
@@ -764,7 +839,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
             <Section errors={[tvaError]}>
               <ListGroup footer="Encaissements par défaut pour les travaux.">
                 <FieldRow
-                  name="akno-fact-tva"
+                  name="fx_vat_number"
                   value={tvaIntra}
                   onChange={(value) => {
                     setTvaIntra(value.replace(/\s/g, "").toUpperCase().slice(0, 13));
@@ -803,7 +878,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
           >
             <ListGroup footer="Ces infos figurent sur ton attestation d'assurance.">
               <FieldRow
-                name="akno-fact-assureur"
+                name="fx_insurer_label"
                 value={assuranceNom}
                 onChange={(value) => {
                   setAssuranceNom(value);
@@ -811,10 +886,11 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 }}
                 placeholder="Assureur"
                 autoCapitalize="words"
+                suggestions={ASSUREURS_DECENNALE}
                 invalid={Boolean(assuranceNomError)}
               />
               <FieldRow
-                name="akno-fact-contrat"
+                name="fx_policy_reference"
                 value={assuranceNumero}
                 onChange={(value) => {
                   setAssuranceNumero(value);
@@ -825,7 +901,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 invalid={Boolean(assuranceNumeroError)}
               />
               <FieldRow
-                name="akno-fact-zone"
+                name="fx_policy_coverage_zone"
                 value={assuranceZone}
                 onChange={(value) => {
                   setAssuranceZone(value);
@@ -835,7 +911,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 invalid={Boolean(assuranceZoneError)}
               />
               <FieldRow
-                name="akno-fact-assureur-adresse"
+                name="fx_insurer_head_office"
                 value={assuranceAdresse}
                 onChange={(value) => {
                   setAssuranceAdresse(value);
@@ -858,7 +934,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
               footer="Facultatif. Affiché sur tes factures pour être payé par virement."
             >
               <FieldRow
-                name="akno-fact-iban"
+                name="fx_bank_iban"
                 value={formatIbanDisplay(iban)}
                 onChange={(value) => {
                   setIban(value.replace(/[^0-9a-z]/gi, "").toUpperCase().slice(0, 34));
@@ -866,10 +942,11 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 }}
                 placeholder="IBAN"
                 autoCapitalize="characters"
+                inputClassName="facturation-setup__input--iban"
                 invalid={Boolean(ibanError)}
               />
               <FieldRow
-                name="akno-fact-bic"
+                name="fx_bank_bic"
                 value={bic}
                 onChange={(value) => setBic(value.replace(/\s/g, "").toUpperCase().slice(0, 11))}
                 placeholder="BIC"
@@ -921,13 +998,15 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
                 onChange={(value) => setValiditeJours(Number(value))}
               />
               <FieldRow
-                name="akno-fact-mediateur"
+                name="fx_quote_mediator"
                 value={mediateur}
                 onChange={(value) => {
                   setMediateur(value);
                   setMediateurError(null);
                 }}
                 placeholder="Médiateur de la consommation"
+                autoCapitalize="words"
+                suggestions={MEDIATEURS_CONSOMMATION}
                 enterKeyHint="done"
                 invalid={Boolean(mediateurError)}
               />
@@ -967,12 +1046,15 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
               <div className="ui-textfield__row facturation-setup__row facturation-setup__row--multiline">
                 <textarea
                   className="ui-textfield__textarea facturation-setup__textarea"
-                  name="akno-fact-conditions"
+                  name="fx_quote_special_terms"
                   value={devisConditions}
                   maxLength={800}
                   placeholder="Facultatif. Ex. : accès au chantier, évacuation des gravats…"
                   aria-label="Conditions particulières"
+                  autoComplete="off"
                   autoCapitalize="sentences"
+                  data-1p-ignore="true"
+                  data-lpignore="true"
                   onChange={(event) => setDevisConditions(event.target.value)}
                 />
               </div>
@@ -1062,6 +1144,6 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
           </Section>
         </div>
       ) : null}
-    </SetupFlowShell>
+    </FacturationShell>
   );
 }
