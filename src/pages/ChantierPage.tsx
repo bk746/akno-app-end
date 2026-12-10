@@ -369,7 +369,7 @@ type ChantierPageProps = {
 };
 
 function ChantierPageContent({ headerRef }: ChantierPageProps) {
-  const { chantiers, addChantier } = useChantiers();
+  const { chantiers, addChantier, refreshChantiersFromSupabase } = useChantiers();
 
   const [selectedChantierId, setSelectedChantierId] = useState<string | null>(
     null,
@@ -517,6 +517,16 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
 
   const tryOpenNewChantierRef = useRef(tryOpenNewChantier);
   tryOpenNewChantierRef.current = tryOpenNewChantier;
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void refreshChantiersFromSupabase();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refreshChantiersFromSupabase]);
 
   useEffect(() => {
     void supabase.auth.getUser().then(({ data: { user } }) => {

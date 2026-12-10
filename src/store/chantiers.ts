@@ -452,7 +452,10 @@ type ChantiersContextValue = {
   addChantierAsync: (
     input: NewChantierInput,
     coords: ChantierCoordsInput,
+    opts?: { replaceOptimisticId?: string },
   ) => Promise<AddChantierResult>;
+  /** Recharge depuis Supabase (source de vérité) et nettoie le cache local. */
+  refreshChantiersFromSupabase: () => Promise<void>;
   /** Décale la date de fin (+N jours ou nouvelle date) et journalise. */
   extendChantier: (
     chantierId: string,
@@ -1049,6 +1052,33 @@ function stripMediaForStorage(c: Chantier): Chantier {
   };
 }
 
+/** Créations locales encore en cours d'envoi (ids provisoires). */
+const pendingCreateChantierIds = new Set<string>();
+
+function dedupeChantiersById(list: Chantier[]): Chantier[] {
+  const byId = new Map<string, Chantier>();
+  for (const c of list) byId.set(c.id, c);
+  return [...byId.values()];
+}
+
+function upsertChantierList(
+  prev: Chantier[],
+  chantier: Chantier,
+  opts?: { replaceId?: string },
+): Chantier[] {
+  const replaceId = opts?.replaceId;
+  let list = replaceId ? prev.filter((c) => c.id !== replaceId) : prev;
+  const index = list.findIndex((c) => c.id === chantier.id);
+  if (index >= 0) {
+    const next = [...list];
+    next[index] = chantier;
+    list = next;
+  } else {
+    list = [...list, chantier];
+  }
+  return dedupeChantiersById(list);
+}
+
 function mergeRemoteChantiers(
   remote: Chantier[],
   prev: Chantier[],
@@ -1062,8 +1092,8 @@ function mergeRemoteChantiers(
     const m = media.get(r.id);
     return withCompatFields({
       ...r,
-      photos: m?.photos ?? [],
-      journal: m?.journal ?? [],
+      photos: m?.photos ?? p?.photos ?? [],
+      journal: m?.journal ?? p?.journal ?? [],
       pointages: pointages.get(r.id) ?? p?.pointages ?? [],
       checklist: checklist.get(r.id) ?? p?.checklist ?? [],
       history: p?.history ?? r.history ?? [],
@@ -1071,6 +1101,21 @@ function mergeRemoteChantiers(
       favori: p?.favori ?? r.favori,
     });
   });
+}
+
+function reconcileChantiersWithRemote(
+  remote: Chantier[],
+  prev: Chantier[],
+  media: Map<string, ChantierMediaBundle>,
+  pointages: Map<string, ChantierPointage[]>,
+  checklist: Map<string, ChantierChecklistItem[]>,
+): Chantier[] {
+  const merged = mergeRemoteChantiers(remote, prev, media, pointages, checklist);
+  const mergedIds = new Set(merged.map((c) => c.id));
+  const pending = prev.filter(
+    (c) => pendingCreateChantierIds.has(c.id) && !mergedIds.has(c.id),
+  );
+  return dedupeChantiersById([...merged, ...pending]);
 }
 
 async function fetchChantiersFromSupabase(): Promise<Chantier[]> {
@@ -1106,7 +1151,9 @@ function readStorage(): Chantier[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown[];
     if (!Array.isArray(parsed) || parsed.length === 0) return [];
-    return normalizeList(parsed).filter((c) => !isLegacyDemoChantier(c.id));
+    return dedupeChantiersById(
+      normalizeList(parsed).filter((c) => !isLegacyDemoChantier(c.id)),
+    );
   } catch {
     return [];
   }
@@ -1132,39 +1179,49 @@ function useChantiersState(): ChantiersContextValue {
   );
 
   useEffect(() => {
-    writeStorage(rawChantiers);
+    writeStorage(dedupeChantiersById(rawChantiers));
   }, [rawChantiers]);
 
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      const localSnapshot = readStorage();
-      const remote = await fetchChantiersFromSupabase();
-      if (!active || remote.length === 0) return;
-      const user = await getAuthUser();
-      if (!user) {
+  const refreshChantiersFromSupabase = useCallback(async () => {
+    const localSnapshot = readStorage();
+    const remote = await fetchChantiersFromSupabase();
+    const user = await getAuthUser();
+    if (!user) {
+      if (remote.length > 0) {
         setChantiers((prev) =>
-          mergeRemoteChantiers(remote, prev, new Map(), new Map(), new Map()),
+          reconcileChantiersWithRemote(
+            remote,
+            prev,
+            new Map(),
+            new Map(),
+            new Map(),
+          ),
         );
-        return;
       }
-      const remoteIds = new Set(remote.map((c) => c.id));
-      await migrateLocalMediaToSupabase(user.id, localSnapshot, remoteIds);
-      const ids = remote.map((c) => c.id);
-      const [media, pointagesMap, checklistMap] = await Promise.all([
-        fetchChantierMedia(user.id, ids),
-        fetchChantierPointagesMap(user.id, ids),
-        fetchChantierChecklistMap(user.id, ids),
-      ]);
-      if (!active) return;
-      setChantiers((prev) =>
-        mergeRemoteChantiers(remote, prev, media, pointagesMap, checklistMap),
-      );
-    })();
-    return () => {
-      active = false;
-    };
+      return;
+    }
+    const remoteIds = new Set(remote.map((c) => c.id));
+    await migrateLocalMediaToSupabase(user.id, localSnapshot, remoteIds);
+    const ids = remote.map((c) => c.id);
+    const [media, pointagesMap, checklistMap] = await Promise.all([
+      fetchChantierMedia(user.id, ids),
+      fetchChantierPointagesMap(user.id, ids),
+      fetchChantierChecklistMap(user.id, ids),
+    ]);
+    setChantiers((prev) =>
+      reconcileChantiersWithRemote(
+        remote,
+        prev,
+        media,
+        pointagesMap,
+        checklistMap,
+      ),
+    );
   }, []);
+
+  useEffect(() => {
+    void refreshChantiersFromSupabase();
+  }, [refreshChantiersFromSupabase]);
 
   // Statut et progression : dates, sauf si le formulaire a choisi un statut.
   const chantiers = useMemo(
@@ -1259,6 +1316,7 @@ function useChantiersState(): ChantiersContextValue {
     async (
       input: NewChantierInput,
       coords: ChantierCoordsInput,
+      opts?: { replaceOptimisticId?: string },
     ): Promise<AddChantierResult> => {
       const remote = await insertChantierRemote(input, coords);
       if (!remote.ok) return remote;
@@ -1271,7 +1329,11 @@ function useChantiersState(): ChantiersContextValue {
         ...buildChantierFromInput(input, remote.id, coords),
         checklist: seeded ?? [],
       });
-      setChantiers((prev) => [...prev, created]);
+      setChantiers((prev) =>
+        upsertChantierList(prev, created, {
+          replaceId: opts?.replaceOptimisticId,
+        }),
+      );
       return { ok: true, chantier: created };
     },
     [],
@@ -1284,17 +1346,17 @@ function useChantiersState(): ChantiersContextValue {
         lng: input.lat === 0 && input.lng === 0 ? null : input.lng,
       };
       const tempId = newChantierId();
+      pendingCreateChantierIds.add(tempId);
       const optimistic = buildChantierFromInput(input, tempId, coords);
-      setChantiers((prev) => [...prev, optimistic]);
-      void addChantierAsync(input, coords).then((result) => {
-        if (result.ok) {
-          setChantiers((prev) =>
-            prev.map((c) => (c.id === tempId ? result.chantier : c)),
-          );
-          return;
-        }
-        setChantiers((prev) => prev.filter((c) => c.id !== tempId));
-      });
+      setChantiers((prev) => upsertChantierList(prev, optimistic));
+      void addChantierAsync(input, coords, { replaceOptimisticId: tempId }).then(
+        (result) => {
+          pendingCreateChantierIds.delete(tempId);
+          if (!result.ok) {
+            setChantiers((prev) => prev.filter((c) => c.id !== tempId));
+          }
+        },
+      );
       return optimistic;
     },
     [addChantierAsync],
@@ -1761,6 +1823,7 @@ function useChantiersState(): ChantiersContextValue {
     updatePhotoPhase,
     addChantier,
     addChantierAsync,
+    refreshChantiersFromSupabase,
     extendChantier,
     markChantierDone,
     setChantierStatut,
