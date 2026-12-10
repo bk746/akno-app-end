@@ -1,14 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { HardHat, MapPin, Users, Wrench } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { HardHat, MapPin, Wrench } from "lucide-react";
 import { useReducedMotion } from "motion/react";
-import { api } from "../../lib/accountApi";
 import { supabase } from "../../lib/supabase";
 import { useChantiers, type NewChantierInput } from "../../store/chantiers";
-import {
-  createEmploye,
-  fetchTeamFromSupabase,
-  type TeamMember,
-} from "../../store/team";
 import type { NewChantierDraft } from "../NewChantier/NewChantier";
 import { formatPhonePairs } from "../ClientFiche/phone";
 import {
@@ -23,17 +17,9 @@ import {
   tradeProfile,
   type TradeId,
 } from "./tradeProfiles";
-import {
-  EditableListRow,
-  ListAddRow,
-  ListGroup,
-  ListRow,
-  MenuRow,
-  PrimaryButton,
-} from "../ui";
+import { ListGroup, ListRow, MenuRow, PrimaryButton } from "../ui";
 import {
   SetupCheckRows,
-  SetupCollapse,
   SetupDoneCheck,
   SetupFlowShell,
   scrollToFirstSetupFieldError,
@@ -59,11 +45,6 @@ const STEPS = [
     subtitle: "Ton dépôt et le rayon affiché sur la carte des chantiers.",
   },
   {
-    id: "equipe",
-    title: "Ton équipe",
-    subtitle: "Seul sur le terrain ou avec des collaborateurs.",
-  },
-  {
     id: "premier",
     title: "Ton premier chantier",
     subtitle: "Optionnel. Tu pourras en ajouter d'autres à tout moment.",
@@ -76,9 +57,6 @@ const STEPS = [
 ] as const;
 
 type StepId = (typeof STEPS)[number]["id"];
-type TeamMode = "seul" | "equipe";
-
-type QuickMember = { prenom: string; role: string; email: string };
 
 function isoToday(offsetDays = 0) {
   const d = new Date();
@@ -101,9 +79,6 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
   const { bannerError, startSave, setBannerError } = useSetupBackgroundSave(SAVE_ERROR);
   const [metierError, setMetierError] = useState<string | null>(null);
   const [depotError, setDepotError] = useState<string | null>(null);
-  const [equipeError, setEquipeError] = useState<string | null>(null);
-  const [memberPrenomError, setMemberPrenomError] = useState<string | null>(null);
-  const [memberRoleError, setMemberRoleError] = useState<string | null>(null);
 
   const [tradeId, setTradeId] = useState<TradeId | null>(null);
   const [depot, setDepot] = useState("");
@@ -111,17 +86,6 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
   const [depotLng, setDepotLng] = useState<number | null>(null);
   const [rayonKm, setRayonKm] = useState<ChantierRayonKm>(20);
   const [zoneGeocoding, setZoneGeocoding] = useState(false);
-  const [teamMode, setTeamMode] = useState<TeamMode>("seul");
-  const [quickMember, setQuickMember] = useState<QuickMember>({
-    prenom: "",
-    role: "",
-    email: "",
-  });
-  const [members, setMembers] = useState<TeamMember[]>([]);
-  const [invitedMemberIds, setInvitedMemberIds] = useState<Set<string>>(() => new Set());
-  const [memberFormOpen, setMemberFormOpen] = useState(false);
-  const memberPrenomRef = useRef<HTMLTextAreaElement>(null);
-  const [inviteHint, setInviteHint] = useState<string | null>(null);
 
   const [chantierTitle, setChantierTitle] = useState("");
   const [chantierClient, setChantierClient] = useState("");
@@ -174,26 +138,6 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
         setDepotLat(zone.depot_lat);
         setDepotLng(zone.depot_lng);
       }
-
-      const team = await fetchTeamFromSupabase();
-      if (!active) return;
-      setMembers(team);
-      if (team.length > 0) setTeamMode("equipe");
-
-      const { data: inviteRows } = await supabase
-        .from("employes")
-        .select("id, invite_status")
-        .eq("artisan_id", session.user.id);
-      if (!active || !inviteRows?.length) return;
-      const alreadyInvited = new Set<string>();
-      for (const r of inviteRows) {
-        const row = r as { id: string; invite_status?: string | null };
-        const status = (row.invite_status ?? "").trim();
-        if (status === "pending" || status === "accepted") {
-          alreadyInvited.add(row.id);
-        }
-      }
-      setInvitedMemberIds(alreadyInvited);
     })();
     return () => {
       active = false;
@@ -211,9 +155,6 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
   const goBack = () => {
     setMetierError(null);
     setDepotError(null);
-    setEquipeError(null);
-    setMemberPrenomError(null);
-    setMemberRoleError(null);
     setBannerError(null);
     if (step === 0) onClose();
     else {
@@ -371,71 +312,6 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
     advance();
   };
 
-  const addQuickMember = async () => {
-    const prenom = quickMember.prenom.trim();
-    const role = quickMember.role.trim();
-    let hasError = false;
-    if (!prenom) {
-      setMemberPrenomError("Prénom obligatoire.");
-      hasError = true;
-    } else {
-      setMemberPrenomError(null);
-    }
-    if (!role) {
-      setMemberRoleError("Rôle obligatoire.");
-      hasError = true;
-    } else {
-      setMemberRoleError(null);
-    }
-    if (hasError) {
-      requestAnimationFrame(() => scrollToFirstSetupFieldError());
-      return;
-    }
-    setEquipeError(null);
-    setInviteHint(null);
-    const r = await createEmploye({
-      firstName: prenom,
-      lastName: "",
-      role,
-      phone: "",
-      email: quickMember.email.trim(),
-      hireDate: "",
-      contractType: "CDI",
-      hourlyRate: "",
-      skills: [],
-      color: "#007AFF",
-      notes: "",
-    });
-    if (!r.ok) {
-      setEquipeError(r.error);
-      return;
-    }
-    setMembers((prev) => [...prev, r.member]);
-    setQuickMember({ prenom: "", role: "", email: "" });
-    setMemberFormOpen(false);
-    setupHapticLight();
-  };
-
-  const inviteMember = async (member: TeamMember) => {
-    setInviteHint(null);
-    setEquipeError(null);
-    const res = await api("/api/account", {
-      action: "equipe_invite",
-      employe_id: member.id,
-    });
-    if (!res.ok) {
-      setInviteHint(
-        typeof res.error === "string"
-          ? res.error
-          : "Invitation impossible pour le moment.",
-      );
-      return;
-    }
-    setInvitedMemberIds((prev) => new Set(prev).add(member.id));
-    setInviteHint(`Invitation envoyée à ${member.firstName}.`);
-    setupHapticLight();
-  };
-
   const iconFor = (id: StepId) => {
     const common = {
       className: "reception-setup__icon",
@@ -444,7 +320,6 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
     };
     if (id === "metier") return <Wrench {...common} />;
     if (id === "zone") return <MapPin {...common} />;
-    if (id === "equipe") return <Users {...common} />;
     if (id === "premier") return <HardHat {...common} />;
     return null;
   };
@@ -552,123 +427,6 @@ export function ChantierSetupFlow({ onClose, onSaved }: ChantierSetupFlowProps) 
               onChange={(value) => setRayonKm(Number(value) as ChantierRayonKm)}
             />
           </ListGroup>
-        </div>
-      ) : null}
-
-      {current.id === "equipe" ? (
-        <div className="reception-setup__list">
-          <SetupCheckRows
-            ariaLabel="Mode équipe"
-            options={["seul", "equipe"] as const}
-            value={teamMode}
-            onChange={setTeamMode}
-            formatLabel={(id) => (id === "seul" ? "Je travaille seul" : "J'ai une équipe")}
-          />
-          {teamMode === "equipe" ? (
-            <>
-              <ListGroup title="Membres">
-                {members.map((member) => {
-                  const invited = invitedMemberIds.has(member.id);
-                  return (
-                    <ListRow
-                      key={member.id}
-                      label={member.firstName}
-                      sublabel={member.role}
-                      trailing={
-                        member.email ? (
-                          invited ? (
-                            <span className="ui-list-row__sublabel">Invité</span>
-                          ) : (
-                            <PrimaryButton
-                              variant="plain"
-                              onClick={() => void inviteMember(member)}
-                            >
-                              Inviter
-                            </PrimaryButton>
-                          )
-                        ) : undefined
-                      }
-                    />
-                  );
-                })}
-                <ListAddRow
-                  label="Ajouter un membre"
-                  onPress={() => {
-                    setMemberFormOpen(true);
-                    setMemberPrenomError(null);
-                    setMemberRoleError(null);
-                    setEquipeError(null);
-                    requestAnimationFrame(() => memberPrenomRef.current?.focus());
-                  }}
-                />
-              </ListGroup>
-              <SetupCollapse show={memberFormOpen} reduceMotion={reduceMotion}>
-                <ListGroup>
-                  <EditableListRow
-                    fieldKey="chantier-member-prenom"
-                    deleteAriaLabel="Fermer le formulaire membre"
-                    onDelete={() => {
-                      setQuickMember({ prenom: "", role: "", email: "" });
-                      setMemberFormOpen(false);
-                      setMemberPrenomError(null);
-                      setMemberRoleError(null);
-                    }}
-                    fields={[
-                      {
-                        value: quickMember.prenom,
-                        placeholder: "Prénom",
-                        ariaLabel: "Prénom",
-                        inputRef: memberPrenomRef,
-                        onChange: (value) => {
-                          setQuickMember((prev) => ({ ...prev, prenom: value }));
-                          setMemberPrenomError(null);
-                        },
-                      },
-                      {
-                        value: quickMember.role,
-                        placeholder: "Rôle",
-                        ariaLabel: "Rôle",
-                        onChange: (value) => {
-                          setQuickMember((prev) => ({ ...prev, role: value }));
-                          setMemberRoleError(null);
-                        },
-                      },
-                      {
-                        value: quickMember.email,
-                        placeholder: "E-mail (facultatif)",
-                        ariaLabel: "E-mail",
-                        onChange: (value) =>
-                          setQuickMember((prev) => ({ ...prev, email: value })),
-                      },
-                    ]}
-                  />
-                </ListGroup>
-                {memberPrenomError ? (
-                  <p className="ui-textfield__error" role="alert">
-                    {memberPrenomError}
-                  </p>
-                ) : null}
-                {memberRoleError ? (
-                  <p className="ui-textfield__error" role="alert">
-                    {memberRoleError}
-                  </p>
-                ) : null}
-                {equipeError ? (
-                  <p className="ui-textfield__error" role="alert">
-                    {equipeError}
-                  </p>
-                ) : null}
-                <PrimaryButton variant="plain" onClick={() => void addQuickMember()}>
-                  Ajouter à l&apos;équipe
-                </PrimaryButton>
-              </SetupCollapse>
-              {inviteHint ? (
-                <p className="reception-setup__script-preview" role="status">
-                  {inviteHint}
-                </p>
-              ) : null}
-            </>
-          ) : null}
         </div>
       ) : null}
 
