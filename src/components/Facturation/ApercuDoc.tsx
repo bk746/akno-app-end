@@ -30,7 +30,7 @@ export type DocPhoto = {
 };
 
 export type ApercuPaymentForm = {
-  delayId: "reception" | "15" | "30" | "45fm" | "60";
+  delayId: "reception" | "15" | "30" | "45" | "45fm" | "60";
   means: {
     virement: boolean;
     cheque: boolean;
@@ -91,6 +91,7 @@ const DELAY_PHRASE: Record<ApercuPaymentForm["delayId"], string> = {
   reception: "Paiement à réception.",
   "15": "Paiement à 15 jours.",
   "30": "Paiement à 30 jours.",
+  "45": "Paiement à 45 jours.",
   "45fm": "Paiement à 45 jours fin de mois.",
   "60": "Paiement à 60 jours.",
 };

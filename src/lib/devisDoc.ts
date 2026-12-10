@@ -144,6 +144,28 @@ export function setCO(a: Record<string, any>) {
   }
 }
 
+const ACOMPTE_RE = /acompte\s+de\s+\d{1,3}(?:[.,]\d+)?\s*%/i;
+
+/**
+ * Conditions de paiement avec l'acompte RÉEL : « Acompte de 30 % » (texte des réglages) devient
+ * « Acompte de 40 % » si le document demande 40 %, et la phrase disparaît si aucun acompte n'est demandé.
+ */
+export function conditionsAvecAcompte(text: string, pct: number): string {
+  const src = (text || "").trim();
+  if (!src || !ACOMPTE_RE.test(src)) return src;
+  if (pct > 0) {
+    return src.replace(ACOMPTE_RE, (m) => {
+      const label = `${m[0] === "a" ? "a" : "A"}compte de ${String(pct).replace(".", ",")} %`;
+      return label;
+    });
+  }
+  let out = src
+    .replace(/(^|[.;]\s*)acompte\s+de\s+[\d.,]+\s*%[^,.;]*(?:[,;]\s*|\.\s*|$)/i, "$1")
+    .trim();
+  out = out.replace(/^solde\b/i, "Paiement");
+  return out ? out.charAt(0).toUpperCase() + out.slice(1) : "";
+}
+
 export const legalName = () =>
   CO.name
     ? CO.ei && !/\bEI\b/.test(CO.name)
@@ -527,12 +549,15 @@ export const MENTIONS = (d: DDoc) => {
         .filter(Boolean)
         .join(" · ") + ".",
     ]);
-  const cond = /[.!]$/.test(d.conditions)
-    ? d.conditions
-    : `${d.conditions}.`;
+  const condRaw = conditionsAvecAcompte(d.conditions, d.acompte);
+  const cond = !condRaw ? "" : /[.!]$/.test(condRaw) ? condRaw : `${condRaw}.`;
+  const acompteText =
+    d.acompte > 0 && !/acompte/i.test(cond)
+      ? ` Acompte de ${String(d.acompte).replace(".", ",")} % à la signature.`
+      : "";
   out.push([
     "Conditions de paiement",
-    `${cond}${/acompte/i.test(cond) ? "" : ` Acompte de ${String(d.acompte).replace(".", ",")} % à la signature.`} Règlement par virement ou chèque. Pas d'escompte pour paiement anticipé.`,
+    `${cond}${acompteText} Règlement par virement ou chèque. Pas d'escompte pour paiement anticipé.`.trim(),
   ]);
   out.push([
     "Pénalités de retard",

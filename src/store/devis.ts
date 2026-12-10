@@ -403,7 +403,7 @@ export type DevisEditorLineStored = {
 };
 
 export type DevisPaymentFormStored = {
-  delayId: "reception" | "15" | "30" | "45fm" | "60";
+  delayId: "reception" | "15" | "30" | "45" | "45fm" | "60";
   means: {
     virement: boolean;
     cheque: boolean;

@@ -3,6 +3,7 @@ import {
   seedNumerotationFromExisting,
 } from "../lib/numerotation";
 import { supabase } from "../lib/supabase";
+import { CO } from "../lib/devisDoc";
 import {
   clientSnapshotForName,
   computeRetenueGarantieAmount,
@@ -360,7 +361,7 @@ export type FactureEditorLineStored = {
 };
 
 export type FacturePaymentFormStored = {
-  delayId: "reception" | "15" | "30" | "45fm" | "60";
+  delayId: "reception" | "15" | "30" | "45" | "45fm" | "60";
   means: {
     virement: boolean;
     cheque: boolean;
@@ -622,13 +623,16 @@ function paymentDelayDays(
       return 0;
     case "15":
       return 15;
+    case "45":
     case "45fm":
       return 45;
     case "60":
       return 60;
     case "30":
-    default:
       return 30;
+    default:
+      /* Pas de choix explicite sur la facture : délai des réglages (artisans.delai_paiement_jours). */
+      return CO.delai > 0 || CO.delai === 0 ? CO.delai : 30;
   }
 }
 
@@ -1288,9 +1292,10 @@ export function getFactureNouveauDocSeed(
   };
 }
 
+/** Échéance par défaut = aujourd'hui + délai de paiement des réglages (artisans.delai_paiement_jours). */
 function defaultDueIsoFallback(): string {
   const d = new Date();
-  d.setDate(d.getDate() + 30);
+  d.setDate(d.getDate() + (Number.isFinite(CO.delai) && CO.delai >= 0 ? CO.delai : 30));
   return d.toISOString().slice(0, 10);
 }
 
@@ -1789,7 +1794,9 @@ export function getFactureSeedFromDevis(
   const baseLines = devisForm.editorLines;
   const fullTotals = computeStoredLinesTtc(baseLines, remise);
   const billingOptions = devisForm.billingOptions;
-  const defaultTvaRate = billingOptions?.autoliquidationTva ? 0 : 20;
+  /* Autoliquidation ou « TVA non applicable, art. 293 B » : lignes à 0 %. */
+  const tvaZero = billingOptions?.autoliquidationTva === true || CO.tvaNA;
+  const defaultTvaRate = tvaZero ? 0 : 20;
 
   const base = {
     clientName: devis.clientName,

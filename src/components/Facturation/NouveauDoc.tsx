@@ -276,10 +276,14 @@ function lineHt(line: LocalLine): number {
   return line.quantity * line.unitPriceHt;
 }
 
-function defaultDueIso(): string {
+function dueIsoInDays(days: number): string {
   const d = new Date();
-  d.setDate(d.getDate() + 30);
+  d.setDate(d.getDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+function defaultDueIso(): string {
+  return dueIsoInDays(30);
 }
 
 function readChantiersForPicker(): Chantier[] {
@@ -2526,6 +2530,7 @@ const PAYMENT_DELAY_OPTIONS = [
   { id: "reception", label: "À réception", summary: "À réception" },
   { id: "15", label: "15 jours", summary: "15 jours" },
   { id: "30", label: "30 jours", summary: "30 jours" },
+  { id: "45", label: "45 jours", summary: "45 jours" },
   { id: "45fm", label: "45 jours fin de mois", summary: "45 j. fin de mois" },
   { id: "60", label: "60 jours", summary: "60 jours" },
 ] as const;
@@ -4741,17 +4746,27 @@ export function NouveauDoc({
     }
   }, [applyDevisSeed, applyFactureSeed, mode, sourceId, type]);
 
-  /* Nouveau devis uniquement (jamais en modification / duplication) : valeurs par défaut de
-     Facturation → Réglages. On ne remplace que les valeurs encore « d'usine » (rien modifié à la main). */
+  /* Nouveau devis / nouvelle facture uniquement (jamais en modification / duplication) : valeurs par
+     défaut de Facturation → Réglages. On ne remplace que les valeurs encore « d'usine ». */
   useEffect(() => {
-    if (mode !== "create" || type !== "devis") return;
+    if (mode !== "create") return;
     let alive = true;
     void loadDevisCreationDefaults().then((d) => {
       if (!alive || !d) return;
-      setAcomptePercent((prev) => (prev === 0 ? d.acomptePct : prev));
-      setValidityDays((prev) => (prev === 30 ? d.validiteJours : prev));
+      if (type === "devis") {
+        setAcomptePercent((prev) => (prev === 0 ? d.acomptePct : prev));
+        setValidityDays((prev) => (prev === 30 ? d.validiteJours : prev));
+      } else {
+        const factoryDue = defaultDueIso();
+        setDueIso((prev) =>
+          prev === factoryDue ? dueIsoInDays(d.delaiPaiementJours) : prev,
+        );
+      }
       const delayId = (
-        { 0: "reception", 15: "15", 30: "30", 60: "60" } as Record<number, PaymentDelayId>
+        { 0: "reception", 15: "15", 30: "30", 45: "45", 60: "60" } as Record<
+          number,
+          PaymentDelayId
+        >
       )[d.delaiPaiementJours];
       if (delayId) {
         setPaymentForm((prev) => (prev.delayId === "30" ? { ...prev, delayId } : prev));

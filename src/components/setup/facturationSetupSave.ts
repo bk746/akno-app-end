@@ -1,4 +1,5 @@
 import { supabase } from "../../lib/supabase";
+import { conditionsAvecAcompte } from "../../lib/devisDoc";
 import { readReceptionConfigBlob } from "./agendaSetupSave";
 
 export type FacturationSetupMeta = { done?: boolean };
@@ -155,7 +156,8 @@ export async function saveFacturationSetup(
     delai_paiement_jours: input.delaiPaiementJours,
     acompte_pct: input.acomptePct,
     devis_validite_jours: input.devisValiditeJours,
-    devis_conditions: input.devisConditions.trim() || null,
+    devis_conditions:
+      conditionsAvecAcompte(input.devisConditions, input.acomptePct) || null,
     entreprise_mediateur: input.mediateur.trim(),
     relances_auto: input.relancesAuto,
     // Colonne integer[] : uniquement des entiers (les délais des devis).

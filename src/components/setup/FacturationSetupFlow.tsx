@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { conditionsAvecAcompte } from "../../lib/devisDoc";
 import { Building2, CreditCard, FileText, Palette, ScrollText, Shield } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { formatSiretDisplay, isValidSiret, parseSiretInput } from "../../onboarding/siretUtils";
@@ -1238,7 +1239,7 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
               assuranceNumero={assuranceNumero}
               assuranceZone={assuranceZone}
               mediateur={mediateur}
-              conditions={devisConditions}
+              conditions={conditionsAvecAcompte(devisConditions, acomptePct)}
             />
             <p className="ui-list-group__footer">
               Aperçu de tes devis. Les factures auront la même présentation.
