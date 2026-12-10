@@ -17,8 +17,16 @@ import {
 import { Check, FileText, Navigation, X } from "lucide-react";
 import { useSheetGesture } from "../components/AppleSheet/useSheetGesture";
 import "../components/AppleSheet/AppleSheet.css";
+import { ModalSheet } from "../components/ModalSheet/ModalSheet";
+import {
+  NewChantier,
+  stripChantierMeta,
+  type NewChantierDraft,
+} from "../components/NewChantier/NewChantier";
+import "../components/NewChantier/NewChantier.css";
 import {
   getStatus,
+  useChantiers,
   type Chantier,
   type ChantierDocument,
   type ChantierDocumentStatus,
@@ -41,12 +49,22 @@ const FICHE_STATUS_COLOR = {
 
 type FicheStatus = keyof typeof FICHE_STATUS_COLOR;
 
+const COUNTRY_TAIL = /^(france|belgique|suisse|monaco|italie|espagne)$/i;
+
 function cityFromAdresse(adresse: string) {
-  const parts = adresse.split(",").map((s) => s.trim());
-  if (parts.length < 2) return adresse.trim();
+  const parts = adresse
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return adresse.trim();
+  let tail = parts;
   const last = parts[parts.length - 1] ?? "";
-  const city = last.replace(/^\d{5}\s*/, "").trim();
-  return city || last;
+  if (parts.length > 1 && COUNTRY_TAIL.test(last)) {
+    tail = parts.slice(0, -1);
+  }
+  const cityPart = tail[tail.length - 1] ?? tail[0] ?? "";
+  const city = cityPart.replace(/^\d{5}\s*/, "").trim();
+  return city || cityPart;
 }
 
 function clientCityLine(chantier: Chantier) {
@@ -68,6 +86,38 @@ function formatChantierDay(iso: string | undefined): string {
 function chantierAddress(chantier: Chantier): string {
   const raw = (chantier.adresse || chantier.address || "").trim();
   return raw || "—";
+}
+
+function geocodeAddressForEdit(
+  address: string,
+): Promise<{ lat: number; lng: number } | null> {
+  return new Promise((resolve) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const mk = (window as any).mapkit;
+    if (!mk?.Geocoder) {
+      resolve(null);
+      return;
+    }
+    const timer = window.setTimeout(() => resolve(null), 6000);
+    try {
+      new mk.Geocoder({ language: "fr-FR" }).lookup(
+        address,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (error: unknown, data: any) => {
+          window.clearTimeout(timer);
+          const coord = data?.results?.[0]?.coordinate;
+          resolve(
+            error || !coord
+              ? null
+              : { lat: coord.latitude, lng: coord.longitude },
+          );
+        },
+      );
+    } catch {
+      window.clearTimeout(timer);
+      resolve(null);
+    }
+  });
 }
 
 function formatJournalDate(iso: string): string {
@@ -278,24 +328,28 @@ function ChantierFicheSurface({
   const sheetHeaderRef = useRef<HTMLElement>(null);
   const topBarFallbackRef = useRef<HTMLElement>(null);
   const { members } = useTeam();
-  const tasks = useMemo(() => chantierTasks(chantier), [chantier]);
+  const { chantiers, updateChantier } = useChantiers();
+  const liveChantier =
+    chantiers.find((c) => c.id === chantier.id) ?? chantier;
+  const tasks = useMemo(() => chantierTasks(liveChantier), [liveChantier]);
   const [taskDone, setTaskDone] = useState<Record<string, boolean>>({});
+  const [editOpen, setEditOpen] = useState(false);
 
   useEffect(() => {
     const initial: Record<string, boolean> = {};
     for (const t of tasks) initial[t.id] = t.doneDefault;
     setTaskDone(initial);
-  }, [chantier.id, tasks]);
+  }, [liveChantier.id, tasks]);
 
-  const photos = chantier.photos ?? [];
+  const photos = liveChantier.photos ?? [];
   const journal = useMemo(
     () =>
-      [...(chantier.journal ?? [])].sort(
+      [...(liveChantier.journal ?? [])].sort(
         (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
       ),
-    [chantier.journal],
+    [liveChantier.journal],
   );
-  const legacyNote = chantier.notes?.trim() ?? "";
+  const legacyNote = stripChantierMeta(liveChantier.notes ?? "");
   const noteItems: { id: string; date: string; text: string }[] = useMemo(() => {
     if (journal.length > 0) {
       return journal.map((e: JournalEntry) => ({
@@ -309,7 +363,7 @@ function ChantierFicheSurface({
     }
     return [];
   }, [journal, legacyNote]);
-  const documents = chantier.documents ?? [];
+  const documents = liveChantier.documents ?? [];
 
   const tasksDoneCount = tasks.filter((t) => taskDone[t.id]).length;
 
@@ -344,7 +398,7 @@ function ChantierFicheSurface({
       sheet.removeEventListener("transitionend", run);
       window.removeEventListener("resize", run);
     };
-  }, [chantier.id, syncContentScrollLock]);
+  }, [liveChantier.id, syncContentScrollLock]);
 
   useLayoutEffect(() => {
     const sheet = sheetRef.current;
@@ -385,8 +439,8 @@ function ChantierFicheSurface({
     const onSheetGestureEnd = () => {
       const mapRoot = document.querySelector<HTMLDivElement>(".chantier-map-root");
       if (!mapRoot) return;
-      const lat = Number(chantier.lat);
-      const lng = Number(chantier.lng);
+      const lat = Number(liveChantier.lat);
+      const lng = Number(liveChantier.lng);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
       syncChantierMapAfterFicheSheetSettled(
         lat,
@@ -402,7 +456,7 @@ function ChantierFicheSurface({
       sheet.removeEventListener("pointerup", onSheetGestureEnd);
       sheet.removeEventListener("pointercancel", onSheetGestureEnd);
     };
-  }, [chantier.id, chantier.lat, chantier.lng, isPresent]);
+  }, [isPresent, liveChantier.id, liveChantier.lat, liveChantier.lng]);
 
   const finishSheetMotion = useCallback(() => {
     const sheet = sheetRef.current;
@@ -546,27 +600,60 @@ function ChantierFicheSurface({
     onClose();
   };
 
-  const status = getStatus(chantier);
+  const handleEditSave = useCallback(
+    async (draft: NewChantierDraft) => {
+      let lat = draft.lat ?? liveChantier.lat;
+      let lng = draft.lng ?? liveChantier.lng;
+      const prevAddr = (liveChantier.adresse || liveChantier.address).trim();
+      if (draft.adresse.trim() !== prevAddr) {
+        const found = await geocodeAddressForEdit(draft.adresse.trim());
+        if (found) {
+          lat = found.lat;
+          lng = found.lng;
+        }
+      }
+      updateChantier(liveChantier.id, {
+        title: draft.title.trim(),
+        client: draft.client.trim(),
+        adresse: draft.adresse.trim(),
+        phone: draft.phone.trim(),
+        startDate: draft.startDate,
+        endDate: draft.endDate,
+        status: draft.status,
+        statutId: draft.statutId ?? null,
+        equipe: draft.equipe,
+        notes: draft.notes,
+        lat,
+        lng,
+      });
+      setEditOpen(false);
+    },
+    [liveChantier, updateChantier],
+  );
+
+  const status = getStatus(liveChantier);
   const color =
     status in FICHE_STATUS_COLOR
       ? FICHE_STATUS_COLOR[status as FicheStatus]
       : FICHE_STATUS_COLOR["À venir"];
-  const pct = Math.min(100, Math.max(0, chantier.progress));
-  const address = chantierAddress(chantier);
-  const addressForMaps = (chantier.adresse || chantier.address || "").trim();
+  const pct = Math.min(100, Math.max(0, liveChantier.progress));
+  const address = chantierAddress(liveChantier);
+  const addressForMaps = (
+    liveChantier.adresse || liveChantier.address
+  ).trim();
 
   const teamMembers = useMemo(() => {
     const ids =
-      chantier.equipe?.length > 0
-        ? chantier.equipe
-        : (chantier.employeeIds ?? []);
+      liveChantier.equipe?.length > 0
+        ? liveChantier.equipe
+        : (liveChantier.employeeIds ?? []);
     const resolved: TeamMember[] = [];
     for (const id of ids) {
       const m = members.find((member) => member.id === id);
       if (m) resolved.push(m);
     }
     return resolved;
-  }, [chantier.employeeIds, chantier.equipe, members]);
+  }, [liveChantier.employeeIds, liveChantier.equipe, members]);
 
   const openItineraire = () => {
     if (!addressForMaps) return;
@@ -583,6 +670,7 @@ function ChantierFicheSurface({
   };
 
   return (
+    <>
     <div className="chantier-fiche-layer" style={{ pointerEvents: "none" }}>
       <div ref={veilRef} className="sheet-veil chantier-fiche-layer__veil" />
       <div ref={sheetRef} className="sheet chantier-fiche-sheet">
@@ -593,20 +681,30 @@ function ChantierFicheSurface({
           <div className="chantier-fiche__head">
             <AnimatePresence mode="sync" initial={false}>
               <motion.div
-                key={`head-${chantier.id}`}
+                key={`head-${liveChantier.id}`}
                 className="chantier-fiche__head-text chantier-fiche__swap-layer"
                 initial={contentCrossfade ? { opacity: 0 } : false}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={contentCrossfadeTransition}
               >
-                <h2 className="chantier-fiche__title">{chantier.title}</h2>
-                <p className="chantier-fiche__meta">{clientCityLine(chantier)}</p>
+                <h2 className="chantier-fiche__title">{liveChantier.title}</h2>
+                <p className="chantier-fiche__meta">{clientCityLine(liveChantier)}</p>
                 <span className="chantier-fiche__badge" style={{ color }}>
                   {status}
                 </span>
               </motion.div>
             </AnimatePresence>
+            <button
+              type="button"
+              className="chantier-form__nav-btn chantier-form__nav-btn--save"
+              onPointerUp={(e) => {
+                e.stopPropagation();
+                setEditOpen(true);
+              }}
+            >
+              Modifier
+            </button>
             <button
               type="button"
               className="chantier-fiche__close"
@@ -628,7 +726,7 @@ function ChantierFicheSurface({
         >
           <AnimatePresence mode="sync" initial={false}>
             <motion.div
-              key={`body-${chantier.id}`}
+              key={`body-${liveChantier.id}`}
               className="chantier-fiche__body chantier-fiche__swap-layer"
               initial={contentCrossfade ? { opacity: 0 } : false}
               animate={{ opacity: 1 }}
@@ -665,13 +763,13 @@ function ChantierFicheSurface({
                 <div className="chantier-fiche__row chantier-fiche__row--value">
                   <span className="chantier-fiche__label">Début</span>
                   <span className="chantier-fiche__value">
-                    {formatChantierDay(chantier.startDate)}
+                    {formatChantierDay(liveChantier.startDate)}
                   </span>
                 </div>
                 <div className="chantier-fiche__row chantier-fiche__row--value">
                   <span className="chantier-fiche__label">Fin prévue</span>
                   <span className="chantier-fiche__value">
-                    {formatChantierDay(chantier.endDate)}
+                    {formatChantierDay(liveChantier.endDate)}
                   </span>
                 </div>
               </div>
@@ -782,28 +880,24 @@ function ChantierFicheSurface({
                     </div>
                   </div>
                 )}
-                {noteItems.length === 0 ? (
-                  <div className="chantier-fiche__row chantier-fiche__row--static">
-                    <span className="chantier-fiche__muted">Aucune note</span>
-                  </div>
-                ) : (
-                  noteItems.map((note) => (
-                    <div
-                      key={note.id}
-                      className="chantier-fiche__row chantier-fiche__row--note"
-                    >
-                      <p className="chantier-fiche__note-text">{note.text}</p>
-                      {note.date ? (
-                        <time
-                          className="chantier-fiche__note-date"
-                          dateTime={note.date}
-                        >
-                          {formatJournalDate(note.date)}
-                        </time>
-                      ) : null}
-                    </div>
-                  ))
-                )}
+                {noteItems.length > 0
+                  ? noteItems.map((note) => (
+                      <div
+                        key={note.id}
+                        className="chantier-fiche__row chantier-fiche__row--note"
+                      >
+                        <p className="chantier-fiche__note-text">{note.text}</p>
+                        {note.date ? (
+                          <time
+                            className="chantier-fiche__note-date"
+                            dateTime={note.date}
+                          >
+                            {formatJournalDate(note.date)}
+                          </time>
+                        ) : null}
+                      </div>
+                    ))
+                  : null}
               </div>
             </FicheSection>
 
@@ -825,6 +919,25 @@ function ChantierFicheSurface({
         </div>
       </div>
     </div>
+    <ModalSheet
+      open={editOpen}
+      onClose={() => setEditOpen(false)}
+      title=""
+      headerBackground="#F2F2F7"
+    >
+      {editOpen ? (
+        <NewChantier
+          key={liveChantier.id}
+          initial={liveChantier}
+          heading="Modifier le chantier"
+          submitLabel="Enregistrer"
+          savingLabel="Enregistrement…"
+          onClose={() => setEditOpen(false)}
+          onSave={handleEditSave}
+        />
+      ) : null}
+    </ModalSheet>
+    </>
   );
 }
 

@@ -166,10 +166,10 @@ function encodeChantierMeta(
   return trimmed ? `${tag}\n${trimmed}` : tag;
 }
 
-function stripChantierMeta(notes: string): string {
+export function stripChantierMeta(notes: string): string {
   return notes
     .replace(/<!--akno-chantier-meta:[^>]+-->\n?/g, "")
-    .trimStart();
+    .trim();
 }
 
 function decodeChantierMeta(notes: string): {
