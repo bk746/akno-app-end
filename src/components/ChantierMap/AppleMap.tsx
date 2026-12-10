@@ -456,6 +456,15 @@ export type ChantierMapAnchors = {
 
 export type UserLocateResult = { lat: number; lng: number } | "denied";
 
+export type MapEdgePadding = {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+};
+
+const FICHE_FOCUS_SPAN_DEG = 0.025;
+
 export type AppleMapApi = MapApi & {
   /** Demande la position, affiche le point bleu et centre la carte (vol doux). */
   locateUser: (cb: (result: UserLocateResult) => void) => void;
@@ -464,6 +473,12 @@ export type AppleMapApi = MapApi & {
     lng: number,
     anchors?: ChantierMapAnchors,
     opts?: { instant?: boolean },
+  ) => void;
+  /** Centrage fiche : même échelle qu’un repère, sans zoomer plus près que la vue actuelle. */
+  focusChantierForFiche: (
+    lat: number,
+    lng: number,
+    padding: MapEdgePadding,
   ) => void;
 };
 
@@ -592,10 +607,25 @@ function cancelChantierFlyAnimation() {
   }
 }
 
+function mapAnnotationsList(m: any): any[] {
+  const raw = m?.annotations;
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  return [...raw];
+}
+
 function findChantierAnnotation(lat: number, lng: number): any | null {
+  const candidates: any[] = [...chantierFlyAnnotations.values()];
+  const m = sharedMap;
+  if (m) {
+    for (const a of mapAnnotationsList(m)) {
+      const id = a?.data?.id ?? a?.data?.planMarker;
+      if (id) candidates.push(a);
+    }
+  }
   let best: any = null;
   let bestD = Infinity;
-  for (const a of chantierFlyAnnotations.values()) {
+  for (const a of candidates) {
     const c = a?.coordinate;
     if (!c) continue;
     const la = Number(c.latitude);
@@ -609,6 +639,59 @@ function findChantierAnnotation(lat: number, lng: number): any | null {
   }
   if (!best || bestD > 2e-4) return null;
   return best;
+}
+
+function applyMapEdgePadding(m: any, mk: any, pad: MapEdgePadding) {
+  if (!mk?.Padding || !m) return;
+  try {
+    m.padding = new mk.Padding(pad.top, pad.right, pad.bottom, pad.left);
+  } catch {
+    /* ignore */
+  }
+}
+
+function runFocusChantierForFiche(
+  m: any,
+  lat: number,
+  lng: number,
+  pad: MapEdgePadding,
+) {
+  const mk = window.mapkit;
+  if (!mk) return;
+  applyMapEdgePadding(m, mk, pad);
+  const from = readMapRegion(m);
+  if (!from) return;
+  cancelChantierFlyAnimation();
+
+  const latSpan = Math.min(from.latSpan, FICHE_FOCUS_SPAN_DEG);
+  const lngSpan = Math.min(from.lngSpan, FICHE_FOCUS_SPAN_DEG);
+  const to: MapRegionState = { lat, lng, latSpan, lngSpan };
+
+  const durationMs = FLY_DURATION_BASE_MS;
+  chantierFlyTarget = { lat, lng };
+  const t0 = performance.now();
+
+  const frame = (now: number) => {
+    const p = Math.min(1, Math.max(0, (now - t0) / durationMs));
+    const eased = easeInOutCubic(p);
+    const ok = applyMapRegionState(
+      m,
+      mk,
+      {
+        lat: lerp(from.lat, to.lat, eased),
+        lng: lerp(from.lng, to.lng, eased),
+        latSpan: lerp(from.latSpan, to.latSpan, eased),
+        lngSpan: lerp(from.lngSpan, to.lngSpan, eased),
+      },
+      false,
+    );
+    if (!ok || p >= 1) {
+      chantierFlyRafId = null;
+      return;
+    }
+    chantierFlyRafId = requestAnimationFrame(frame);
+  };
+  chantierFlyRafId = requestAnimationFrame(frame);
 }
 
 function chantierFlyPaddingPx(): {
@@ -751,6 +834,9 @@ function runFlyToChantier(
   const to = resolveShowItemsRegion(m, mk, annotation, pad);
   if (!to) return;
 
+  to.latSpan = Math.max(to.latSpan, from.latSpan);
+  to.lngSpan = Math.max(to.lngSpan, from.lngSpan);
+
   if (instant) {
     // Ouverture : un seul cadrage direct, sans animation (span final, même padding).
     chantierFlyTarget = { lat: latN, lng: lngN };
@@ -769,19 +855,17 @@ function runFlyToChantier(
   chantierFlyTarget = { lat: latN, lng: lngN };
 
   const t0 = performance.now();
-  const spanBulgeAmp = FLY_SPAN_MID_BULGE - 1;
 
   const frame = (now: number) => {
     const elapsed = now - t0;
     const p = Math.min(1, Math.max(0, elapsed / durationMs));
     const eased = easeInOutCubic(p);
-    const bulge = 1 + spanBulgeAmp * Math.sin(Math.PI * p);
 
     const next: MapRegionState = {
       lat: lerp(from.lat, to.lat, eased),
       lng: lerp(from.lng, to.lng, eased),
-      latSpan: lerp(from.latSpan, to.latSpan, eased) * bulge,
-      lngSpan: lerp(from.lngSpan, to.lngSpan, eased) * bulge,
+      latSpan: lerp(from.latSpan, to.latSpan, eased),
+      lngSpan: lerp(from.lngSpan, to.lngSpan, eased),
     };
 
     if (!applyMapRegionState(m, mk, next, false)) {
@@ -1061,6 +1145,7 @@ const noopApi: AppleMapApi = {
   view: () => {},
   zoom: () => 12,
   flyToChantier: () => {},
+  focusChantierForFiche: () => {},
 };
 
 const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
@@ -1206,6 +1291,12 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
               opts?.instant === true,
             );
           });
+        },
+        focusChantierForFiche: (lat, lng, padding) => {
+          const latN = Number(lat);
+          const lngN = Number(lng);
+          if (!Number.isFinite(latN) || !Number.isFinite(lngN)) return;
+          run((m) => runFocusChantierForFiche(m, latN, lngN, padding));
         },
       };
     },

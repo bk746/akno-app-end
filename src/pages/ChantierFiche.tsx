@@ -45,7 +45,81 @@ import {
   type TeamMember,
 } from "../store/team";
 import { syncChantierMapAfterFicheSheetSettled } from "./ChantierMapMarkers";
+import "../components/ui/PrimaryButton.css";
 import "./ChantierFiche.css";
+
+type PendingPhotoThumb = { id: string; objectUrl: string };
+
+function newPendingPhotoId(): string {
+  return typeof crypto !== "undefined" && crypto.randomUUID
+    ? `pending-${crypto.randomUUID()}`
+    : `pending-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function PhotoFullscreenViewer({
+  src,
+  onClose,
+}: {
+  src: string;
+  onClose: () => void;
+}) {
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal
+      aria-label="Photo"
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 10001,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "rgba(0, 0, 0, 0.92)",
+      }}
+      onClick={onClose}
+    >
+      <button
+        type="button"
+        aria-label="Fermer"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose();
+        }}
+        style={{
+          position: "absolute",
+          top: "max(12px, env(safe-area-inset-top, 0px))",
+          right: 12,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: 36,
+          height: 36,
+          margin: 0,
+          padding: 0,
+          border: "none",
+          borderRadius: "50%",
+          background: "rgba(255, 255, 255, 0.2)",
+          color: "#fff",
+          cursor: "pointer",
+        }}
+      >
+        <X size={20} strokeWidth={2.4} aria-hidden />
+      </button>
+      <img
+        src={src}
+        alt=""
+        style={{
+          maxWidth: "100%",
+          maxHeight: "100%",
+          objectFit: "contain",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      />
+    </div>,
+    document.body,
+  );
+}
 
 const FICHE_STATUS_COLOR = {
   "En cours": "#007AFF",
@@ -446,8 +520,23 @@ function ChantierFicheSurface({
     null,
   );
   const [photoUploadFailed, setPhotoUploadFailed] = useState(false);
+  const [pendingUploads, setPendingUploads] = useState<PendingPhotoThumb[]>(
+    [],
+  );
+  const [fullscreenPhotoSrc, setFullscreenPhotoSrc] = useState<string | null>(
+    null,
+  );
   const photoUploadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
+  );
+
+  useEffect(
+    () => () => {
+      for (const p of pendingUploads) {
+        URL.revokeObjectURL(p.objectUrl);
+      }
+    },
+    [pendingUploads],
   );
 
   const openPhotoPicker = useCallback(() => {
@@ -495,7 +584,26 @@ function ChantierFicheSurface({
       if (!pendingUploadFiles) return;
       const list = pendingUploadFiles;
       setPendingUploadFiles(null);
-      const result = await addPhotos(liveChantier.id, list, phase);
+      const locals = list.map((file) => ({
+        id: newPendingPhotoId(),
+        objectUrl: URL.createObjectURL(file),
+        file,
+      }));
+      setPendingUploads((prev) => [
+        ...prev,
+        ...locals.map(({ id, objectUrl }) => ({ id, objectUrl })),
+      ]);
+      const result = await addPhotos(
+        liveChantier.id,
+        list,
+        phase,
+      );
+      setPendingUploads((prev) =>
+        prev.filter((p) => !locals.some((local) => local.id === p.id)),
+      );
+      for (const local of locals) {
+        URL.revokeObjectURL(local.objectUrl);
+      }
       if (result === "upload_failed") {
         showPhotoUploadFailed();
       }
@@ -539,6 +647,9 @@ function ChantierFicheSurface({
     () => photos.filter((p) => chantierPhotoHasSource(p)),
     [photos],
   );
+
+  const showPhotoStrip =
+    visiblePhotos.length > 0 || pendingUploads.length > 0;
   const journal = useMemo(
     () =>
       [...(liveChantier.journal ?? [])].sort(
@@ -1074,7 +1185,7 @@ function ChantierFicheSurface({
                     </span>
                   </div>
                 ) : null}
-                {visiblePhotos.length === 0 ? (
+                {!showPhotoStrip ? (
                   <div className="chantier-fiche__row chantier-fiche__row--static">
                     <span className="chantier-fiche__muted">Aucune photo</span>
                   </div>
@@ -1087,14 +1198,63 @@ function ChantierFicheSurface({
                           chantierPhotoDisplaySrc(photo);
                         if (!src) return null;
                         return (
-                          <img
+                          <button
                             key={photo.id}
+                            type="button"
                             className="chantier-fiche__photo-thumb"
-                            src={src}
-                            alt=""
-                          />
+                            style={{
+                              padding: 0,
+                              border: "none",
+                              cursor: "pointer",
+                              position: "relative",
+                              overflow: "hidden",
+                            }}
+                            onClick={() => setFullscreenPhotoSrc(src)}
+                          >
+                            <img
+                              className="chantier-fiche__photo-thumb"
+                              src={src}
+                              alt=""
+                              style={{ display: "block" }}
+                            />
+                          </button>
                         );
                       })}
+                      {pendingUploads.map((pending) => (
+                        <button
+                          key={pending.id}
+                          type="button"
+                          className="chantier-fiche__photo-thumb"
+                          style={{
+                            padding: 0,
+                            border: "none",
+                            cursor: "default",
+                            position: "relative",
+                            overflow: "hidden",
+                          }}
+                          onClick={() =>
+                            setFullscreenPhotoSrc(pending.objectUrl)
+                          }
+                        >
+                          <img
+                            className="chantier-fiche__photo-thumb"
+                            src={pending.objectUrl}
+                            alt=""
+                            style={{ display: "block" }}
+                          />
+                          <span
+                            className="ui-primary-button__spinner"
+                            role="status"
+                            aria-label="Envoi en cours"
+                            style={{
+                              position: "absolute",
+                              left: "50%",
+                              top: "50%",
+                              transform: "translate(-50%, -50%)",
+                            }}
+                          />
+                        </button>
+                      ))}
                     </div>
                   </div>
                 )}
@@ -1153,6 +1313,12 @@ function ChantierFicheSurface({
           void applyPhotoPhase(phase);
         }}
         onCancel={closePhaseSheet}
+      />
+    ) : null}
+    {fullscreenPhotoSrc ? (
+      <PhotoFullscreenViewer
+        src={fullscreenPhotoSrc}
+        onClose={() => setFullscreenPhotoSrc(null)}
       />
     ) : null}
     <ModalSheet

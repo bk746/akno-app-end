@@ -701,6 +701,8 @@ export function NewChantier({
             createdAt: new Date().toISOString(),
           });
         }, 0);
+        onClose();
+        return;
       }
       hideFormShellImmediate();
       requestClose();
@@ -835,6 +837,7 @@ export function NewChantier({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Objet du chantier"
+            autoComplete="off"
             autoCorrect="on"
             autoCapitalize="sentences"
             onFocus={handleFieldFocus}
@@ -912,12 +915,15 @@ export function NewChantier({
               aria-hidden
             />
             <input
-              type="tel"
+              type="text"
+              inputMode="tel"
               className="chantier-form__field"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="Téléphone"
-              autoComplete="tel"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
               onFocus={handleFieldFocus}
             />
           </div>

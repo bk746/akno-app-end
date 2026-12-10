@@ -40,7 +40,6 @@ import { ChantierList } from "./ChantierList";
 import {
   ChantierMapMarkers,
   fitAllVisibleChantiersOnMap,
-  focusChantierOnMap,
   visibleChantierMapPoints,
   type ChantierMapPadding,
 } from "./ChantierMapMarkers";
@@ -230,6 +229,30 @@ function readSafeAreaBottomInsetPx(): number {
   return top;
 }
 
+function ficheMapFocusPadding(
+  mapRoot: HTMLDivElement | null,
+): { top: number; right: number; bottom: number; left: number } {
+  const mapRect = mapRoot?.getBoundingClientRect();
+  let top = MAP_FLY_TOP_FALLBACK_PX;
+  const topBar = document.querySelector<HTMLElement>(".chantier-page__top-bar");
+  if (mapRect && topBar) {
+    top = Math.max(0, topBar.getBoundingClientRect().bottom - mapRect.top);
+  }
+  let bottom = 280;
+  const fiche =
+    document.querySelector<HTMLElement>(".chantier-fiche-sheet") ??
+    chantierListSheetEl();
+  if (mapRect && fiche) {
+    bottom = Math.max(0, mapRect.bottom - fiche.getBoundingClientRect().top);
+  }
+  return {
+    top,
+    right: MAP_FLY_SIDE_PX,
+    bottom,
+    left: MAP_FLY_SIDE_PX,
+  };
+}
+
 function mapSheetCoverFraction(mapRoot: HTMLDivElement | null): number {
   if (!mapRoot) return 0.45;
   const mapRect = mapRoot.getBoundingClientRect();
@@ -413,9 +436,14 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
   const focusMapOnChantier = useCallback(
     (chantier: Chantier) => {
       if (mapkitFailed) return;
-      focusChantierOnMap(chantier.lat, chantier.lng, {
-        sheetCoverBottomFraction: mapSheetCoverFraction(mapRootRef.current),
-      });
+      const lat = Number(chantier.lat);
+      const lng = Number(chantier.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      appleMapRef.current?.focusChantierForFiche(
+        lat,
+        lng,
+        ficheMapFocusPadding(mapRootRef.current),
+      );
     },
     [mapkitFailed],
   );
