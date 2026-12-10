@@ -25,6 +25,7 @@ import {
   ChantierDeleteConfirm,
   type ChantierContextMenuAnchor,
 } from "./ChantierContextMenu";
+import { clientCityLine } from "./ChantierFiche";
 import "./ChantierList.css";
 
 const LONG_PRESS_MS = 500;
@@ -32,19 +33,6 @@ const LONG_PRESS_MOVE_PX = 10;
 
 function blockNativeMenu(e: SyntheticEvent) {
   e.preventDefault();
-}
-
-function cityFromAdresse(adresse: string) {
-  const parts = adresse.split(",").map((s) => s.trim());
-  if (parts.length < 2) return adresse.trim();
-  const last = parts[parts.length - 1] ?? "";
-  const city = last.replace(/^\d{5}\s*/, "").trim();
-  return city || last;
-}
-
-function clientCityLine(chantier: Chantier) {
-  const city = cityFromAdresse(chantier.adresse || chantier.address);
-  return `${chantier.client} · ${city}`;
 }
 
 function sortChantiers(a: Chantier, b: Chantier) {
@@ -91,7 +79,13 @@ function geocodeAddress(
   });
 }
 
-export function ChantierListCardBody({ chantier }: { chantier: Chantier }) {
+export function ChantierListCardBody({
+  chantier,
+  metaLine,
+}: {
+  chantier: Chantier;
+  metaLine: (chantier: Chantier) => string;
+}) {
   const { reglages } = useChantierReglages();
   void reglages;
   const shown = resolveChantierStatus(chantier);
@@ -123,7 +117,7 @@ export function ChantierListCardBody({ chantier }: { chantier: Chantier }) {
           <span className="chantier-list__pct">{pct} %</span>
         </div>
         <div className="chantier-list__line-meta">
-          <span className="chantier-list__meta">{clientCityLine(chantier)}</span>
+          <span className="chantier-list__meta">{metaLine(chantier)}</span>
           <span className="chantier-list__badge" style={{ color }}>
             {shown.name}
           </span>
@@ -150,12 +144,14 @@ function ChantierListRow({
   onLongPress,
   menuOpen,
   suppressClickRef,
+  metaLine,
 }: {
   chantier: Chantier;
   onSelect: (chantier: Chantier) => void;
   onLongPress: (chantier: Chantier, rect: DOMRect) => void;
   menuOpen: boolean;
   suppressClickRef: MutableRefObject<boolean>;
+  metaLine: (chantier: Chantier) => string;
 }) {
   const rowRef = useRef<HTMLLIElement>(null);
   const [pressed, setPressed] = useState(false);
@@ -241,7 +237,7 @@ function ChantierListRow({
           onSelect(chantier);
         }}
       >
-        <ChantierListCardBody chantier={chantier} />
+        <ChantierListCardBody chantier={chantier} metaLine={metaLine} />
       </button>
     </li>
   );
@@ -251,9 +247,14 @@ export type ChantierListProps = {
   onSelect?: (chantier: Chantier) => void;
   /** Lié à `selectedChantierId === null` sur la page Chantier. */
   listVisible?: boolean;
+  rowMetaLine?: (chantier: Chantier) => string;
 };
 
-export function ChantierList({ onSelect, listVisible = true }: ChantierListProps) {
+export function ChantierList({
+  onSelect,
+  listVisible = true,
+  rowMetaLine = clientCityLine,
+}: ChantierListProps) {
   const {
     chantiers,
     chantiersLoaded,
@@ -280,11 +281,13 @@ export function ChantierList({ onSelect, listVisible = true }: ChantierListProps
 
   const openLongPressMenu = useCallback(
     (chantier: Chantier, rect: DOMRect) => {
-      const card: ReactNode = <ChantierListCardBody chantier={chantier} />;
+      const card: ReactNode = (
+        <ChantierListCardBody chantier={chantier} metaLine={rowMetaLine} />
+      );
       setHiddenRowId(chantier.id);
       setMenuAnchor({ chantier, rect, card });
     },
-    [],
+    [rowMetaLine],
   );
 
   const handleUpdate = useCallback(
@@ -375,6 +378,7 @@ export function ChantierList({ onSelect, listVisible = true }: ChantierListProps
             onLongPress={openLongPressMenu}
             menuOpen={menuChantierId === c.id}
             suppressClickRef={suppressClickRef}
+            metaLine={rowMetaLine}
           />
         ))}
       </ul>

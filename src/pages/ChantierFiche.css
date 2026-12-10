@@ -77,15 +77,19 @@
   font-weight: 400;
   line-height: 1.25;
   color: #8e8e93;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.chantier-fiche__badge {
+.chantier-fiche__status-pill {
   display: inline-block;
   margin-top: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
   font-size: 13px;
   font-weight: 600;
   line-height: 1.25;
-  background: none;
 }
 
 .chantier-fiche__close {

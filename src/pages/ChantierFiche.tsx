@@ -17,6 +17,10 @@ import {
   useReducedMotion,
 } from "motion/react";
 import { Navigation, Plus, X } from "lucide-react";
+import {
+  digitsFr,
+  formatPhonePairs,
+} from "../components/ClientFiche/phone";
 import { useSheetGesture } from "../components/AppleSheet/useSheetGesture";
 import "../components/AppleSheet/AppleSheet.css";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
@@ -47,7 +51,6 @@ import {
 import {
   chantierPhotoDisplaySrc,
   chantierPhotoHasSource,
-  getStatus,
   resolveChantierPhotoDisplayUrls,
   resolveChantierStatus,
   useChantiers,
@@ -138,14 +141,6 @@ function PhotoFullscreenViewer({
   );
 }
 
-const FICHE_STATUS_COLOR = {
-  "En cours": "#007AFF",
-  "En retard": "#FF9500",
-  "À venir": "#8E8E93",
-} as const;
-
-type FicheStatus = keyof typeof FICHE_STATUS_COLOR;
-
 const COUNTRY_TAIL = /^(france|belgique|suisse|monaco|italie|espagne)$/i;
 
 function cityFromAdresse(adresse: string) {
@@ -161,12 +156,48 @@ function cityFromAdresse(adresse: string) {
   }
   const cityPart = tail[tail.length - 1] ?? tail[0] ?? "";
   const city = cityPart.replace(/^\d{5}\s*/, "").trim();
-  return city || cityPart;
+  return city || cityPart.replace(/^\d{5}\s*/, "").trim();
 }
 
-function clientCityLine(chantier: Chantier) {
+export function clientCityLine(chantier: Chantier) {
   const city = cityFromAdresse(chantier.adresse || chantier.address);
   return `${chantier.client} · ${city}`;
+}
+
+function stripCountryFromParts(parts: string[]): string[] {
+  if (parts.length > 1 && COUNTRY_TAIL.test(parts[parts.length - 1] ?? "")) {
+    return parts.slice(0, -1);
+  }
+  return parts;
+}
+
+function formatAddressDisplay(chantier: Chantier): {
+  street: string;
+  postalCity: string;
+} {
+  const raw = (chantier.adresse || chantier.address || "").trim();
+  if (!raw) return { street: "—", postalCity: "" };
+  let parts = raw.split(",").map((s) => s.trim()).filter(Boolean);
+  parts = stripCountryFromParts(parts);
+  if (parts.length === 0) return { street: raw, postalCity: "" };
+  const tail = parts[parts.length - 1] ?? "";
+  const cpCity = tail.match(/^(\d{5})\s+(.+)$/);
+  if (cpCity) {
+    const streetParts = parts.slice(0, -1);
+    let city = cpCity[2].trim();
+    if (COUNTRY_TAIL.test(city)) city = "";
+    const postalCity = city ? `${cpCity[1]} ${city}` : cpCity[1];
+    const street =
+      streetParts.length > 0 ? streetParts.join(", ") : raw.split(",")[0]?.trim() || raw;
+    return { street, postalCity };
+  }
+  return { street: parts.join(", "), postalCity: "" };
+}
+
+function callChantierPhone(phone: string) {
+  const tel = digitsFr(phone);
+  if (!tel) return;
+  window.location.href = `tel:${tel}`;
 }
 
 function formatChantierDay(iso: string | undefined): string {
@@ -178,11 +209,6 @@ function formatChantierDay(iso: string | undefined): string {
     month: "short",
     year: "numeric",
   });
-}
-
-function chantierAddress(chantier: Chantier): string {
-  const raw = (chantier.adresse || chantier.address || "").trim();
-  return raw || "—";
 }
 
 const PHOTO_PHASE_GROUPS: { phase: ChantierPhotoPhase; label: string }[] = [
@@ -1047,16 +1073,16 @@ function ChantierFicheSurface({
     [liveChantier, updateChantier],
   );
 
-  const status = getStatus(liveChantier);
-  const color =
-    status in FICHE_STATUS_COLOR
-      ? FICHE_STATUS_COLOR[status as FicheStatus]
-      : FICHE_STATUS_COLOR["À venir"];
+  const color = displayedStatus.color;
   const pct = ficheAvancementPercent(liveChantier);
-  const address = chantierAddress(liveChantier);
+  const addressLines = formatAddressDisplay(liveChantier);
   const addressForMaps = (
     liveChantier.adresse || liveChantier.address
   ).trim();
+  const phoneRaw = digitsFr(liveChantier.phone);
+  const phoneDisplay = phoneRaw
+    ? formatPhonePairs(phoneRaw) || liveChantier.phone.trim()
+    : "";
 
   const teamMembers = useMemo(() => {
     const ids =
@@ -1106,9 +1132,27 @@ function ChantierFicheSurface({
               >
                 <h2 className="chantier-fiche__title">{liveChantier.title}</h2>
                 <p className="chantier-fiche__meta">{clientCityLine(liveChantier)}</p>
-                <span className="chantier-fiche__badge" style={{ color }}>
-                  {status}
+                <span
+                  className="chantier-fiche__status-pill"
+                  style={{
+                    background: `${displayedStatus.color}1F`,
+                    color: displayedStatus.color,
+                  }}
+                >
+                  {displayedStatus.name}
                 </span>
+                {displayedStatus.late ? (
+                  <span
+                    className="chantier-fiche__status-pill"
+                    style={{
+                      marginLeft: 6,
+                      background: "rgba(255, 59, 48, 0.12)",
+                      color: "#FF3B30",
+                    }}
+                  >
+                    En retard
+                  </span>
+                ) : null}
               </motion.div>
             </AnimatePresence>
             <button
@@ -1162,8 +1206,28 @@ function ChantierFicheSurface({
             <FicheSection title="Adresse">
               <div className="chantier-fiche__group">
                 <div className="chantier-fiche__row chantier-fiche__row--static">
-                  <span className="chantier-fiche__address">{address}</span>
+                  <span className="chantier-fiche__address">
+                    {addressLines.street}
+                    {addressLines.postalCity ? (
+                      <>
+                        <br />
+                        {addressLines.postalCity}
+                      </>
+                    ) : null}
+                  </span>
                 </div>
+                {phoneDisplay ? (
+                  <button
+                    type="button"
+                    className="chantier-fiche__row chantier-fiche__row--value"
+                    onClick={() => callChantierPhone(liveChantier.phone)}
+                  >
+                    <span className="chantier-fiche__label">Téléphone</span>
+                    <span className="chantier-fiche__action-label">
+                      {phoneDisplay}
+                    </span>
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="chantier-fiche__row chantier-fiche__row--action"
@@ -1214,7 +1278,7 @@ function ChantierFicheSurface({
               >
                 {teamMembers.length === 0 ? (
                   <div className="chantier-fiche__row chantier-fiche__row--static">
-                    <span className="chantier-fiche__muted">—</span>
+                    <span className="chantier-fiche__muted">Aucun membre</span>
                   </div>
                 ) : (
                   teamMembers.map((m) => (

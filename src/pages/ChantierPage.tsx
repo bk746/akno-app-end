@@ -31,7 +31,11 @@ import {
   useChantiers,
   type Chantier,
 } from "../store/chantiers";
-import { ChantierFiche, type ChantierFicheOpenSnap } from "./ChantierFiche";
+import {
+  ChantierFiche,
+  clientCityLine,
+  type ChantierFicheOpenSnap,
+} from "./ChantierFiche";
 import {
   clearChantierDeepLink,
   takeChantierDeepLink,
@@ -832,6 +836,7 @@ function ChantierPageContent({
         <ChantierList
           onSelect={handleOpenChantierFiche}
           listVisible={listVisible}
+          rowMetaLine={clientCityLine}
         />
       </AppleSheet>
       <AnimatePresence>
