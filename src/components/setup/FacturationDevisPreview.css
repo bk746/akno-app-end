@@ -1,0 +1,269 @@
+/* Aperçu d'un devis vierge (A4 595 × 842) réduit par transform: scale. */
+.dvp-wrap {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+}
+
+.dvp-page {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  box-sizing: border-box;
+  padding: 36px 40px 28px;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  color: #16161a;
+  text-align: left;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow: hidden;
+}
+
+.dvp-page::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
+  background: var(--dvp-accent);
+}
+
+.dvp-mut {
+  color: #6c6c74;
+}
+
+.dvp-ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dvp-clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dvp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dvp-head-left {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 12px;
+}
+
+.dvp-logo {
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.dvp-logo--initials {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--dvp-accent);
+  color: var(--dvp-ink);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.dvp-co {
+  min-width: 0;
+  flex: 1;
+}
+
+.dvp-co-name {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.dvp-head-right {
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.dvp-title {
+  font-size: 28px;
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--dvp-accent);
+}
+
+.dvp-meta-line {
+  margin-top: 3px;
+  font-size: 11px;
+}
+
+.dvp-meta-line--num {
+  margin-top: 6px;
+  font-weight: 600;
+}
+
+.dvp-client {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 22px;
+}
+
+.dvp-box {
+  box-sizing: border-box;
+  width: 250px;
+  padding: 12px 14px;
+  border: 1px solid #e4e4e9;
+  border-radius: 8px;
+}
+
+.dvp-cap {
+  margin-bottom: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dvp-accent);
+}
+
+.dvp-bar {
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 4px;
+  background: #ececf0;
+}
+
+.dvp-table {
+  width: 100%;
+  margin-top: 22px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.dvp-table th {
+  padding: 7px 8px;
+  background: var(--dvp-accent);
+  color: var(--dvp-ink);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dvp-table th:first-child {
+  text-align: left;
+  border-radius: 6px 0 0 6px;
+}
+
+.dvp-table th:last-child {
+  border-radius: 0 6px 6px 0;
+}
+
+.dvp-table th:nth-child(2) {
+  text-align: center;
+}
+
+.dvp-table td {
+  height: 28px;
+  border-bottom: 1px solid #ececf0;
+}
+
+.dvp-totals {
+  align-self: flex-end;
+  box-sizing: border-box;
+  width: 230px;
+  margin-top: 16px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dvp-tot-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid #ececf0;
+}
+
+.dvp-tot-note {
+  padding: 5px 0;
+  border-bottom: 1px solid #ececf0;
+  font-size: 10px;
+  line-height: 1.35;
+  color: #6c6c74;
+  text-align: right;
+}
+
+.dvp-tot-ttc {
+  margin-top: 4px;
+  border-bottom: none;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--dvp-accent);
+}
+
+.dvp-spacer {
+  flex: 1 1 auto;
+  min-height: 12px;
+}
+
+.dvp-small {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: #4a4a52;
+}
+
+.dvp-small p {
+  margin: 0 0 3px;
+}
+
+.dvp-sign {
+  box-sizing: border-box;
+  align-self: flex-end;
+  width: 260px;
+  min-height: 78px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid #d0d0d6;
+  border-radius: 8px;
+}
+
+.dvp-sign-title {
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.dvp-sign-hint {
+  margin-top: 3px;
+  font-size: 9.5px;
+  line-height: 1.35;
+  color: #6c6c74;
+}
+
+.dvp-foot {
+  margin-top: 14px;
+  padding-top: 8px;
+  border-top: 1px solid #e4e4e9;
+  font-size: 10px;
+  color: #6c6c74;
+  text-align: center;
+}

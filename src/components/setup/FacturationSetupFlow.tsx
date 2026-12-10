@@ -30,6 +30,7 @@ import {
 } from "./SetupFlowShell";
 import "./ReceptionSetupFlow.css";
 import "./FacturationSetupFlow.css";
+import { FacturationDevisPreview } from "./FacturationDevisPreview";
 
 const SAVE_ERROR = "Enregistrement impossible, réessaie.";
 
@@ -1029,47 +1030,35 @@ export function FacturationSetupFlow({ onClose, onSaved }: FacturationSetupFlowP
           </Section>
           <Section>
             <p className="ui-list-group__title facturation-setup__preview-title">Aperçu</p>
-            <div
-              className="reception-setup__doc-preview"
-              style={{ ["--setup-accent" as string]: accent }}
-            >
-              <div
-                className="reception-setup__doc-preview-head"
-                style={{ borderColor: accent }}
-              >
-                {logoPreview ? (
-                  <img className="reception-setup__doc-preview-logo" src={logoPreview} alt="" />
-                ) : null}
-                <p className="reception-setup__doc-preview-title">
-                  {entrepriseNom || "Ton entreprise"}
-                  {forme ? ` — ${forme}` : ""}
-                </p>
-                <p>{adresse}</p>
-                <p>{cpVille}</p>
-                <p>{[telephone, email].filter(Boolean).join(" · ")}</p>
-                <p>SIRET {formatSiretDisplay(siret)}</p>
-                {tvaFranchise ? (
-                  <p>TVA non applicable, art. 293 B du CGI</p>
-                ) : tvaIntra ? (
-                  <p>TVA {tvaIntra}</p>
-                ) : null}
-              </div>
-              <p className="reception-setup__doc-preview-body">
-                Devis · validité {validiteJours} jours
-              </p>
-              <div className="reception-setup__doc-preview-foot">
-                <p>
-                  Assurance décennale — {assuranceNom} n° {assuranceNumero} ({assuranceZone})
-                </p>
-                {iban ? <p>IBAN {formatIbanDisplay(iban)}</p> : null}
-                <p>
-                  Paiement à {delaiPaiement} jours
-                  {acomptePct > 0 ? ` · Acompte ${acomptePct} %` : ""}
-                </p>
-                {mediateur ? <p>Médiateur : {mediateur}</p> : null}
-                {devisConditions ? <p>{devisConditions}</p> : null}
-              </div>
-            </div>
+            <FacturationDevisPreview
+              accent={accent}
+              logo={logoPreview}
+              entrepriseNom={entrepriseNom}
+              forme={forme}
+              capital={capital}
+              adresse={adresse}
+              codePostal={codePostal}
+              ville={ville}
+              telephone={telephone}
+              email={email}
+              siret={siret}
+              ape={ape}
+              rcsRm={rcsRm}
+              tvaFranchise={tvaFranchise}
+              tvaIntra={tvaIntra}
+              validiteJours={validiteJours}
+              delaiPaiement={delaiPaiement}
+              acomptePct={acomptePct}
+              iban={iban}
+              assuranceNom={assuranceNom}
+              assuranceNumero={assuranceNumero}
+              assuranceZone={assuranceZone}
+              mediateur={mediateur}
+              conditions={devisConditions}
+            />
+            <p className="ui-list-group__footer">
+              Aperçu de tes devis. Les factures auront la même présentation.
+            </p>
           </Section>
         </div>
       ) : null}
