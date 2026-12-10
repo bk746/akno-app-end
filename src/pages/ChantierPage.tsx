@@ -121,7 +121,7 @@ let openNewChantierHandler: (() => void) | null = null;
 let openHistoryHandler: (() => void) | null = null;
 
 const ANNECY = { lat: 45.8992, lng: 6.1294 };
-const GEOCODE_TIMEOUT_MS = 6000;
+const GEOCODE_TIMEOUT_MS = 1500;
 
 const CHANTIER_LIST_SHEET_CSS_LOW_TOP = 0.65;
 
@@ -557,6 +557,18 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
 
   const handleCreateChantier = useCallback(
     async (draft: NewChantierDraft) => {
+      const knownLat = draft.lat;
+      const knownLng = draft.lng;
+      if (
+        typeof knownLat === "number" &&
+        typeof knownLng === "number" &&
+        Number.isFinite(knownLat) &&
+        Number.isFinite(knownLng)
+      ) {
+        addChantier({ ...draft, lat: knownLat, lng: knownLng });
+        setNewOpen(false);
+        return;
+      }
       const { lat, lng } = await geocodeAddress(draft.adresse);
       addChantier({ ...draft, lat, lng });
       setNewOpen(false);

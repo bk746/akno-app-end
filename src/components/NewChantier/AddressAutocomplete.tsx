@@ -6,6 +6,8 @@ import {
   type CSSProperties,
 } from "react";
 import { bootstrapMapkitEarly } from "../ChantierMap/AppleMap";
+import { supabase } from "../../lib/supabase";
+import { chantierFromRaw } from "../setup/chantierSetupSave";
 import "./AddressAutocomplete.css";
 
 const DEBOUNCE_MS = 250;
@@ -55,7 +57,7 @@ function installMapCapture() {
   }
 }
 
-function readSearchRegion(mk: any): any {
+function readMapRegion(mk: any): any {
   installMapCapture();
   const region = capturedChantierMap?.region;
   if (
@@ -79,6 +81,63 @@ function readSearchRegion(mk: any): any {
       LOCAL_MAP_FALLBACK.spanLng,
     ),
   );
+}
+
+type DepotZone = { lat: number; lng: number; rayonKm: number };
+
+let depotZone: DepotZone | null = null;
+
+function regionAroundDepot(mk: any, zone: DepotZone): any {
+  const latDelta = Math.max((zone.rayonKm * 2) / 111.32, 0.05);
+  const lngDelta =
+    latDelta / Math.max(0.2, Math.cos((zone.lat * Math.PI) / 180));
+  return new mk.CoordinateRegion(
+    new mk.Coordinate(zone.lat, zone.lng),
+    new mk.CoordinateSpan(latDelta, lngDelta),
+  );
+}
+
+/** Dépôt de l'artisan en priorité, sinon la carte, sinon Annecy. */
+function readSearchRegion(mk: any): any {
+  if (
+    depotZone &&
+    Number.isFinite(depotZone.lat) &&
+    Number.isFinite(depotZone.lng)
+  ) {
+    return regionAroundDepot(mk, depotZone);
+  }
+  return readMapRegion(mk);
+}
+
+async function loadDepotZone(): Promise<void> {
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.user?.id) return;
+    const { data } = await supabase
+      .from("artisans")
+      .select("reception_config")
+      .eq("id", session.user.id)
+      .maybeSingle();
+    const zone = chantierFromRaw(
+      (data as { reception_config?: unknown } | null)?.reception_config,
+    );
+    if (
+      !zone ||
+      typeof zone.depot_lat !== "number" ||
+      typeof zone.depot_lng !== "number"
+    ) {
+      return;
+    }
+    depotZone = {
+      lat: zone.depot_lat,
+      lng: zone.depot_lng,
+      rayonKm: zone.rayon_km,
+    };
+  } catch {
+    /* zone indisponible : repli carte */
+  }
 }
 
 function franceBoundingRegion(mk: any): any {
@@ -109,7 +168,7 @@ export type AddressAutocompleteProps = {
   value: string;
   onChange: (address: string) => void;
   onPick: (result: AddressPickResult) => void;
-  onFocus?: React.FocusEventHandler<HTMLInputElement>;
+  onFocus?: React.FocusEventHandler<HTMLElement>;
   disabled?: boolean;
 };
 
@@ -151,10 +210,20 @@ export function AddressAutocomplete({
   const [searcher, setSearcher] = useState<unknown>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestIdRef = useRef(0);
+  const suppressQueryRef = useRef<string | null>(null);
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+
+  const fitField = useCallback(() => {
+    const el = fieldRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
+    void loadDepotZone();
     void ensureMapkitReady().then((mk) => {
       if (cancelled || !mk?.Search) return;
       installMapCapture();
@@ -229,7 +298,7 @@ export function AddressAutocomplete({
 
   useEffect(() => {
     clearDebounce();
-    if (disabled) {
+    if (disabled || suppressQueryRef.current === value) {
       setSuggestions([]);
       setLoading(false);
       return;
@@ -240,44 +309,42 @@ export function AddressAutocomplete({
     return clearDebounce;
   }, [value, disabled, runAutocomplete, clearDebounce]);
 
+  useEffect(() => {
+    fitField();
+  }, [value, fitField]);
+
   const pickSuggestion = useCallback(
     (row: SuggestionRow) => {
+      const text = [row.line1, row.line2].filter(Boolean).join(", ");
+      requestIdRef.current += 1;
+      clearDebounce();
+      suppressQueryRef.current = text;
+      setSuggestions([]);
+      setLoading(false);
+      onChange(text);
+
       const mk = window.mapkit;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const search = searcher as any;
-      if (!mk || !search?.search) {
-        const text = [row.line1, row.line2].filter(Boolean).join(", ");
-        onChange(text);
-        setSuggestions([]);
-        return;
-      }
-      setLoading(true);
+      if (!mk || !search?.search) return;
+      const pickId = requestIdRef.current;
       search.search(
         row.completion,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (error: unknown, data: any) => {
+          if (pickId !== requestIdRef.current) return;
+          if (suppressQueryRef.current !== text) return;
           setLoading(false);
-          setSuggestions([]);
           const place = data?.places?.[0] ?? data?.results?.[0];
           const coord = place?.coordinate;
-          const formatted =
-            place?.formattedAddress ??
-            place?.displayLines?.join(", ") ??
-            [row.line1, row.line2].filter(Boolean).join(", ");
-          if (error || !coord || !formatted) {
-            onChange([row.line1, row.line2].filter(Boolean).join(", "));
-            return;
-          }
-          const lat = Number(coord.latitude);
-          const lng = Number(coord.longitude);
-          onChange(formatted);
-          if (Number.isFinite(lat) && Number.isFinite(lng)) {
-            onPick({ address: formatted, lat, lng });
-          }
+          const lat = Number(coord?.latitude);
+          const lng = Number(coord?.longitude);
+          if (error || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+          onPick({ address: text, lat, lng });
         },
       );
     },
-    [onChange, onPick, searcher],
+    [clearDebounce, onChange, onPick, searcher],
   );
 
   const showList = !disabled && (loading || suggestions.length > 0);
@@ -289,11 +356,15 @@ export function AddressAutocomplete({
   return (
     <div className="address-autocomplete" ref={wrapRef}>
       <div className="address-autocomplete__field-wrap" style={fieldWrapStyle}>
-        <input
-          type="text"
+        <textarea
+          ref={fieldRef}
+          rows={1}
           className="new-note__field new-note__field--subject address-autocomplete__input"
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => {
+            suppressQueryRef.current = null;
+            onChange(e.target.value);
+          }}
           placeholder="Adresse"
           autoComplete="off"
           onFocus={onFocus}
@@ -311,7 +382,10 @@ export function AddressAutocomplete({
                 type="button"
                 className="address-autocomplete__option"
                 role="option"
-                onClick={() => pickSuggestion(row)}
+                onPointerDown={(event) => {
+                  event.preventDefault();
+                  pickSuggestion(row);
+                }}
               >
                 <span className="address-autocomplete__line1">{row.line1}</span>
                 {row.line2 ? (

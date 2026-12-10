@@ -61,6 +61,8 @@ export type NewChantierInput = {
   notes: string;
   lat: number | null;
   lng: number | null;
+  /** Statut choisi dans le formulaire. Absent = calcul automatique selon les dates. */
+  statutId?: string | null;
 };
 
 export type Chantier = {
@@ -178,13 +180,38 @@ function todayStart(): number {
 type DatedChantier = Pick<
   Chantier,
   "startDate" | "endDate" | "status" | "progress"
->;
+> & { statutId?: string | null };
+
+export const STATUT_AVENIR_ID = "statut-avenir";
+export const STATUT_ENCOURS_ID = "statut-encours";
+export const STATUT_TERMINE_ID = "statut-termine";
+export const STATUT_RETARD_ID = "statut-retard";
+
+export function statutIdForFormStatus(status: ChantierStatusInput): string {
+  if (status === "À venir") return STATUT_AVENIR_ID;
+  if (status === "Terminé") return STATUT_TERMINE_ID;
+  if (status === "En retard") return STATUT_RETARD_ID;
+  return STATUT_ENCOURS_ID;
+}
+
+export function statusFromStatutId(
+  id: string | null | undefined,
+): ChantierStatus | null {
+  if (id === STATUT_AVENIR_ID) return "À venir";
+  if (id === STATUT_ENCOURS_ID) return "En cours";
+  if (id === STATUT_TERMINE_ID) return "Terminé";
+  if (id === STATUT_RETARD_ID) return "En retard";
+  return null;
+}
 
 /**
  * Statut calculé : Terminé reste Terminé ; sinon À venir (avant le début),
  * En cours (du début à la fin incluse), En retard (fin dépassée).
+ * Un statut choisi dans le formulaire (statutId) n'est pas remplacé.
  */
 export function getStatus(c: DatedChantier): ChantierStatus {
+  const pinned = statusFromStatutId(c.statutId);
+  if (pinned) return pinned;
   if (c.status === "Terminé") return "Terminé";
   const start = parseDay(c.startDate);
   const end = parseDay(c.endDate);
@@ -215,10 +242,6 @@ export function getProgress(c: DatedChantier): number {
   }
   return computed;
 }
-
-export const STATUT_AVENIR_ID = "statut-avenir";
-export const STATUT_ENCOURS_ID = "statut-encours";
-export const STATUT_TERMINE_ID = "statut-termine";
 
 const AUTO_STATUT_FALLBACK: Record<
   string,
@@ -260,6 +283,25 @@ export function resolveChantierStatus(
     "status" | "startDate" | "endDate" | "progress" | "statutId"
   >,
 ): ResolvedChantierStatus {
+  const pinned = statusFromStatutId(c.statutId);
+  if (pinned) {
+    const statuts = readChantierReglages().suivi.statuts;
+    const chosen = statuts.find((s) => s.id === c.statutId);
+    const fallback =
+      AUTO_STATUT_FALLBACK[c.statutId ?? ""] ??
+      AUTO_STATUT_FALLBACK[STATUT_ENCOURS_ID];
+    return {
+      statutId: c.statutId,
+      resolvedId: c.statutId ?? STATUT_ENCOURS_ID,
+      name: pinned,
+      color:
+        pinned === "En retard"
+          ? "#FF3B30"
+          : (chosen?.color ?? fallback?.color ?? "#FF9500"),
+      late: false,
+      finished: pinned === "Terminé",
+    };
+  }
   const statuts = readChantierReglages().suivi.statuts;
   const byId = new Map(statuts.map((s) => [s.id, s]));
   const chosen =
@@ -484,6 +526,7 @@ function dbStatusToUi(s: string | null | undefined): ChantierStatus {
   const v = (s ?? "").toLowerCase();
   if (v === "done" || v === "termine" || v === "terminé") return "Terminé";
   if (v === "upcoming" || v === "a_venir") return "À venir";
+  if (v === "late" || v === "en_retard" || v === "en retard") return "En retard";
   return "En cours";
 }
 
@@ -552,6 +595,7 @@ async function insertChantierRemote(
       lat: coords.lat,
       lng: coords.lng,
       status: uiStatusToDb(input.status),
+      statut_id: input.statutId ?? null,
       notes: input.notes.trim() || null,
       start_date: input.startDate || null,
       end_date: input.endDate || null,
@@ -639,6 +683,11 @@ function mapChantierFromDb(
   const today = new Date().toISOString().slice(0, 10);
   const client = String(row.client_nom ?? row.client ?? "").trim() || "Client";
   const adresse = String(row.address ?? row.adresse ?? "").trim();
+  const statutId =
+    row.statut_id === null || row.statut_id === undefined
+      ? null
+      : String(row.statut_id);
+  const pinned = statusFromStatutId(statutId);
   return withCompatFields({
     id: String(row.id),
     client,
@@ -647,16 +696,13 @@ function mapChantierFromDb(
     equipe: [...equipe],
     lat: Number(row.lat) || 0,
     lng: Number(row.lng) || 0,
-    status: dbStatusToUi(String(row.status ?? "")),
+    status: pinned ?? dbStatusToUi(String(row.status ?? "")),
     progress: 0,
     startDate: String(row.start_date ?? row.startDate ?? today),
     endDate: String(row.end_date ?? row.endDate ?? today),
     notes: String(row.notes ?? ""),
     phone: String(row.client_telephone ?? row.phone ?? ""),
-    statutId:
-      row.statut_id === null || row.statut_id === undefined
-        ? null
-        : String(row.statut_id),
+    statutId,
     rapportEnvoyeAt:
       row.rapport_envoye_at === null || row.rapport_envoye_at === undefined
         ? null
@@ -1120,7 +1166,7 @@ function useChantiersState(): ChantiersContextValue {
     };
   }, []);
 
-  // Statut et progression toujours dérivés des dates (jamais saisis).
+  // Statut et progression : dates, sauf si le formulaire a choisi un statut.
   const chantiers = useMemo(
     () =>
       rawChantiers.map((c) => ({
@@ -1305,6 +1351,19 @@ function useChantiersState(): ChantiersContextValue {
       if (patch.equipe) {
         void getAuthUser().then((user) => {
           if (user) void syncChantierEmployes(user.id, chantierId, patch.equipe);
+        });
+      }
+      if (patch.statutId !== undefined) {
+        void getAuthUser().then((user) => {
+          if (!user) return;
+          void supabase
+            .from("chantiers")
+            .update({
+              status: uiStatusToDb(patch.status),
+              statut_id: patch.statutId ?? null,
+            })
+            .eq("id", chantierId)
+            .eq("artisan_id", user.id);
         });
       }
     },

@@ -21,6 +21,7 @@ import type {
   ChantierStatusInput,
   NewChantierInput,
 } from "../../store/chantiers";
+import { statutIdForFormStatus } from "../../store/chantiers";
 import type { Chantier } from "../../store/chantiers";
 import {
   DEVIS_STATUS_COLOR,
@@ -39,7 +40,7 @@ import { PushPage } from "../PushPage/PushPage";
 import ChevronLeftIcon from "../PushPage/chevron.left.svg?react";
 import { AddressAutocomplete, type AddressPickResult } from "./AddressAutocomplete";
 import { InlineCalendar } from "./InlineCalendar";
-import "./NewChantier.css";
+import "../ui/PrimaryButton.css";
 import "./AddressAutocomplete.css";
 import "./InlineCalendar.css";
 
@@ -310,6 +311,7 @@ export function NewChantier({
   const [teamIds, setTeamIds] = useState<string[]>(initial?.equipe ?? []);
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const [saving, setSaving] = useState(false);
+  const saveLockRef = useRef(false);
 
   const [clientPickerOpen, setClientPickerOpen] = useState(false);
   const [devisPickerOpen, setDevisPickerOpen] = useState(false);
@@ -569,8 +571,16 @@ export function NewChantier({
     );
 
   const handleSave = async () => {
+    if (saveLockRef.current) return;
     const saveContactId = resolvedContactId;
-    if (!canSave || !saveContactId) return;
+    if (
+      !title.trim() ||
+      !address.trim() ||
+      !saveContactId
+    ) {
+      return;
+    }
+    saveLockRef.current = true;
     setSaving(true);
     try {
       const clientName =
@@ -592,6 +602,7 @@ export function NewChantier({
         startDate,
         endDate: endDate < startDate ? startDate : endDate,
         status,
+        statutId: statutIdForFormStatus(status),
         equipe: teamIds,
         notes: metaNotes,
         clientId: saveContactId,
@@ -611,7 +622,9 @@ export function NewChantier({
         });
       }
       hideFormShellImmediate();
-    } finally {
+      requestClose();
+    } catch {
+      saveLockRef.current = false;
       if (mountedRef.current) setSaving(false);
     }
   };
@@ -704,12 +717,20 @@ export function NewChantier({
           <h1 className="chantier-form__nav-title">{heading}</h1>
           <button
             type="button"
-            className="chantier-form__nav-btn chantier-form__nav-btn--save"
+            className="chantier-form__nav-btn chantier-form__nav-btn--save ui-primary-button--plain"
             data-tour="mission-chantier-save"
-            disabled={!canSave}
+            disabled={!canSave || saving}
             onClick={() => void handleSave()}
           >
-            {saving ? savingLabel : submitLabel}
+            {saving ? (
+              <span
+                className="ui-primary-button__spinner"
+                role="status"
+                aria-label={savingLabel}
+              />
+            ) : (
+              submitLabel
+            )}
           </button>
         </header>
       )}
@@ -729,7 +750,9 @@ export function NewChantier({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Objet du chantier"
+            name="akno-chantier-objet"
             autoComplete="off"
+            autoCorrect="off"
             onFocus={handleFieldFocus}
           />
         </section>
