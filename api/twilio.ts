@@ -2,7 +2,7 @@ import { adminClient, appUrl, escapeHtml } from "./_lib/mail.js"
 import { verifyTwilioSignature, toE164 } from "./_lib/sms.js"
 import { notifyArtisan } from "./_lib/push.js"
 import { reportError } from "./_lib/monitoring.js"
-import { voicemail } from "./_lib/twilioVoice.js"
+import { artisanForNumber, voicemail } from "./_lib/twilioVoice.js"
 
 /* update48 · Préparation de la vraie ligne téléphonique (débordement), SANS toucher à la
    réceptionniste vocale de l'app (xAI Grok Voice, inchangée).
@@ -40,11 +40,26 @@ async function verifyTwilioRequest(request: Request, params: Record<string, stri
 }
 
 async function findArtisan(to: string) {
+  const artisanId = await artisanForNumber(to)
+  if (!artisanId) return null
   const sb = adminClient()
-  const { data } = await sb.from("artisan_secrets").select("artisan_id, forward_to").eq("twilio_number", toE164(to) || to).maybeSingle()
-  if (!data) return null
-  const { data: a } = await sb.from("artisans").select("id, entreprise_nom, nom_entreprise, message_accueil").eq("id", data.artisan_id).maybeSingle()
-  return { id: String(data.artisan_id), forward: String(data.forward_to || ""), company: a?.entreprise_nom || a?.nom_entreprise || "", accueil: a?.message_accueil || "" }
+  const { data: a } = await sb
+    .from("artisans")
+    .select("id, entreprise_nom, nom_entreprise, message_accueil")
+    .eq("id", artisanId)
+    .maybeSingle()
+  if (!a) return null
+  const { data: sec } = await sb
+    .from("artisan_secrets")
+    .select("forward_to")
+    .eq("artisan_id", artisanId)
+    .maybeSingle()
+  return {
+    id: String(a.id),
+    forward: String(sec?.forward_to || ""),
+    company: a.entreprise_nom || a.nom_entreprise || "",
+    accueil: a.message_accueil || "",
+  }
 }
 
 export async function POST(request: Request) {
@@ -88,7 +103,7 @@ export async function POST(request: Request) {
           rappel_souhaite: true,
           source: "telephone",
         }).select("id").maybeSingle()
-        await notifyArtisan(a.id, { title: "Nouveau message vocal", body: params.From || "Numéro masqué", url: "/appels", tag: `vm-${call?.id || params.CallSid}` }, 1)
+        await notifyArtisan(a.id, { title: "Nouveau message vocal", body: params.From || "Numéro masqué", url: "/", tag: `vm-${call?.id || params.CallSid}` }, 1)
       }
       return xml(say("Merci, votre message a bien été transmis. Au revoir.") + "<Hangup/>")
     }

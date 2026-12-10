@@ -1,4 +1,5 @@
-import { env, escapeHtml } from "./mail.js"
+import { adminClient, env, escapeHtml } from "./mail.js"
+import { toE164 } from "./sms.js"
 import { timingSafeEqual } from "./http.js"
 
 /* update56 · Helpers purs (testés par scripts/test-twilio.ts) pour les vrais appels :
@@ -59,6 +60,26 @@ export function bridgeStreamUrl(raw = env("VOICE_BRIDGE_URL") || "") {
 }
 
 /** Appel serveur à serveur du relais (prise de RDV, notification) : en-têtes x-akno-bridge + x-akno-artisan. */
+/** Numéro appelé → artisan : artisan_phone_numbers (actif), sinon artisan_secrets.twilio_number. */
+export async function artisanForNumber(to: string): Promise<string | null> {
+  const num = toE164(to) || to
+  if (!num) return null
+  const sb = adminClient()
+  const { data } = await sb
+    .from("artisan_phone_numbers")
+    .select("artisan_id")
+    .eq("phone_number", num)
+    .eq("active", true)
+    .maybeSingle()
+  if (data?.artisan_id) return String(data.artisan_id)
+  const { data: old } = await sb
+    .from("artisan_secrets")
+    .select("artisan_id")
+    .eq("twilio_number", num)
+    .maybeSingle()
+  return old?.artisan_id ? String(old.artisan_id) : null
+}
+
 export function bridgeArtisan(headers: Record<string, string | string[] | undefined> | undefined): string | null {
   const secret = (env("BRIDGE_SECRET") || "").trim()
   if (!secret || !headers) return null

@@ -3,7 +3,7 @@ import { verifyTwilioSignature, toE164 } from "./_lib/sms.js"
 import { can, loadEffectiveAknoPlan, loadEntitlements } from "./_lib/plans.js"
 import { monthKey, usage } from "./_lib/limits.js"
 import { reportError } from "./_lib/monitoring.js"
-import { bridgeStreamUrl, connectStreamTwiml, dialNumberTwiml, sayHangup, signBridgeToken, voicemail } from "./_lib/twilioVoice.js"
+import { artisanForNumber, bridgeStreamUrl, connectStreamTwiml, dialNumberTwiml, sayHangup, signBridgeToken, voicemail } from "./_lib/twilioVoice.js"
 import { forwardLoopRisk } from "../src/lib/voice/forward.js"
 import {
   SILENT_CLIENT_CALL_SUMMARY,
@@ -25,17 +25,6 @@ function publicUrl(request: Request) {
   const u = new URL(request.url)
   const base = appUrl()
   return base ? `${base}${u.pathname}${u.search}` : `${request.headers.get("x-forwarded-proto") || u.protocol.replace(":", "")}://${request.headers.get("x-forwarded-host") || u.host}${u.pathname}${u.search}`
-}
-
-/** Numéro appelé → artisan : table artisan_phone_numbers (update56), sinon artisan_secrets.twilio_number (update48). */
-export async function artisanForNumber(to: string): Promise<string | null> {
-  const num = toE164(to) || to
-  if (!num) return null
-  const sb = adminClient()
-  const { data } = await sb.from("artisan_phone_numbers").select("artisan_id").eq("phone_number", num).eq("active", true).maybeSingle()
-  if (data?.artisan_id) return String(data.artisan_id)
-  const { data: old } = await sb.from("artisan_secrets").select("artisan_id").eq("twilio_number", num).maybeSingle()
-  return old?.artisan_id ? String(old.artisan_id) : null
 }
 
 const UNAVAILABLE = "Bonjour, l'assistante n'est pas disponible pour le moment. Merci de rappeler plus tard ou de laisser un message à l'entreprise par un autre moyen. Au revoir."
