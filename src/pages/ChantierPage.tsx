@@ -369,7 +369,8 @@ type ChantierPageProps = {
 };
 
 function ChantierPageContent({ headerRef }: ChantierPageProps) {
-  const { chantiers, addChantier, refreshChantiersFromSupabase } = useChantiers();
+  const { chantiers, addChantierAsync, refreshChantiersFromSupabase } =
+    useChantiers();
 
   const [selectedChantierId, setSelectedChantierId] = useState<string | null>(
     null,
@@ -567,23 +568,36 @@ function ChantierPageContent({ headerRef }: ChantierPageProps) {
 
   const handleCreateChantier = useCallback(
     async (draft: NewChantierDraft) => {
-      const knownLat = draft.lat;
-      const knownLng = draft.lng;
+      let lat = draft.lat;
+      let lng = draft.lng;
       if (
-        typeof knownLat === "number" &&
-        typeof knownLng === "number" &&
-        Number.isFinite(knownLat) &&
-        Number.isFinite(knownLng)
+        typeof lat !== "number" ||
+        typeof lng !== "number" ||
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng)
       ) {
-        addChantier({ ...draft, lat: knownLat, lng: knownLng });
-        setNewOpen(false);
-        return;
+        const geo = await geocodeAddress(draft.adresse);
+        lat = geo.lat;
+        lng = geo.lng;
       }
-      const { lat, lng } = await geocodeAddress(draft.adresse);
-      addChantier({ ...draft, lat, lng });
+      const {
+        clientId: _clientId,
+        devisId: _devisId,
+        lat: _draftLat,
+        lng: _draftLng,
+        ...input
+      } = draft;
+      const result = await addChantierAsync(
+        { ...input, lat: lat ?? 0, lng: lng ?? 0 },
+        { lat: lat ?? null, lng: lng ?? null },
+      );
+      if (!result.ok) {
+        throw new Error(result.error);
+      }
       setNewOpen(false);
+      handleOpenChantierFiche(result.chantier);
     },
-    [addChantier],
+    [addChantierAsync, handleOpenChantierFiche],
   );
 
   const reglagesButton =

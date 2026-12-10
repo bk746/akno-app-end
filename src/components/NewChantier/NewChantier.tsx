@@ -823,9 +823,8 @@ export function NewChantier({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Objet du chantier"
-            name="akno-chantier-objet"
-            autoComplete="off"
-            autoCorrect="off"
+            autoCorrect="on"
+            autoCapitalize="sentences"
             onFocus={handleFieldFocus}
           />
         </section>

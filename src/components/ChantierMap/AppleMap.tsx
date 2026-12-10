@@ -1103,7 +1103,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
   );
   const revealCleanupRef = useRef<(() => void) | null>(null);
   const [mapDisplayed, setMapDisplayed] = useState(
-    () => preload || sharedMap != null,
+    () => preload || sharedMap != null || mapSurfaceWasRevealed,
   );
 
   const run = (fn: (m: any) => void) => {
@@ -1216,7 +1216,9 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
     const mount = el.current;
     if (!mount) return undefined;
 
-    if (!preload && !sharedMap) setMapDisplayed(false);
+    if (!preload && !sharedMap && !mapSurfaceWasRevealed) {
+      setMapDisplayed(false);
+    }
 
     const ensureMap = (mk: any) => {
       const host = getMapHost();
@@ -1258,7 +1260,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       attachMapkitInfoControlHider(host);
       map.current = m;
 
-      if (!preload && sharedMap) {
+      if (!preload && (sharedMap || mapSurfaceWasRevealed)) {
         setMapDisplayed(true);
       }
 
@@ -1322,14 +1324,22 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       cancelled = true;
       revealCleanupRef.current?.();
       revealCleanupRef.current = null;
-      const attached = listenersRef.current;
-      if (attached) {
-        attached.map.removeEventListener("select", attached.select);
-        attached.map.removeEventListener("single-tap", attached.backgroundTap);
-        attached.map.removeEventListener("region-change-start", attached.moveStart);
-        listenersRef.current = null;
+      if (!preload && !sharedMap) {
+        const attached = listenersRef.current;
+        if (attached) {
+          attached.map.removeEventListener("select", attached.select);
+          attached.map.removeEventListener(
+            "single-tap",
+            attached.backgroundTap,
+          );
+          attached.map.removeEventListener(
+            "region-change-start",
+            attached.moveStart,
+          );
+          listenersRef.current = null;
+        }
+        mapListenersAttached.current = false;
       }
-      mapListenersAttached.current = false;
       if (!preload) cancelChantierFlyAnimation();
       if (!preload) setPageAttribButtonHidden(false);
       mapkitInfoHideObserver?.disconnect();
@@ -1444,7 +1454,7 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       aria-label={preload ? undefined : "Carte des chantiers"}
       aria-hidden={preload || undefined}
     >
-      {!preload && !mapDisplayed ? (
+      {!preload && !mapDisplayed && !sharedMap && !mapSurfaceWasRevealed ? (
         <div
           aria-hidden
           style={{
@@ -1460,7 +1470,8 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
           width: "100%",
           height: "100%",
           filter: preload ? undefined : "saturate(1.1)",
-          opacity: mapDisplayed ? 1 : 0,
+          opacity:
+            mapDisplayed || sharedMap != null || mapSurfaceWasRevealed ? 1 : 0,
         }}
       >
         <div ref={el} style={{ width: "100%", height: "100%" }} />

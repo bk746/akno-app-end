@@ -364,12 +364,15 @@ function normalizePhotos(raw: unknown): ChantierPhoto[] {
     }
     if (item && typeof item === "object") {
       const p = item as Partial<ChantierPhoto>;
-      if (typeof p.dataUrl === "string" && p.dataUrl.length > 0) {
+      const dataUrl = typeof p.dataUrl === "string" ? p.dataUrl.trim() : "";
+      const path = typeof p.path === "string" ? p.path.trim() : "";
+      if (dataUrl.length > 0 || path.length > 0) {
         return [
           {
             id: p.id ?? newPhotoId(),
             date: p.date ?? fallbackDate,
-            dataUrl: p.dataUrl,
+            dataUrl,
+            ...(path ? { path } : {}),
             phase:
               p.phase === "avant" || p.phase === "apres" || p.phase === "pendant"
                 ? p.phase
@@ -380,6 +383,40 @@ function normalizePhotos(raw: unknown): ChantierPhoto[] {
     }
     return [];
   });
+}
+
+export function chantierPhotoHasSource(photo: ChantierPhoto): boolean {
+  return Boolean(photo.dataUrl?.trim() || photo.path?.trim());
+}
+
+export function chantierPhotoDisplaySrc(photo: ChantierPhoto): string {
+  return photo.dataUrl?.trim() ?? "";
+}
+
+export async function resolveChantierPhotoDisplayUrls(
+  photos: ChantierPhoto[],
+): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const pathsToSign = new Set<string>();
+  for (const photo of photos) {
+    const existing = photo.dataUrl?.trim();
+    if (existing) {
+      out[photo.id] = existing;
+      continue;
+    }
+    const path = photo.path?.trim();
+    if (path) pathsToSign.add(path);
+  }
+  if (pathsToSign.size === 0) return out;
+  const signed = await signedUrlsForPaths([...pathsToSign]);
+  for (const photo of photos) {
+    if (out[photo.id]) continue;
+    const path = photo.path?.trim();
+    if (!path) continue;
+    const url = signed.get(path);
+    if (url) out[photo.id] = url;
+  }
+  return out;
 }
 
 function withCompatFields(raw: ChantierInput): Chantier {
@@ -511,7 +548,9 @@ type ChantiersContextValue = {
   deletePointage: (chantierId: string, pointageId: string) => Promise<void>;
 };
 
-export type ChantierEditPatch = Omit<NewChantierInput, never>;
+export type ChantierEditPatch = Partial<NewChantierInput> & {
+  photos?: ChantierPhoto[];
+};
 
 const ChantiersContext = createContext<ChantiersContextValue | null>(null);
 
@@ -1090,9 +1129,17 @@ function mergeRemoteChantiers(
   return remote.map((r) => {
     const p = prevById.get(r.id);
     const m = media.get(r.id);
+    const remotePhotos = m?.photos ?? [];
+    const localPhotos = p?.photos ?? [];
+    const photos =
+      remotePhotos.length > 0
+        ? remotePhotos
+        : localPhotos.length > 0
+          ? localPhotos
+          : [];
     return withCompatFields({
       ...r,
-      photos: m?.photos ?? p?.photos ?? [],
+      photos,
       journal: m?.journal ?? p?.journal ?? [],
       pointages: pointages.get(r.id) ?? p?.pointages ?? [],
       checklist: checklist.get(r.id) ?? p?.checklist ?? [],
@@ -1271,10 +1318,34 @@ function useChantiersState(): ChantiersContextValue {
       setChantiers((prev) =>
         prev.map((c) =>
           c.id === chantierId
-            ? { ...c, photos: [...c.photos, ...created] }
+            ? withCompatFields({
+                ...c,
+                photos: [...(c.photos ?? []), ...created],
+              })
             : c,
         ),
       );
+      const missingUrl = created.some((p) => !p.dataUrl?.trim() && p.path);
+      if (missingUrl) {
+        const patched = await resolveChantierPhotoDisplayUrls(created);
+        if (Object.keys(patched).length > 0) {
+          setChantiers((prev) =>
+            prev.map((c) =>
+              c.id === chantierId
+                ? withCompatFields({
+                    ...c,
+                    photos: c.photos.map((p) => {
+                      const url = patched[p.id];
+                      return url && !p.dataUrl?.trim()
+                        ? { ...p, dataUrl: url }
+                        : p;
+                    }),
+                  })
+                : c,
+            ),
+          );
+        }
+      }
       return "ok";
     },
     [],
@@ -1405,14 +1476,15 @@ function useChantiersState(): ChantiersContextValue {
                 ...patch,
                 lat: patch.lat ?? c.lat,
                 lng: patch.lng ?? c.lng,
-                status: patch.status as ChantierStatus,
+                status: (patch.status ?? c.status) as ChantierStatus,
               })
             : c,
         ),
       );
       if (patch.equipe) {
+        const equipe = patch.equipe;
         void getAuthUser().then((user) => {
-          if (user) void syncChantierEmployes(user.id, chantierId, patch.equipe);
+          if (user) void syncChantierEmployes(user.id, chantierId, equipe);
         });
       }
       if (patch.statutId !== undefined) {
@@ -1421,7 +1493,9 @@ function useChantiersState(): ChantiersContextValue {
           void supabase
             .from("chantiers")
             .update({
-              status: uiStatusToDb(patch.status),
+              ...(patch.status != null
+                ? { status: uiStatusToDb(patch.status) }
+                : {}),
               statut_id: patch.statutId ?? null,
             })
             .eq("id", chantierId)

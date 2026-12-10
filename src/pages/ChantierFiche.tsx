@@ -27,7 +27,10 @@ import {
 } from "../components/NewChantier/NewChantier";
 import "../components/NewChantier/NewChantier.css";
 import {
+  chantierPhotoDisplaySrc,
+  chantierPhotoHasSource,
   getStatus,
+  resolveChantierPhotoDisplayUrls,
   useChantiers,
   type Chantier,
   type ChantierDocument,
@@ -93,7 +96,7 @@ function chantierAddress(chantier: Chantier): string {
 
 const PHOTO_PHASE_GROUPS: { phase: ChantierPhotoPhase; label: string }[] = [
   { phase: "avant", label: "Avant travaux" },
-  { phase: "pendant", label: "Pendant" },
+  { phase: "pendant", label: "Pendant les travaux" },
   { phase: "apres", label: "Après travaux" },
 ];
 
@@ -507,6 +510,35 @@ function ChantierFicheSurface({
   }, [liveChantier.id, tasks]);
 
   const photos = liveChantier.photos ?? [];
+  const [photoSrcById, setPhotoSrcById] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const resolved = await resolveChantierPhotoDisplayUrls(photos);
+      if (cancelled) return;
+      setPhotoSrcById(resolved);
+      const needsStorePatch = photos.some(
+        (p) => !p.dataUrl?.trim() && resolved[p.id],
+      );
+      if (needsStorePatch) {
+        updateChantier(liveChantier.id, {
+          photos: photos.map((p) => {
+            const url = resolved[p.id];
+            return url && !p.dataUrl?.trim() ? { ...p, dataUrl: url } : p;
+          }),
+        });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [liveChantier.id, photos, updateChantier]);
+
+  const visiblePhotos = useMemo(
+    () => photos.filter((p) => chantierPhotoHasSource(p)),
+    [photos],
+  );
   const journal = useMemo(
     () =>
       [...(liveChantier.journal ?? [])].sort(
@@ -1042,21 +1074,27 @@ function ChantierFicheSurface({
                     </span>
                   </div>
                 ) : null}
-                {photos.length === 0 ? (
+                {visiblePhotos.length === 0 ? (
                   <div className="chantier-fiche__row chantier-fiche__row--static">
                     <span className="chantier-fiche__muted">Aucune photo</span>
                   </div>
                 ) : (
                   <div className="chantier-fiche__photo-strip-wrap">
                     <div className="chantier-fiche__photo-strip">
-                      {photos.map((photo) => (
-                        <img
-                          key={photo.id}
-                          className="chantier-fiche__photo-thumb"
-                          src={photo.dataUrl}
-                          alt=""
-                        />
-                      ))}
+                      {visiblePhotos.map((photo) => {
+                        const src =
+                          photoSrcById[photo.id] ||
+                          chantierPhotoDisplaySrc(photo);
+                        if (!src) return null;
+                        return (
+                          <img
+                            key={photo.id}
+                            className="chantier-fiche__photo-thumb"
+                            src={src}
+                            alt=""
+                          />
+                        );
+                      })}
                     </div>
                   </div>
                 )}
