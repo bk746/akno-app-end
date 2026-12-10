@@ -373,7 +373,10 @@ function readSafeAreaInsetTopPx(): number {
 
 function readFicheSnapLimits(sheet: HTMLDivElement) {
   const root = sheet.parentElement;
-  const height = root?.getBoundingClientRect().height ?? 0;
+  const height =
+    root instanceof HTMLElement && root.offsetHeight > 0
+      ? root.offsetHeight
+      : (root?.getBoundingClientRect().height ?? 0);
   const cssTop = height * CSS_LOW_TOP;
   const midTop = height * 0.2;
   const highTop = readSafeAreaInsetTopPx() + 12;
@@ -435,7 +438,10 @@ function readTranslateYFromTransform(transform: string): number | null {
 
 function readSheetMotionOffsets(sheet: HTMLDivElement) {
   const root = sheet.parentElement;
-  const height = root?.getBoundingClientRect().height ?? 0;
+  const height =
+    root instanceof HTMLElement && root.offsetHeight > 0
+      ? root.offsetHeight
+      : (root?.getBoundingClientRect().height ?? 0);
   const cssTop = height * CSS_LOW_TOP;
   const midTop = height * 0.2;
   return {
@@ -467,6 +473,8 @@ export type ChantierFicheOpenSnap = "top" | "mid" | "bottom";
 
 export type ChantierFicheProps = {
   chantier: Chantier;
+  /** Clé d'affichage stable (id provisoire conservé après enregistrement). */
+  swapKey?: string;
   openSnap: ChantierFicheOpenSnap;
   openTranslateY: number;
   onClose: () => void;
@@ -474,6 +482,7 @@ export type ChantierFicheProps = {
 
 export function ChantierFiche({
   chantier,
+  swapKey,
   openSnap,
   openTranslateY,
   onClose,
@@ -488,6 +497,7 @@ export function ChantierFiche({
     >
       <ChantierFicheSurface
         chantier={chantier}
+        swapKey={swapKey}
         openSnap={openSnap}
         openTranslateY={openTranslateY}
         onClose={onClose}
@@ -498,6 +508,7 @@ export function ChantierFiche({
 
 type ChantierFicheSurfaceProps = {
   chantier: Chantier;
+  swapKey?: string;
   openSnap: ChantierFicheOpenSnap;
   openTranslateY: number;
   onClose: () => void;
@@ -505,6 +516,7 @@ type ChantierFicheSurfaceProps = {
 
 function ChantierFicheSurface({
   chantier,
+  swapKey,
   openSnap,
   openTranslateY,
   onClose,
@@ -516,9 +528,10 @@ function ChantierFicheSurface({
   const userTouchedRef = useRef(false);
   const springAnimRef = useRef<ReturnType<typeof animate> | null>(null);
   const prevChantierIdRef = useRef<string | null>(null);
+  const displayKey = swapKey ?? chantier.id;
   const contentCrossfade =
     prevChantierIdRef.current != null &&
-    prevChantierIdRef.current !== chantier.id;
+    prevChantierIdRef.current !== displayKey;
   const veilRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const sheetHeaderRef = useRef<HTMLElement>(null);
@@ -882,23 +895,42 @@ function ChantierFicheSurface({
     const sheet = sheetRef.current;
     if (!sheet) return undefined;
 
-    const onSheetGestureEnd = () => {
-      const mapRoot = document.querySelector<HTMLDivElement>(".chantier-map-root");
-      if (!mapRoot) return;
-      const lat = Number(liveChantier.lat);
-      const lng = Number(liveChantier.lng);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-      syncChantierMapAfterFicheSheetSettled(
-        lat,
-        lng,
-        mapRoot.getBoundingClientRect(),
-        sheet.getBoundingClientRect(),
-      );
+    let settleRaf = 0;
+    const syncWhenSettled = () => {
+      // Attendre que la fiche ait fini de se caler sur son cran avant de
+      // recadrer : une seule correction, et aucune si le cran n'a pas changé.
+      cancelAnimationFrame(settleRaf);
+      let lastTop = Number.NaN;
+      let stable = 0;
+      const t0 = performance.now();
+      const tick = () => {
+        const top = sheet.getBoundingClientRect().top;
+        stable = Math.abs(top - lastTop) < 0.5 ? stable + 1 : 0;
+        lastTop = top;
+        if (stable < 4 && performance.now() - t0 < 1200) {
+          settleRaf = requestAnimationFrame(tick);
+          return;
+        }
+        const mapRoot = document.querySelector<HTMLDivElement>(".chantier-map-root");
+        if (!mapRoot || !sheet.isConnected) return;
+        const lat = Number(liveChantier.lat);
+        const lng = Number(liveChantier.lng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        syncChantierMapAfterFicheSheetSettled(
+          lat,
+          lng,
+          mapRoot.getBoundingClientRect(),
+          sheet.getBoundingClientRect(),
+        );
+      };
+      settleRaf = requestAnimationFrame(tick);
     };
+    const onSheetGestureEnd = () => syncWhenSettled();
 
     sheet.addEventListener("pointerup", onSheetGestureEnd);
     sheet.addEventListener("pointercancel", onSheetGestureEnd);
     return () => {
+      cancelAnimationFrame(settleRaf);
       sheet.removeEventListener("pointerup", onSheetGestureEnd);
       sheet.removeEventListener("pointercancel", onSheetGestureEnd);
     };
@@ -951,8 +983,8 @@ function ChantierFicheSurface({
   );
 
   useLayoutEffect(() => {
-    prevChantierIdRef.current = chantier.id;
-  }, [chantier.id]);
+    prevChantierIdRef.current = displayKey;
+  }, [displayKey]);
 
   const openedRef = useRef(false);
 
@@ -1127,7 +1159,7 @@ function ChantierFicheSurface({
           <div className="chantier-fiche__head">
             <AnimatePresence mode="sync" initial={false}>
               <motion.div
-                key={`head-${liveChantier.id}`}
+                key={`head-${displayKey}`}
                 className="chantier-fiche__head-text chantier-fiche__swap-layer"
                 initial={contentCrossfade ? { opacity: 0 } : false}
                 animate={{ opacity: 1 }}
@@ -1198,7 +1230,7 @@ function ChantierFicheSurface({
         >
           <AnimatePresence mode="sync" initial={false}>
             <motion.div
-              key={`body-${liveChantier.id}`}
+              key={`body-${displayKey}`}
               className="chantier-fiche__body chantier-fiche__swap-layer"
               initial={contentCrossfade ? { opacity: 0 } : false}
               animate={{ opacity: 1 }}
@@ -1223,11 +1255,11 @@ function ChantierFicheSurface({
                 {phoneDisplay ? (
                   <button
                     type="button"
-                    className="chantier-fiche__row chantier-fiche__row--value"
+                    className="chantier-fiche__row chantier-fiche__row--value chantier-fiche__row--tappable"
                     onClick={() => callChantierPhone(liveChantier.phone)}
                   >
                     <span className="chantier-fiche__label">Téléphone</span>
-                    <span className="chantier-fiche__action-label">
+                    <span className="chantier-fiche__value chantier-fiche__value--tint">
                       {phoneDisplay}
                     </span>
                   </button>
@@ -1715,15 +1747,26 @@ function FicheSection({
 function FicheProgressSection({ pct, color }: { pct: number; color: string }) {
   return (
     <section className="chantier-fiche__progress">
-      <div className="chantier-fiche__progress-row">
-        <span className="chantier-fiche__progress-label">Avancement</span>
-        <span className="chantier-fiche__progress-pct">{pct} %</span>
-      </div>
-      <div className="chantier-fiche__track" aria-hidden>
-        <span
-          className="chantier-fiche__fill"
-          style={{ width: `${pct}%`, backgroundColor: color }}
-        />
+      <div className="chantier-fiche__group">
+        <div className="chantier-fiche__progress-card">
+          <div className="chantier-fiche__progress-row">
+            <span className="chantier-fiche__progress-label">Avancement</span>
+            <span className="chantier-fiche__progress-pct">{pct} %</span>
+          </div>
+          <div
+            className="chantier-fiche__track"
+            role="progressbar"
+            aria-label="Avancement"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={pct}
+          >
+            <span
+              className="chantier-fiche__fill"
+              style={{ width: `${pct}%`, backgroundColor: color }}
+            />
+          </div>
+        </div>
       </div>
     </section>
   );

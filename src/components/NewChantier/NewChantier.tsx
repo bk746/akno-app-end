@@ -440,6 +440,27 @@ function DevisPickerBody({
   );
 }
 
+/**
+ * Fait défiler uniquement la zone de formulaire (jamais la feuille elle-même :
+ * scrollIntoView remontait aussi .modal-sheet, ce qui coupait la barre du haut
+ * dans les coins arrondis).
+ */
+function scrollFieldIntoForm(el: HTMLElement) {
+  const scroller = el.closest(".chantier-form__scroll") as HTMLElement | null;
+  if (!scroller) return;
+  const vv = window.visualViewport;
+  const scRect = scroller.getBoundingClientRect();
+  const visibleBottom = Math.min(
+    scRect.bottom,
+    vv ? vv.offsetTop + vv.height : window.innerHeight,
+  );
+  const visibleHeight = Math.max(0, visibleBottom - scRect.top);
+  const elRect = el.getBoundingClientRect();
+  const elCenter = elRect.top + elRect.height / 2 - scRect.top;
+  const target = scroller.scrollTop + elCenter - visibleHeight / 2;
+  scroller.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
+}
+
 export function NewChantier({
   onClose,
   onSave,
@@ -520,6 +541,9 @@ export function NewChantier({
 
   const closeIntentRef = useRef<"user" | null>(null);
   const formShellRef = useRef<HTMLDivElement>(null);
+  const formScrollRef = useRef<HTMLDivElement>(null);
+  /** Séparateur de la barre de navigation : seulement quand du contenu passe dessous (iOS). */
+  const [navScrolled, setNavScrolled] = useState(false);
   const lastSheetYRef = useRef<number | null>(null);
   const sheetSettledOpenRef = useRef(false);
   const reduceMotion = useReducedMotion();
@@ -638,11 +662,23 @@ export function NewChantier({
    * fond et voile ensemble, même courbe que le glisser vers le bas).
    */
   const finishDismiss = useCallback(() => {
-    const active = document.activeElement as HTMLElement | null;
-    if (active && formShellRef.current?.contains(active)) active.blur();
     const sheet = formShellRef.current?.closest(
       ".modal-sheet",
     ) as HTMLElement | null;
+    if (sheet) {
+      // Le clavier qui se ferme fait recalculer la zone sûre / le viewport sur iOS :
+      // on fige le haut de la feuille (et on annule tout défilement parasite)
+      // pour qu'elle ne remonte jamais avant de descendre.
+      sheet.scrollTop = 0;
+      const top = sheet.getBoundingClientRect().top;
+      const translate = sheet.style.transform.match(
+        /translate3d\(\s*[^,]+,\s*([-\d.]+)px/,
+      );
+      const offset = translate ? parseFloat(translate[1]) || 0 : 0;
+      sheet.style.top = `${Math.max(0, top - offset)}px`;
+    }
+    const active = document.activeElement as HTMLElement | null;
+    if (active && formShellRef.current?.contains(active)) active.blur();
     const closeBtn = sheet?.querySelector<HTMLButtonElement>(
       ".modal-sheet-close",
     );
@@ -747,7 +783,7 @@ export function NewChantier({
     }
     focusScrollTimerRef.current = window.setTimeout(() => {
       focusScrollTimerRef.current = null;
-      el.scrollIntoView({ block: "center", behavior: "smooth" });
+      scrollFieldIntoForm(el);
     }, 300);
   }, []);
 
@@ -790,6 +826,32 @@ export function NewChantier({
       }
     };
   }, [initial]);
+
+  // Barre de navigation : séparateur visible seulement quand le contenu défile
+  // dessous ; la feuille et son contenu ne doivent jamais défiler eux-mêmes.
+  useEffect(() => {
+    const scroller = formScrollRef.current;
+    const shell = formShellRef.current;
+    const sheet = shell?.closest(".modal-sheet") as HTMLElement | null;
+    const content = shell?.closest(".modal-sheet-content") as HTMLElement | null;
+    const pinned = [sheet, content, shell].filter(
+      (el): el is HTMLElement => el != null,
+    );
+    const onScroll = () => setNavScrolled((scroller?.scrollTop ?? 0) > 0.5);
+    const unscroll = (event: Event) => {
+      const el = event.currentTarget as HTMLElement;
+      if (el.scrollTop !== 0) el.scrollTop = 0;
+    };
+    scroller?.addEventListener("scroll", onScroll, { passive: true });
+    for (const el of pinned) {
+      el.addEventListener("scroll", unscroll, { passive: true });
+    }
+    onScroll();
+    return () => {
+      scroller?.removeEventListener("scroll", onScroll);
+      for (const el of pinned) el.removeEventListener("scroll", unscroll);
+    };
+  }, [clientPickerOpen, devisPickerOpen]);
 
   useEffect(() => {
     setPresent(true);
@@ -1157,7 +1219,11 @@ export function NewChantier({
           )}
         </header>
       ) : (
-        <header className="chantier-form__nav">
+        <header
+          className={`chantier-form__nav${
+            navScrolled ? " chantier-form__nav--scrolled" : ""
+          }`}
+        >
           <button
             ref={cancelBtnRef}
             type="button"
@@ -1224,7 +1290,7 @@ export function NewChantier({
               : ""
           }`}
         >
-          <div className="chantier-form__scroll">
+          <div className="chantier-form__scroll" ref={formScrollRef}>
         <section className="chantier-form__group">
           <input
             ref={titleRef}
@@ -1490,7 +1556,7 @@ export function NewChantier({
         <h2 className="chantier-form__section-heading">ÉQUIPE</h2>
         <section className="chantier-form__group">
           {sortedMembers.length === 0 ? (
-            <p className="chantier-form__empty">Aucun salarié</p>
+            <p className="chantier-form__empty">Aucun membre</p>
           ) : (
             sortedMembers.map((m) => {
               const on = teamIds.includes(m.id);

@@ -145,10 +145,16 @@
   padding-bottom: 0;
 }
 
+/* Avancement : carte groupée comme les autres sections (libellé à gauche,
+   pourcentage à droite, barre dans la carte). */
 .chantier-fiche__progress {
-  margin: 0;
-  padding: 8px 4px 20px;
+  margin: 8px 0 0;
+  padding: 0;
   background: transparent;
+}
+
+.chantier-fiche__progress-card {
+  padding: 11px 16px 14px;
 }
 
 .chantier-fiche__progress-row {
@@ -156,22 +162,22 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .chantier-fiche__progress-label {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 400;
-  line-height: 1.25;
-  color: #8e8e93;
+  line-height: 22px;
+  color: #000;
 }
 
 .chantier-fiche__progress-pct {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
-  line-height: 1.25;
-  color: #000;
+  line-height: 22px;
+  color: #8e8e93;
 }
 
 .chantier-fiche__track {
@@ -233,11 +239,16 @@
   display: flex;
   align-items: center;
   box-sizing: border-box;
+  /* Les lignes <button> prennent toute la largeur (séparateur complet). */
+  width: 100%;
   min-height: 44px;
   margin: 0;
   padding: 10px 16px;
   border: none;
+  border-radius: 0;
   background: #fff;
+  font-family: inherit;
+  color: inherit;
   text-align: left;
 }
 
@@ -312,12 +323,30 @@
 }
 
 .chantier-fiche__value {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
   font-size: 17px;
   font-weight: 400;
   line-height: 1.25;
   color: #8e8e93;
   text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chantier-fiche__value--tint {
+  color: #007aff;
+}
+
+.chantier-fiche__row--tappable {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chantier-fiche__row--tappable:active {
+  background: rgba(120, 120, 128, 0.12);
 }
 
 .chantier-fiche__muted {
@@ -391,6 +420,32 @@
 .chantier-fiche__task-check--done {
   border-color: #34c759;
   background: #34c759;
+}
+
+/* Tâches : cercle au retrait standard (16 pt), texte après, séparateur
+   aligné sur le texte (16 + 22 + 12 = 50 px). */
+.chantier-fiche__row--task .chantier-fiche__task-check {
+  margin: 1px 0 0;
+  pointer-events: none;
+}
+
+.chantier-fiche__row--task.chantier-fiche__row--sep-text::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 50px;
+  height: 0.5px;
+  background: #c6c6c8;
+}
+
+.chantier-fiche__row--add-task .chantier-fiche__action-label {
+  gap: 12px;
+}
+
+.chantier-fiche__row--add-task .chantier-fiche__action-label svg {
+  flex: none;
+  margin: 0 2.5px;
 }
 
 .chantier-fiche__task-text {

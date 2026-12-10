@@ -329,6 +329,17 @@ export function resetChantierMapFichePadding(): void {
 }
 
 let lastFocusedChantierCoord: { lat: number; lng: number } | null = null;
+/** Dernier cadrage fiche (point + bas visible) : évite un 2e mouvement de caméra inutile. */
+let lastFicheFocus: { lat: number; lng: number; bottom: number } | null = null;
+
+export function noteChantierFicheFocus(
+  lat: number,
+  lng: number,
+  bottom: number,
+): void {
+  lastFocusedChantierCoord = { lat, lng };
+  lastFicheFocus = { lat, lng, bottom };
+}
 
 /** Après relâchement de la fiche : padding + recentrage sans changer le zoom. */
 export function syncChantierMapAfterFicheSheetSettled(
@@ -342,6 +353,16 @@ export function syncChantierMapAfterFicheSheetSettled(
 
   const top = measureMapTopBarPaddingPx(mapRect as DOMRect);
   const bottom = measureFicheBottomPaddingPx(mapRect as DOMRect, sheetRect);
+  // Fiche restée au même cran (simple appui, défilement) : la carte ne bouge pas.
+  if (
+    lastFicheFocus &&
+    Math.abs(lastFicheFocus.lat - lat) < 1e-7 &&
+    Math.abs(lastFicheFocus.lng - lng) < 1e-7 &&
+    Math.abs(lastFicheFocus.bottom - bottom) < 24
+  ) {
+    return;
+  }
+  lastFicheFocus = { lat, lng, bottom };
   applyMapKitChromePadding(top, bottom);
 
   const mk = window.mapkit;
@@ -846,6 +867,8 @@ export type ChantierMapMarkersProps = {
   mapkitFailed: boolean;
   selectedChantierId?: string | null;
   onChantierMarkerSelect?: (chantierId: string) => void;
+  /** Création en cours : la caméra va déjà vers le nouveau chantier, pas de cadrage d'ensemble. */
+  suspendOverviewFit?: boolean;
 };
 
 export function ChantierMapMarkers({
@@ -853,6 +876,7 @@ export function ChantierMapMarkers({
   chantiers,
   mapkitFailed,
   selectedChantierId = null,
+  suspendOverviewFit = false,
   onChantierMarkerSelect,
 }: ChantierMapMarkersProps) {
   const rowsRef = useRef<Map<string, PlansMarkerRow>>(new Map());
@@ -1009,9 +1033,16 @@ export function ChantierMapMarkers({
       .join("|");
     if (signature === fittedSignatureRef.current) return;
     fittedSignatureRef.current = signature;
-    if (selectedChantierId) return;
+    if (selectedChantierId || suspendOverviewFit) return;
     scheduleOverviewRegionFit(chantiers, mapRootRef.current, true);
-  }, [chantiers, mapkitFailed, mapRootRef, selectedChantierId, visible]);
+  }, [
+    chantiers,
+    mapkitFailed,
+    mapRootRef,
+    selectedChantierId,
+    suspendOverviewFit,
+    visible,
+  ]);
 
   useEffect(() => {
     if (mapkitFailed) return undefined;
@@ -1045,6 +1076,7 @@ export function ChantierMapMarkers({
     // quand la fiche se ferme (les cadrages suivants posent leur padding).
     clearMapkitMarkerSelection();
     lastFocusedChantierCoord = null;
+    lastFicheFocus = null;
   }, [selectedChantierId]);
 
   return null;

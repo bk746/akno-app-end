@@ -16,7 +16,9 @@ import {
 import {
   deleteChecklistItemRemote,
   fetchChantierChecklistMap,
+  buildPendingDefaultChecklist,
   insertChecklistItem,
+  isPendingChecklistItemId,
   seedDefaultChecklistForChantier,
   uncheckedChecklistCount,
   updateChecklistItemDone,
@@ -497,6 +499,16 @@ type ChantiersContextValue = {
       deferStoreUpdate?: boolean;
     },
   ) => Promise<AddChantierResult>;
+  /**
+   * Création : chantier local (id provisoire + checklist par défaut) affiché
+   * tout de suite, remplacé ensuite via addChantierAsync({ replaceOptimisticId }).
+   */
+  beginOptimisticChantier: (
+    input: NewChantierInput,
+    coords: ChantierCoordsInput,
+  ) => Chantier;
+  /** Retire un chantier provisoire (échec d'enregistrement). */
+  discardOptimisticChantier: (chantierId: string) => void;
   /** Ajoute ou remplace un chantier dans la liste locale. */
   commitChantierToStore: (
     chantier: Chantier,
@@ -1419,9 +1431,12 @@ function useChantiersState(): ChantiersContextValue {
     ): Promise<AddChantierResult> => {
       const remote = await insertChantierRemote(input, coords);
       if (!remote.ok) return remote;
+      // La checklist par défaut est affichée tout de suite (ids provisoires),
+      // puis remplacée par les lignes Supabase : pas de bouton « Ajouter la
+      // checklist par défaut » qui clignote à l'ouverture de la fiche.
       const created = withCompatFields({
         ...buildChantierFromInput(input, remote.id, coords),
-        checklist: [],
+        checklist: buildPendingDefaultChecklist(remote.id),
       });
       if (!opts?.deferStoreUpdate) {
         setChantiers((prev) =>
@@ -1430,23 +1445,58 @@ function useChantiersState(): ChantiersContextValue {
           }),
         );
       }
-      void getAuthUser().then((user) => {
-        if (!user) return;
-        void seedDefaultChecklistForChantier(remote.id, user.id).then(
-          (seeded) => {
-            if (!seeded?.length) return;
-            setChantiers((prev) =>
-              prev.map((c) =>
-                c.id === remote.id ? { ...c, checklist: seeded } : c,
-              ),
+      if (opts?.replaceOptimisticId) {
+        pendingCreateChantierIds.delete(opts.replaceOptimisticId);
+      }
+      const applySeeded = (seeded: ChantierChecklistItem[] | null) => {
+        setChantiers((prev) =>
+          prev.map((c) => {
+            if (c.id !== remote.id) return c;
+            const keep = c.checklist.filter(
+              (i) => !isPendingChecklistItemId(i.id),
             );
-          },
+            if (seeded && seeded.length > 0) {
+              return { ...c, checklist: [...seeded, ...keep] };
+            }
+            return keep.length === c.checklist.length
+              ? c
+              : { ...c, checklist: keep };
+          }),
+        );
+      };
+      void getAuthUser().then((user) => {
+        if (!user) {
+          applySeeded(null);
+          return;
+        }
+        void seedDefaultChecklistForChantier(remote.id, user.id).then(
+          applySeeded,
+          () => applySeeded(null),
         );
       });
       return { ok: true, chantier: created };
     },
     [],
   );
+
+  const beginOptimisticChantier = useCallback(
+    (input: NewChantierInput, coords: ChantierCoordsInput): Chantier => {
+      const tempId = newChantierId();
+      pendingCreateChantierIds.add(tempId);
+      const optimistic = withCompatFields({
+        ...buildChantierFromInput(input, tempId, coords),
+        checklist: buildPendingDefaultChecklist(tempId),
+      });
+      setChantiers((prev) => upsertChantierList(prev, optimistic));
+      return optimistic;
+    },
+    [],
+  );
+
+  const discardOptimisticChantier = useCallback((chantierId: string) => {
+    pendingCreateChantierIds.delete(chantierId);
+    setChantiers((prev) => prev.filter((c) => c.id !== chantierId));
+  }, []);
 
   const addChantier = useCallback(
     (input: NewChantierInput): Chantier => {
@@ -1791,6 +1841,8 @@ function useChantiersState(): ChantiersContextValue {
       const chantier = rawChantiers.find((c) => c.id === chantierId);
       const item = chantier?.checklist.find((i) => i.id === itemId);
       if (!item) return "failed";
+      // Tâche pas encore enregistrée (quelques centaines de ms) : on ignore.
+      if (isPendingChecklistItemId(itemId)) return "ok";
       const nextDone = !item.fait;
       setChantiers((prev) =>
         prev.map((c) =>
@@ -1871,6 +1923,7 @@ function useChantiersState(): ChantiersContextValue {
 
   const deleteChecklistItem = useCallback(
     async (chantierId: string, itemId: string) => {
+      if (isPendingChecklistItemId(itemId)) return;
       setChantiers((prev) =>
         prev.map((c) =>
           c.id === chantierId
@@ -1936,6 +1989,8 @@ function useChantiersState(): ChantiersContextValue {
     updatePhotoPhase,
     addChantier,
     addChantierAsync,
+    beginOptimisticChantier,
+    discardOptimisticChantier,
     commitChantierToStore,
     refreshChantiersFromSupabase,
     extendChantier,

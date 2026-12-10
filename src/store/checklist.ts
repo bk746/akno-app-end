@@ -67,6 +67,30 @@ export async function fetchChantierChecklistMap(
   return map;
 }
 
+/** Préfixe des tâches affichées avant que Supabase ait renvoyé leurs vrais id. */
+export const PENDING_CHECKLIST_ID_PREFIX = "pending-checklist-";
+
+export function isPendingChecklistItemId(id: string): boolean {
+  return id.startsWith(PENDING_CHECKLIST_ID_PREFIX);
+}
+
+/**
+ * Checklist par défaut affichée tout de suite sur un nouveau chantier (même
+ * contenu que celle que Supabase va créer), pour que la fiche s'ouvre complète.
+ */
+export function buildPendingDefaultChecklist(
+  chantierId: string,
+): ChantierChecklistItem[] {
+  return defaultLabelsFromReglages().map((label, position) => ({
+    id: `${PENDING_CHECKLIST_ID_PREFIX}${chantierId}-${position}`,
+    chantierId,
+    label,
+    fait: false,
+    position,
+    faitAt: null,
+  }));
+}
+
 function defaultLabelsFromReglages(): string[] {
   return readChantierReglages()
     .finChantier.checklist.map((c) => c.label.trim())

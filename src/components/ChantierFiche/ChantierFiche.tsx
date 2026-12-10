@@ -2925,7 +2925,9 @@ export function ChecklistSection({
     ) : (
       <button
         type="button"
-        className="chantier-fiche__row chantier-fiche__row--action"
+        className={`chantier-fiche__row chantier-fiche__row--action${
+          total > 0 ? " chantier-fiche__row--add-task" : ""
+        }`}
         onClick={openFicheTaskDraft}
       >
         <span className="chantier-fiche__action-label">
@@ -2981,7 +2983,9 @@ export function ChecklistSection({
               <ChecklistRow
                 key={item.id}
                 item={item}
-                last={i === items.length - 1}
+                // La ligne « Ajouter une tâche » suit toujours : séparateur partout.
+                last={false}
+                fiche
                 onToggle={() => onToggle(item.id)}
                 onRequestDelete={() => onRequestDelete(item.id)}
               />
@@ -3044,12 +3048,15 @@ function ChecklistRow({
   item,
   last,
   mapsLayout,
+  fiche,
   onToggle,
   onRequestDelete,
 }: {
   item: ChantierChecklistItem;
   last: boolean;
   mapsLayout?: boolean;
+  /** Fiche chantier (carte groupée iOS) : cercle au retrait 16 pt, séparateur sous le texte. */
+  fiche?: boolean;
   onToggle: () => void;
   onRequestDelete: () => void;
 }) {
@@ -3112,8 +3119,16 @@ function ChecklistRow({
       </span>
       <div
         className={
-          mapsLayout && !last ? "chantier-fiche-journal-row" : undefined
+          fiche
+            ? `chantier-fiche__row chantier-fiche__row--task${
+                last ? "" : " chantier-fiche__row--sep-text"
+              }`
+            : mapsLayout && !last
+              ? "chantier-fiche-journal-row"
+              : undefined
         }
+        role={fiche ? "checkbox" : undefined}
+        aria-checked={fiche ? item.fait : undefined}
         onPointerDown={(e) => {
           startRef.current = { x: e.clientX, y: e.clientY };
           lockedRef.current = false;
@@ -3141,7 +3156,16 @@ function ChecklistRow({
         }}
         onPointerUp={end}
         onPointerCancel={end}
-        style={{
+        style={
+          fiche
+            ? {
+                transform: `translateX(${dx}px)`,
+                transition: dragging
+                  ? "none"
+                  : "transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
+                touchAction: "pan-y",
+              }
+            : {
           display: "flex",
           alignItems: "center",
           padding: mapsLayout ? "12px 16px" : "11px 16px",
@@ -3153,9 +3177,30 @@ function ChecklistRow({
             ? "none"
             : "transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
           touchAction: "pan-y",
-        }}
+        }
+        }
       >
-        <Row value={item.label} leading={leading} />
+        {fiche ? (
+          <>
+            <span
+              className={`chantier-fiche__task-check${
+                item.fait ? " chantier-fiche__task-check--done" : ""
+              }`}
+              aria-hidden
+            >
+              {item.fait ? <Check size={14} strokeWidth={3} /> : null}
+            </span>
+            <span
+              className={`chantier-fiche__task-text${
+                item.fait ? " chantier-fiche__task-text--done" : ""
+              }`}
+            >
+              {item.label}
+            </span>
+          </>
+        ) : (
+          <Row value={item.label} leading={leading} />
+        )}
       </div>
     </div>
   );
