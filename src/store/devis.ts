@@ -66,7 +66,7 @@ export async function refreshContactRowsFromSupabase(): Promise<
 
   const { data: fiches, error: fErr } = await supabase
     .from("client_fiches")
-    .select("id, nom, telephone, email, adresse, code_postal, ville")
+    .select("cle, nom, telephone, email, adresse, ville")
     .eq("artisan_id", user.id);
   if (!fErr && Array.isArray(fiches)) {
     buckets.push(
@@ -74,7 +74,8 @@ export async function refreshContactRowsFromSupabase(): Promise<
         .map((row) => {
           const r = row as Record<string, unknown>;
           const nom = String(r.nom ?? r.name ?? "").trim();
-          const id = String(r.id ?? ficheKey(nom));
+          const cle = String(r.cle ?? "").trim();
+          const id = cle || ficheKey(nom);
           return { id, name: nom };
         })
         .filter((x) => x.name),
@@ -83,24 +84,25 @@ export async function refreshContactRowsFromSupabase(): Promise<
       const r = row as Record<string, unknown>;
       const nom = String(r.nom ?? "").trim();
       if (!nom) continue;
-      const id = String(r.id ?? ficheKey(nom));
+      const cle = String(r.cle ?? "").trim();
+      const id = cle || ficheKey(nom);
+      const adresse = String(r.adresse ?? "").trim();
+      const parsed = parseFrenchAddress(adresse);
       registerUserClientProfile({
         contactId: id,
         name: nom,
         phone: String(r.telephone ?? "").trim() || undefined,
         email: String(r.email ?? "").trim() || undefined,
-        address: String(r.adresse ?? "").trim() || undefined,
-        postalCode: String(r.code_postal ?? "").trim() || undefined,
-        city: String(r.ville ?? "").trim() || undefined,
+        address: parsed.address ?? (adresse || undefined),
+        postalCode: parsed.postalCode,
+        city: String(r.ville ?? "").trim() || parsed.city,
       });
     }
   }
 
   const { data: devisRows, error: dErr } = await supabase
     .from("devis")
-    .select(
-      "client_nom, client_id, client_telephone, client_email, client_adresse",
-    )
+    .select("client_nom, client_telephone, client_email, client_adresse")
     .eq("artisan_id", user.id);
   if (!dErr && Array.isArray(devisRows)) {
     buckets.push(
@@ -108,7 +110,7 @@ export async function refreshContactRowsFromSupabase(): Promise<
         .map((row) => {
           const r = row as Record<string, unknown>;
           const name = String(r.client_nom ?? "").trim();
-          const id = String(r.client_id ?? ficheKey(name));
+          const id = ficheKey(name);
           return { id, name };
         })
         .filter((x) => x.name),

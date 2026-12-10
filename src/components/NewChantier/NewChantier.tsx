@@ -41,7 +41,6 @@ import {
   type DevisClientSnapshot,
 } from "../../store/devis";
 import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
-import { PushPage } from "../PushPage/PushPage";
 import ChevronLeftIcon from "../PushPage/chevron.left.svg?react";
 import { AddressAutocomplete, type AddressPickResult } from "./AddressAutocomplete";
 import { InlineCalendar } from "./InlineCalendar";
@@ -299,9 +298,17 @@ function DevisPickerBody({
   selectedId: string | null;
   onSelect: (id: string | null) => void;
 }) {
+  if (items.length === 0) {
+    return (
+      <div className="chantier-form-picker">
+        <p className="nouveau-doc__clients-empty">Aucun devis</p>
+      </div>
+    );
+  }
+
   return (
     <div className="chantier-form-picker">
-      <ul className="chantier-form-picker__list chantier-form-picker__list--tight">
+      <ul className="chantier-form-picker__list">
         <li>
           <button
             type="button"
@@ -794,7 +801,7 @@ export function NewChantier({
       cancelBtn?.removeEventListener("pointerdown", stop);
       saveBtn?.removeEventListener("pointerdown", stop);
     };
-  }, [clientPickerOpen, present]);
+  }, [clientPickerOpen, devisPickerOpen, present]);
 
   const navPressRejected = (e: ReactPointerEvent<HTMLButtonElement>) => {
     const start = navPressRef.current;
@@ -868,7 +875,28 @@ export function NewChantier({
           }}
         >
       <NouveauDocPickerStyles />
-      {clientPickerOpen ? (
+      {devisPickerOpen ? (
+        <header
+          className="nouveau-doc__nav nouveau-doc__nav--push nouveau-doc__nav--push-clients"
+          aria-label="Devis lié"
+        >
+          <div className="nouveau-doc__nav-slot--leading">
+            <button
+              type="button"
+              className="nouveau-doc__nav-back"
+              aria-label="Retour"
+              onClick={() => setDevisPickerOpen(false)}
+            >
+              <ChevronLeftIcon
+                className="nouveau-doc__nav-back__icon"
+                aria-hidden
+              />
+            </button>
+          </div>
+          <h1 className="nouveau-doc__nav-title">Devis lié</h1>
+          <div style={{ flex: "none", minWidth: 52 }} aria-hidden />
+        </header>
+      ) : clientPickerOpen ? (
         <header
           className={`nouveau-doc__nav nouveau-doc__nav--push${
             !newClientOpen ? " nouveau-doc__nav--push-clients" : ""
@@ -972,7 +1000,9 @@ export function NewChantier({
       <div className="nouveau-doc__stack">
         <div
           className={`nouveau-doc__stack-root${
-            clientPickerOpen ? " nouveau-doc__stack-root--under" : ""
+            clientPickerOpen || devisPickerOpen
+              ? " nouveau-doc__stack-root--under"
+              : ""
           }`}
         >
           <div className="chantier-form__scroll">
@@ -1255,22 +1285,16 @@ export function NewChantier({
             />
           </div>
         ) : null}
-      </div>
-
-      <PushPage
-        open={devisPickerOpen}
-        onClose={() => setDevisPickerOpen(false)}
-        title="Devis lié"
-        transparentHeader
-      >
         {devisPickerOpen ? (
-          <DevisPickerBody
-            items={devisItems}
-            selectedId={devisId}
-            onSelect={handleDevisSelect}
-          />
+          <div className="nouveau-doc__push-panel nouveau-doc__push-panel--clients">
+            <DevisPickerBody
+              items={devisItems}
+              selectedId={devisId}
+              onSelect={handleDevisSelect}
+            />
+          </div>
         ) : null}
-      </PushPage>
+      </div>
 
         </motion.div>
       ) : null}
