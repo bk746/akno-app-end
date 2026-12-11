@@ -169,6 +169,7 @@ export function Questionnaire({
             className="onboarding__field"
             type="text"
             autoComplete="given-name"
+            autoCapitalize="words"
             placeholder="Prénom"
             value={values.prenom}
             onChange={(e) => onChange({ prenom: e.target.value })}
@@ -179,6 +180,7 @@ export function Questionnaire({
             className="onboarding__field"
             type="text"
             autoComplete="family-name"
+            autoCapitalize="words"
             placeholder="Nom"
             value={values.nom}
             onChange={(e) => onChange({ nom: e.target.value })}
@@ -222,7 +224,7 @@ export function Questionnaire({
         direction={direction}
         scrollBody
         bodyStagger={false}
-        title="Vous êtes combien dans l’entreprise ?"
+        title="Combien de personnes dans ton entreprise ?"
         error={error}
       >
         <ul className="questionnaire__options">

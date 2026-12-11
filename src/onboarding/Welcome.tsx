@@ -15,6 +15,17 @@ import { EmailAuth } from "./EmailAuth";
 import { OB_IOS_NAV_SPRING, OB_REDUCED_NAV_FADE } from "./onboardingMotion";
 import "./Welcome.css";
 
+/**
+ * AD-52 · ouvre les textes légaux dans une nouvelle vue (Safari) : depuis l'app installée,
+ * la page légale n'a pas de bouton retour, l'utilisateur restait bloqué hors de l'inscription.
+ */
+export function openLegalDoc(path: string): void {
+  // Pas de "noopener" ici : window.open renverrait toujours null et déclencherait le repli.
+  const w = window.open(path, "_blank");
+  if (w) w.opener = null;
+  else window.location.href = path;
+}
+
 const WELCOME_ENTERED_KEY = "akno-welcome-entered";
 
 const STAGGER_S = 0.08;
@@ -265,11 +276,17 @@ export function Welcome() {
               <button
                 type="button"
                 className="welcome__legal-link"
-                onClick={() => {
-                  window.location.href = "/cgv";
-                }}
+                onClick={() => openLegalDoc("/cgv")}
               >
                 Conditions d&apos;utilisation
+              </button>{" "}
+              et la{" "}
+              <button
+                type="button"
+                className="welcome__legal-link"
+                onClick={() => openLegalDoc("/confidentialite")}
+              >
+                Politique de confidentialité
               </button>
               .
             </p>

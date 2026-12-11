@@ -10,7 +10,9 @@ import { motion, useReducedMotion } from "motion/react";
 import { OnboardingScreen } from "./OnboardingScreen";
 import { OB_SPRING_ENTER, OB_REDUCED_FADE } from "./onboardingMotion";
 import {
+  hasDigit,
   hasMinLength,
+  hasUppercase,
   scorePasswordStrength,
   SECURITY_HELP_LABEL,
   STRENGTH_COLOR,
@@ -64,9 +66,12 @@ function EyeToggle({
   );
 }
 
-function canContinue(password: string, passwordConfirm: string): boolean {
+/** AD-52 · mêmes règles que le texte affiché (« 8 caractères minimum, avec une majuscule et un chiffre »). */
+export function canContinue(password: string, passwordConfirm: string): boolean {
   return (
     hasMinLength(password) &&
+    hasUppercase(password) &&
+    hasDigit(password) &&
     password === passwordConfirm &&
     passwordConfirm.length > 0
   );

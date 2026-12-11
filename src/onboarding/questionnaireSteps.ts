@@ -11,6 +11,7 @@ export type OnboardingStepId =
   | "q5"
   | "entreprise"
   | "verif"
+  | "forfait"
   | "bienvenue";
 
 const QUESTIONNAIRE_ORDER: OnboardingStepId[] = [
@@ -25,7 +26,8 @@ export type ResumeScreenId =
   | "signup-password"
   | "questionnaire"
   | "entreprise"
-  | "verif";
+  | "verif"
+  | "forfaits";
 
 export function isPastPasswordStep(step: unknown): boolean {
   if (typeof step !== "string") return false;
@@ -34,6 +36,7 @@ export function isPastPasswordStep(step: unknown): boolean {
     QUESTIONNAIRE_ORDER.includes(step as OnboardingStepId) ||
     step === "entreprise" ||
     step === "verif" ||
+    step === "forfait" ||
     step === "bienvenue"
   );
 }
@@ -62,8 +65,11 @@ export function resolveResumeScreen(
       return "entreprise";
     case "verif":
       return "verif";
+    // AD-52 · forfait choisi (ou fin d'inscription interrompue) : reprise sur l'écran Forfaits,
+    // plus sur « Vérifie tes informations » ni sur le mot de passe.
+    case "forfait":
     case "bienvenue":
-      return "verif";
+      return "forfaits";
     default:
       if (QUESTIONNAIRE_ORDER.includes(onboardingStep as OnboardingStepId)) {
         return "questionnaire";
@@ -76,7 +82,7 @@ export function resolveResumeScreen(
 
 export function resumeScreenToFlowScreen(
   resume: ResumeScreenId,
-): "signup-password" | "questionnaire" | "entreprise" | "verif" {
+): "signup-password" | "questionnaire" | "entreprise" | "verif" | "forfaits" {
   return resume;
 }
 
@@ -84,7 +90,8 @@ export type FlowScreenId =
   | "signup-password"
   | "questionnaire"
   | "entreprise"
-  | "verif";
+  | "verif"
+  | "forfaits";
 
 export function bootFlowScreen(
   resumePending: boolean,

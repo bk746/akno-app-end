@@ -95,7 +95,7 @@ export const PLANS: PlanDefinition[] = [
     badge: "Le plus choisi",
     features: [
       { text: "Réceptionniste IA (300 min/mois)" },
-      { text: "Envois illimités et relances automatiques" },
+      { text: "Envois, SMS et relances illimités" },
       { text: "Chantiers illimités" },
     ],
     ctaLabel: "Choisir Standard",
@@ -108,7 +108,6 @@ export const PLANS: PlanDefinition[] = [
     features: [
       { text: "Tout Standard" },
       { text: "Réceptionniste IA (1 000 min/mois)" },
-      { text: "SMS et relances automatiques" },
     ],
     ctaLabel: "Choisir Pro",
   },

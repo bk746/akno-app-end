@@ -12,7 +12,7 @@ import { createPortal, flushSync } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { supabase } from "../lib/supabase";
 import { setTopColor } from "../lib/statusBarColor";
-import { mapAuthError } from "./authErrors";
+import { isSamePasswordError, mapAuthError } from "./authErrors";
 import { dismissKeyboardAndWait } from "./keyboardDismiss";
 import { installIosDocumentScrollLock } from "./iosDocumentScrollLock";
 import {
@@ -49,6 +49,7 @@ import {
 import {
   completeOnboarding,
   fetchArtisanEntrepriseFields,
+  recordCgvAcceptance,
   fetchArtisanOnboardingProfile,
   saveQuestionnaireMetadata,
   signInWithOtpEmail,
@@ -110,6 +111,10 @@ const EMPTY_ENTREPRISE_DRAFT: EntrepriseSubmitPayload = {
   forme: "",
   ape: "",
 };
+
+/** AD-52 · message affiché sur l'écran Forfaits au retour d'un paiement annulé. */
+export const CHECKOUT_CANCEL_HINT =
+  "Paiement annulé, rien n'a été débité. Tu peux réessayer ou choisir un autre forfait.";
 
 const CHECKOUT_POLL_MS = 2000;
 const CHECKOUT_POLL_MAX_MS = 30000;
@@ -509,6 +514,11 @@ export function OnboardingApp({
   const [phase, setPhase] = useState<"flow" | "welcome">("flow");
   const reduceMotion = useReducedMotion() ?? false;
   const completingRef = useRef(false);
+  /* AD-52 · fin d'inscription : drapeaux séparés (avant, completingRef était levé par l'écran « Bienvenue »
+     et une nouvelle tentative après une coupure réseau s'arrêtait sans rien enregistrer → boucle sur l'onboarding). */
+  const finishedRef = useRef(false);
+  const finishPromiseRef = useRef<Promise<boolean> | null>(null);
+  const forfaitConfirmRef = useRef(false);
   const pendingFinishRef = useRef<{
     taille_entreprise: string;
     pertes_temps: string[];
@@ -660,7 +670,7 @@ export function OnboardingApp({
       const entrepriseRow = await fetchArtisanEntrepriseFields(s.user.id);
       setQValues({
         prenom: artisan?.prenom ?? "",
-        nom: artisan?.nom_entreprise ?? "",
+        nom: typeof meta.nom === "string" ? meta.nom : "",
         metier: artisan?.entreprise_metier ?? "",
         teamSize:
           typeof meta.taille_entreprise === "string"
@@ -793,6 +803,8 @@ export function OnboardingApp({
 
   useEffect(() => {
     if (checkoutFromUrl !== "cancel") return;
+    // AD-52 · paiement abandonné : on n'essaie plus de « confirmer » l'ancienne session Stripe.
+    checkoutSessionIdRef.current = null;
     void (async () => {
       clearStoredCheckoutSessionId();
       const {
@@ -806,7 +818,7 @@ export function OnboardingApp({
       await supabase.auth.updateUser({
         data: { plan_statut: null },
       });
-      setForfaitsCancelHint("Paiement annulé");
+      setForfaitsCancelHint(CHECKOUT_CANCEL_HINT);
       setScreen("forfaits");
       setDirection(1);
     })();
@@ -872,6 +884,9 @@ export function OnboardingApp({
     passwordDoneRef.current = false;
     pendingFinishRef.current = null;
     completingRef.current = false;
+    finishedRef.current = false;
+    finishPromiseRef.current = null;
+    forfaitConfirmRef.current = false;
     verifyingOtpRef.current = false;
     otpSendKeyRef.current = null;
     otpSendingRef.current = false;
@@ -982,8 +997,8 @@ export function OnboardingApp({
     };
   }, [email, screen, qStep]);
 
-  const runBackgroundSync = useCallback((task: () => Promise<void>) => {
-    void (async () => {
+  const runBackgroundSync = useCallback((task: () => Promise<void>): Promise<boolean> => {
+    return (async () => {
       for (let attempt = 0; attempt < BACKGROUND_RETRY_MS.length; attempt++) {
         if (BACKGROUND_RETRY_MS[attempt] > 0) {
           await new Promise((r) =>
@@ -992,13 +1007,14 @@ export function OnboardingApp({
         }
         try {
           await task();
-          return;
+          return true;
         } catch (err) {
           if (attempt === BACKGROUND_RETRY_MS.length - 1) {
             setError(mapAuthError(err));
           }
         }
       }
+      return false;
     })();
   }, []);
 
@@ -1018,8 +1034,20 @@ export function OnboardingApp({
   }, [session]);
 
   const finishToWelcomeCore = useCallback(async () => {
+    if (finishedRef.current) return;
+    if (!pendingFinishRef.current) {
+      // Reprise sans questionnaire en mémoire : réponses relues dans les métadonnées du compte.
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      const meta = (user?.user_metadata ?? {}) as Record<string, unknown>;
+      pendingFinishRef.current = {
+        taille_entreprise: typeof meta.taille_entreprise === "string" ? meta.taille_entreprise : "",
+        pertes_temps: Array.isArray(meta.pertes_temps) ? (meta.pertes_temps as string[]) : [],
+        source_acquisition: typeof meta.source_acquisition === "string" ? meta.source_acquisition : "",
+      };
+    }
     const pending = pendingFinishRef.current;
-    if (!pending || completingRef.current) return;
     const userId = await getUserId();
     if (!userId) throw new Error("Session expirée.");
     await updateOnboardingStep("bienvenue");
@@ -1029,6 +1057,7 @@ export function OnboardingApp({
       pertes_temps: pending.pertes_temps,
       source_acquisition: pending.source_acquisition,
     });
+    finishedRef.current = true;
     sessionStorage.removeItem(ONBOARDING_PHONE_STORAGE_KEY);
   }, [getUserId]);
 
@@ -1068,7 +1097,7 @@ export function OnboardingApp({
       await dismissKeyboardAndWait();
       setCheckoutWait(null);
       setPhase("welcome");
-      runBackgroundSync(async () => {
+      finishPromiseRef.current = runBackgroundSync(async () => {
         const { error: metaErr } = await supabase.auth.updateUser({
           data: { onboarding_step: "bienvenue" },
         });
@@ -1296,7 +1325,7 @@ export function OnboardingApp({
       const entrepriseRow = await fetchArtisanEntrepriseFields(userId);
       setQValues({
         prenom: artisan?.prenom ?? "",
-        nom: artisan?.nom_entreprise ?? "",
+        nom: typeof meta.nom === "string" ? meta.nom : "",
         metier: artisan?.entreprise_metier ?? "",
         teamSize:
           typeof meta.taille_entreprise === "string"
@@ -1398,6 +1427,9 @@ export function OnboardingApp({
 
         const resumeQStep = resolveQuestionnaireResumeStep(meta.onboarding_step);
         const isNewSignup = !isPastPasswordStep(meta.onboarding_step);
+        // AD-52 · CGV acceptées sur l'écran d'accueil : enregistrées dès que le compte existe
+        // (et plus seulement à la toute fin, qu'un paiement finalisé par le webhook pouvait sauter).
+        void recordCgvAcceptance();
 
         if (isNewSignup && flowScreen === "signup-password") {
           navigateFlow(
@@ -1495,7 +1527,13 @@ export function OnboardingApp({
             await supabase.auth.getSession();
           const userId = session?.user.id ?? liveSession?.user.id;
           if (!userId) throw new Error("Session expirée.");
-          await updateUserPassword(password);
+          try {
+            await updateUserPassword(password);
+          } catch (pwdErr) {
+            // AD-52 · page rechargée après l'enregistrement du mot de passe : le même mot de passe n'est pas une erreur.
+            if (!isSamePasswordError(pwdErr)) throw pwdErr;
+            await updateOnboardingStep("q1");
+          }
           passwordDoneRef.current = true;
           if (!alreadyPastPassword) {
             const e164 = toE164French(phoneDigits);
@@ -1702,13 +1740,26 @@ export function OnboardingApp({
       });
       bumpBot();
       runBackgroundSync(async () => {
+        // AD-52 · SIRET valide sans fiche trouvée (API indisponible) : le SIRET est quand même enregistré.
+        if (isValidSiret(row.siret)) {
+          const userId = await getUserId();
+          if (!userId) throw new Error("Session expirée.");
+          await updateArtisanEntreprise(userId, {
+            entreprise_siret: row.siret,
+            entreprise_nom: row.nom,
+            entreprise_adresse: row.adresse,
+            entreprise_cp_ville: row.cpVille,
+            entreprise_forme: row.forme,
+            entreprise_ape: row.ape,
+          });
+        }
         const { error: stepErr } = await supabase.auth.updateUser({
           data: { onboarding_step: "forfait" },
         });
         if (stepErr) throw stepErr;
       });
     },
-    [bumpBot, go, navigateFlowNoField, runBackgroundSync, withFormeLabel],
+    [bumpBot, getUserId, go, navigateFlowNoField, runBackgroundSync, withFormeLabel],
   );
 
   const onConfirmVerif = useCallback(() => {
@@ -1745,11 +1796,15 @@ export function OnboardingApp({
 
   const onConfirmForfaits = useCallback(
     (planId: PlanId) => {
+      // AD-52 · double appui sur « Commencer gratuitement » : une seule fin d'inscription.
+      if (forfaitConfirmRef.current) return;
+      forfaitConfirmRef.current = true;
       setError(null);
+      setForfaitsCancelHint(null);
       void (async () => {
         await dismissKeyboardAndWait();
         setPhase("welcome");
-        runBackgroundSync(async () => {
+        finishPromiseRef.current = runBackgroundSync(async () => {
           const { error: metaErr } = await supabase.auth.updateUser({
             data: {
               plan: planId,
@@ -2082,6 +2137,11 @@ export function OnboardingApp({
             showAnotherEmail={showUseAnotherEmail}
             onUseAnotherEmail={() => void onUseAnotherEmail()}
             onConfirm={(id) => void onConfirmForfaits(id)}
+            onAlreadySubscribed={() => {
+              // AD-52 · abonnement déjà actif (paiement fait, fin d'inscription interrompue) : on termine l'inscription.
+              welcomeStartedRef.current = false;
+              enterWelcomeAfterPayment();
+            }}
             initialPlanId={forfaitsPrefs?.plan}
             initialBilling={forfaitsPrefs?.billing}
             cancelHint={forfaitsCancelHint}
@@ -2135,9 +2195,23 @@ export function OnboardingApp({
     .join(" ");
 
   const handleWelcomeExitComplete = useCallback(() => {
-    completingRef.current = true;
-    onSignupComplete?.();
-    onExit?.();
+    // AD-52 · on n'entre dans l'app qu'une fois l'inscription réellement enregistrée
+    // (sinon onboarding_pending restait vrai et l'artisan revenait sur l'onboarding au prochain lancement).
+    void (async () => {
+      const ok = finishPromiseRef.current ? await finishPromiseRef.current : true;
+      if (!ok) {
+        finishPromiseRef.current = null;
+        forfaitConfirmRef.current = false;
+        welcomeStartedRef.current = false;
+        setPhase("flow");
+        setDirection(-1);
+        setScreen("forfaits");
+        return;
+      }
+      completingRef.current = true;
+      onSignupComplete?.();
+      onExit?.();
+    })();
   }, [onExit, onSignupComplete]);
 
   const welcomePrenom = qValues.prenom.trim();

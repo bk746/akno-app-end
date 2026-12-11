@@ -71,20 +71,52 @@ export async function updateUserPassword(password: string): Promise<void> {
   if (error) throw error;
 }
 
+export type ArtisanEntreprisePayload = {
+  entreprise_siret: string;
+  entreprise_nom: string;
+  entreprise_adresse: string;
+  entreprise_cp_ville: string;
+  entreprise_forme: string;
+  entreprise_ape: string;
+};
+
+/**
+ * AD-52 · Patch artisans de l'étape Entreprise : raison sociale écrite dans les DEUX colonnes
+ * (nom_entreprise est encore lu par l'IA devis, la réceptionniste, les SMS…), champs vides jamais écrits
+ * (une recherche SIRET ratée ne doit pas effacer ce qui existe), forme « Entrepreneur individuel » → entreprise_ei.
+ */
+export function entrepriseOnboardingPatch(payload: ArtisanEntreprisePayload): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  const siret = payload.entreprise_siret.replace(/\D/g, "");
+  if (siret.length === 14) patch.entreprise_siret = siret;
+  const nom = payload.entreprise_nom.trim();
+  if (nom) {
+    patch.entreprise_nom = nom;
+    patch.nom_entreprise = nom;
+  }
+  const adresse = payload.entreprise_adresse.trim();
+  if (adresse) patch.entreprise_adresse = adresse;
+  const cpVille = payload.entreprise_cp_ville.trim();
+  if (cpVille) patch.entreprise_cp_ville = cpVille;
+  const forme = payload.entreprise_forme.trim();
+  if (forme) {
+    patch.entreprise_forme = forme;
+    patch.entreprise_ei = /^entrepreneur individuel$|^EI$|micro/i.test(forme);
+  }
+  const ape = payload.entreprise_ape.trim();
+  if (ape) patch.entreprise_ape = ape;
+  return patch;
+}
+
 export async function updateArtisanEntreprise(
   userId: string,
-  payload: {
-    entreprise_siret: string;
-    entreprise_nom: string;
-    entreprise_adresse: string;
-    entreprise_cp_ville: string;
-    entreprise_forme: string;
-    entreprise_ape: string;
-  },
+  payload: ArtisanEntreprisePayload,
 ): Promise<void> {
+  const patch = entrepriseOnboardingPatch(payload);
+  if (!Object.keys(patch).length) return;
   const { data, error } = await supabase
     .from("artisans")
-    .update(payload)
+    .update(patch)
     .eq("id", userId)
     .select("id");
 
@@ -99,6 +131,11 @@ export async function updateOnboardingStep(step: OnboardingStepId): Promise<void
   if (error) throw error;
 }
 
+/**
+ * AD-52 · Prénom → artisans.prenom ; NOM DE FAMILLE → métadonnées du compte (nom, full_name).
+ * Avant, le nom de famille était écrit dans artisans.nom_entreprise : il devenait la « raison sociale »
+ * (devis, réceptionniste, SMS) dès que l'étape Entreprise était passée.
+ */
 export async function updateArtisanIdentity(
   userId: string,
   prenom: string,
@@ -106,12 +143,17 @@ export async function updateArtisanIdentity(
 ): Promise<void> {
   const { data, error } = await supabase
     .from("artisans")
-    .update({ prenom, nom_entreprise: nom })
+    .update({ prenom })
     .eq("id", userId)
     .select("id");
 
   if (error) throw error;
   if (!data?.length) throw new Error("ARTISAN_ROW_MISSING");
+
+  const { error: metaError } = await supabase.auth.updateUser({
+    data: { prenom, nom, full_name: `${prenom} ${nom}`.trim() },
+  });
+  if (metaError) throw metaError;
 }
 
 export async function updateArtisanMetier(

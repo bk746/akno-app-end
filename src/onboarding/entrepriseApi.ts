@@ -8,7 +8,16 @@ export type EntrepriseLookup = {
   ape: string;
 };
 
+type ApiEtablissement = {
+  siret?: string;
+  adresse?: string;
+  code_postal?: string;
+  libelle_commune?: string;
+};
+
 type ApiResult = {
+  siren?: string;
+  matching_etablissements?: ApiEtablissement[];
   nom_complet?: string;
   nom_raison_sociale?: string;
   nature_juridique?: string;
@@ -41,8 +50,10 @@ function streetFromSiege(siege: ApiResult["siege"]): string {
   return raw;
 }
 
-function parseResult(row: ApiResult): EntrepriseLookup {
-  const siege = row.siege;
+export function parseResult(row: ApiResult, siretDigits = ""): EntrepriseLookup {
+  // AD-52 · adresse de l'établissement du SIRET saisi (pas forcément le siège).
+  const etab = (row.matching_etablissements ?? []).find((e) => e.siret === siretDigits);
+  const siege = etab ?? row.siege;
   const cp = siege?.code_postal?.trim() ?? "";
   const ville = siege?.libelle_commune?.trim() ?? "";
   const cpVille = [cp, ville].filter(Boolean).join(" ");
@@ -67,9 +78,11 @@ export async function fetchEntrepriseBySiret(
   });
   if (!res.ok) return null;
   const data = (await res.json()) as { results?: ApiResult[] };
-  const first = data.results?.[0];
+  // AD-52 · la recherche est plein texte : on ne garde que l'entreprise dont le SIREN correspond au SIRET saisi.
+  const siren = siretDigits.slice(0, 9);
+  const first = data.results?.find((r) => !r.siren || r.siren === siren);
   if (!first) return null;
-  const parsed = parseResult(first);
+  const parsed = parseResult(first, siretDigits);
   if (!parsed.nom && !parsed.adresse) return null;
   return parsed;
 }

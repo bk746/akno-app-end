@@ -35,6 +35,25 @@ export function mapAuthError(err: unknown, context?: string): string {
   const text = payloadText(payload);
   const code = String(payload.code ?? payload.error ?? "").toLowerCase();
 
+  // AD-52 · cas fréquents qui tombaient sur « Une erreur est survenue ».
+  if (text === "session expirée." || text.includes("auth session missing") || code === "session_not_found") {
+    return "Session expirée. Reconnecte-toi.";
+  }
+  if (
+    text.includes("failed to fetch") ||
+    text.includes("load failed") ||
+    text.includes("network") ||
+    code === "authretryablefetcherror"
+  ) {
+    return "Connexion impossible. Vérifie ton réseau et réessaie.";
+  }
+  if (code === "weak_password" || text.includes("password should") || text.includes("weak password")) {
+    return "Mot de passe trop faible : 8 caractères minimum, avec une majuscule et un chiffre.";
+  }
+  if (code === "user_already_exists" || code === "email_exists" || text.includes("already registered")) {
+    return "Un compte existe déjà avec cette adresse. Connecte-toi.";
+  }
+
   if (context === "email" && (text.includes("invalid") || code.includes("email"))) {
     return "Adresse e-mail invalide.";
   }
@@ -76,4 +95,9 @@ export function mapAuthError(err: unknown, context?: string): string {
   }
 
   return "Une erreur est survenue. Réessaie.";
+}
+/** AD-52 · Supabase refuse un nouveau mot de passe identique à l'actuel (code same_password). */
+export function isSamePasswordError(err: unknown): boolean {
+  const e = (err ?? {}) as { code?: unknown; message?: unknown };
+  return String(e.code ?? "").toLowerCase() === "same_password" || /should be different from the old password/i.test(String(e.message ?? ""));
 }

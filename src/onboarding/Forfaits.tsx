@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -48,6 +49,8 @@ type ForfaitsScreenProps = {
   showAnotherEmail: boolean;
   onUseAnotherEmail: () => void;
   onConfirm: (planId: PlanId) => void;
+  /** AD-52 · le serveur répond 409 : un abonnement payant est déjà actif sur ce compte. */
+  onAlreadySubscribed?: () => void;
   initialPlanId?: PlanId;
   initialBilling?: PlanPeriode;
   cancelHint?: string | null;
@@ -208,6 +211,16 @@ function PlanCardPrice({
   );
 }
 
+/** AD-52 · message clair (réseau coupé, session expirée…) au lieu d'un échec muet. */
+export function checkoutErrorMessage(err: unknown): string {
+  const text = String((err as { message?: unknown } | null)?.message ?? err ?? "").toLowerCase();
+  if (/failed to fetch|network|load failed|fetch/.test(text)) {
+    return "Connexion impossible. Vérifie ton réseau et réessaie.";
+  }
+  if (/jwt|session|expired|not authenticated/.test(text)) return "Session expirée. Reconnecte-toi.";
+  return "Impossible d'ouvrir le paiement. Réessaie dans un instant.";
+}
+
 export const ForfaitsScreen = memo(function ForfaitsScreen({
   direction,
   busy,
@@ -216,6 +229,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
   showAnotherEmail: _showAnotherEmail,
   onUseAnotherEmail: _onUseAnotherEmail,
   onConfirm,
+  onAlreadySubscribed,
   initialPlanId,
   initialBilling,
   cancelHint,
@@ -239,6 +253,15 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
     if (initialPlanId) setSelected(resolveInitialPlan(initialPlanId));
     if (initialBilling) setBilling(initialBilling);
   }, [initialBilling, initialPlanId]);
+
+  // AD-52 · retour arrière depuis Stripe (page restaurée par Safari) : plus de bouton bloqué en chargement.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setCheckoutLoading(false);
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
 
   const onBillingChange = useCallback((next: PlanPeriode) => {
     setBillingChangeCount((n) => n + 1);
@@ -264,11 +287,13 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
       };
 
       if (selected === "lite") {
+        setCheckoutLoading(true);
         const { error: periodeErr } = await supabase.auth.updateUser({
           data: { plan_periode: planPeriode },
         });
+        setCheckoutLoading(false);
         if (periodeErr) {
-          setCheckoutError("Enregistrement impossible. Réessaie.");
+          setCheckoutError(checkoutErrorMessage(periodeErr));
           return;
         }
         onConfirm(selected);
@@ -276,12 +301,13 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
       }
 
       setCheckoutLoading(true);
+      let redirecting = false;
       try {
         const { error: metaErr } = await supabase.auth.updateUser({
           data: planMeta,
         });
         if (metaErr) {
-          setCheckoutError("Enregistrement impossible. Réessaie.");
+          setCheckoutError(checkoutErrorMessage(metaErr));
           return;
         }
 
@@ -306,6 +332,10 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
           url?: string;
           error?: string;
         };
+        if (res.status === 409 && onAlreadySubscribed) {
+          onAlreadySubscribed();
+          return;
+        }
         if (!res.ok || !payload.url) {
           setCheckoutError(
             typeof payload.error === "string" && payload.error
@@ -314,11 +344,13 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
           );
           return;
         }
+        // AD-52 · on garde le bouton occupé pendant l'ouverture de Stripe (pas de deuxième session au double appui).
+        redirecting = true;
         window.location.href = payload.url;
-      } catch {
-        setCheckoutError("Impossible d'ouvrir le paiement.");
+      } catch (err) {
+        setCheckoutError(checkoutErrorMessage(err));
       } finally {
-        setCheckoutLoading(false);
+        if (!redirecting) setCheckoutLoading(false);
       }
     })();
   };
