@@ -34,13 +34,21 @@ import {
   Calendar,
   Check,
   Circle,
+  MessageCircle,
   X,
 } from "lucide-react";
 import { ReglageChamp } from "../Facturation/ReglageChamp";
+import {
+  ChantierSaveErrorToast,
+  useChantierDocumentsUi,
+  useItinerarySheet,
+} from "./ChantierFicheExtras";
+import { openSms } from "./chantierLinks";
 import { hapticTap } from "../ClientFiche/haptics";
 import {
   CHANTIER_STATUS_COLOR,
   getStatus,
+  photoUploadFailureMessage,
   resolveChantierStatus,
   STATUT_TERMINE_ID,
   useChantiers,
@@ -1081,7 +1089,7 @@ export function ChantierFiche({
   const { members } = useTeam();
   const {
     chantiers,
-    addPhotos,
+    addPhotosWithReport,
     updatePhotoPhase,
     extendChantier,
     markChantierDone,
@@ -1131,6 +1139,7 @@ export function ChantierFiche({
     return () => scrollHost.classList.remove("chantier-fiche-sheet-scroll-host");
   }, [embeddedInSheet]);
   const [uploadFailed, setUploadFailed] = useState(false);
+  const [uploadFailedMessage, setUploadFailedMessage] = useState("");
   const uploadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pendingUploadFiles, setPendingUploadFiles] = useState<File[] | null>(
     null,
@@ -1164,7 +1173,8 @@ export function ChantierFiche({
     photoInputRef.current?.click();
   }, []);
 
-  const showUploadFailed = useCallback(() => {
+  const showUploadFailed = useCallback((message?: string) => {
+    setUploadFailedMessage(message ?? "");
     setUploadFailed(true);
     if (uploadTimerRef.current) clearTimeout(uploadTimerRef.current);
     uploadTimerRef.current = setTimeout(() => setUploadFailed(false), 3200);
@@ -1199,10 +1209,12 @@ export function ChantierFiche({
       if (pendingUploadFiles) {
         const list = pendingUploadFiles;
         setPendingUploadFiles(null);
-        const result = await addPhotos(c.id, list, phase);
-        if (result === "upload_failed") {
-          showUploadFailed();
-          return;
+        const report = await addPhotosWithReport(c.id, list, phase);
+        if (report.failed > 0) {
+          showUploadFailed(
+            photoUploadFailureMessage(report.failed, report.total),
+          );
+          if (report.uploaded.length === 0) return;
         }
         requestAnimationFrame(() => {
           photosSectionRef.current?.scrollIntoView({
@@ -1219,7 +1231,7 @@ export function ChantierFiche({
       }
     },
     [
-      addPhotos,
+      addPhotosWithReport,
       c.id,
       pendingUploadFiles,
       phaseChangePhotoId,
@@ -1338,6 +1350,13 @@ export function ChantierFiche({
   const addr = c.address.trim();
   const notes = c.notes.trim();
   const rawPhone = c.phone.replace(/\s/g, "");
+  const { requestItinerary, itinerarySheet } = useItinerarySheet({
+    address: addr,
+    lat: c.lat,
+    lng: c.lng,
+  });
+  const { requestLink, openDocument, documentOverlays } =
+    useChantierDocumentsUi(c);
   const pct = Math.min(100, Math.max(0, c.progress));
   const teamIds =
     c.equipe?.length > 0 ? c.equipe : (c.employeeIds ?? []);
@@ -1374,7 +1393,7 @@ export function ChantierFiche({
               icon={
                 <MapPin size={18} strokeWidth={2.2} color="#8E8E93" aria-hidden />
               }
-              onClick={() => openMaps(addr)}
+              onClick={requestItinerary}
             />
           ) : null}
           <MapsDetailRow
@@ -1396,6 +1415,17 @@ export function ChantierFiche({
               onClick={() => callPhone(c.phone)}
             />
           ) : null}
+          {rawPhone ? (
+            <MapsDetailRow
+              rowClassName={mapsRowClass}
+              label="SMS"
+              value="Envoyer un message"
+              icon={
+                <MessageCircle size={18} strokeWidth={2.2} color="#8E8E93" aria-hidden />
+              }
+              onClick={() => openSms(c.phone)}
+            />
+          ) : null}
         </MapsSection>
       ) : (
         <>
@@ -1403,7 +1433,7 @@ export function ChantierFiche({
           <div style={groupStyle}>
             <Row label="Client" value={c.client} />
             {addr ? (
-              <Row label="Adresse" value={addr} onClick={() => openMaps(addr)} />
+              <Row label="Adresse" value={addr} onClick={requestItinerary} />
             ) : null}
             <Row label="Dates" value={formatRange(c.startDate, c.endDate)} />
             {rawPhone ? (
@@ -1411,6 +1441,13 @@ export function ChantierFiche({
                 label="Téléphone"
                 value={c.phone}
                 onClick={() => callPhone(c.phone)}
+              />
+            ) : null}
+            {rawPhone ? (
+              <Row
+                label="SMS"
+                value="Envoyer un message"
+                onClick={() => openSms(c.phone)}
               />
             ) : null}
           </div>
@@ -1772,7 +1809,7 @@ export function ChantierFiche({
             primary
             icon={<Navigation size={17} strokeWidth={2.2} aria-hidden />}
             label="Itinéraire"
-            onClick={addr ? () => openMaps(addr) : undefined}
+            onClick={addr ? requestItinerary : undefined}
             disabled={!addr}
           />
           <MapsPill
@@ -1782,9 +1819,19 @@ export function ChantierFiche({
             disabled={!rawPhone}
           />
           <MapsPill
+            icon={<MessageCircle size={17} strokeWidth={2.2} aria-hidden />}
+            label="SMS"
+            onClick={rawPhone ? () => openSms(c.phone) : undefined}
+            disabled={!rawPhone}
+          />
+          <MapsPill
             icon={<Receipt size={17} strokeWidth={2.2} aria-hidden />}
             label="Devis"
-            onClick={noop}
+            onClick={() => {
+              const first = c.documents.find((d) => d.kind === "devis");
+              if (first) openDocument(first);
+              else requestLink();
+            }}
           />
           <MapsPill
             icon={<Camera size={17} strokeWidth={2.2} aria-hidden />}
@@ -1998,6 +2045,7 @@ export function ChantierFiche({
               photos={photos}
               onAddClick={openPhotoPicker}
               uploadFailed={uploadFailed}
+              uploadFailedMessage={uploadFailedMessage}
               avantApresObligatoires={avantApresObligatoires}
               onPhotoLongPress={(photoId) => setPhotoActionId(photoId)}
             />
@@ -2008,16 +2056,27 @@ export function ChantierFiche({
             photos={photos}
             onAddClick={openPhotoPicker}
             uploadFailed={uploadFailed}
+            uploadFailedMessage={uploadFailedMessage}
             avantApresObligatoires={avantApresObligatoires}
             onPhotoLongPress={(photoId) => setPhotoActionId(photoId)}
           />
         )}
         {embeddedInSheet ? (
           <MapsSection title="Documents">
-            <DocumentsSection mapsLayout hideTitle documents={c.documents} />
+            <DocumentsSection
+              mapsLayout
+              hideTitle
+              documents={c.documents}
+              onRequestLink={requestLink}
+              onOpenDocument={openDocument}
+            />
           </MapsSection>
         ) : (
-          <DocumentsSection documents={c.documents} />
+          <DocumentsSection
+            documents={c.documents}
+            onRequestLink={requestLink}
+            onOpenDocument={openDocument}
+          />
         )}
         {!embeddedInSheet ? (
           <p
@@ -2285,6 +2344,9 @@ export function ChantierFiche({
           onCancel={() => setMissingPhotosOpen(false)}
         />
       ) : null}
+      {itinerarySheet}
+      {documentOverlays}
+      <ChantierSaveErrorToast />
     </div>
   </>
   );
@@ -4087,6 +4149,7 @@ function PhotosSection({
   photos,
   onAddClick,
   uploadFailed,
+  uploadFailedMessage,
   avantApresObligatoires,
   onPhotoLongPress,
   mapsLayout,
@@ -4096,6 +4159,7 @@ function PhotosSection({
   photos: ChantierPhoto[];
   onAddClick: () => void;
   uploadFailed: boolean;
+  uploadFailedMessage?: string;
   avantApresObligatoires: boolean;
   onPhotoLongPress: (photoId: string) => void;
   mapsLayout?: boolean;
@@ -4174,7 +4238,7 @@ function PhotosSection({
             textAlign: "center",
           }}
         >
-          Envoi impossible, réessaie.
+          {uploadFailedMessage || "Envoi impossible, réessaie."}
         </p>
       ) : null}
 
@@ -4250,6 +4314,8 @@ const DOC_STATUS_COLOR: Record<ChantierDocumentStatus, string> = {
   Signé: "#34C759",
   Payée: "#34C759",
   "En attente": "#FF9500",
+  Brouillon: "#8E8E93",
+  Refusé: "#FF3B30",
 };
 
 const DOC_ICON_PX = 44;
@@ -4279,13 +4345,37 @@ export function DocumentsSection({
   hideTitle,
   embedInFicheGroup,
   onRequestLink,
+  onOpenDocument,
 }: {
   documents: ChantierDocument[];
   mapsLayout?: boolean;
   hideTitle?: boolean;
   embedInFicheGroup?: boolean;
   onRequestLink?: () => void;
+  onOpenDocument?: (doc: ChantierDocument) => void;
 }) {
+  const linkRow = onRequestLink ? (
+    <button
+      type="button"
+      className="chantier-fiche__row chantier-fiche__row--action"
+      onClick={onRequestLink}
+    >
+      <span className="chantier-fiche__action-label">
+        <Plus size={17} strokeWidth={2.2} aria-hidden />
+        Lier un devis ou une facture
+      </span>
+    </button>
+  ) : null;
+  const rowButtonReset: CSSProperties = {
+    width: "100%",
+    margin: 0,
+    border: "none",
+    background: "transparent",
+    font: "inherit",
+    textAlign: "left",
+    cursor: "pointer",
+    WebkitTapHighlightColor: "transparent",
+  };
   const titleStyle: CSSProperties = mapsLayout
     ? { margin: "0 0 4px", fontSize: 15, fontWeight: 600, color: "#000" }
     : { ...sectionTitle, marginBottom: 12 };
@@ -4298,24 +4388,18 @@ export function DocumentsSection({
             <div className="chantier-fiche__row chantier-fiche__row--static">
               <span className="chantier-fiche__muted">Aucun document</span>
             </div>
-            {onRequestLink ? (
-              <button
-                type="button"
-                className="chantier-fiche__row chantier-fiche__row--action"
-                onClick={onRequestLink}
-              >
-                <span className="chantier-fiche__action-label">
-                  <Plus size={17} strokeWidth={2.2} aria-hidden />
-                  Lier un devis ou une facture
-                </span>
-              </button>
-            ) : null}
+            {linkRow}
           </>
         ) : (
-          documents.map((d) => (
-            <div
-              key={d.id}
+          <>
+          {documents.map((d) => (
+            <button
+              key={`${d.kind ?? "doc"}:${d.id}`}
+              type="button"
               className="chantier-fiche__row chantier-fiche__row--doc"
+              style={rowButtonReset}
+              disabled={!onOpenDocument}
+              onClick={onOpenDocument ? () => onOpenDocument(d) : undefined}
             >
               <span className="chantier-fiche__doc-icon" aria-hidden>
                 <FileText size={20} strokeWidth={2} />
@@ -4327,8 +4411,10 @@ export function DocumentsSection({
               <span className="chantier-fiche__doc-amount">
                 {formatAmount(d.amount)}
               </span>
-            </div>
-          ))
+            </button>
+          ))}
+          {linkRow}
+          </>
         )}
       </>
     );
@@ -4363,13 +4449,21 @@ export function DocumentsSection({
           )
         ) : (
           documents.map((d, i) => (
-            <div
-              key={d.id}
+            <button
+              key={`${d.kind ?? "doc"}:${d.id}`}
+              type="button"
+              disabled={!onOpenDocument}
+              onClick={onOpenDocument ? () => onOpenDocument(d) : undefined}
               style={{
+                ...rowButtonReset,
                 display: "flex",
                 alignItems: "center",
                 gap: DOC_ICON_GAP_PX,
                 paddingLeft: DOC_ROW_INSET_PX,
+                paddingRight: 0,
+                paddingTop: 0,
+                paddingBottom: 0,
+                color: "inherit",
               }}
             >
               <span
@@ -4460,9 +4554,28 @@ export function DocumentsSection({
                   {d.status}
                 </span>
               </div>
-            </div>
+            </button>
           ))
         )}
+        {onRequestLink ? (
+          <button
+            type="button"
+            onClick={onRequestLink}
+            style={{
+              ...rowButtonReset,
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              minHeight: 44,
+              padding: `12px ${DOC_ROW_INSET_PX}px`,
+              fontSize: 17,
+              color: "#007AFF",
+            }}
+          >
+            <Plus size={17} strokeWidth={2.2} aria-hidden />
+            Lier un devis ou une facture
+          </button>
+        ) : null}
       </div>
     </section>
   );

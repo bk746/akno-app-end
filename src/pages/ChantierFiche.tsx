@@ -16,7 +16,12 @@ import {
   useIsPresent,
   useReducedMotion,
 } from "motion/react";
-import { Navigation, Plus, X } from "lucide-react";
+import { MessageCircle, Navigation, Plus, X } from "lucide-react";
+import {
+  useChantierDocumentsUi,
+  useItinerarySheet,
+} from "../components/ChantierFiche/ChantierFicheExtras";
+import { openSms } from "../components/ChantierFiche/chantierLinks";
 import {
   digitsFr,
   formatPhonePairs,
@@ -51,6 +56,7 @@ import {
 import {
   chantierPhotoDisplaySrc,
   chantierPhotoHasSource,
+  photoUploadFailureMessage,
   resolveChantierPhotoDisplayUrls,
   resolveChantierStatus,
   useChantiers,
@@ -540,7 +546,7 @@ function ChantierFicheSurface({
   const {
     chantiers,
     updateChantier,
-    addPhotos,
+    addPhotosWithReport,
     markChantierDone,
     addJournalEntry,
     deleteJournalEntry,
@@ -584,6 +590,7 @@ function ChantierFicheSurface({
     null,
   );
   const [photoUploadFailed, setPhotoUploadFailed] = useState(false);
+  const [photoUploadFailedMessage, setPhotoUploadFailedMessage] = useState("");
   const [pendingUploads, setPendingUploads] = useState<PendingPhotoThumb[]>(
     [],
   );
@@ -724,7 +731,8 @@ function ChantierFicheSurface({
     photoInputRef.current?.click();
   }, []);
 
-  const showPhotoUploadFailed = useCallback(() => {
+  const showPhotoUploadFailed = useCallback((message?: string) => {
+    setPhotoUploadFailedMessage(message ?? "");
     setPhotoUploadFailed(true);
     if (photoUploadTimerRef.current) {
       clearTimeout(photoUploadTimerRef.current);
@@ -774,7 +782,7 @@ function ChantierFicheSurface({
         ...prev,
         ...locals.map(({ id, objectUrl }) => ({ id, objectUrl })),
       ]);
-      const result = await addPhotos(
+      const report = await addPhotosWithReport(
         liveChantier.id,
         list,
         phase,
@@ -785,11 +793,13 @@ function ChantierFicheSurface({
       for (const local of locals) {
         URL.revokeObjectURL(local.objectUrl);
       }
-      if (result === "upload_failed") {
-        showPhotoUploadFailed();
+      if (report.failed > 0) {
+        showPhotoUploadFailed(
+          photoUploadFailureMessage(report.failed, report.total),
+        );
       }
     },
-    [addPhotos, liveChantier.id, pendingUploadFiles, showPhotoUploadFailed],
+    [addPhotosWithReport, liveChantier.id, pendingUploadFiles, showPhotoUploadFailed],
   );
 
   const photos = liveChantier.photos ?? [];
@@ -1119,6 +1129,14 @@ function ChantierFicheSurface({
   const phoneDisplay = phoneRaw
     ? formatPhonePairs(phoneRaw) || liveChantier.phone.trim()
     : "";
+  const { requestItinerary, itineraryAvailable, itinerarySheet } =
+    useItinerarySheet({
+      address: addressForMaps,
+      lat: liveChantier.lat,
+      lng: liveChantier.lng,
+    });
+  const { requestLink, openDocument, documentOverlays } =
+    useChantierDocumentsUi(liveChantier);
 
   const teamMembers = useMemo(() => {
     const ids =
@@ -1133,14 +1151,6 @@ function ChantierFicheSurface({
     return resolved;
   }, [liveChantier.employeeIds, liveChantier.equipe, members]);
 
-  const openItineraire = () => {
-    if (!addressForMaps) return;
-    window.open(
-      `https://maps.apple.com/?daddr=${encodeURIComponent(addressForMaps)}`,
-      "_blank",
-      "noopener,noreferrer",
-    );
-  };
 
   const contentCrossfadeTransition = {
     duration: FICHE_CONTENT_CROSSFADE_S,
@@ -1264,11 +1274,23 @@ function ChantierFicheSurface({
                     </span>
                   </button>
                 ) : null}
+                {phoneDisplay ? (
+                  <button
+                    type="button"
+                    className="chantier-fiche__row chantier-fiche__row--action"
+                    onClick={() => openSms(liveChantier.phone)}
+                  >
+                    <span className="chantier-fiche__action-label">
+                      <MessageCircle size={17} strokeWidth={2.2} aria-hidden />
+                      Envoyer un SMS
+                    </span>
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="chantier-fiche__row chantier-fiche__row--action"
-                  disabled={!addressForMaps}
-                  onClick={openItineraire}
+                  disabled={!itineraryAvailable}
+                  onClick={requestItinerary}
                 >
                   <span className="chantier-fiche__action-label">
                     <Navigation
@@ -1387,7 +1409,7 @@ function ChantierFicheSurface({
                 {photoUploadFailed ? (
                   <div className="chantier-fiche__row chantier-fiche__row--static">
                     <span className="chantier-fiche__muted">
-                      Envoi impossible, réessaie.
+                      {photoUploadFailedMessage || "Envoi impossible, réessaie."}
                     </span>
                   </div>
                 ) : null}
@@ -1492,7 +1514,8 @@ function ChantierFicheSurface({
                   hideTitle
                   embedInFicheGroup
                   documents={liveChantier.documents}
-                  onRequestLink={() => {}}
+                  onRequestLink={requestLink}
+                  onOpenDocument={openDocument}
                 />
               </div>
             </FicheSection>
@@ -1720,6 +1743,8 @@ function ChantierFicheSurface({
         onCancel={() => setMissingPhotosOpen(false)}
       />
     ) : null}
+    {itinerarySheet}
+    {documentOverlays}
     </>
   );
 }
