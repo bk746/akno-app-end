@@ -132,7 +132,7 @@ export function devisToFactureLines(raw: unknown): FLine[] {
     const q = Number(o.q ?? o.qty ?? o.quantite), pu = Number(o.pu ?? o.prix ?? o.prix_ht), tv = Number(o.tv ?? o.tva ?? o.tva_taux)
     if (!base || !Number.isFinite(q) || q <= 0 || !Number.isFinite(pu) || (pu < 0 && o.k !== "rem")) continue
     const rl = o.k === "rem" ? undefined : parseRl(o.rl)
-    out.push({ l: (d ? `${base}\n${d}` : base).slice(0, 1200), q: r2(q), u: String(o.u ?? o.unite ?? "u").trim().slice(0, 12) || "u", pu: r2(pu), tv: tv === 5.5 || tv === 10 || tv === 20 || tv === 0 ? tv : 20, ...(rl ? { rl } : {}) })
+    out.push({ l: (d ? `${base}\n${d}` : base).slice(0, 1200), q: Math.round(q * 1000) / 1000, u: String(o.u ?? o.unite ?? "u").trim().slice(0, 12) || "u", pu: r2(pu), tv: TVA_OK.includes(tv) ? tv : 20, ...(rl ? { rl } : {}) })
   }
 
   return out.slice(0, 200)

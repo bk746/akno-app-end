@@ -1,4 +1,4 @@
-import { dueOfRow, payUrl } from "./_lib/chain.js"
+import { avoirsTtcOf, dueOf, payUrl } from "./_lib/chain.js"
 import { sendSmsMetered, smsConfigured, toE164 } from "./_lib/sms.js"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { adminClient, devisAcceptUrl, devisEmailHtml, devisValidUntil, env, factureEmailHtml, looksLikeEmail, reminderDelays, replyToFor, scheduleDevisReminders, sendResend, textToHtml } from "./_lib/mail.js"
@@ -688,24 +688,44 @@ async function factureFromDevis(supabase: SupabaseClient, userId: string, body: 
 async function factureEmit(supabase: SupabaseClient, body: Json): Promise<ApiResult> {
   const id = String(body.facture_id || "").trim()
   if (!id) return { status: 400, body: { error: "facture_id manquant." } }
-  const { data: f } = await supabase.from("factures").select("id, artisan_id, lignes, numero, type, facture_origine_id, total_ttc, autoliquidation").eq("id", id).maybeSingle()
+  const { data: f } = await supabase.from("factures").select("id, artisan_id, lignes, numero, type, statut, facture_origine_id, total_ht, total_tva, total_ttc, autoliquidation").eq("id", id).maybeSingle()
   if (!f) return { status: 404, body: { error: "Facture introuvable." } }
   if (!f.numero) {
     const lines = cleanLines(f.lignes)
     if (!lines.length) return { status: 400, body: { error: "La facture ne contient aucune ligne." } }
     const { data: a } = await supabase.from("artisans").select("tva_non_applicable").eq("id", f.artisan_id).maybeSingle()
     const totals = factureTotals(lines, !!f.autoliquidation || !!(a as { tva_non_applicable?: boolean } | null)?.tva_non_applicable)
-    await supabase.from("factures").update({ lignes: lines, ...totals }).eq("id", id)
+    /* Les lignes enregistrées (sections, remise, réglages du brouillon) sont gardées telles quelles :
+       seuls les totaux sont recalculés si besoin, au centime, avant l'attribution du numéro. */
+    if (r2(Number(f.total_ht)) !== totals.total_ht || r2(Number(f.total_tva)) !== totals.total_tva || r2(Number(f.total_ttc)) !== totals.total_ttc) {
+      const { error: uErr } = await supabase.from("factures").update(totals).eq("id", id).is("numero", null)
+      if (uErr) return { status: 400, body: { error: uErr.message || "Totaux impossibles à enregistrer." } }
+    }
     f.total_ttc = totals.total_ttc
+    if (f.type === "avoir") {
+      if (!(totals.total_ttc < 0)) return { status: 400, body: { error: "Un avoir doit avoir un montant négatif." } }
+      if (f.facture_origine_id) {
+        const { data: orig } = await supabase.from("factures").select("id, numero, type, statut, total_ttc").eq("id", f.facture_origine_id).maybeSingle()
+        if (!orig || !orig.numero || orig.type === "avoir") return { status: 400, body: { error: "Facture d'origine introuvable ou non émise." } }
+        if (orig.statut === "annulee") return { status: 409, body: { error: "Cette facture est déjà entièrement annulée par un avoir." } }
+        const already = await avoirsTtcOf(supabase, String(orig.id))
+        const left = r2(Math.abs(Number(orig.total_ttc) || 0) - already)
+        if (Math.abs(totals.total_ttc) > left + 0.005) {
+          return { status: 409, body: { error: `L'avoir dépasse le reste à créditer de la facture ${orig.numero} (${left.toFixed(2).replace(".", ",")} €).` } }
+        }
+      }
+    }
   }
   const { data: numero, error } = await supabase.rpc("emettre_facture", { p_id: id })
   if (error || !numero) return { status: 400, body: { error: error?.message || "Émission impossible." } }
   if (f.type === "avoir" && f.facture_origine_id) {
-    const { data: orig } = await supabase.from("factures").select("total_ttc, statut").eq("id", f.facture_origine_id).maybeSingle()
-    if (orig && orig.statut !== "payee" && Math.abs(Number(orig.total_ttc) - Number(f.total_ttc)) < 0.01) {
-      await supabase.from("factures").update({ statut: "annulee" }).eq("id", f.facture_origine_id)
-      await supabase.from("facture_relances").update({ statut: "ignoree" }).eq("facture_id", f.facture_origine_id).eq("statut", "a_valider")
-      await supabase.from("relances").update({ statut: "pause" }).eq("facture_id", f.facture_origine_id).eq("statut", "prog")
+    const { data: orig } = await supabase.from("factures").select("id, total_ttc, statut").eq("id", f.facture_origine_id).maybeSingle()
+    const credited = orig ? await avoirsTtcOf(supabase, String(orig.id)) : 0
+    /* Facture entièrement créditée : annulée, plus de relance ni de paiement. */
+    if (orig && orig.statut !== "payee" && orig.statut !== "annulee" && credited >= r2(Math.abs(Number(orig.total_ttc) || 0)) - 0.005) {
+      await supabase.from("factures").update({ statut: "annulee", relances_off: true }).eq("id", orig.id)
+      await supabase.from("facture_relances").update({ statut: "ignoree" }).eq("facture_id", orig.id).eq("statut", "a_valider")
+      await supabase.from("relances").update({ statut: "pause" }).eq("facture_id", orig.id).eq("statut", "prog")
     }
   }
   const { data: row } = await supabase.from("factures").select("*").eq("id", id).maybeSingle()
@@ -724,6 +744,7 @@ async function factureSend(supabase: SupabaseClient, userId: string, body: Json)
   const { data: f } = await supabase.from("factures").select("*").eq("id", id).maybeSingle()
   if (!f) return { status: 404, body: { error: "Facture introuvable." } }
   if (!f.numero) return { status: 409, body: { error: "Émets la facture avant de l'envoyer." } }
+  if (f.statut === "annulee") return { status: 409, body: { error: "Cette facture est annulée par un avoir : envoie plutôt l'avoir." } }
   const email = String(body.email || f.client_email || "").trim()
   if (!looksLikeEmail(email)) return { status: 400, body: { error: "Indique un e-mail client valide." } }
   const pdf = cleanPdf(body.pdf_base64)
@@ -739,7 +760,7 @@ async function factureSend(supabase: SupabaseClient, userId: string, body: Json)
   const mailed = await sendResend({
     to: email,
     subject: `${label} n° ${f.numero} — ${company}`,
-    html: factureEmailHtml({ payUrl: avoir || !f.token ? undefined : payUrl(String(f.token)), client: f.client_nom || undefined, numero: String(f.numero), objet: f.objet || undefined, company, ttc: avoir ? Math.abs(Number(f.total_ttc) || 0) : dueOfRow(f), echeance: f.date_echeance, iban: artisan?.iban || null, bic: artisan?.bic || null, avoir, acompte, accent: artisan?.devis_couleur }),
+    html: factureEmailHtml({ payUrl: avoir || !f.token ? undefined : payUrl(String(f.token)), client: f.client_nom || undefined, numero: String(f.numero), objet: f.objet || undefined, company, ttc: avoir ? Math.abs(Number(f.total_ttc) || 0) : await dueOf(supabase, f), echeance: f.date_echeance, iban: artisan?.iban || null, bic: artisan?.bic || null, avoir, acompte, accent: artisan?.devis_couleur }),
     replyTo: artisan?.entreprise_email || artisan?.email || undefined,
     company,
     attachments: [{ filename: `${label.replace(/[^A-Za-z]+/g, "-")}-${f.numero}.pdf`, content: pdf }],
@@ -789,16 +810,22 @@ async function factureSendSms(supabase: SupabaseClient, userId: string, body: Js
   const id = String(body.facture_id || "").trim()
   const { data: f } = await supabase.from("factures").select("*").eq("id", id).maybeSingle()
   if (!f) return { status: 404, body: { error: "Facture introuvable." } }
-  if (!f.numero) return { status: 409, body: { error: "Émettez la facture avant de l'envoyer." } }
+  if (!f.numero) return { status: 409, body: { error: "Émets la facture avant de l'envoyer." } }
+  if (f.statut === "annulee") return { status: 409, body: { error: "Cette facture est annulée par un avoir : envoie plutôt l'avoir." } }
+  const avoir = f.type === "avoir"
   const phone = String(body.phone || f.client_telephone || "").trim()
   if (!toE164(phone)) return { status: 400, body: { error: "Indique le numéro de portable du client." } }
   if (!smsConfigured()) return { status: 503, body: { error: "L'envoi de SMS n'est pas encore activé. Envoie la facture par e-mail.", copy: true } }
-  const link = f.token ? payUrl(String(f.token)) : ""
-  if (!link) return { status: 409, body: { error: "Lien de paiement indisponible." } }
+  const link = !avoir && f.token ? payUrl(String(f.token)) : ""
+  if (!link && !avoir) return { status: 409, body: { error: "Lien de paiement indisponible." } }
   const { data: artisan } = await supabase.from("artisans").select("nom_entreprise, prenom, sms_sender").eq("id", userId).maybeSingle()
   const company = artisanDisplayName(artisan)
   const what = f.type === "acompte" ? "la facture d'acompte" : "la facture"
-  const sms = await sendSmsMetered({ artisanId: userId, to: phone, kind: "envoi_facture", sender: artisan?.sms_sender || company, body: `Bonjour, voici ${what} n° ${f.numero} de ${company} (${String(dueOfRow(f).toFixed(2)).replace(".", ",")} €). Consultez-la et réglez-la ici : ${link}` }, ent.quotas.sms)
+  const euros = (n: number) => `${n.toFixed(2).replace(".", ",")} €`
+  const smsBody = avoir
+    ? `Bonjour, ${company} a émis l'avoir n° ${f.numero} en votre faveur (${euros(Math.abs(Number(f.total_ttc) || 0))}). Il sera déduit de votre règlement.`
+    : `Bonjour, voici ${what} n° ${f.numero} de ${company} (${euros(await dueOf(supabase, f))}). Consultez-la et réglez-la ici : ${link}`
+  const sms = await sendSmsMetered({ artisanId: userId, to: phone, kind: "envoi_facture", sender: artisan?.sms_sender || company, body: smsBody }, ent.quotas.sms)
   if (!sms.ok) return { status: 502, body: { error: sms.error || "Le SMS n'a pas pu partir." } }
   const now = new Date().toISOString()
   await supabase.from("factures").update({ envoyee_le: now, ...(f.statut === "emise" ? { statut: "envoyee" } : {}) }).eq("id", id)
@@ -808,9 +835,11 @@ async function factureSendSms(supabase: SupabaseClient, userId: string, body: Js
 
 async function facturePaid(supabase: SupabaseClient, body: Json): Promise<ApiResult> {
   const id = String(body.facture_id || "").trim()
-  const { data: f } = await supabase.from("factures").select("id, numero, statut").eq("id", id).maybeSingle()
+  const { data: f } = await supabase.from("factures").select("id, numero, statut, type").eq("id", id).maybeSingle()
   if (!f) return { status: 404, body: { error: "Facture introuvable." } }
-  if (!f.numero) return { status: 409, body: { error: "Émettez la facture avant de la marquer payée." } }
+  if (!f.numero) return { status: 409, body: { error: "Émets la facture avant de la marquer payée." } }
+  if (f.type === "avoir") return { status: 409, body: { error: "Un avoir ne se marque pas comme payé." } }
+  if (f.statut === "annulee") return { status: 409, body: { error: "Cette facture est annulée par un avoir." } }
   const paid = body.paid !== false
   const { error } = await supabase.from("factures").update(paid
     ? { statut: "payee", payee_le: new Date().toISOString(), mode_paiement: String(body.mode || "").slice(0, 40) || null }

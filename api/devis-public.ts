@@ -4,7 +4,7 @@ import { notifyArtisan } from "./_lib/push.js"
 import { clientIp, header, sha256Hex, type Headers } from "./_lib/http.js"
 import { publicRate } from "./_lib/limits.js"
 import { devisHash, logEvent } from "./_lib/signature.js"
-import { afterSign, checkoutForFacture, connectAccount, connectEnabled, dueOfRow, payUrl } from "./_lib/chain.js"
+import { afterSign, avoirsTtcOf, checkoutForFacture, connectAccount, connectEnabled, dueOf, payUrl } from "./_lib/chain.js"
 
 type Json = Record<string, unknown>
 type ApiResult = { status: number; body: Json }
@@ -177,16 +177,18 @@ async function handleSign(sb: ReturnType<typeof adminClient>, devis: Record<stri
   const reduced = Array.isArray(devis.lignes) && devis.lignes.some((x: { k?: string; tv?: number }) => x && x.k !== "sec" && (Number(x.tv) === 10 || Number(x.tv) === 5.5))
   if (reduced && body.certif_tva !== true) return { status: 400, body: { error: "Cochez la certification relative au taux réduit de TVA." } }
   const now = new Date().toISOString()
-  await logEvent(sb, { artisan_id: devis.artisan_id, devis_id: devis.id, event: "consentement", ip: c.ip, ua: c.ua, signataire: nom, document_hash: c.docHash, at: now, data: { texte: "Devis reçu avant l'exécution des travaux, bon pour accord", certif_tva: reduced ? true : null } })
   const proof = { accepte_nom: nom, accepte_ip: c.ip.slice(0, 64) || null, accepte_ua: c.ua.slice(0, 300) || null }
   const sig = { signature_png: png, signe_le: now, document_hash: c.docHash, certifie_tva_reduite: reduced ? true : null }
-  let { error } = await withStatut("val", st => sb.from("devis").update({ statut: st, repondu_le: now, ...proof, ...sig }).eq("id", devis.id).not("statut", "in", "(val,ref,accepte,refuse)"))
+  let { error, data: updated } = await withStatut("val", st => sb.from("devis").update({ statut: st, repondu_le: now, ...proof, ...sig }).eq("id", devis.id).not("statut", "in", "(val,ref,accepte,refuse)").select("id"))
   let full = !error
   if (error) { // avant migration 20261121_10 : acceptation simple (nom, IP, navigateur)
-    ({ error } = await withStatut("val", st => sb.from("devis").update({ statut: st, repondu_le: now, ...proof }).eq("id", devis.id).not("statut", "in", "(val,ref,accepte,refuse)")))
+    ({ error, data: updated } = await withStatut("val", st => sb.from("devis").update({ statut: st, repondu_le: now, ...proof }).eq("id", devis.id).not("statut", "in", "(val,ref,accepte,refuse)").select("id")))
     full = false
   }
   if (error) return { status: 500, body: { error: "Impossible d'enregistrer votre signature." } }
+  /* Aucune ligne modifiée : une autre réponse a été enregistrée entre-temps (double clic, autre appareil). Rien d'autre n'est fait. */
+  if (!updated || updated.length === 0) return { status: 409, body: { error: "Une réponse a déjà été enregistrée.", ...c.summary } }
+  await logEvent(sb, { artisan_id: devis.artisan_id, devis_id: devis.id, event: "consentement", ip: c.ip, ua: c.ua, signataire: nom, document_hash: c.docHash, at: now, data: { texte: "Devis reçu avant l'exécution des travaux, bon pour accord", certif_tva: reduced ? true : null } })
   await logEvent(sb, { artisan_id: devis.artisan_id, devis_id: devis.id, event: "signature", ip: c.ip, ua: c.ua, signataire: nom, document_hash: c.docHash, at: now, data: { signature_sha256: await sha256Hex(png) } })
   await stopDevisReminders(sb, devis.id, { markResponded: true })
   // update71 : la signature déclenche la suite (facture d'acompte prête + chantier sur la carte), sans jamais bloquer la signature
@@ -213,12 +215,16 @@ async function handleFacturePublic(method: string | undefined, token: string, bo
     return checkoutForFacture(sb, f, payUrl(token) || `https://${header(headers, "host")}/payer/${token}`)
   }
   const { data: a } = await sb.from("artisans").select("*").eq("id", f.artisan_id).maybeSingle()
+  const avoirsTtc = await avoirsTtcOf(sb, String(f.id))
+  const due = await dueOf(sb, f)
   let online = false
   if (connectEnabled()) { const acc = await connectAccount(sb, String(f.artisan_id)); online = !!acc.id && acc.charges }
   return { status: 200, body: {
-    ok: true, numero: f.numero, type: f.type, objet: f.objet, client_nom: f.client_nom, lignes: f.lignes,
+    ok: true, numero: f.numero, type: f.type, objet: f.objet, client_nom: f.client_nom,
+    /* Lignes affichées au client : sans la ligne technique « meta » (brouillon de l'app). */
+    lignes: Array.isArray(f.lignes) ? f.lignes.filter((x: { k?: string } | null) => x && x.k !== "meta") : [],
     total_ht: f.total_ht, total_tva: f.total_tva, total_ttc: f.total_ttc, acompte_deduit: f.acompte_deduit || 0,
-    reste: dueOfRow(f), date_emission: f.date_emission, date_echeance: f.date_echeance, payee: f.statut === "payee", payee_le: f.payee_le || null,
+    reste: due, avoirs: avoirsTtc, retenue_garantie_pct: Number(f.retenue_garantie_pct) || 0, autoliquidation: !!f.autoliquidation, date_emission: f.date_emission, date_echeance: f.date_echeance, payee: f.statut === "payee", payee_le: f.payee_le || null,
     company: a?.entreprise_nom || a?.nom_entreprise || "Votre artisan", siret: a?.entreprise_siret || "",
     iban: a?.iban || "", bic: a?.bic || "", reference: f.numero, online,
   } }

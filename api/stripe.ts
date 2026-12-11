@@ -418,7 +418,7 @@ export async function handleStripeWebhook(
           {
             title: "Facture payée",
             body: `${r.numero} réglée en ligne`,
-            url: "/devis",
+            url: "/factures",
             tag: `facture-${r.paid}`,
           },
           1,

@@ -30,22 +30,41 @@ export async function geocodeFr(addr?: string | null): Promise<{ lat: number; ln
   } catch { return null }
 }
 
-/** Facture d'acompte (brouillon prêt à envoyer) pour un devis signé. Ne crée rien s'il existe déjà un acompte. */
+/** Réglages enregistrés dans la ligne « meta » du devis (acompte %, autoliquidation…). */
+function devisMeta(lignes: unknown): Json {
+  if (!Array.isArray(lignes)) return {}
+  const meta = lignes.find(x => x && typeof x === "object" && (x as Json).k === "meta") as { m?: Json } | undefined
+  return meta?.m && typeof meta.m === "object" ? meta.m : {}
+}
+
+/** Facture d'acompte (brouillon prêt à envoyer) pour un devis signé. Ne crée rien s'il existe déjà un acompte.
+    Pourcentage = celui du devis (0 = pas d'acompte), sinon le réglage de l'artisan. Une ligne par taux de TVA, au centime. */
 export async function ensureAcompte(sb: SupabaseClient, devis: Json, artisan: Json | null): Promise<string | null> {
-  const pct = clampPct(artisan?.acompte_pct, 30)
-  if (pct <= 0) return null
+  const meta = devisMeta(devis.lignes)
+  const akno = (meta.akno && typeof meta.akno === "object" ? meta.akno : {}) as Json
+  const form = (akno.draftForm && typeof akno.draftForm === "object" ? akno.draftForm : {}) as Json
+  const billing = (form.billingOptions && typeof form.billingOptions === "object" ? form.billingOptions : {}) as Json
+  const metaPct = meta.acompte ?? form.acomptePercent
+  const pct = metaPct != null && Number.isFinite(Number(metaPct)) ? clampPct(metaPct, 0) : clampPct(artisan?.acompte_pct, 30)
+  if (!(pct > 0)) return null
   const { data: prev } = await sb.from("factures").select("id, type").eq("devis_id", devis.id as string).eq("artisan_id", devis.artisan_id as string)
   const found = (prev || []).find(f => f.type === "acompte")
   if (found) return String(found.id)
   const lines = devisToFactureLines(devis.lignes)
   if (!lines.length) return null
-  const lignes = acompteLines(lines, pct, String(devis.numero || ""), (devis.objet as string) || undefined)
-  const t = computeFacture(lignes, { zeroTva: !!artisan?.tva_non_applicable })
+  const autoliq = billing.autoliquidationTva === true
+  const zeroTva = autoliq || !!artisan?.tva_non_applicable
+  /* Bases par taux (remise globale comprise) ; rien si aucune base positive. */
+  const lignes = acompteLines(zeroTva ? lines.map(x => ({ ...x, tv: 0 })) : lines, pct, String(devis.numero || ""), (devis.objet as string) || undefined)
+  if (!lignes.length || !lignes.some(x => x.pu > 0)) return null
+  const t = computeFacture(lignes, { zeroTva })
+  if (!(t.ttc > 0)) return null
   const { data, error } = await sb.from("factures").insert({
     artisan_id: devis.artisan_id, devis_id: devis.id, type: "acompte", statut: "brouillon",
     client_nom: devis.client_nom || "Client", client_email: devis.client_email || null, client_telephone: devis.client_telephone || null,
     client_adresse: devis.client_adresse || null, adresse_chantier: devis.client_adresse || null, objet: devis.objet || null,
     lignes, total_ht: t.ht, total_tva: t.tva, total_ttc: t.ttc, acompte_deduit: 0, delai_paiement_jours: 0,
+    ...(autoliq ? { autoliquidation: true } : {}),
     ...(artisan?.tva_sur_debits ? { tva_sur_debits: true } : {}),
   }).select("id").maybeSingle()
   return error || !data ? null : String(data.id)
@@ -136,6 +155,21 @@ export async function afterSign(sb: SupabaseClient, devis: Json): Promise<{ acom
 /** Reste à payer d'une facture (TTC − acomptes déduits − retenue de garantie). */
 export const dueOfRow = (f: Json) => Math.max(0, r2(Number(f.total_ttc || 0) - Number(f.acompte_deduit || 0) - r2(Number(f.total_ttc || 0) * (Number(f.retenue_garantie_pct) || 0) / 100)))
 
+/** Total TTC (valeur absolue) des avoirs émis sur une facture. */
+export async function avoirsTtcOf(sb: SupabaseClient, factureId: string): Promise<number> {
+  if (!factureId) return 0
+  const { data } = await sb.from("factures").select("total_ttc").eq("facture_origine_id", factureId).eq("type", "avoir").not("numero", "is", null)
+  return r2((data || []).reduce((a, x) => a + Math.abs(Number((x as Json).total_ttc) || 0), 0))
+}
+
+/** Reste à payer réel : dueOfRow − avoirs émis. 0 pour un avoir, une facture annulée ou payée. */
+export async function dueOf(sb: SupabaseClient, f: Json): Promise<number> {
+  if (f.type === "avoir" || f.statut === "annulee" || f.statut === "payee") return 0
+  const base = dueOfRow(f)
+  if (base <= 0) return 0
+  return Math.max(0, r2(base - await avoirsTtcOf(sb, String(f.id || ""))))
+}
+
 /* ---------------- Stripe Connect (désactivé par défaut) ---------------- */
 export async function connectAccount(sb: SupabaseClient, artisanId: string): Promise<{ id: string | null; charges: boolean; details: boolean }> {
   const { data, error } = await sb.from("payment_accounts").select("stripe_account_id, charges_enabled, details_submitted").eq("artisan_id", artisanId).maybeSingle()
@@ -176,7 +210,9 @@ export async function checkoutForFacture(sb: SupabaseClient, f: Json, returnBase
   if (!connectEnabled()) return { status: 409, body: { error: "Paiement en ligne indisponible : réglez par virement." } }
   const acc = await connectAccount(sb, String(f.artisan_id))
   if (!acc.id || !acc.charges) return { status: 409, body: { error: "Paiement en ligne indisponible : réglez par virement." } }
-  const due = dueOfRow(f)
+  if (f.type === "avoir") return { status: 409, body: { error: "Un avoir ne se règle pas." } }
+  if (f.statut === "annulee") return { status: 409, body: { error: "Cette facture a été annulée." } }
+  const due = await dueOf(sb, f)
   if (due <= 0 || f.statut === "payee") return { status: 409, body: { error: "Cette facture est déjà réglée." } }
   const r = await stripe("POST", "/checkout/sessions", {
     mode: "payment", payment_method_types: ["card", "sepa_debit"], locale: "fr",
@@ -195,12 +231,13 @@ export async function markPaidFromStripe(sb: SupabaseClient, obj: Json, account?
   const meta = (obj.metadata || {}) as Record<string, string>
   const id = meta.akno_facture_id
   if (!id) return { ignored: true }
-  const { data: f } = await sb.from("factures").select("id, artisan_id, statut, numero").eq("id", id).maybeSingle()
-  if (!f || !f.numero) return { ignored: true }
+  const { data: f } = await sb.from("factures").select("id, artisan_id, statut, numero, type").eq("id", id).maybeSingle()
+  if (!f || !f.numero || f.type === "avoir" || f.statut === "annulee") return { ignored: true }
   if (account) { const acc = await connectAccount(sb, String(f.artisan_id)); if (acc.id && acc.id !== account) return { ignored: true } }
   if (f.statut === "payee") return { already: true }
   const pm = Array.isArray(obj.payment_method_types) ? String(obj.payment_method_types[0]) : ""
   await sb.from("factures").update({ statut: "payee", payee_le: new Date().toISOString(), mode_paiement: pm === "sepa_debit" ? "Prélèvement SEPA" : "Carte (en ligne)" }).eq("id", id)
   await sb.from("facture_relances").update({ statut: "ignoree" }).eq("facture_id", id).eq("statut", "a_valider")
+  await sb.from("relances").update({ statut: "pause" }).eq("facture_id", id).eq("statut", "prog")
   return { paid: id, artisan: String(f.artisan_id), numero: String(f.numero) }
 }

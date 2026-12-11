@@ -13,7 +13,7 @@ import { notifyArtisan } from "./_lib/push.js"
 import { reportError } from "./_lib/monitoring.js"
 import { sweepPhoneNumbers, twilioNumbers } from "./_lib/phoneProvision.js"
 import { authed, isResult, parseBody, type Session } from "./_lib/http.js"
-import { dueOfRow } from "./_lib/chain.js"
+import { dueOf } from "./_lib/chain.js"
 
 type Json = Record<string, unknown>
 type ApiResult = { status: number; body: Json }
@@ -391,7 +391,7 @@ async function upsertImpayeRelanceRow(sb: SupabaseClient, f: { id: string; artis
 export async function prepareFactureRelances(sb: SupabaseClient, ctx: Ctx, now: Date) {
   const today = parisYmd(now)
   const { data: due } = await sb.from("factures")
-    .select("id, artisan_id, numero, client_nom, client_pro, client_email, client_telephone, total_ttc, acompte_deduit, retenue_garantie_pct, date_echeance, type, token")
+    .select("id, artisan_id, numero, statut, client_nom, client_pro, client_email, client_telephone, total_ttc, acompte_deduit, retenue_garantie_pct, date_echeance, type, token")
     .in("statut", ["emise", "envoyee"])
     .eq("relances_off", false)
     .neq("type", "avoir")
@@ -401,7 +401,7 @@ export async function prepareFactureRelances(sb: SupabaseClient, ctx: Ctx, now: 
   for (const f of due || []) {
     if (!f.numero || !f.date_echeance) continue
     if (!await ctx.can(f.artisan_id, "relances_impayes")) continue
-    const ttc = dueOfRow(f)
+    const ttc = await dueOf(sb, f)
     if (ttc <= 0) continue
     const late = Math.round((parisDayStart(today).getTime() - parisDayStart(String(f.date_echeance)).getTime()) / 86400e3)
     const { data: existing } = await sb.from("facture_relances").select("niveau, statut, prepared_at, sent_at").eq("facture_id", f.id)
@@ -743,7 +743,7 @@ async function manualFactureRelance(
   if (f.type === "avoir") return { status: 409, body: { error: "Un avoir ne se relance pas." } }
 
   const today = parisYmd(now)
-  const ttc = dueOfRow(f)
+  const ttc = await dueOf(sb, f)
   if (ttc <= 0) return { status: 409, body: { error: "Il ne reste rien à régler sur cette facture." } }
   if (f.date_echeance && String(f.date_echeance) >= today) {
     return { status: 409, body: { error: `La facture n'est pas encore échue (échéance le ${frDate(f.date_echeance)}).` } }
