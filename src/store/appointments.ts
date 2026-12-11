@@ -46,6 +46,7 @@ export type CreateAppointmentInput = {
   notes?: string;
   kind: AppointmentType;
   telephone_client?: string | null;
+  email_client?: string | null;
   client_id?: string | null;
   chantier_id?: string | null;
   employe_id?: string | null;
@@ -82,16 +83,67 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-function localDateKey(iso: string): string {
+/** Date du RDV en heure de Paris (AAAA-MM-JJ), quel que soit le fuseau de l'appareil. */
+export function parisDateKey(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  const p = parisParts(d);
+  return `${p.year}-${pad2(p.month)}-${pad2(p.day)}`;
 }
 
-function localTimeHm(iso: string): string {
+/** Heure du RDV en heure de Paris (HH:MM), quel que soit le fuseau de l'appareil. */
+export function parisTimeHm(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "00:00";
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  const p = parisParts(d);
+  return `${pad2(p.hour)}:${pad2(p.minute)}`;
+}
+
+/** Minutes depuis minuit d'un « HH:MM » (NaN si invalide). */
+export function hmToMinutes(hm: string): number {
+  const m = /^(\d{1,2}):(\d{2})$/.exec((hm ?? "").trim());
+  if (!m) return Number.NaN;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+export const END_BEFORE_START_ERROR =
+  "Choisis une heure de fin après l'heure de début.";
+
+/** `null` si la plage est valide, sinon le message (tutoiement artisan). */
+export function validateAppointmentRange(start: string, end: string): string | null {
+  const a = hmToMinutes(start);
+  const b = hmToMinutes(end);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return "Heure invalide.";
+  if (b <= a) return END_BEFORE_START_ERROR;
+  return null;
+}
+
+/** RDV actifs du même jour qui chevauchent la plage (hors RDV en cours d'édition). */
+export function findOverlappingAppointments(
+  list: Pick<AgendaAppointment, "id" | "date" | "start" | "end">[],
+  slot: { date: string; start: string; end: string },
+  ignoreId?: string | null,
+): Pick<AgendaAppointment, "id" | "date" | "start" | "end">[] {
+  const a = hmToMinutes(slot.start);
+  const b = hmToMinutes(slot.end);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) return [];
+  return list.filter((x) => {
+    if (x.id === ignoreId || x.date !== slot.date) return false;
+    if (x.id.startsWith("rdv-pending")) return false;
+    const xa = hmToMinutes(x.start);
+    const xb = hmToMinutes(x.end);
+    return Number.isFinite(xa) && Number.isFinite(xb) && xa < b && xb > a;
+  });
+}
+
+function normalizeEmail(v: string | null | undefined): string | null {
+  const t = (v ?? "").trim();
+  return t ? t.toLowerCase() : null;
+}
+
+function normalizePhone(v: string | null | undefined): string | null {
+  const t = (v ?? "").trim();
+  return t || null;
 }
 
 function formatAddress(adresse: string | null, ville: string | null): string {
@@ -197,8 +249,15 @@ function splitAddress(address: string): { adresse: string; ville: string | null 
   };
 }
 
-function draftToCreateInput(draft: AgendaAppointmentDraft): CreateAppointmentInput {
+export function draftToCreateInput(draft: AgendaAppointmentDraft): CreateAppointmentInput {
   return {
+    // Clés omises si le brouillon ne les porte pas : une mise à jour n'efface pas le contact.
+    ...(draft.clientPhone !== undefined
+      ? { telephone_client: normalizePhone(draft.clientPhone) }
+      : {}),
+    ...(draft.clientEmail !== undefined
+      ? { email_client: normalizeEmail(draft.clientEmail) }
+      : {}),
     client: draft.client,
     subject: draft.subject,
     date: draft.date,
@@ -215,7 +274,7 @@ export function mapAppointmentRow(row: AppointmentDbRow): AgendaAppointment | nu
   if ((row.status ?? "").toLowerCase() === "annule") return null;
   const startIso = row.start;
   const endIso = row.end;
-  const date = localDateKey(startIso);
+  const date = parisDateKey(startIso);
   if (!date) return null;
   const callRaw = row.call_id;
   const callId =
@@ -228,8 +287,8 @@ export function mapAppointmentRow(row: AppointmentDbRow): AgendaAppointment | nu
     address: formatAddress(row.adresse, row.ville),
     subject: mapSubject(row.title, row.client),
     date,
-    start: localTimeHm(startIso),
-    end: localTimeHm(endIso),
+    start: parisTimeHm(startIso),
+    end: parisTimeHm(endIso),
     type: mapKind(row.kind),
     employeeId: row.employe_id ? String(row.employe_id) : null,
     notes: (row.notes ?? "").trim(),
@@ -240,25 +299,49 @@ export function mapAppointmentRow(row: AppointmentDbRow): AgendaAppointment | nu
   };
 }
 
+export type FetchAppointmentsResult =
+  | { ok: true; appointments: AgendaAppointment[] }
+  | { ok: false; error: string };
+
+/**
+ * Lecture des RDV. Une erreur (réseau, Supabase) renvoie `ok: false` :
+ * l'appelant garde les RDV déjà affichés au lieu de vider l'agenda.
+ */
+export async function fetchAppointmentsResult(
+  from: string,
+  to: string,
+): Promise<FetchAppointmentsResult> {
+  try {
+    const { data, error } = await supabase
+      .from("appointments")
+      .select(APPOINTMENT_SELECT)
+      .gte("start", from)
+      .lt("start", to)
+      .neq("status", "annule")
+      .order("start");
+    if (error || !Array.isArray(data)) {
+      logSupabaseError("fetchAppointments", error);
+      return { ok: false, error: error?.message || "fetch_failed" };
+    }
+    return {
+      ok: true,
+      appointments: (data as AppointmentDbRow[])
+        .map(mapAppointmentRow)
+        .filter((a): a is AgendaAppointment => a != null),
+    };
+  } catch (err) {
+    console.error("[appointments] fetchAppointments", err);
+    return { ok: false, error: "network" };
+  }
+}
+
+/** Compat : liste vide en cas d'erreur (préférer fetchAppointmentsResult). */
 export async function fetchAppointments(
   from: string,
   to: string,
 ): Promise<AgendaAppointment[]> {
-  const { data, error } = await supabase
-    .from("appointments")
-    .select(APPOINTMENT_SELECT)
-    .gte("start", from)
-    .lt("start", to)
-    .neq("status", "annule")
-    .order("start");
-
-  if (error) {
-    logSupabaseError("fetchAppointments", error);
-    return [];
-  }
-  return (data as AppointmentDbRow[] | null)
-    ?.map(mapAppointmentRow)
-    .filter((a): a is AgendaAppointment => a != null) ?? [];
+  const res = await fetchAppointmentsResult(from, to);
+  return res.ok ? res.appointments : [];
 }
 
 export async function createAppointment(
@@ -272,10 +355,12 @@ export async function createAppointment(
   const artisanId = session?.user?.id;
   if (!artisanId) return { ok: false, error: "Non authentifié." };
 
+  const rangeError = validateAppointmentRange(input.start, input.end);
+  if (rangeError) return { ok: false, error: rangeError };
   const startAt = parisDateTimeToIso(input.date, input.start);
   const endAt = parisDateTimeToIso(input.date, input.end);
   if (endAt.getTime() <= startAt.getTime()) {
-    return { ok: false, error: "L'heure de fin doit être après le début." };
+    return { ok: false, error: END_BEFORE_START_ERROR };
   }
 
   const { adresse, ville } = splitAddress(input.address ?? "");
@@ -285,7 +370,8 @@ export async function createAppointment(
     artisan_id: artisanId,
     title,
     client: input.client.trim(),
-    telephone_client: input.telephone_client ?? null,
+    telephone_client: normalizePhone(input.telephone_client),
+    email_client: normalizeEmail(input.email_client),
     start: startAt.toISOString(),
     end: endAt.toISOString(),
     adresse: adresse || null,
@@ -298,11 +384,18 @@ export async function createAppointment(
     employe_id: uuidOrNull(input.employe_id),
   };
 
-  const { data, error } = await supabase
-    .from("appointments")
-    .insert(row)
-    .select(APPOINTMENT_SELECT)
-    .maybeSingle();
+  let data: unknown = null;
+  let error: { message?: string; code?: string } | null = null;
+  try {
+    ({ data, error } = await supabase
+      .from("appointments")
+      .insert(row)
+      .select(APPOINTMENT_SELECT)
+      .maybeSingle());
+  } catch (err) {
+    console.error("[appointments] createAppointment", err);
+    return { ok: false, error: "network" };
+  }
 
   if (error || !data) {
     logSupabaseError("createAppointment", error);
@@ -340,7 +433,10 @@ export async function updateAppointment(
     body.kind = appointmentTypeToDbKind(existing.kind);
   }
   if (existing.telephone_client !== undefined) {
-    body.telephone_client = existing.telephone_client;
+    body.telephone_client = normalizePhone(existing.telephone_client);
+  }
+  if (existing.email_client !== undefined) {
+    body.email_client = normalizeEmail(existing.email_client);
   }
   if (existing.client_id !== undefined) {
     body.client_id = uuidOrNull(existing.client_id);
@@ -358,6 +454,10 @@ export async function updateAppointment(
     body.ville = ville || null;
   }
 
+  if (existing.start && existing.end) {
+    const rangeError = validateAppointmentRange(existing.start, existing.end);
+    if (rangeError) return { ok: false, error: rangeError };
+  }
   if (existing.date && existing.start) {
     body.start = parisDateTimeToIso(existing.date, existing.start).toISOString();
   }
@@ -365,12 +465,19 @@ export async function updateAppointment(
     body.end = parisDateTimeToIso(existing.date, existing.end).toISOString();
   }
 
-  const { data, error } = await supabase
-    .from("appointments")
-    .update(body)
-    .eq("id", id)
-    .select(APPOINTMENT_SELECT)
-    .maybeSingle();
+  let data: unknown = null;
+  let error: { message?: string; code?: string } | null = null;
+  try {
+    ({ data, error } = await supabase
+      .from("appointments")
+      .update(body)
+      .eq("id", id)
+      .select(APPOINTMENT_SELECT)
+      .maybeSingle());
+  } catch (err) {
+    console.error("[appointments] updateAppointment", err);
+    return { ok: false, error: "network" };
+  }
 
   if (error || !data) {
     logSupabaseError("updateAppointment", error);
@@ -394,16 +501,24 @@ export async function updateAppointmentFromDraft(
 export async function deleteAppointment(
   id: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const { error } = await supabase
-    .from("appointments")
-    .update({ status: "annule" })
-    .eq("id", id);
-
-  if (error) {
-    logSupabaseError("deleteAppointment", error);
-    return { ok: false, error: error.message };
+  try {
+    const { data, error } = await supabase
+      .from("appointments")
+      .update({ status: "annule" })
+      .eq("id", id)
+      .select("id");
+    if (error) {
+      logSupabaseError("deleteAppointment", error);
+      return { ok: false, error: error.message || "delete_failed" };
+    }
+    if (Array.isArray(data) && data.length === 0) {
+      return { ok: false, error: "not_found" };
+    }
+    return { ok: true };
+  } catch (err) {
+    console.error("[appointments] deleteAppointment", err);
+    return { ok: false, error: "network" };
   }
-  return { ok: true };
 }
 
 export function subscribeAppointmentsChanges(

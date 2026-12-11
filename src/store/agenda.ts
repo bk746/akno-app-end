@@ -11,7 +11,7 @@ import { supabase } from "../lib/supabase";
 import {
   createAppointmentFromDraft,
   deleteAppointment,
-  fetchAppointments,
+  fetchAppointmentsResult,
   mapAppointmentRow,
   subscribeAppointmentsChanges,
   updateAppointmentFromDraft,
@@ -21,6 +21,15 @@ import {
 } from "./appointments";
 
 export const AGENDA_PERSIST_ERROR = "Enregistrement impossible, réessaie.";
+export const AGENDA_LOAD_ERROR =
+  "Agenda non mis à jour, vérifie ta connexion. Les rendez-vous affichés sont conservés.";
+export const AGENDA_DELETE_ERROR = "Suppression impossible, réessaie.";
+
+/** Message artisan à partir d'une erreur du store (plage horaire, réseau…). */
+function persistMessage(error: string | undefined): string {
+  if (error && /heure de fin|Heure invalide/i.test(error)) return error;
+  return AGENDA_PERSIST_ERROR;
+}
 
 const pendingOptimisticIds = new Set<string>();
 
@@ -113,8 +122,14 @@ async function reloadAppointmentsFromServer(): Promise<void> {
   if (reloadPromise) return reloadPromise;
   reloadPromise = (async () => {
     const { from, to } = loadedRange;
-    const rows = await fetchAppointments(from, to);
-    applyRemoteAppointments(rows);
+    const res = await fetchAppointmentsResult(from, to);
+    if (!res.ok) {
+      // Erreur réseau / Supabase : on garde les RDV déjà affichés.
+      applyLoadError(AGENDA_LOAD_ERROR);
+      return;
+    }
+    applyLoadError(null);
+    applyRemoteAppointments(res.appointments);
   })().finally(() => {
     reloadPromise = null;
   });
@@ -122,17 +137,21 @@ async function reloadAppointmentsFromServer(): Promise<void> {
 }
 
 let applyRemoteAppointments: (rows: AgendaAppointment[]) => void = () => {};
+let applyLoadError: (message: string | null) => void = () => {};
 
 export function reloadAgendaAppointments(): Promise<void> {
   return reloadAppointmentsFromServer();
 }
 
-export type AgendaPersistResult = { ok: true } | { ok: false };
+export type AgendaPersistResult = { ok: true } | { ok: false; error?: string };
 
 type AgendaContextValue = {
   appointments: AgendaAppointment[];
   tasks: AgendaTask[];
   persistError: string | null;
+  /** Dernier rechargement en échec (les RDV affichés sont conservés). */
+  loadError: string | null;
+  clearPersistError: () => void;
   addAppointment: (
     draft: AgendaAppointmentDraft,
   ) => Promise<AgendaPersistResult>;
@@ -160,6 +179,7 @@ function mergeAppointment(
 function useAgendaState(): AgendaContextValue {
   const [appointments, setAppointments] = useState<AgendaAppointment[]>([]);
   const [persistError, setPersistError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [tasks, setTasks] = useState<AgendaTask[]>(() =>
     readList<AgendaTask>(TASKS_KEY),
   );
@@ -167,8 +187,12 @@ function useAgendaState(): AgendaContextValue {
     applyRemoteAppointments = (rows) => {
       setAppointments(rows);
     };
+    applyLoadError = (message) => {
+      setLoadError(message);
+    };
     return () => {
       applyRemoteAppointments = () => {};
+      applyLoadError = () => {};
     };
   }, []);
 
@@ -252,8 +276,9 @@ function useAgendaState(): AgendaContextValue {
     const res = await createAppointmentFromDraft(draft);
     if (!res.ok) {
       setAppointments((prev) => prev.filter((a) => a.id !== tempId));
-      setPersistError(AGENDA_PERSIST_ERROR);
-      return { ok: false as const };
+      const message = persistMessage(res.error);
+      setPersistError(message);
+      return { ok: false as const, error: message };
     }
 
     pendingOptimisticIds.add(res.appointment.id);
@@ -289,8 +314,9 @@ function useAgendaState(): AgendaContextValue {
           const without = prev.filter((a) => a.id !== id);
           return previous ? mergeAppointment(without, previous) : without;
         });
-        setPersistError(AGENDA_PERSIST_ERROR);
-        return { ok: false as const };
+        const message = persistMessage(res.error);
+        setPersistError(message);
+        return { ok: false as const, error: message };
       }
 
       pendingOptimisticIds.add(res.appointment.id);
@@ -321,11 +347,8 @@ function useAgendaState(): AgendaContextValue {
       if (snap) {
         setAppointments((prev) => mergeAppointment(prev, snap));
       }
-      setPersistError(AGENDA_PERSIST_ERROR);
-      if (typeof window !== "undefined") {
-        window.alert(AGENDA_PERSIST_ERROR);
-      }
-      return { ok: false as const };
+      setPersistError(AGENDA_DELETE_ERROR);
+      return { ok: false as const, error: AGENDA_DELETE_ERROR };
     }
     return { ok: true as const };
   }, []);
@@ -342,10 +365,14 @@ function useAgendaState(): AgendaContextValue {
     );
   }, []);
 
+  const clearPersistError = useCallback(() => setPersistError(null), []);
+
   return {
     appointments,
     tasks,
     persistError,
+    loadError,
+    clearPersistError,
     addAppointment,
     updateAppointment,
     removeAppointment,
