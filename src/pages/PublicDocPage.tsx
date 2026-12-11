@@ -438,6 +438,8 @@ type FacturePublic = {
   total_ttc?: number;
   acompte_deduit?: number;
   reste?: number;
+  avoirs?: number;
+  retenue_garantie_pct?: number;
   date_emission?: string | null;
   date_echeance?: string | null;
   payee?: boolean;
@@ -553,6 +555,10 @@ export function PublicFacturePage({ token }: { token: string }) {
   const label = data.type === "acompte" ? "Facture d'acompte" : "Facture";
   const reste = Number(data.reste ?? data.total_ttc ?? 0);
   const lines = (data.lignes ?? []).filter((l) => l && l.k !== "sec" && l.k !== "meta" && l.l);
+  const totalTtc = Number(data.total_ttc) || 0;
+  const retenue =
+    Math.round(totalTtc * (Number(data.retenue_garantie_pct) || 0)) / 100;
+  const avoirs = Number(data.avoirs) || 0;
 
   return (
     <div className="pdoc">
@@ -608,7 +614,7 @@ export function PublicFacturePage({ token }: { token: string }) {
                   <span className="pdoc-row__value">{String(l.l).split("\n")[0]}</span>
                   <span className="pdoc-row__label">Quantité {String(l.q ?? 1).replace(".", ",")}</span>
                 </div>
-                <span className="pdoc-row__amount">{e2((Number(l.q) || 0) * (Number(l.pu) || 0))} HT</span>
+                <span className="pdoc-row__amount">{e2(Math.round((Number(l.q) || 0) * (Number(l.pu) || 0) * 100) / 100)} HT</span>
               </div>
             ))}
             <div className="pdoc-row pdoc-row--total">
@@ -621,12 +627,16 @@ export function PublicFacturePage({ token }: { token: string }) {
                 <span className="pdoc-row__amount">−{e2(Number(data.acompte_deduit))}</span>
               </div>
             ) : null}
-            {Math.abs(reste - (Number(data.total_ttc) || 0) + (Number(data.acompte_deduit) || 0)) > 0.004 ? (
+            {retenue > 0.004 ? (
               <div className="pdoc-row">
                 <span>Retenue de garantie</span>
-                <span className="pdoc-row__amount">
-                  −{e2((Number(data.total_ttc) || 0) - (Number(data.acompte_deduit) || 0) - reste)}
-                </span>
+                <span className="pdoc-row__amount">−{e2(retenue)}</span>
+              </div>
+            ) : null}
+            {avoirs > 0.004 ? (
+              <div className="pdoc-row">
+                <span>Avoir déduit</span>
+                <span className="pdoc-row__amount">−{e2(avoirs)}</span>
               </div>
             ) : null}
             {!data.payee && Math.abs(reste - (Number(data.total_ttc) || 0)) > 0.004 ? (

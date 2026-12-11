@@ -299,16 +299,29 @@ export async function fetchRelancesForArtisan(): Promise<Relance[]> {
   if (factureIds.length) {
     const { data: factureRows } = await supabase
       .from("factures")
-      .select("id, numero, total_ttc, acompte_deduit, retenue_garantie_pct")
+      .select("id, numero, statut, total_ttc, acompte_deduit, retenue_garantie_pct")
       .in("id", factureIds);
+    /* Avoirs émis sur ces factures : déduits du montant dû (comme /payer et l'e-mail de relance). */
+    const { data: avoirRows } = await supabase
+      .from("factures")
+      .select("facture_origine_id, total_ttc")
+      .eq("type", "avoir")
+      .not("numero", "is", null)
+      .in("facture_origine_id", factureIds);
+    const credited = new Map<string, number>();
+    for (const a of avoirRows || []) {
+      const key = String(a.facture_origine_id);
+      credited.set(key, (credited.get(key) || 0) + Math.abs(Number(a.total_ttc || 0)));
+    }
     for (const f of factureRows || []) {
       const ttc = Number(f.total_ttc || 0);
       const retenue =
         Math.round(ttc * (Number(f.retenue_garantie_pct) || 0)) / 100;
+      const due = Math.round((ttc - Number(f.acompte_deduit || 0) - retenue - (credited.get(String(f.id)) || 0)) * 100) / 100;
       factureMap.set(String(f.id), {
         numero: String(f.numero || "—"),
-        // Montant réellement dû : acompte et retenue de garantie déduits (comme l'e-mail de relance).
-        ttc: Math.max(0, Math.round((ttc - Number(f.acompte_deduit || 0) - retenue) * 100) / 100),
+        // Montant réellement dû : acompte, retenue de garantie et avoirs déduits ; 0 si la facture est annulée.
+        ttc: f.statut === "annulee" ? 0 : Math.max(0, due),
       });
     }
   }

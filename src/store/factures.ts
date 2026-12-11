@@ -3,8 +3,9 @@ import {
   seedNumerotationFromExisting,
 } from "../lib/numerotation";
 import { supabase } from "../lib/supabase";
-import { CO } from "../lib/devisDoc";
+import { CO, docSiteAddress, type DDoc } from "../lib/devisDoc";
 import { api } from "../lib/accountApi";
+import { docTotals, remiseLinesFor, r2 } from "../lib/docCalc";
 import {
   clientSnapshotForName,
   computeRetenueGarantieAmount,
@@ -42,6 +43,9 @@ export type FactureLine = {
   designation: string;
   quantity: number;
   unitPriceHt: number;
+  /** Taux de TVA réel de la ligne (absent seulement sur d'anciennes données). */
+  tvaRate?: number;
+  unite?: string;
 };
 
 export type FactureHistoryKind =
@@ -98,6 +102,10 @@ export type FactureDetail = Facture & {
   retenueGarantie?: FactureRetenueGarantieState;
   client?: DevisClientSnapshot;
   draftForm?: FactureDraftFormData;
+  /** Taux appliqué aux lignes d'anciennes factures sans taux enregistré. */
+  fallbackTvaRate?: number;
+  /** Adresse du chantier enregistrée sur la facture. */
+  adresseChantier?: string | null;
   /** ISO 8601 — indicateur « nouveau ». */
   createdAt?: string;
   /** ISO 8601 — première ouverture de fiche. */
@@ -138,8 +146,26 @@ export const FACTURE_STATUS_COLOR: Record<FactureStatus, string> = {
   payee: "#34C759",
 };
 
-function sumLinesHt(lines: readonly FactureLine[]): number {
-  return lines.reduce((acc, l) => acc + l.quantity * l.unitPriceHt, 0);
+/** Autoliquidation ou franchise en base (293 B) : TVA à 0 sur tout le document. */
+function factureZeroTva(billing: DocumentBillingOptions | undefined): boolean {
+  return billing?.autoliquidationTva === true || CO.tvaNA === true;
+}
+
+/** Totaux exacts d'une facture (même calcul que la base et le PDF). */
+function factureCalc(
+  lines: readonly { quantity: number; unitPriceHt: number; tvaRate?: number }[],
+  remise: { mode: FactureRemiseMode; value: number } | undefined,
+  billing: DocumentBillingOptions | undefined,
+  fallbackRate = 20,
+) {
+  return docTotals(
+    lines.map((l) => ({ q: l.quantity, pu: l.unitPriceHt, tv: l.tvaRate ?? fallbackRate })),
+    {
+      remise,
+      zeroTva: factureZeroTva(billing),
+      retenuePct: billing?.retenueGarantieEnabled ? clampRetenueRatePercent(billing.retenueGarantieRatePercent) : 0,
+    },
+  );
 }
 
 const FACTURE_ISSUED_MONTH: Record<string, number> = {
@@ -203,8 +229,15 @@ export function getFactureDetail(id: string): FactureDetail | undefined {
   const patch = FACTURE_ORIGIN_PATCHES[id];
   const runtime = FACTURE_RUNTIME[id];
   const safeLines = Array.isArray(extra.lines) ? extra.lines : [];
-  const totalHt = sumLinesHt(safeLines);
-  const tva = base.amountTtc - totalHt;
+  /* Totaux recalculés depuis les lignes (taux réels, remise, autoliquidation), jamais depuis un TTC arrondi. */
+  const calc = factureCalc(
+    safeLines,
+    extra.draftForm?.remise,
+    extra.draftForm?.billingOptions,
+    extra.fallbackTvaRate ?? 20,
+  );
+  const totalHt = calc.ht;
+  const tva = calc.tva;
   const client =
     extra.client ??
     (extra.sourceDevisId
@@ -481,7 +514,7 @@ function factureAmountTtc(lines: FactureDraftLineInput[]): number {
     const ht = l.quantity * l.unitPriceHt;
     return acc + ht * (1 + l.tvaRate / 100);
   }, 0);
-  return Math.round(ttc);
+  return Math.round(ttc * 100) / 100;
 }
 
 function formatFactureDateShort(d: Date): string {
@@ -510,7 +543,6 @@ function buildFactureDraftForm(
   input: AddFactureDraftInput,
   subject: string,
 ): FactureDraftFormData | undefined {
-  if (!input.totals) return undefined;
   const emptyMentions: FactureDraftMentions = {
     paymentConditions: "",
     latePenalties: "",
@@ -520,7 +552,12 @@ function buildFactureDraftForm(
     subject,
     sections: input.sections ?? [],
     remise: input.remise ?? { mode: "percent", value: 0 },
-    totals: input.totals,
+    totals: input.totals ?? {
+      totalHtBrut: 0,
+      totalHtNet: 0,
+      tvaByRate: {},
+      totalTtc: 0,
+    },
     mentions: input.mentions ?? emptyMentions,
     docKind: input.docKind,
     dueAt: input.dueAt,
@@ -553,11 +590,20 @@ type FactureDbRow = {
   delai_paiement_jours: number | null;
   created_at?: string;
   envoyee_le?: string | null;
+  acompte_deduit?: number | string | null;
+  retenue_garantie_pct?: number | string | null;
+  autoliquidation?: boolean | null;
+  avancement_pct?: number | string | null;
+  facture_origine_id?: string | null;
+  adresse_chantier?: string | null;
+  client_pro?: boolean | null;
+  client_siren?: string | null;
+  mode_paiement?: string | null;
   payee_le?: string | null;
 };
 
 const FACTURE_DB_SELECT =
-  "id, artisan_id, devis_id, numero, type, statut, client_nom, client_email, client_telephone, client_adresse, objet, lignes, total_ht, total_tva, total_ttc, date_emission, date_echeance, delai_paiement_jours, created_at, envoyee_le, payee_le";
+  "id, artisan_id, devis_id, numero, type, statut, client_nom, client_email, client_telephone, client_adresse, objet, lignes, total_ht, total_tva, total_ttc, date_emission, date_echeance, delai_paiement_jours, created_at, envoyee_le, payee_le, acompte_deduit, retenue_garantie_pct, autoliquidation, avancement_pct, facture_origine_id, adresse_chantier, client_pro, client_siren, mode_paiement";
 
 const factureStoreListeners = new Set<() => void>();
 const facturePersistErrorListeners = new Set<(message: string) => void>();
@@ -641,59 +687,112 @@ function roundMoney(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function draftLinesToLignes(
-  lines: readonly FactureDraftLineInput[],
-): Record<string, unknown>[] {
-  return lines
-    .filter((l) => l.quantity > 0 && l.designation.trim())
-    .map((l) => ({
-      l: l.designation.trim(),
-      q: l.quantity,
-      u: "u",
-      pu: roundMoney(l.unitPriceHt),
-      tv: l.tvaRate ?? 20,
-    }));
-}
-
-function editorLinesToLignes(
-  lines: readonly FactureEditorLineStored[],
-): Record<string, unknown>[] {
-  return lines
-    .filter((l) => l.quantity > 0 && l.designation.trim())
-    .map((l) => ({
-      l: l.designation.trim(),
-      q: l.quantity,
-      u: (l.unite || "u").trim() || "u",
-      pu: roundMoney(l.unitPriceHt),
-      tv: l.tvaRate ?? 20,
-    }));
-}
-
-function lignesFromPersistContext(
+/** Lignes de l'éditeur à enregistrer : celles de la facture elle-même (jamais celles du devis d'origine). */
+function canonicalEditorLines(
   factureId: string,
   input?: AddFactureDraftInput,
-): Record<string, unknown>[] {
-  if (input?.editorSnapshot?.editorLines?.length) {
-    return editorLinesToLignes(input.editorSnapshot.editorLines);
+): FactureEditorLineStored[] {
+  if (input?.editorSnapshot?.editorLines?.length) return input.editorSnapshot.editorLines;
+  if (input?.lines?.length) {
+    return input.lines.map((l, index) => ({
+      id: `line-${factureId}-${index}`,
+      sectionId: l.sectionId ?? "sec-default",
+      articleId: null,
+      designation: l.designation,
+      quantity: l.quantity,
+      unitPriceHt: l.unitPriceHt,
+      tvaRate: l.tvaRate ?? 20,
+      unite: "u",
+    }));
   }
-  if (input?.lines?.length) return draftLinesToLignes(input.lines);
   const extra = USER_FACTURE_EXTRA[factureId];
-  if (extra?.draftForm?.editorLines?.length) {
-    return editorLinesToLignes(extra.draftForm.editorLines);
-  }
-  const detail = getFactureDetail(factureId);
-  if (!detail) return [];
-  const avgTva =
-    detail.totalHt > 0.004
-      ? Math.round((detail.tva / detail.totalHt) * 1000) / 10
-      : 20;
-  return detail.lines.map((l) => ({
-    l: l.designation,
-    q: l.quantity,
-    u: "u",
-    pu: roundMoney(l.unitPriceHt),
-    tv: avgTva,
+  if (extra?.draftForm?.editorLines?.length) return extra.draftForm.editorLines;
+  return (extra?.lines ?? []).map((l, index) => ({
+    id: `line-${factureId}-${index}`,
+    sectionId: "sec-default",
+    articleId: null,
+    designation: l.designation,
+    quantity: l.quantity,
+    unitPriceHt: l.unitPriceHt,
+    tvaRate: l.tvaRate ?? extra?.fallbackTvaRate ?? 20,
+    unite: l.unite || "u",
   }));
+}
+
+function editorLinesToStoreLines(lines: readonly FactureEditorLineStored[]): FactureLine[] {
+  return lines
+    .filter((l) => l.quantity > 0 && l.designation.trim())
+    .map((l) => ({
+      designation: l.designation.trim(),
+      quantity: l.quantity,
+      unitPriceHt: l.unitPriceHt,
+      tvaRate: l.tvaRate ?? 20,
+      unite: (l.unite || "u").trim() || "u",
+    }));
+}
+
+/** JSON `lignes` complet : titres de section, lignes (taux et unités réels), remise par taux, puis la fiche (meta). */
+function buildFactureLignes(factureId: string): Record<string, unknown>[] {
+  const extra = USER_FACTURE_EXTRA[factureId];
+  const list = USER_FACTURES.find((f) => f.id === factureId);
+  if (!extra) return [];
+  const form = extra.draftForm;
+  const editor = (form?.editorLines ?? canonicalEditorLines(factureId)).filter(
+    (l) => l.quantity > 0 && l.designation.trim(),
+  );
+  const titles = new Map((form?.sections ?? []).map((s) => [s.id, s.title.trim()]));
+  const out: Record<string, unknown>[] = [];
+  let lastSection: string | null = null;
+  for (const line of editor) {
+    if (line.sectionId !== lastSection) {
+      const title = titles.get(line.sectionId);
+      if (title) out.push({ k: "sec", l: title.slice(0, 200) });
+      lastSection = line.sectionId;
+    }
+    out.push({
+      l: line.designation.trim().slice(0, 1200),
+      q: Math.round(line.quantity * 1000) / 1000,
+      u: (line.unite || "u").trim().slice(0, 12) || "u",
+      pu: r2(line.unitPriceHt),
+      tv: line.tvaRate ?? 20,
+    });
+  }
+  for (const rem of remiseLinesFor(
+    editor.map((l) => ({ q: l.quantity, pu: l.unitPriceHt, tv: l.tvaRate ?? 20 })),
+    form?.remise,
+  )) {
+    out.push({ ...rem });
+  }
+  out.push({
+    k: "meta",
+    m: {
+      akno: {
+        v: 2,
+        draftForm: form,
+        typeLabel: list?.typeLabel,
+        chantierName: extra.chantierName ?? null,
+        sourceDevisId: extra.sourceDevisId,
+        situation: extra.situation,
+        avoir: extra.avoir,
+        retenueGarantie: extra.retenueGarantie,
+        client: extra.client,
+      },
+    },
+  });
+  return out;
+}
+
+/** Adresse du chantier à enregistrer : adresse du chantier lié, sinon adresse du client. */
+function factureSiteAddress(factureId: string): string | null {
+  const extra = USER_FACTURE_EXTRA[factureId];
+  if (!extra) return null;
+  if (extra.adresseChantier?.trim()) return extra.adresseChantier.trim();
+  const clientAddr = extra.client ? formatClientSnapshotAddress(extra.client) : "";
+  const addr = docSiteAddress({
+    site: extra.chantierName ?? "",
+    client: { name: extra.client?.name ?? "", addr: clientAddr },
+  } as unknown as DDoc);
+  return addr.trim() || null;
 }
 
 function dbTypeFromLocal(
@@ -793,7 +892,7 @@ export function sanitizeFactureListItem(f: Facture): Facture {
     number: factureHasOfficialNumero(f.number) ? dbText(f.number) : "",
     clientName,
     initials: initialsFromClientName(clientName),
-    amountTtc: Math.round(Number(f.amountTtc) || 0),
+    amountTtc: roundMoney(Number(f.amountTtc) || 0),
     status: normalizeFactureStatus(f.status),
     typeLabel: dbText(f.typeLabel, "Facture"),
     devisNumber: dbText(f.devisNumber, "—"),
@@ -819,6 +918,16 @@ function uiStatusFromDbRow(row: FactureDbRow): {
   paidAt: string | null;
 } {
   const statut = String(row.statut || "").toLowerCase();
+  /* Un avoir ne se paie pas et n'est jamais « en retard ». */
+  if (String(row.type || "").toLowerCase() === "avoir") {
+    const at = parseIsoDateOnly(isoDateOnlyFromDb(row.date_emission)) ?? parseIsoDateOnly(isoDateOnlyFromDb(row.created_at)) ?? new Date();
+    return {
+      status: "a_encaisser",
+      statusHeader: row.numero ? FACTURE_AVOIR_STATUS_LABEL : "Brouillon",
+      dateLine: formatFactureDateShort(at),
+      paidAt: null,
+    };
+  }
   if (statut === "payee" || row.payee_le) {
     const paid = parseIsoDateOnly(row.payee_le) ?? new Date();
     const label = formatFactureDateLong(paid);
@@ -880,23 +989,6 @@ function uiStatusFromDbRow(row: FactureDbRow): {
   };
 }
 
-function lignesToStoreLines(lignes: unknown): FactureLine[] {
-  if (!Array.isArray(lignes)) return [];
-  const out: FactureLine[] = [];
-  for (const item of lignes) {
-    if (!item || typeof item !== "object") continue;
-    const o = item as Record<string, unknown>;
-    if (o.k === "sec" || o.k === "meta") continue;
-    const designation = String(o.l ?? o.designation ?? "").trim();
-    const quantity = Number(o.q ?? o.quantite);
-    const unitPriceHt = Number(o.pu ?? o.prix_ht);
-    if (!designation || !Number.isFinite(quantity) || quantity <= 0) continue;
-    if (!Number.isFinite(unitPriceHt)) continue;
-    out.push({ designation, quantity, unitPriceHt: roundMoney(unitPriceHt) });
-  }
-  return out;
-}
-
 function clientFromDbRow(row: FactureDbRow): DevisClientSnapshot {
   const name = row.client_nom?.trim() || "Client";
   const fromName = clientSnapshotForName(name);
@@ -912,25 +1004,102 @@ function clientFromDbRow(row: FactureDbRow): DevisClientSnapshot {
   };
 }
 
+type ParsedFactureLignes = {
+  lines: FactureLine[];
+  editorLines: FactureEditorLineStored[];
+  sections: FactureLineSectionInput[];
+  remiseEuro: number;
+  akno: Record<string, unknown> | null;
+  allRated: boolean;
+};
+
+/** Relit le JSON `lignes` : sections, lignes (taux et unités), remise (lignes « rem ») et fiche (meta). */
+function parseFactureLignes(id: string, lignes: unknown): ParsedFactureLignes {
+  const out: ParsedFactureLignes = { lines: [], editorLines: [], sections: [], remiseEuro: 0, akno: null, allRated: true };
+  if (!Array.isArray(lignes)) return out;
+  let sectionId = "sec-default";
+  let secIndex = 0;
+  for (const item of lignes) {
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    if (o.k === "meta") {
+      const m = o.m as Record<string, unknown> | undefined;
+      if (m && typeof m.akno === "object" && m.akno) out.akno = m.akno as Record<string, unknown>;
+      continue;
+    }
+    if (o.k === "sec") {
+      sectionId = `sec-db-${id}-${secIndex++}`;
+      out.sections.push({ id: sectionId, title: String(o.l ?? "") });
+      continue;
+    }
+    const quantity = Number(o.q ?? o.quantite);
+    const unitPriceHt = Number(o.pu ?? o.prix_ht);
+    if (o.k === "rem") {
+      if (Number.isFinite(quantity) && Number.isFinite(unitPriceHt)) out.remiseEuro = r2(out.remiseEuro - quantity * unitPriceHt);
+      continue;
+    }
+    const designation = String(o.l ?? o.designation ?? "").trim();
+    if (!designation || !Number.isFinite(quantity) || quantity <= 0) continue;
+    if (!Number.isFinite(unitPriceHt)) continue;
+    const tvRaw = Number(o.tv ?? o.tva);
+    const hasRate = o.tv !== undefined && o.tv !== null && Number.isFinite(tvRaw);
+    if (!hasRate) out.allRated = false;
+    const unite = String(o.u ?? "u").trim() || "u";
+    const line: FactureLine = { designation, quantity, unitPriceHt: roundMoney(unitPriceHt), unite, ...(hasRate ? { tvaRate: tvRaw } : {}) };
+    out.lines.push(line);
+    out.editorLines.push({
+      id: `line-db-${id}-${out.editorLines.length}`,
+      sectionId,
+      articleId: null,
+      designation,
+      quantity,
+      unitPriceHt: line.unitPriceHt,
+      tvaRate: hasRate ? tvRaw : 20,
+      unite,
+    });
+  }
+  return out;
+}
+
+function billingFromDbRow(row: FactureDbRow, stored?: DocumentBillingOptions): DocumentBillingOptions | undefined {
+  const pct = Number(row.retenue_garantie_pct) || 0;
+  const autoliq = row.autoliquidation === true;
+  if (!autoliq && !(pct > 0) && !stored) return undefined;
+  return {
+    retenueGarantieEnabled: pct > 0,
+    retenueGarantieRatePercent: pct > 0 ? pct : stored?.retenueGarantieRatePercent ?? 5,
+    autoliquidationTva: autoliq,
+  };
+}
+
 function applyDbRowToLocal(row: FactureDbRow): void {
   const id = dbText(row.id);
   if (!id) {
     console.warn("[factures] ligne ignorée : id manquant");
     return;
   }
+  const isAvoir = dbText(row.type) === "avoir";
   const { status, statusHeader, dateLine, paidAt } = uiStatusFromDbRow(row);
   const devisNumber =
     (row.devis_id ? getDevisDetail(String(row.devis_id))?.number : undefined) ??
     "—";
-  const typeBits = localTypeFromDb(dbText(row.type, "facture"));
-  const amountTtc = Math.round(Number(row.total_ttc) || 0);
+  const parsed = parseFactureLignes(id, row.lignes);
+  const akno = parsed.akno ?? {};
+  const storedForm = (akno.draftForm as FactureDraftFormData | undefined) ?? undefined;
+  const typeBits = localTypeFromDb(dbText(row.type, "facture"), typeof akno.typeLabel === "string" ? akno.typeLabel : undefined);
+  const amountTtc = roundMoney(Number(row.total_ttc) || 0);
   const clientName = dbText(row.client_nom, "Client");
-  const lines = lignesToStoreLines(row.lignes);
+  const lines = parsed.lines;
+  /* Anciennes factures sans taux par ligne : taux déduit des totaux enregistrés (au centime). */
+  const totalHtDb = Number(row.total_ht) || 0;
+  const fallbackTvaRate =
+    parsed.allRated || !(Math.abs(totalHtDb) > 0.004)
+      ? 20
+      : Math.round(((Number(row.total_tva) || 0) / totalHtDb) * 1000) / 10;
   const issued =
     parseIsoDateOnly(isoDateOnlyFromDb(row.date_emission)) ??
     parseIsoDateOnly(isoDateOnlyFromDb(row.created_at));
   const dueIso = isoDateOnlyFromDb(row.date_echeance);
-  const due = parseIsoDateOnly(dueIso);
 
   const listIdx = USER_FACTURES.findIndex((f) => f.id === id);
   const listItem: Facture = sanitizeFactureListItem({
@@ -959,13 +1128,54 @@ function applyDbRowToLocal(row: FactureDbRow): void {
       ),
     });
   }
-  if (statusHeader === "Émise" || statusHeader === "Envoyée") {
+  if (statusHeader === "Émise" || statusHeader === "Envoyée" || (isAvoir && row.numero)) {
     history.push({
       kind: "emise",
-      label: "Émise",
+      label: isAvoir ? "Émis" : "Émise",
       date: formatFactureHistoryStamp(issued ?? new Date()),
     });
   }
+
+  const billingOptions = billingFromDbRow(row, storedForm?.billingOptions);
+  const editorLines =
+    storedForm?.editorLines?.length && parsed.allRated ? storedForm.editorLines : parsed.editorLines.map((l) => ({
+      ...l,
+      tvaRate: parsed.allRated ? l.tvaRate : fallbackTvaRate,
+    }));
+  const sections =
+    storedForm?.sections?.length
+      ? storedForm.sections
+      : parsed.sections.length
+        ? [{ id: "sec-default", title: "" }, ...parsed.sections]
+        : [{ id: "sec-default", title: "" }];
+  const remise =
+    storedForm?.remise ??
+    (parsed.remiseEuro > 0.004 ? { mode: "euro" as const, value: parsed.remiseEuro } : { mode: "percent" as const, value: 0 });
+  const calc = factureCalc(lines, remise, billingOptions, fallbackTvaRate);
+  const tvaByRate: FactureDraftTotalsInput["tvaByRate"] = {};
+  for (const rate of calc.rates) {
+    if (rate.r === 0) continue;
+    tvaByRate[String(rate.r) as "20" | "10" | "5.5"] = rate.tva;
+  }
+
+  const storedAvoir = akno.avoir as FactureAvoirData | undefined;
+  const avoir: FactureAvoirData | undefined = isAvoir
+    ? {
+        sourceFactureId: row.facture_origine_id ?? storedAvoir?.sourceFactureId ?? "",
+        sourceFactureNumber: storedAvoir?.sourceFactureNumber ?? "",
+        motif: storedAvoir?.motif,
+        isTotal: storedAvoir?.isTotal ?? false,
+        totalHt: roundMoney(Number(row.total_ht) || 0),
+        tva: roundMoney(Number(row.total_tva) || 0),
+        totalTtc: amountTtc,
+      }
+    : undefined;
+
+  const retenueRate = billingOptions?.retenueGarantieEnabled ? billingOptions.retenueGarantieRatePercent : 0;
+  const storedRetenue = akno.retenueGarantie as FactureRetenueGarantieState | undefined;
+  const retenueAmount = retenueRate > 0 ? computeRetenueGarantieAmount(amountTtc, retenueRate) : 0;
+  const acompteDeduit = roundMoney(Number(row.acompte_deduit) || 0);
+  const due = roundMoney(Math.max(0, amountTtc - acompteDeduit - retenueAmount));
 
   USER_FACTURE_EXTRA[id] = {
     statusHeader,
@@ -973,39 +1183,80 @@ function applyDbRowToLocal(row: FactureDbRow): void {
     createdAt: row.created_at ?? new Date().toISOString(),
     dueAt: dueIso ? formatDueFromIso(dueIso) : "—",
     paidAt,
-    chantierName: null,
-    paymentMode: "—",
-    alreadyPaid: status === "payee" ? amountTtc : 0,
-    remainingToPay: status === "payee" ? 0 : amountTtc,
+    chantierName: typeof akno.chantierName === "string" ? akno.chantierName : null,
+    paymentMode: row.mode_paiement?.trim() || "—",
+    alreadyPaid: status === "payee" ? due : 0,
+    remainingToPay: status === "payee" || isAvoir || statusHeader === "Annulée" ? 0 : due,
     lines,
     history,
-    sourceDevisId: row.devis_id ?? undefined,
-    client: clientFromDbRow(row),
+    sourceDevisId: row.devis_id ?? (typeof akno.sourceDevisId === "string" ? akno.sourceDevisId : undefined),
+    client: (akno.client as DevisClientSnapshot | undefined) ?? clientFromDbRow(row),
+    fallbackTvaRate,
+    adresseChantier: row.adresse_chantier ?? null,
+    ...(akno.situation ? { situation: akno.situation as FactureSituationData } : {}),
+    ...(avoir ? { avoir } : {}),
+    ...(retenueRate > 0
+      ? {
+          retenueGarantie: {
+            ratePercent: retenueRate,
+            amount: retenueAmount,
+            releaseDateLabel: storedRetenue?.releaseDateLabel ?? "à définir",
+            released: storedRetenue?.released ?? false,
+            ...(storedRetenue?.releaseFactureId ? { releaseFactureId: storedRetenue.releaseFactureId } : {}),
+          },
+        }
+      : {}),
     draftForm: {
-      subject: row.objet?.trim() || lines[0]?.designation || "Facture",
-      sections: [{ id: "sec-default", title: "" }],
-      remise: { mode: "percent", value: 0 },
+      ...(storedForm ?? {}),
+      subject: storedForm?.subject ?? (row.objet?.trim() || lines[0]?.designation || "Facture"),
+      sections,
+      remise,
       totals: {
-        totalHtBrut: Number(row.total_ht) || 0,
-        totalHtNet: Number(row.total_ht) || 0,
-        tvaByRate: { "20": Number(row.total_tva) || 0 },
-        totalTtc: amountTtc,
+        totalHtBrut: calc.brut,
+        totalHtNet: calc.ht,
+        tvaByRate,
+        totalTtc: calc.ttc,
       },
-      mentions: { paymentConditions: "", latePenalties: "", clientNote: "" },
-      docKind: typeBits.docKind,
-      dueAt: dueIso ?? undefined,
-      editorLines: lines.map((l, index) => ({
-        id: `line-db-${id}-${index}`,
-        sectionId: "sec-default",
-        articleId: null,
-        designation: l.designation,
-        quantity: l.quantity,
-        unitPriceHt: l.unitPriceHt,
-        tvaRate: 20,
-        unite: "u",
-      })),
+      mentions: storedForm?.mentions ?? { paymentConditions: "", latePenalties: "", clientNote: "" },
+      docKind: storedForm?.docKind ?? typeBits.docKind,
+      dueAt: dueIso ?? storedForm?.dueAt,
+      editorLines,
+      billingOptions,
     },
   };
+}
+
+/** Relie chaque avoir à sa facture d'origine (numéro, reste à payer, statut « Annulée » si tout est crédité). */
+function relinkAvoirsAfterLoad(): void {
+  const credited: Record<string, { total: number; ids: string[] }> = {};
+  for (const f of USER_FACTURES) {
+    const extra = USER_FACTURE_EXTRA[f.id];
+    const src = extra?.avoir?.sourceFactureId;
+    if (f.factureType !== "avoir" || !src) continue;
+    const origin = USER_FACTURES.find((x) => x.id === src);
+    if (origin && extra?.avoir && !extra.avoir.sourceFactureNumber) {
+      extra.avoir = { ...extra.avoir, sourceFactureNumber: origin.number };
+    }
+    if (!f.number) continue; // seul un avoir émis réduit le reste à payer
+    const c = (credited[src] ??= { total: 0, ids: [] });
+    c.total = roundMoney(c.total + Math.abs(Number(f.amountTtc) || 0));
+    c.ids.push(f.id);
+  }
+  for (const [srcId, c] of Object.entries(credited)) {
+    const extra = USER_FACTURE_EXTRA[srcId];
+    const list = USER_FACTURES.find((x) => x.id === srcId);
+    if (!extra || !list) continue;
+    const baseDue = roundMoney(Math.abs(list.amountTtc) - (extra.retenueGarantie?.amount ?? 0));
+    const remaining = roundMoney(Math.max(0, baseDue - c.total));
+    const total = c.total >= Math.abs(list.amountTtc) - 0.004;
+    USER_FACTURE_EXTRA[srcId] = {
+      ...extra,
+      linkedAvoirIds: c.ids,
+      linkedAvoirId: c.ids.at(-1),
+      remainingToPay: list.status === "payee" ? 0 : total ? 0 : remaining,
+      statusHeader: total && list.status !== "payee" ? "Annulée" : extra.statusHeader,
+    };
+  }
 }
 
 async function loadFacturesFromSupabase(): Promise<void> {
@@ -1048,6 +1299,7 @@ async function loadFacturesFromSupabase(): Promise<void> {
       );
     }
   }
+  relinkAvoirsAfterLoad();
   seedNumerotationFromExisting(USER_FACTURES.map((f) => f.number));
   notifyFactureStore();
 }
@@ -1075,60 +1327,55 @@ function buildSupabasePayload(
       contactId: `local-${factureId}`,
       name: clientLabel,
     };
-  const totals = input?.totals ??
-    extra.draftForm?.totals ?? {
-      totalHtBrut: detail.totalHt,
-      totalHtNet: detail.totalHt,
-      tvaByRate: { "20": detail.tva } as FactureDraftTotalsInput["tvaByRate"],
-      totalTtc: detail.amountTtc,
-    };
   const docKind = input?.docKind ?? extra.draftForm?.docKind ?? detail.factureType;
-  const dueIso =
-    input?.dueAt ??
-    extra.draftForm?.dueAt ??
-    (detail.dueAt && detail.dueAt !== "—"
-      ? defaultDueIsoFallback()
-      : defaultDueIsoFallback());
+  const dueIso = input?.dueAt ?? extra.draftForm?.dueAt ?? defaultDueIsoFallback();
   const delayId = input?.editorSnapshot?.paymentForm?.delayId ??
     extra.draftForm?.paymentForm?.delayId;
-  const issued =
-    detail.statusHeader === "Brouillon"
-      ? null
-      : new Date().toISOString().slice(0, 10);
-
-  const hasNumero = factureHasOfficialNumero(listItem.number);
-  const statut = hasNumero ? dbStatutFromDetail(detail) : "brouillon";
+  const billing = extra.draftForm?.billingOptions;
+  /* Totaux exacts recalculés depuis les lignes enregistrées (mêmes règles que le serveur à l'émission). */
+  const calc = factureCalc(detail.lines, extra.draftForm?.remise, billing, extra.fallbackTvaRate ?? 20);
 
   return {
     devis_id: input?.sourceDevisId ?? extra.sourceDevisId ?? null,
-    numero: hasNumero ? listItem.number.trim() : null,
+    numero: null,
     type: dbTypeFromLocal(detail.factureType, listItem.typeLabel, docKind),
-    statut,
+    statut: "brouillon",
     client_nom: client.name || detail.clientName,
     client_email: client.email?.trim() || null,
     client_telephone: client.phone?.trim() || null,
     client_adresse: formatClientSnapshotAddress(client) || null,
+    adresse_chantier: factureSiteAddress(factureId),
     objet: subject,
-    lignes: lignesFromPersistContext(factureId, input),
-    total_ht: roundMoney(totals.totalHtNet ?? totals.totalHtBrut),
-    total_tva: roundMoney(
-      Object.values(totals.tvaByRate).reduce(
-        (a, v) => a + (Number(v) || 0),
-        0,
-      ),
-    ),
-    total_ttc: roundMoney(totals.totalTtc),
-    date_emission: issued,
+    lignes: buildFactureLignes(factureId),
+    total_ht: calc.ht,
+    total_tva: calc.tva,
+    total_ttc: calc.ttc,
+    autoliquidation: billing?.autoliquidationTva === true,
+    retenue_garantie_pct: billing?.retenueGarantieEnabled
+      ? clampRetenueRatePercent(billing.retenueGarantieRatePercent)
+      : 0,
+    facture_origine_id: extra.avoir?.sourceFactureId ?? null,
+    date_emission: null,
     date_echeance: dueIso?.slice(0, 10) ?? null,
-    delai_paiement_jours: paymentDelayDays(delayId),
+    delai_paiement_jours: detail.factureType === "avoir" ? 0 : paymentDelayDays(delayId),
+    tva_sur_debits: CO.tvaDebits === true && !CO.tvaNA,
   };
+}
+
+/* Enregistrements en file par facture : un « update » ne part jamais avant l'« insert » de la même facture. */
+const PERSIST_CHAIN: Record<string, Promise<boolean>> = {};
+
+/** Attend que la dernière modification de la facture soit écrite en base (avant émission / envoi).
+    Renvoie false si ce dernier enregistrement a échoué. */
+export function flushFacturePersist(factureId: string): Promise<boolean> {
+  return PERSIST_CHAIN[factureId] ?? Promise.resolve(true);
 }
 
 async function persistFactureToSupabase(
   factureId: string,
   mode: "insert" | "update",
   input?: AddFactureDraftInput,
-): Promise<void> {
+): Promise<boolean> {
   const {
     data: { session },
   } = await supabase.auth.getSession();
@@ -1136,40 +1383,40 @@ async function persistFactureToSupabase(
   if (!uid) {
     reportPersistError("Non connecté : impossible d'enregistrer la facture.");
     if (mode === "insert") removeLocalFacture(factureId);
-    return;
+    return false;
   }
+  const listItem = USER_FACTURES.find((f) => f.id === factureId);
+  /* Une facture émise est figée en base (trigger factures_guard) : on ne la réécrit jamais depuis l'app. */
+  if (mode === "update" && factureHasOfficialNumero(listItem?.number)) return true;
   const payload = buildSupabasePayload(factureId, input);
-  if (!payload) return;
+  if (!payload) return false;
   if (mode === "insert") {
     const { error } = await supabase.from("factures").insert({
       id: factureId,
       artisan_id: uid,
       ...payload,
-      numero: null,
-      statut: "brouillon",
     });
     if (error) {
       reportPersistError(
         error.message || "Impossible d'enregistrer la facture en base.",
       );
       removeLocalFacture(factureId);
+      notifyFactureStore();
+      return false;
     }
-    return;
-  }
-  const listItem = USER_FACTURES.find((f) => f.id === factureId);
-  const updatePayload = { ...payload };
-  if (!factureHasOfficialNumero(listItem?.number)) {
-    updatePayload.numero = null;
-    updatePayload.statut = "brouillon";
+    return true;
   }
   const { error } = await supabase
     .from("factures")
-    .update(updatePayload)
+    .update(payload)
     .eq("id", factureId)
-    .eq("artisan_id", uid);
+    .eq("artisan_id", uid)
+    .is("numero", null);
   if (error) {
     reportPersistError(error.message || "Mise à jour facture refusée.");
+    return false;
   }
+  return true;
 }
 
 export async function refreshFactureFromSupabase(
@@ -1192,6 +1439,7 @@ export async function refreshFactureFromSupabase(
   }
   if (data) {
     applyDbRowToLocal(data as FactureDbRow);
+    relinkAvoirsAfterLoad();
     notifyFactureStore();
   }
 }
@@ -1208,6 +1456,8 @@ export async function markFacturePaid(
   if (!factureHasOfficialNumero(detail.number)) {
     return "Envoie d'abord la facture : elle reçoit son numéro à l'envoi.";
   }
+  if (detail.factureType === "avoir") return "Un avoir ne se marque pas comme payé.";
+  if (detail.statusHeader === "Annulée") return "Cette facture est annulée par un avoir.";
   const res = await api("/api/devis", {
     action: "facture_paid",
     facture_id: factureId,
@@ -1228,10 +1478,18 @@ function queuePersistFacture(
   factureId: string,
   mode: "insert" | "update" = "update",
   input?: AddFactureDraftInput,
-): void {
-  void persistFactureToSupabase(factureId, mode, input).then(() => {
-    notifyFactureStore();
-  });
+): Promise<boolean> {
+  const prev = PERSIST_CHAIN[factureId] ?? Promise.resolve(true);
+  const next = prev
+    .catch(() => false)
+    .then(() => persistFactureToSupabase(factureId, mode, input))
+    .then((r) => {
+      notifyFactureStore();
+      return r;
+    })
+    .catch(() => false);
+  PERSIST_CHAIN[factureId] = next;
+  return next;
 }
 
 export function markFactureSentLocally(factureId: string, email: string): void {
@@ -1279,11 +1537,8 @@ export function getFactureNouveauDocSeed(
       designation: l.designation,
       quantity: l.quantity,
       unitPriceHt: l.unitPriceHt,
-      tvaRate:
-        detail.totalHt > 0.004
-          ? Math.round((detail.tva / detail.totalHt) * 1000) / 10
-          : 20,
-      unite: "u",
+      tvaRate: l.tvaRate ?? detail.fallbackTvaRate ?? 20,
+      unite: l.unite || "u",
     }));
   }
 
@@ -1318,6 +1573,8 @@ export function getFactureNouveauDocSeed(
         ? form.mentions.clientNote
         : "",
     docPhotos: Array.isArray(form?.docPhotos) ? [...form.docPhotos] : [],
+    sourceDevisId: detail.sourceDevisId,
+    billingOptions: form?.billingOptions ?? detail.billingOptions,
   };
 }
 
@@ -1683,7 +1940,7 @@ export function previewSituationInvoice(
       totalHtBrut: situationHt,
       totalHtNet: situationHt,
       tvaByRate: tvaByRateFromLines(billLines),
-      totalTtc: Math.round(situationTtc),
+      totalTtc: situationTtc,
     },
     fullyBilled,
     invalid,
@@ -1718,15 +1975,22 @@ export function createSituationFactureFromDevis(
     sourceDevisId: devisId,
     sourceDevisNumber: devis.number,
     billingOptions,
-    editorSnapshot:
-      seed.docPhotos.length > 0
-        ? {
-            editorLines: seed.editorLines,
-            paymentForm: seed.paymentForm,
-            docPhotos: seed.docPhotos,
-            clientNote: seed.clientNote,
-          }
-        : undefined,
+    /* Les lignes enregistrées sont celles de la situation (jamais tout le devis). */
+    editorSnapshot: {
+      editorLines: preview.billLines.map((l, index) => ({
+        id: `line-situation-${Date.now()}-${index}`,
+        sectionId: "sec-default",
+        articleId: null,
+        designation: l.designation,
+        quantity: l.quantity,
+        unitPriceHt: l.unitPriceHt,
+        tvaRate: l.tvaRate,
+        unite: "forfait",
+      })),
+      paymentForm: seed.paymentForm,
+      docPhotos: seed.docPhotos,
+      clientNote: seed.clientNote,
+    },
     mentions: {
       paymentConditions: "",
       latePenalties: "",
@@ -1737,7 +2001,6 @@ export function createSituationFactureFromDevis(
   const listItem = USER_FACTURES.find((f) => f.id === id);
   if (listItem) {
     listItem.typeLabel = `Situation n°${preview.situationNumber}`;
-    listItem.amountTtc = preview.totals.totalTtc;
   }
 
   const extra = USER_FACTURE_EXTRA[id];
@@ -1768,7 +2031,7 @@ export function createSituationFactureFromDevis(
 
   applyRetenueGarantieToFactureExtra(
     id,
-    preview.totals.totalTtc,
+    getFactureDetail(id)?.amountTtc ?? preview.situationTtc,
     billingOptions,
   );
 
@@ -1852,7 +2115,7 @@ export function getFactureSeedFromDevis(
       return factureMatchesDevis(f, devisId, devis.number, extra?.sourceDevisId);
     });
     const hasSituation = sumSituationFactureTtcForDevis(devisId) > 0.004;
-    if (acomptes.length > 0 && !hasSituation && !(remise.value > 0)) {
+    if (acomptes.length > 0 && !hasSituation) {
       const sectionId = sections[sections.length - 1]?.id ?? "sec-default";
       const deductions: FactureEditorLineStored[] = [];
       for (const f of acomptes) {
@@ -1862,16 +2125,11 @@ export function getFactureSeedFromDevis(
         const src = detail.draftForm?.editorLines;
         const parts =
           src && src.length > 0
-            ? src.map((l) => ({ ht: l.quantity * l.unitPriceHt, rate: l.tvaRate }))
-            : [
-                {
-                  ht: detail.totalHt,
-                  rate:
-                    detail.totalHt > 0.004
-                      ? Math.round((detail.tva / detail.totalHt) * 1000) / 10
-                      : defaultTvaRate,
-                },
-              ];
+            ? src.map((l) => ({ ht: r2(l.quantity * l.unitPriceHt), rate: tvaZero ? 0 : l.tvaRate }))
+            : detail.lines.map((l) => ({
+                ht: r2(l.quantity * l.unitPriceHt),
+                rate: tvaZero ? 0 : (l.tvaRate ?? detail.fallbackTvaRate ?? defaultTvaRate),
+              }));
         parts.forEach((part, i) => {
           if (!(part.ht > 0.004)) return;
           deductions.push({
@@ -1917,31 +2175,33 @@ export function getFactureSeedFromDevis(
     };
   }
 
+  /* Acompte : une ligne par taux de TVA du devis (après remise), au centime, avec le vrai taux. */
   const pct = Math.min(100, Math.max(0, acomptePercent));
-  const targetTtc = Math.round((devis.amountTtc * pct) / 100);
-  const shareHt =
-    fullTotals.totalTtc > 0
-      ? (targetTtc * fullTotals.totalHtNet) / fullTotals.totalTtc
-      : targetTtc / 1.2;
-  const unitPriceHt = Math.round(shareHt * 100) / 100;
-  const designation = `Acompte ${pct} % sur devis ${devis.number}`;
+  const devisTotals = docTotals(
+    baseLines.map((l) => ({ q: l.quantity, pu: l.unitPriceHt, tv: tvaZero ? 0 : l.tvaRate })),
+    { remise, zeroTva: tvaZero },
+  );
+  const parts = devisTotals.rates.filter((r) => r.base > 0.004);
+  const designation = `Acompte ${String(pct).replace(".", ",")} % sur devis ${devis.number}`;
+  const stamp = Date.now();
 
   return {
     ...base,
     docKind: "acompte",
     sections: [{ id: "sec-default", title: "" }],
-    editorLines: [
-      {
-        id: `line-invoice-${Date.now()}`,
-        sectionId: "sec-default",
-        articleId: null,
-        designation,
-        quantity: 1,
-        unitPriceHt,
-        tvaRate: defaultTvaRate,
-        unite: "u",
-      },
-    ],
+    editorLines: parts.map((part, i) => ({
+      id: `line-invoice-${stamp}-${i}`,
+      sectionId: "sec-default",
+      articleId: null,
+      designation:
+        parts.length > 1
+          ? `${designation} — part TVA ${String(part.r).replace(".", ",")} %`
+          : designation,
+      quantity: 1,
+      unitPriceHt: r2((part.base * pct) / 100),
+      tvaRate: tvaZero ? 0 : part.r,
+      unite: "forfait",
+    })),
     remise: { mode: "percent", value: 0 },
   };
 }
@@ -2047,12 +2307,31 @@ export function createRetenueGarantieReleaseFacture(
   return id;
 }
 
+/** Montant TTC déjà crédité par des avoirs (brouillons compris) sur une facture. */
+function creditedTtcForFacture(factureId: string): number {
+  let sum = 0;
+  for (const f of USER_FACTURES) {
+    if (f.factureType !== "avoir") continue;
+    if (USER_FACTURE_EXTRA[f.id]?.avoir?.sourceFactureId !== factureId) continue;
+    sum += Math.abs(Number(f.amountTtc) || 0);
+  }
+  return roundMoney(sum);
+}
+
+/** Reste qu'un avoir peut encore créditer (TTC de la facture − avoirs déjà faits). */
+export function creditableTtcForFacture(factureId: string): number {
+  const base = USER_FACTURES.find((f) => f.id === factureId);
+  if (!base) return 0;
+  return roundMoney(Math.max(0, Math.abs(Number(base.amountTtc) || 0) - creditedTtcForFacture(factureId)));
+}
+
 export function canCreateAvoirFromFacture(factureId: string): boolean {
   const detail = getFactureDetail(factureId);
   if (!detail) return false;
   if (detail.factureType === "avoir") return false;
   if (detail.statusHeader === "Annulée") return false;
-  return true;
+  if (!factureHasOfficialNumero(detail.number)) return false;
+  return creditableTtcForFacture(factureId) > 0.004;
 }
 
 export type AvoirBillableLine = {
@@ -2063,32 +2342,36 @@ export type AvoirBillableLine = {
   tvaRate: number;
 };
 
+/** Lignes créditables : HT net de remise, au vrai taux, réduites au reste non encore crédité. */
 export function getAvoirBillableLinesForFacture(
   factureId: string,
 ): AvoirBillableLine[] {
   const detail = getFactureDetail(factureId);
-  const extra = USER_FACTURE_EXTRA[factureId];
   if (!detail) return [];
-  const editorLines = extra?.draftForm?.editorLines;
-  if (editorLines?.length) {
-    return editorLines.map((line, index) => ({
-      key: line.id || `line-${index}`,
-      designation: line.designation,
-      quantity: line.quantity,
-      maxUnitPriceHt: roundCents(line.quantity * line.unitPriceHt),
-      tvaRate: line.tvaRate,
-    }));
-  }
-  const defaultTva =
-    detail.totalHt > 0.004
-      ? roundCents((detail.tva / detail.totalHt) * 100)
-      : 20;
-  return detail.lines.map((line, index) => ({
-    key: `line-${index}`,
-    designation: line.designation,
-    quantity: line.quantity,
-    maxUnitPriceHt: roundCents(line.quantity * line.unitPriceHt),
-    tvaRate: defaultTva,
+  const zero = factureZeroTva(detail.billingOptions);
+  const positive = detail.lines.filter((l) => r2(l.quantity * l.unitPriceHt) > 0);
+  const posBrut = r2(positive.reduce((a, l) => a + r2(l.quantity * l.unitPriceHt), 0));
+  const remise = detail.draftForm?.remise
+    ? docTotals(
+        detail.lines.map((l) => ({ q: l.quantity, pu: l.unitPriceHt, tv: l.tvaRate ?? 20 })),
+        { remise: detail.draftForm.remise },
+      ).remise
+    : 0;
+  const netRatio = posBrut > 0 ? Math.max(0, (posBrut - remise) / posBrut) : 1;
+  const items = positive.map((l, index) => {
+    const rate = zero ? 0 : (l.tvaRate ?? detail.fallbackTvaRate ?? 20);
+    const net = r2(r2(l.quantity * l.unitPriceHt) * netRatio);
+    return { key: `line-${index}`, designation: l.designation, quantity: l.quantity, net, rate };
+  });
+  const posTtc = items.reduce((a, x) => a + x.net * (1 + x.rate / 100), 0);
+  const left = creditableTtcForFacture(factureId);
+  const factor = posTtc > 0.004 ? Math.min(1, left / posTtc) : 0;
+  return items.map((x) => ({
+    key: x.key,
+    designation: x.designation,
+    quantity: x.quantity,
+    maxUnitPriceHt: r2(x.net * factor),
+    tvaRate: x.rate,
   }));
 }
 
@@ -2109,37 +2392,26 @@ export type AvoirPreview = {
 function buildAvoirFromPositiveAmounts(
   items: { designation: string; quantity: number; amountHt: number; tvaRate: number }[],
 ): AvoirPreview {
-  if (items.length === 0) {
-    return { lines: [], totalHt: 0, tva: 0, totalTtc: 0, invalid: true };
-  }
-  let posHt = 0;
-  let posTva = 0;
   const lines: FactureLine[] = [];
   for (const item of items) {
     const ht = roundCents(item.amountHt);
     if (ht <= 0) continue;
-    const tva = roundCents(ht * (item.tvaRate / 100));
-    posHt += ht;
-    posTva += tva;
+    /* Une ligne par poste, quantité 1 : le montant crédité est exact quelle que soit la quantité d'origine. */
+    const q = item.quantity;
+    const qLabel = Number.isInteger(q) ? String(q) : String(q).replace(".", ",");
     lines.push({
-      designation: item.designation,
-      quantity: item.quantity,
-      unitPriceHt: roundCents(-ht / Math.max(item.quantity, 1)),
+      designation: q !== 1 ? `${item.designation} (quantité facturée ${qLabel})` : item.designation,
+      quantity: 1,
+      unitPriceHt: -ht,
+      tvaRate: item.tvaRate,
+      unite: "forfait",
     });
   }
   if (lines.length === 0) {
     return { lines: [], totalHt: 0, tva: 0, totalTtc: 0, invalid: true };
   }
-  posHt = roundCents(posHt);
-  posTva = roundCents(posTva);
-  const posTtc = roundCents(posHt + posTva);
-  return {
-    lines,
-    totalHt: roundCents(-posHt),
-    tva: roundCents(-posTva),
-    totalTtc: roundCents(-posTtc),
-    invalid: false,
-  };
+  const t = docTotals(lines.map((l) => ({ q: l.quantity, pu: l.unitPriceHt, tv: l.tvaRate ?? 20 })));
+  return { lines, totalHt: t.ht, tva: t.tva, totalTtc: t.ttc, invalid: false };
 }
 
 export function previewPartialAvoir(
@@ -2167,7 +2439,8 @@ export function previewPartialAvoir(
     })
     .filter((x): x is NonNullable<typeof x> => x != null && x.amountHt > 0);
   const preview = buildAvoirFromPositiveAmounts(items);
-  return { ...preview, invalid: preview.invalid || invalid };
+  const overCredit = Math.abs(preview.totalTtc) > creditableTtcForFacture(factureId) + 0.01;
+  return { ...preview, invalid: preview.invalid || invalid || overCredit };
 }
 
 function patchSourceFactureAfterAvoir(
@@ -2184,13 +2457,14 @@ function patchSourceFactureAfterAvoir(
     FACTURE_ORIGIN_PATCHES[sourceFactureId]?.linkedAvoirIds ??
     [];
   const linkedAvoirIds = [...prevIds, avoirId];
+  const fullyCredited = isTotal || creditableTtcForFacture(sourceFactureId) <= 0.004;
   const patch = {
     linkedAvoirIds,
     linkedAvoirId: avoirId,
-    remainingToPay: isTotal
+    remainingToPay: fullyCredited
       ? 0
       : Math.max(0, roundCents(source.remainingToPay - avoirAbs)),
-    statusHeader: isTotal ? "Annulée" : source.statusHeader,
+    statusHeader: fullyCredited ? "Annulée" : source.statusHeader,
   };
   if (USER_FACTURE_EXTRA[sourceFactureId]) {
     USER_FACTURE_EXTRA[sourceFactureId] = {
@@ -2229,6 +2503,16 @@ function addAvoirRecord(
 
   const createdAt = now.toISOString();
   FACTURE_RUNTIME[id] = { createdAt };
+  const editorLines: FactureEditorLineStored[] = preview.lines.map((l, index) => ({
+    id: `line-avoir-${id}-${index}`,
+    sectionId: "sec-default",
+    articleId: null,
+    designation: l.designation,
+    quantity: l.quantity,
+    unitPriceHt: l.unitPriceHt,
+    tvaRate: l.tvaRate ?? 20,
+    unite: l.unite || "forfait",
+  }));
 
   USER_FACTURE_EXTRA[id] = {
     statusHeader: FACTURE_AVOIR_STATUS_LABEL,
@@ -2249,6 +2533,18 @@ function addAvoirRecord(
       },
     ],
     sourceDevisId: source.sourceDevisId,
+    client: source.client,
+    adresseChantier: source.adresseChantier ?? null,
+    draftForm: {
+      subject: `Avoir sur facture ${source.number}`,
+      sections: [{ id: "sec-default", title: "" }],
+      remise: { mode: "percent", value: 0 },
+      totals: { totalHtBrut: preview.totalHt, totalHtNet: preview.totalHt, tvaByRate: {}, totalTtc: preview.totalTtc },
+      mentions: { paymentConditions: "", latePenalties: "", clientNote: motif?.trim() || "" },
+      docKind: "avoir",
+      editorLines,
+      billingOptions: source.billingOptions,
+    },
     avoir: {
       sourceFactureId: source.id,
       sourceFactureNumber: source.number,
@@ -2266,8 +2562,20 @@ function addAvoirRecord(
     isTotal,
     preview.totalTtc,
   );
-  queuePersistFacture(id, "insert");
-  queuePersistFacture(source.id, "update");
+  /* L'avoir est enregistré (lié à sa facture), puis émis : le serveur lui donne son numéro A-…,
+     annule la facture d'origine si tout est crédité et arrête ses relances. La facture d'origine,
+     déjà émise, n'est jamais réécrite depuis l'app. */
+  void queuePersistFacture(id, "insert").then(async (saved) => {
+    if (!saved) return;
+    const res = await api("/api/devis", { action: "facture_emit", facture_id: id });
+    if (!res.ok) {
+      reportPersistError(
+        (res as { error?: string }).error || "L'avoir est enregistré mais n'a pas pu être émis. Réessaie depuis sa fiche.",
+      );
+    }
+    await refreshFactureFromSupabase(id);
+    await refreshFactureFromSupabase(source.id);
+  });
   notifyFactureStore();
   return id;
 }
@@ -2286,9 +2594,26 @@ export function createTotalAvoirFromFacture(
     amountHt: line.maxUnitPriceHt,
     tvaRate: line.tvaRate,
   }));
-  const preview = buildAvoirFromPositiveAmounts(items);
+  /* Avoir total = exactement le reste à créditer : ajustement au centime sur la dernière ligne si l'arrondi de TVA décale. */
+  const left = creditableTtcForFacture(sourceFactureId);
+  let preview = buildAvoirFromPositiveAmounts(items);
+  for (let i = 0; i < 12 && items.length > 0 && !preview.invalid; i += 1) {
+    const diff = roundCents(Math.abs(preview.totalTtc) - left);
+    if (diff === 0) break;
+    const last = items[items.length - 1]!;
+    const step = diff > 0 ? -0.01 : 0.01;
+    const nextHt = roundCents(last.amountHt + step);
+    if (nextHt <= 0) break;
+    const candidate = buildAvoirFromPositiveAmounts([...items.slice(0, -1), { ...last, amountHt: nextHt }]);
+    /* On ne dépasse jamais le reste : un centime de moins vaut mieux qu'un centime de trop. */
+    if (diff < 0 && Math.abs(candidate.totalTtc) > left + 0.004) break;
+    items[items.length - 1] = { ...last, amountHt: nextHt };
+    preview = candidate;
+  }
   if (preview.invalid || preview.totalTtc >= 0) return undefined;
-  return addAvoirRecord(source, preview, true, motif);
+  if (Math.abs(preview.totalTtc) > left + 0.004) return undefined;
+  const isTotal = creditedTtcForFacture(sourceFactureId) <= 0.004;
+  return addAvoirRecord(source, preview, isTotal, motif);
 }
 
 export function createPartialAvoirFromFacture(
@@ -2316,12 +2641,40 @@ export function factureDeletionBlockedReason(id: string): string | null {
   return null;
 }
 
-export function deleteFacture(id: string): boolean {
-  if (factureDeletionBlockedReason(id)) return false;
+/** Supprime un brouillon en base puis localement. Renvoie false (avec message d'erreur) si la base refuse. */
+export async function deleteFacture(id: string): Promise<boolean> {
+  const blocked = factureDeletionBlockedReason(id);
+  if (blocked) {
+    reportPersistError(blocked);
+    return false;
+  }
+  if (USER_FACTURES.findIndex((f) => f.id === id) < 0) return false;
+  /* Attend un éventuel enregistrement en cours pour ne pas recréer la ligne après suppression. */
+  await flushFacturePersist(id);
+  const { data, error } = await supabase
+    .from("factures")
+    .delete()
+    .eq("id", id)
+    .eq("statut", "brouillon")
+    .is("numero", null)
+    .select("id");
+  if (error) {
+    reportPersistError(`Suppression impossible : ${error.message}`);
+    return false;
+  }
+  if (!data || data.length === 0) {
+    const { data: still } = await supabase.from("factures").select("id").eq("id", id).maybeSingle();
+    if (still) {
+      reportPersistError("Suppression refusée : cette facture n'est plus un brouillon.");
+      await refreshFactureFromSupabase(id);
+      return false;
+    }
+  }
   const userIdx = USER_FACTURES.findIndex((f) => f.id === id);
-  if (userIdx < 0) return false;
-  USER_FACTURES.splice(userIdx, 1);
+  if (userIdx >= 0) USER_FACTURES.splice(userIdx, 1);
   delete USER_FACTURE_EXTRA[id];
+  delete FACTURE_RUNTIME[id];
+  notifyFactureStore();
   return true;
 }
 
@@ -2341,8 +2694,8 @@ function isFactureEmiseNonPayeeForEncaissement(facture: Facture): boolean {
 export function sumFacturesEmisesNonPayeesTtc(): number {
   return getAllFactures().reduce((acc, facture) => {
     if (!isFactureEmiseNonPayeeForEncaissement(facture)) return acc;
-    const ttc = Math.round(Number(facture.amountTtc) || 0);
-    return acc + ttc;
+    const ttc = USER_FACTURE_EXTRA[facture.id]?.remainingToPay ?? (Number(facture.amountTtc) || 0);
+    return roundMoney(acc + ttc);
   }, 0);
 }
 
@@ -2440,21 +2793,6 @@ export function createFactureFromDevis(
     tvaRate: l.tvaRate,
     sectionId: l.sectionId,
   }));
-  const computed = computeStoredLinesTtc(seed.editorLines, seed.remise);
-  const totalHtBrut = seed.editorLines.reduce(
-    (acc, l) => acc + l.quantity * l.unitPriceHt,
-    0,
-  );
-  const soldeTargetTtc =
-    mode === "solde"
-      ? Math.max(0, devis.amountTtc - sumAlreadyInvoicedTtcForDevis(devisId))
-      : computed.totalTtc;
-  const hasDeductionLines = seed.editorLines.some((l) => l.unitPriceHt < 0);
-  const totalTtc =
-    mode === "solde" && !hasDeductionLines
-      ? Math.round(soldeTargetTtc)
-      : roundCents(computed.totalTtc);
-
   const billingOptions = seed.billingOptions ?? billingOptionsFromDevisId(seed.sourceDevisId);
 
   const id = addFactureDraft({
@@ -2467,25 +2805,16 @@ export function createFactureFromDevis(
     lines,
     sections: seed.sections,
     remise: seed.remise,
-    totals: {
-      totalHtBrut,
-      totalHtNet: computed.totalHtNet,
-      tvaByRate: { 20: computed.totalTva },
-      totalTtc,
-    },
     sourceDevisId: seed.sourceDevisId,
     sourceDevisNumber: seed.sourceDevisNumber,
     billingOptions,
-    editorSnapshot:
-      seed.docPhotos.length > 0
-        ? {
-            editorLines: seed.editorLines,
-            paymentForm: seed.paymentForm,
-            penaltiesForm: seed.penaltiesForm,
-            docPhotos: seed.docPhotos,
-            clientNote: seed.clientNote,
-          }
-        : undefined,
+    editorSnapshot: {
+      editorLines: seed.editorLines,
+      paymentForm: seed.paymentForm,
+      penaltiesForm: seed.penaltiesForm,
+      docPhotos: seed.docPhotos,
+      clientNote: seed.clientNote,
+    },
     mentions: {
       paymentConditions: "",
       latePenalties: "",
@@ -2517,11 +2846,39 @@ export function createFactureFromDevis(
     };
   }
 
-  applyRetenueGarantieToFactureExtra(id, totalTtc, billingOptions);
+  applyRetenueGarantieToFactureExtra(id, getFactureDetail(id)?.amountTtc ?? 0, billingOptions);
 
   queuePersistFacture(id, "update");
   notifyFactureStore();
   return id;
+}
+
+/** Lignes, totaux et montant de la facture recalculés au centime depuis les lignes de l'éditeur. */
+function syncFactureAmounts(id: string, input: AddFactureDraftInput): number {
+  const extra = USER_FACTURE_EXTRA[id];
+  const list = USER_FACTURES.find((f) => f.id === id);
+  if (!extra || !list) return 0;
+  const editor = canonicalEditorLines(id, input);
+  const lines = editorLinesToStoreLines(editor);
+  const form = extra.draftForm;
+  const calc = factureCalc(lines, form?.remise, form?.billingOptions ?? input.billingOptions);
+  const tvaByRate: FactureDraftTotalsInput["tvaByRate"] = {};
+  for (const rate of calc.rates) {
+    if (rate.r === 0) continue;
+    tvaByRate[String(rate.r) as "20" | "10" | "5.5"] = rate.tva;
+  }
+  if (form) {
+    extra.draftForm = {
+      ...form,
+      editorLines: editor,
+      billingOptions: form.billingOptions ?? input.billingOptions,
+      totals: { totalHtBrut: calc.brut, totalHtNet: calc.ht, tvaByRate, totalTtc: calc.ttc },
+    };
+  }
+  extra.lines = lines;
+  extra.remainingToPay = r2(calc.ttc - calc.retenue);
+  list.amountTtc = calc.ttc;
+  return calc.ttc;
 }
 
 export function addFactureDraft(input: AddFactureDraftInput): string {
@@ -2577,10 +2934,11 @@ export function addFactureDraft(input: AddFactureDraftInput): string {
       clientSnapshotForName(input.clientName),
     ...(draftForm ? { draftForm } : {}),
   };
+  const exactTtc = syncFactureAmounts(id, input);
 
   applyRetenueGarantieToFactureExtra(
     id,
-    amountTtc,
+    exactTtc,
     input.billingOptions ?? draftForm?.billingOptions,
   );
 
@@ -2635,10 +2993,11 @@ export function updateFactureFromDraft(
     sourceDevisId: input.sourceDevisId ?? extra.sourceDevisId,
     ...(draftForm ? { draftForm } : {}),
   };
+  const exactTtc = syncFactureAmounts(id, input);
 
   applyRetenueGarantieToFactureExtra(
     id,
-    amountTtc,
+    exactTtc,
     input.billingOptions ?? draftForm?.billingOptions,
   );
 

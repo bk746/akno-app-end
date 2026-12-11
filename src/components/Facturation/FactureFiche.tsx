@@ -2253,9 +2253,9 @@ export function FactureFiche({
         onCancel={() => setDeleteAlertOpen(false)}
         onConfirm={() => {
           setDeleteAlertOpen(false);
-          if (deleteFacture(displayFactureId)) {
-            onFactureDeleted();
-          }
+          void deleteFacture(displayFactureId).then((ok) => {
+            if (ok) onFactureDeleted();
+          });
         }}
       />
 

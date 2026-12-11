@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ModalSheet } from "./ModalSheet/ModalSheet";
 import { hapticTap } from "./ClientFiche/haptics";
 import { supabase } from "../lib/supabase";
-import { refreshFactureFromSupabase } from "../store/factures";
+import { flushFacturePersist, refreshFactureFromSupabase } from "../store/factures";
 import { ensureDocumentCoFromArtisans } from "../store/facturationSettings";
 import { PLAN_LIMITS, normalizePlanId, type PlanId } from "../onboarding/plans";
 import "./EnvoiSheet.css";
@@ -145,6 +145,8 @@ function stripPdfBase64Client(raw: string): string {
   return s.replace(/\s+/g, "");
 }
 
+const MAX_PDF_BASE64_CHARS = 4_000_000;
+
 function validatePdfBase64BeforeSend(b64: string): string | null {
   const clean = stripPdfBase64Client(b64);
   if (!clean) {
@@ -161,6 +163,10 @@ function validatePdfBase64BeforeSend(b64: string): string | null {
   const approxBytes = Math.floor((clean.length * 3) / 4);
   if (approxBytes < MIN_PDF_BYTES) {
     return "Le PDF est vide ou trop petit pour être envoyé. Complète le devis puis réessaie.";
+  }
+  /* Le serveur (Vercel) refuse les requêtes de plus de 4,5 Mo : le PDF en base64 doit rester sous ~4 Mo. */
+  if (clean.length > MAX_PDF_BASE64_CHARS) {
+    return "Le PDF est trop lourd pour être envoyé (photos trop nombreuses ou trop grandes). Retire quelques photos puis réessaie.";
   }
   return null;
 }
@@ -439,6 +445,13 @@ export function EnvoiSheet({
     setSendPhase("sending");
     try {
       if (kind === "facture") {
+        /* La dernière version du brouillon doit être en base avant l'émission (numéro + empreinte). */
+        const saved = await flushFacturePersist(documentId);
+        if (!saved) {
+          setError("La facture n'a pas pu être enregistrée. Vérifie ta connexion puis réessaie.");
+          setSendPhase("idle");
+          return;
+        }
         const emitResult = await postDevisApi({
           action: "facture_emit",
           facture_id: documentId,
