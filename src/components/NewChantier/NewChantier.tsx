@@ -324,7 +324,14 @@ function persistChantierDemoLink(link: ChantierDemoLink) {
 
 function encodeChantierMeta(
   notes: string,
-  meta: { clientId?: string; devisId?: string; lat?: number; lng?: number },
+  meta: {
+    clientId?: string;
+    devisId?: string;
+    devisIds?: string[];
+    factureIds?: string[];
+    lat?: number;
+    lng?: number;
+  },
 ): string {
   const tag = `<!--akno-chantier-meta:${encodeURIComponent(JSON.stringify(meta))}-->`;
   const trimmed = stripChantierMeta(notes).trim();
@@ -340,6 +347,8 @@ export function stripChantierMeta(notes: string): string {
 function decodeChantierMeta(notes: string): {
   clientId?: string;
   devisId?: string;
+  devisIds?: string[];
+  factureIds?: string[];
   lat?: number;
   lng?: number;
 } {
@@ -349,6 +358,8 @@ function decodeChantierMeta(notes: string): {
     return JSON.parse(decodeURIComponent(m[1])) as {
       clientId?: string;
       devisId?: string;
+      devisIds?: string[];
+      factureIds?: string[];
       lat?: number;
       lng?: number;
     };
@@ -970,7 +981,13 @@ export function NewChantier({
         initial?.client ||
         "Aucun client"
       : "Aucun client";
+    // Garde les documents liés depuis la fiche (devis et factures en plus).
+    const linkedMeta = decodeChantierMeta(initial?.notes ?? "");
     const metaNotes = encodeChantierMeta(notes, {
+      ...(linkedMeta.devisIds?.length ? { devisIds: linkedMeta.devisIds } : {}),
+      ...(linkedMeta.factureIds?.length
+        ? { factureIds: linkedMeta.factureIds }
+        : {}),
       ...(saveContactId ? { clientId: saveContactId } : {}),
       devisId: devisId ?? undefined,
       lat: geoLat,

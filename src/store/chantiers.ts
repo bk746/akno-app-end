@@ -5,10 +5,17 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { getAuthUser, supabase } from "../lib/supabase";
+import {
+  CHANTIER_NOTES_MAX,
+  chantierLinkedDocIds,
+  decodeChantierMeta,
+  encodeChantierMetaNotes,
+} from "./chantierMeta";
 import {
   chantierPhotoUploadSettings,
   readChantierReglages,
@@ -96,6 +103,8 @@ export type Chantier = {
   rapportEnvoyeAt: string | null;
   /** Épinglé en tête de la liste Chantier. */
   favori?: boolean;
+  /** Devis lié (colonne `chantiers.devis_id`). */
+  devisId?: string | null;
 };
 
 export type JournalEntry = {
@@ -116,7 +125,14 @@ export type ChantierEvent = {
   text: string;
 };
 
-export type ChantierDocumentStatus = "Signé" | "Payée" | "En attente";
+export type ChantierDocumentStatus =
+  | "Signé"
+  | "Payée"
+  | "En attente"
+  | "Brouillon"
+  | "Refusé";
+
+export type ChantierDocumentKind = "devis" | "facture";
 
 export type ChantierDocument = {
   id: string;
@@ -124,6 +140,9 @@ export type ChantierDocument = {
   amount: number;
   date: string;
   status: ChantierDocumentStatus;
+  /** Absent sur les anciens caches locaux. */
+  kind?: ChantierDocumentKind;
+  numero?: string | null;
 };
 
 export type ChantierPhotoPhase = "avant" | "pendant" | "apres";
@@ -443,6 +462,10 @@ function withCompatFields(raw: ChantierInput): Chantier {
       typeof raw.rapportEnvoyeAt === "string" ? raw.rapportEnvoyeAt : null,
     documents: Array.isArray(raw.documents) ? raw.documents : [],
     favori: Boolean(raw.favori),
+    devisId:
+      typeof raw.devisId === "string" && raw.devisId.trim()
+        ? raw.devisId
+        : null,
   };
 }
 
@@ -474,10 +497,32 @@ export function chantierHasAvantApresPhotos(
   return avant && apres;
 }
 
+export type ChantierSaveError = { message: string; at: number };
+
 type ChantiersContextValue = {
   chantiers: Chantier[];
   /** Premier chargement Supabase terminé. */
   chantiersLoaded: boolean;
+  /** Dernier échec d'enregistrement (message pour l'artisan). */
+  saveError: ChantierSaveError | null;
+  clearSaveError: () => void;
+  /** Envoi d'un lot de photos avec le détail des échecs. */
+  addPhotosWithReport: (
+    chantierId: string,
+    files: File[],
+    phase: ChantierPhotoPhase,
+  ) => Promise<PhotoBatchReport>;
+  /** Lie un devis ou une facture existant au chantier (enregistré en base). */
+  linkChantierDocument: (
+    chantierId: string,
+    doc: { kind: ChantierDocumentKind; id: string },
+  ) => Promise<"ok" | "failed" | "too_long">;
+  unlinkChantierDocument: (
+    chantierId: string,
+    doc: { kind: ChantierDocumentKind; id: string },
+  ) => Promise<boolean>;
+  /** Relit les devis et factures liés d'un chantier. */
+  refreshChantierDocuments: (chantierId: string) => Promise<void>;
   addPhotos: (
     chantierId: string,
     files: File[],
@@ -520,9 +565,12 @@ type ChantiersContextValue = {
   extendChantier: (
     chantierId: string,
     change: { days: number } | { endDate: string },
-  ) => void;
-  /** Met à jour les champs éditables d'un chantier. */
-  updateChantier: (chantierId: string, patch: ChantierEditPatch) => void;
+  ) => Promise<boolean>;
+  /** Met à jour les champs éditables d'un chantier (enregistré en base). */
+  updateChantier: (
+    chantierId: string,
+    patch: ChantierEditPatch,
+  ) => Promise<boolean>;
   /** Ajoute une note au journal (date et heure = maintenant). */
   addJournalEntry: (
     chantierId: string,
@@ -534,7 +582,7 @@ type ChantiersContextValue = {
     entryId: string,
   ) => Promise<void>;
   /** Supprime définitivement le chantier. */
-  deleteChantier: (chantierId: string) => void;
+  deleteChantier: (chantierId: string) => Promise<boolean>;
   /** Bascule l’épingle favori (liste Chantier). */
   toggleChantierFavorite: (chantierId: string) => void;
   /** Passe le chantier en Terminé (100 %) si les photos obligatoires sont présentes. */
@@ -573,6 +621,7 @@ type ChantiersContextValue = {
 
 export type ChantierEditPatch = Partial<NewChantierInput> & {
   photos?: ChantierPhoto[];
+  devisId?: string | null;
 };
 
 const ChantiersContext = createContext<ChantiersContextValue | null>(null);
@@ -595,10 +644,11 @@ function dbStatusToUi(s: string | null | undefined): ChantierStatus {
   return "En cours";
 }
 
-function uiStatusToDb(status: ChantierStatusInput): string {
+/** Contrainte chantiers_status_check : upcoming | in_progress | done. */
+export function uiStatusToDb(status: ChantierStatusInput): string {
   if (status === "À venir") return "upcoming";
   if (status === "Terminé") return "done";
-  return "active";
+  return "in_progress";
 }
 
 function newChantierId(): string {
@@ -693,7 +743,7 @@ async function insertChantierRemote(
 
 async function fetchChantierEquipeMap(
   artisanId: string,
-): Promise<Map<string, string[]>> {
+): Promise<Map<string, string[]> | null> {
   const map = new Map<string, string[]>();
   const { data, error } = await supabase
     .from("chantier_employes")
@@ -701,7 +751,7 @@ async function fetchChantierEquipeMap(
     .eq("artisan_id", artisanId);
   if (error) {
     console.warn("[chantiers] chantier_employes", error.message);
-    return map;
+    return null;
   }
   for (const row of data ?? []) {
     const cid = String((row as { chantier_id: string }).chantier_id);
@@ -717,7 +767,7 @@ async function syncChantierEmployes(
   artisanId: string,
   chantierId: string,
   employeIds: string[],
-): Promise<void> {
+): Promise<boolean> {
   const { error: delErr } = await supabase
     .from("chantier_employes")
     .delete()
@@ -725,9 +775,9 @@ async function syncChantierEmployes(
     .eq("artisan_id", artisanId);
   if (delErr) {
     console.warn("[chantiers] sync delete", delErr.message);
-    return;
+    return false;
   }
-  if (employeIds.length === 0) return;
+  if (employeIds.length === 0) return true;
   const rows = employeIds.map((employe_id) => ({
     chantier_id: chantierId,
     employe_id,
@@ -736,7 +786,11 @@ async function syncChantierEmployes(
   const { error: insErr } = await supabase
     .from("chantier_employes")
     .insert(rows);
-  if (insErr) console.warn("[chantiers] sync insert", insErr.message);
+  if (insErr) {
+    console.warn("[chantiers] sync insert", insErr.message);
+    return false;
+  }
+  return true;
 }
 
 function mapChantierFromDb(
@@ -770,6 +824,10 @@ function mapChantierFromDb(
       row.rapport_envoye_at === null || row.rapport_envoye_at === undefined
         ? null
         : String(row.rapport_envoye_at),
+    devisId:
+      row.devis_id === null || row.devis_id === undefined
+        ? null
+        : String(row.devis_id),
   });
 }
 
@@ -783,7 +841,21 @@ function storagePathForChantier(
   return `${artisanId}/${chantierId}/${fileId}.jpg`;
 }
 
-async function compressImageFile(file: File): Promise<Blob> {
+/**
+ * Compression JPEG. Ne lève jamais : si le décodage échoue (format non lu par
+ * le navigateur), renvoie le fichier d'origine s'il est déjà un JPEG, sinon
+ * `null` (photo comptée en échec, sans exception non rattrapée).
+ */
+export async function compressImageFile(file: File): Promise<Blob | null> {
+  try {
+    return await compressImageFileUnsafe(file);
+  } catch (err) {
+    console.warn("[chantiers] compression photo", err);
+    return /jpe?g$/i.test(file.type) && file.size > 0 ? file : null;
+  }
+}
+
+async function compressImageFileUnsafe(file: File): Promise<Blob> {
   const { maxEdge, quality } = chantierPhotoUploadSettings();
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
@@ -888,7 +960,12 @@ async function uploadChantierImage(
 
 async function removeStoragePaths(paths: string[]): Promise<void> {
   if (paths.length === 0) return;
-  await supabase.storage.from(CHANTIERS_BUCKET).remove(paths);
+  try {
+    const { error } = await supabase.storage.from(CHANTIERS_BUCKET).remove(paths);
+    if (error) console.warn("[chantiers] storage remove", error.message);
+  } catch (err) {
+    console.warn("[chantiers] storage remove", err);
+  }
   for (const p of paths) signedUrlCache.delete(p);
 }
 
@@ -917,6 +994,14 @@ async function fetchChantierMedia(
       .in("chantier_id", chantierIds)
       .order("created_at", { ascending: false }),
   ]);
+  if (photoRes.error || journalRes.error) {
+    console.warn(
+      "[chantiers] media",
+      photoRes.error?.message ?? journalRes.error?.message,
+    );
+    // Pas d'entrée : la fusion garde les photos et notes déjà affichées.
+    return new Map();
+  }
   const photoPaths: string[] = [];
   const journalPaths: string[] = [];
   for (const row of photoRes.data ?? []) {
@@ -1140,14 +1225,24 @@ function upsertChantierList(
   return dedupeChantiersById(list);
 }
 
+export type RemoteMergeExtras = {
+  /** `false` : l'équipe n'a pas pu être lue, on garde l'équipe locale. */
+  equipeOk?: boolean;
+  /** `null` : documents non lus (erreur), on garde ceux déjà affichés. */
+  documents?: Map<string, ChantierDocument[]> | null;
+};
+
 function mergeRemoteChantiers(
   remote: Chantier[],
   prev: Chantier[],
   media: Map<string, ChantierMediaBundle>,
   pointages: Map<string, ChantierPointage[]>,
   checklist: Map<string, ChantierChecklistItem[]>,
+  extras: RemoteMergeExtras = {},
 ): Chantier[] {
   const prevById = new Map(prev.map((c) => [c.id, c]));
+  const equipeOk = extras.equipeOk !== false;
+  const docs = extras.documents;
   return remote.map((r) => {
     const p = prevById.get(r.id);
     const m = media.get(r.id);
@@ -1159,27 +1254,40 @@ function mergeRemoteChantiers(
         : localPhotos.length > 0
           ? localPhotos
           : [];
+    const equipe = equipeOk ? r.equipe : (p?.equipe ?? r.equipe);
     return withCompatFields({
       ...r,
+      equipe,
+      employeeIds: equipe,
       photos,
       journal: m?.journal ?? p?.journal ?? [],
       pointages: pointages.get(r.id) ?? p?.pointages ?? [],
       checklist: checklist.get(r.id) ?? p?.checklist ?? [],
       history: p?.history ?? r.history ?? [],
-      documents: p?.documents ?? r.documents ?? [],
+      documents: docs
+        ? (docs.get(r.id) ?? [])
+        : (p?.documents ?? r.documents ?? []),
       favori: p?.favori ?? r.favori,
     });
   });
 }
 
-function reconcileChantiersWithRemote(
+export function reconcileChantiersWithRemote(
   remote: Chantier[],
   prev: Chantier[],
   media: Map<string, ChantierMediaBundle>,
   pointages: Map<string, ChantierPointage[]>,
   checklist: Map<string, ChantierChecklistItem[]>,
+  extras: RemoteMergeExtras = {},
 ): Chantier[] {
-  const merged = mergeRemoteChantiers(remote, prev, media, pointages, checklist);
+  const merged = mergeRemoteChantiers(
+    remote,
+    prev,
+    media,
+    pointages,
+    checklist,
+    extras,
+  );
   const mergedIds = new Set(merged.map((c) => c.id));
   const pending = prev.filter(
     (c) => pendingCreateChantierIds.has(c.id) && !mergedIds.has(c.id),
@@ -1187,31 +1295,567 @@ function reconcileChantiersWithRemote(
   return dedupeChantiersById([...merged, ...pending]);
 }
 
-async function fetchChantiersFromSupabase(): Promise<Chantier[]> {
-  const user = await getAuthUser();
-  if (!user) return [];
-  const [chantierRes, equipeMap] = await Promise.all([
-    supabase
-      .from("chantiers")
-      .select(
-        "id, title, client_nom, client_telephone, address, lat, lng, status, notes, start_date, end_date, statut_id, rapport_envoye_at",
-      )
-      .eq("artisan_id", user.id)
-      .order("created_at", { ascending: false }),
-    fetchChantierEquipeMap(user.id),
-  ]);
-  const { data, error } = chantierRes;
-  if (error) {
-    console.warn("[chantiers] fetch", error.message);
-    return [];
+export const CHANTIER_SELECT_COLUMNS =
+  "id, title, client_nom, client_telephone, address, lat, lng, status, notes, start_date, end_date, statut_id, rapport_envoye_at, devis_id";
+
+export type ChantiersRemoteFetch =
+  | { ok: true; list: Chantier[]; equipeOk: boolean }
+  | { ok: false; reason: "no_user" | "error" };
+
+/**
+ * Lecture Supabase. Une erreur (réseau, 400…) renvoie `ok: false` : l'appelant
+ * garde la liste locale au lieu de la remplacer par une liste vide.
+ */
+export async function fetchChantiersFromSupabase(): Promise<ChantiersRemoteFetch> {
+  try {
+    const user = await getAuthUser();
+    if (!user) return { ok: false, reason: "no_user" };
+    const [chantierRes, equipeMap] = await Promise.all([
+      supabase
+        .from("chantiers")
+        .select(CHANTIER_SELECT_COLUMNS)
+        .eq("artisan_id", user.id)
+        .order("created_at", { ascending: false }),
+      fetchChantierEquipeMap(user.id),
+    ]);
+    const { data, error } = chantierRes;
+    if (error || !Array.isArray(data)) {
+      console.warn("[chantiers] fetch", error?.message ?? "no data");
+      return { ok: false, reason: "error" };
+    }
+    return {
+      ok: true,
+      equipeOk: equipeMap !== null,
+      list: data.map((r) => {
+        const id = String((r as { id: string }).id);
+        return mapChantierFromDb(
+          r as Record<string, unknown>,
+          equipeMap?.get(id) ?? [],
+        );
+      }),
+    };
+  } catch (err) {
+    console.warn("[chantiers] fetch", err);
+    return { ok: false, reason: "error" };
   }
-  return (data ?? []).map((r) => {
-    const id = String((r as { id: string }).id);
-    return mapChantierFromDb(
-      r as Record<string, unknown>,
-      equipeMap.get(id) ?? [],
-    );
-  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Devis et factures liés                                              */
+/* ------------------------------------------------------------------ */
+
+type DevisDocRow = {
+  id: string;
+  numero: string | null;
+  objet: string | null;
+  client_nom: string | null;
+  total_ttc: number | string | null;
+  statut: string | null;
+  signe_le: string | null;
+  envoye_le: string | null;
+  created_at: string | null;
+  parent_id: string | null;
+};
+
+type FactureDocRow = {
+  id: string;
+  numero: string | null;
+  type: string | null;
+  statut: string | null;
+  objet: string | null;
+  client_nom: string | null;
+  total_ttc: number | string | null;
+  date_emission: string | null;
+  created_at: string | null;
+  payee_le: string | null;
+  devis_id: string | null;
+};
+
+const DEVIS_DOC_COLUMNS =
+  "id, numero, objet, client_nom, total_ttc, statut, signe_le, envoye_le, created_at, parent_id";
+const FACTURE_DOC_COLUMNS =
+  "id, numero, type, statut, objet, client_nom, total_ttc, date_emission, created_at, payee_le, devis_id";
+
+function devisDocStatus(r: DevisDocRow): ChantierDocumentStatus {
+  const s = (r.statut ?? "").toLowerCase();
+  if (r.signe_le || s === "val" || s === "accepte") return "Signé";
+  if (s === "ref" || s === "refuse" || s === "perdu") return "Refusé";
+  if (s === "brouillon") return "Brouillon";
+  return "En attente";
+}
+
+function factureDocStatus(r: FactureDocRow): ChantierDocumentStatus {
+  const s = (r.statut ?? "").toLowerCase();
+  if (r.payee_le || s === "payee") return "Payée";
+  if (s === "brouillon" || !r.numero) return "Brouillon";
+  return "En attente";
+}
+
+const FACTURE_TYPE_LABEL: Record<string, string> = {
+  acompte: "Facture d'acompte",
+  situation: "Facture de situation",
+  solde: "Facture de solde",
+  avoir: "Avoir",
+};
+
+export function chantierDocumentFromDevisRow(r: DevisDocRow): ChantierDocument {
+  const label = r.parent_id ? "Avenant" : "Devis";
+  return {
+    id: String(r.id),
+    kind: "devis",
+    numero: r.numero,
+    title: r.numero ? `${label} ${r.numero}` : label,
+    amount: Number(r.total_ttc) || 0,
+    date: String(r.envoye_le ?? r.created_at ?? ""),
+    status: devisDocStatus(r),
+  };
+}
+
+export function chantierDocumentFromFactureRow(
+  r: FactureDocRow,
+): ChantierDocument {
+  const label = FACTURE_TYPE_LABEL[r.type ?? ""] ?? "Facture";
+  return {
+    id: String(r.id),
+    kind: "facture",
+    numero: r.numero,
+    title: r.numero ? `${label} ${r.numero}` : `${label} (brouillon)`,
+    amount: Number(r.total_ttc) || 0,
+    date: String(r.date_emission ?? r.created_at ?? ""),
+    status: factureDocStatus(r),
+  };
+}
+
+function docTime(d: ChantierDocument): number {
+  const t = Date.parse(d.date);
+  return Number.isNaN(t) ? 0 : t;
+}
+
+/**
+ * Documents par chantier : devis liés (colonne `devis_id` + métadonnées) et
+ * leurs avenants, factures rattachées à ces devis (`factures.devis_id`) et
+ * factures liées à la main. `null` si la lecture échoue.
+ */
+export async function fetchChantierDocumentsMap(
+  artisanId: string,
+  chantiers: { id: string; notes?: string | null; devisId?: string | null }[],
+): Promise<Map<string, ChantierDocument[]> | null> {
+  const out = new Map<string, ChantierDocument[]>();
+  const linked = new Map<string, { devisIds: string[]; factureIds: string[] }>();
+  const allDevis = new Set<string>();
+  const allFactures = new Set<string>();
+  for (const c of chantiers) {
+    const ids = chantierLinkedDocIds(c);
+    linked.set(c.id, ids);
+    ids.devisIds.forEach((id) => allDevis.add(id));
+    ids.factureIds.forEach((id) => allFactures.add(id));
+    out.set(c.id, []);
+  }
+  if (allDevis.size === 0 && allFactures.size === 0) return out;
+  try {
+    const devisIds = [...allDevis];
+    const [devisRes, avenantRes] = await Promise.all([
+      devisIds.length
+        ? supabase
+            .from("devis")
+            .select(DEVIS_DOC_COLUMNS)
+            .eq("artisan_id", artisanId)
+            .in("id", devisIds)
+        : Promise.resolve({ data: [] as DevisDocRow[], error: null }),
+      devisIds.length
+        ? supabase
+            .from("devis")
+            .select(DEVIS_DOC_COLUMNS)
+            .eq("artisan_id", artisanId)
+            .in("parent_id", devisIds)
+        : Promise.resolve({ data: [] as DevisDocRow[], error: null }),
+    ]);
+    if (devisRes.error || avenantRes.error) {
+      console.warn(
+        "[chantiers] documents devis",
+        devisRes.error?.message ?? avenantRes.error?.message,
+      );
+      return null;
+    }
+    const devisRows = new Map<string, DevisDocRow>();
+    for (const r of [
+      ...((devisRes.data ?? []) as DevisDocRow[]),
+      ...((avenantRes.data ?? []) as DevisDocRow[]),
+    ]) {
+      devisRows.set(String(r.id), r);
+    }
+    const devisWithAvenants = [...new Set([...devisIds, ...devisRows.keys()])];
+    const factureIds = [...allFactures];
+    const [byDevisRes, byIdRes] = await Promise.all([
+      devisWithAvenants.length
+        ? supabase
+            .from("factures")
+            .select(FACTURE_DOC_COLUMNS)
+            .eq("artisan_id", artisanId)
+            .in("devis_id", devisWithAvenants)
+        : Promise.resolve({ data: [] as FactureDocRow[], error: null }),
+      factureIds.length
+        ? supabase
+            .from("factures")
+            .select(FACTURE_DOC_COLUMNS)
+            .eq("artisan_id", artisanId)
+            .in("id", factureIds)
+        : Promise.resolve({ data: [] as FactureDocRow[], error: null }),
+    ]);
+    if (byDevisRes.error || byIdRes.error) {
+      console.warn(
+        "[chantiers] documents factures",
+        byDevisRes.error?.message ?? byIdRes.error?.message,
+      );
+      return null;
+    }
+    const factureRows = new Map<string, FactureDocRow>();
+    for (const r of [
+      ...((byDevisRes.data ?? []) as FactureDocRow[]),
+      ...((byIdRes.data ?? []) as FactureDocRow[]),
+    ]) {
+      factureRows.set(String(r.id), r);
+    }
+    for (const c of chantiers) {
+      const ids = linked.get(c.id)!;
+      const devisSet = new Set(ids.devisIds);
+      for (const r of devisRows.values()) {
+        if (r.parent_id && devisSet.has(r.parent_id)) devisSet.add(String(r.id));
+      }
+      const devisDocs = [...devisSet]
+        .map((id) => devisRows.get(id))
+        .filter((r): r is DevisDocRow => Boolean(r))
+        .map(chantierDocumentFromDevisRow)
+        .sort((a, b) => docTime(a) - docTime(b));
+      const factureSet = new Set(ids.factureIds);
+      const factureDocs = [...factureRows.values()]
+        .filter(
+          (r) =>
+            factureSet.has(String(r.id)) ||
+            (r.devis_id != null && devisSet.has(r.devis_id)),
+        )
+        .map(chantierDocumentFromFactureRow)
+        .sort((a, b) => docTime(a) - docTime(b));
+      out.set(c.id, [...devisDocs, ...factureDocs]);
+    }
+    return out;
+  } catch (err) {
+    console.warn("[chantiers] documents", err);
+    return null;
+  }
+}
+
+export type LinkableChantierDocument = ChantierDocument & {
+  kind: ChantierDocumentKind;
+  clientNom: string;
+  objet: string;
+};
+
+/** Devis et factures de l'artisan, pour le sélecteur « Lier un document ». */
+export async function listLinkableChantierDocuments(): Promise<
+  LinkableChantierDocument[] | null
+> {
+  try {
+    const user = await getAuthUser();
+    if (!user) return null;
+    const [devisRes, factureRes] = await Promise.all([
+      supabase
+        .from("devis")
+        .select(DEVIS_DOC_COLUMNS)
+        .eq("artisan_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(200),
+      supabase
+        .from("factures")
+        .select(FACTURE_DOC_COLUMNS)
+        .eq("artisan_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(200),
+    ]);
+    if (devisRes.error || factureRes.error) {
+      console.warn(
+        "[chantiers] documents à lier",
+        devisRes.error?.message ?? factureRes.error?.message,
+      );
+      return null;
+    }
+    const devis = ((devisRes.data ?? []) as DevisDocRow[]).map((r) => ({
+      ...chantierDocumentFromDevisRow(r),
+      kind: "devis" as const,
+      clientNom: (r.client_nom ?? "").trim(),
+      objet: (r.objet ?? "").trim(),
+    }));
+    const factures = ((factureRes.data ?? []) as FactureDocRow[]).map((r) => ({
+      ...chantierDocumentFromFactureRow(r),
+      kind: "facture" as const,
+      clientNom: (r.client_nom ?? "").trim(),
+      objet: (r.objet ?? "").trim(),
+    }));
+    return [...devis, ...factures];
+  } catch (err) {
+    console.warn("[chantiers] documents à lier", err);
+    return null;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Écritures Supabase (avec contrôle d'erreur)                         */
+/* ------------------------------------------------------------------ */
+
+export type RemoteWriteResult = { ok: true } | { ok: false; error: string };
+
+/** Champs du formulaire → colonnes exactes de `chantiers`. */
+export function chantierPatchToDbRow(
+  patch: ChantierEditPatch,
+): Record<string, unknown> {
+  const row: Record<string, unknown> = {};
+  if (patch.title !== undefined) row.title = patch.title.trim() || "Chantier";
+  if (patch.client !== undefined) row.client_nom = patch.client.trim() || null;
+  if (patch.phone !== undefined) row.client_telephone = patch.phone.trim() || null;
+  if (patch.adresse !== undefined) row.address = patch.adresse.trim() || null;
+  const hasLat = patch.lat !== undefined;
+  const hasLng = patch.lng !== undefined;
+  if (hasLat || hasLng) {
+    const lat = patch.lat ?? null;
+    const lng = patch.lng ?? null;
+    const empty =
+      lat === null || lng === null || (lat === 0 && lng === 0) ||
+      !Number.isFinite(lat) || !Number.isFinite(lng);
+    if (hasLat) row.lat = empty ? null : lat;
+    if (hasLng) row.lng = empty ? null : lng;
+  }
+  if (patch.startDate !== undefined) row.start_date = patch.startDate || null;
+  if (patch.endDate !== undefined) row.end_date = patch.endDate || null;
+  if (patch.notes !== undefined) row.notes = patch.notes.trim() || null;
+  if (patch.status !== undefined) row.status = uiStatusToDb(patch.status);
+  if (patch.statutId !== undefined) row.statut_id = patch.statutId ?? null;
+  if (patch.devisId !== undefined) row.devis_id = patch.devisId || null;
+  return row;
+}
+
+export async function updateChantierRemote(
+  chantierId: string,
+  row: Record<string, unknown>,
+): Promise<RemoteWriteResult> {
+  if (Object.keys(row).length === 0) return { ok: true };
+  try {
+    const user = await getAuthUser();
+    if (!user) return { ok: false, error: "Non authentifié." };
+    const { data, error } = await supabase
+      .from("chantiers")
+      .update(row)
+      .eq("id", chantierId)
+      .eq("artisan_id", user.id)
+      .select("id");
+    if (error) {
+      console.warn("[chantiers] update", error.message);
+      return { ok: false, error: error.message };
+    }
+    if (Array.isArray(data) && data.length === 0) {
+      return { ok: false, error: "Chantier introuvable." };
+    }
+    return { ok: true };
+  } catch (err) {
+    console.warn("[chantiers] update", err);
+    return { ok: false, error: "network" };
+  }
+}
+
+/**
+ * Suppression : lit d'abord les fichiers du chantier (photos, notes, dossier
+ * Storage), supprime la ligne (cascade photos/journal/checklist/pointages),
+ * puis nettoie le bucket en meilleur effort.
+ */
+export async function deleteChantierRemote(
+  chantierId: string,
+  knownPaths: string[] = [],
+): Promise<RemoteWriteResult & { removedPaths?: string[] }> {
+  try {
+    const user = await getAuthUser();
+    if (!user) return { ok: false, error: "Non authentifié." };
+    const paths = new Set(knownPaths.filter(Boolean));
+    const [photoRes, journalRes] = await Promise.all([
+      supabase
+        .from("chantier_photos")
+        .select("path")
+        .eq("chantier_id", chantierId)
+        .eq("artisan_id", user.id),
+      supabase
+        .from("chantier_journal")
+        .select("photo_path")
+        .eq("chantier_id", chantierId)
+        .eq("artisan_id", user.id),
+    ]);
+    for (const r of (photoRes.data ?? []) as { path: string | null }[]) {
+      if (r.path) paths.add(r.path);
+    }
+    for (const r of (journalRes.data ?? []) as { photo_path: string | null }[]) {
+      if (r.photo_path) paths.add(r.photo_path);
+    }
+    try {
+      const folder = `${user.id}/${chantierId}`;
+      const { data: listed } = await supabase.storage
+        .from(CHANTIERS_BUCKET)
+        .list(folder, { limit: 1000 });
+      for (const f of (listed ?? []) as { name?: string }[]) {
+        if (f.name) paths.add(`${folder}/${f.name}`);
+      }
+    } catch {
+      /* liste facultative */
+    }
+    const { data, error } = await supabase
+      .from("chantiers")
+      .delete()
+      .eq("id", chantierId)
+      .eq("artisan_id", user.id)
+      .select("id");
+    if (error) {
+      console.warn("[chantiers] delete", error.message);
+      return { ok: false, error: error.message };
+    }
+    if (Array.isArray(data) && data.length === 0) {
+      return { ok: false, error: "Chantier introuvable." };
+    }
+    const own = [...paths].filter((p) => p.startsWith(`${user.id}/`));
+    await removeStoragePaths(own);
+    return { ok: true, removedPaths: own };
+  } catch (err) {
+    console.warn("[chantiers] delete", err);
+    return { ok: false, error: "network" };
+  }
+}
+
+export type LinkChantierDocumentResult =
+  | { ok: true; notes: string; devisId: string | null }
+  | { ok: false; error: "too_long" | "failed" };
+
+/** Calcule et enregistre le lien d'un devis ou d'une facture avec un chantier. */
+export async function linkChantierDocumentRemote(
+  chantier: Pick<Chantier, "id" | "notes"> & { devisId?: string | null },
+  doc: { kind: ChantierDocumentKind; id: string },
+): Promise<LinkChantierDocumentResult> {
+  const meta = decodeChantierMeta(chantier.notes);
+  let devisId = chantier.devisId ?? null;
+  const row: Record<string, unknown> = {};
+  if (doc.kind === "devis") {
+    if (!devisId) {
+      devisId = doc.id;
+      row.devis_id = doc.id;
+      if (!meta.devisId) meta.devisId = doc.id;
+    } else if (devisId !== doc.id) {
+      meta.devisIds = [...new Set([...(meta.devisIds ?? []), doc.id])];
+    }
+  } else {
+    meta.factureIds = [...new Set([...(meta.factureIds ?? []), doc.id])];
+  }
+  const notes = encodeChantierMetaNotes(chantier.notes, meta);
+  if (notes.length > CHANTIER_NOTES_MAX) return { ok: false, error: "too_long" };
+  if (notes !== (chantier.notes ?? "")) row.notes = notes || null;
+  const res = await updateChantierRemote(chantier.id, row);
+  if (!res.ok) return { ok: false, error: "failed" };
+  return { ok: true, notes, devisId };
+}
+
+/** Retire un document lié (colonne et/ou métadonnées). */
+export async function unlinkChantierDocumentRemote(
+  chantier: Pick<Chantier, "id" | "notes"> & { devisId?: string | null },
+  doc: { kind: ChantierDocumentKind; id: string },
+): Promise<LinkChantierDocumentResult> {
+  const meta = decodeChantierMeta(chantier.notes);
+  let devisId = chantier.devisId ?? null;
+  const row: Record<string, unknown> = {};
+  if (doc.kind === "devis") {
+    if (devisId === doc.id) {
+      devisId = null;
+      row.devis_id = null;
+    }
+    if (meta.devisId === doc.id) delete meta.devisId;
+    meta.devisIds = (meta.devisIds ?? []).filter((id) => id !== doc.id);
+  } else {
+    meta.factureIds = (meta.factureIds ?? []).filter((id) => id !== doc.id);
+  }
+  const notes = encodeChantierMetaNotes(chantier.notes, meta);
+  if (notes !== (chantier.notes ?? "")) row.notes = notes || null;
+  const res = await updateChantierRemote(chantier.id, row);
+  if (!res.ok) return { ok: false, error: "failed" };
+  return { ok: true, notes, devisId };
+}
+
+export type PhotoBatchReport = {
+  result: AddPhotosResult;
+  total: number;
+  uploaded: ChantierPhoto[];
+  failed: number;
+};
+
+/** Message clair pour un lot de photos partiellement envoyé. */
+export function photoUploadFailureMessage(failed: number, total: number): string {
+  if (failed <= 0) return "";
+  if (failed >= total) {
+    return total > 1
+      ? "Aucune photo envoyée, réessaie."
+      : "Envoi impossible, réessaie.";
+  }
+  return failed > 1
+    ? `${failed} photos sur ${total} non envoyées, réessaie.`
+    : `1 photo sur ${total} non envoyée, réessaie.`;
+}
+
+/**
+ * Envoi d'un lot : chaque photo est traitée seule (compression, Storage,
+ * ligne `chantier_photos`). Une erreur n'arrête pas les suivantes.
+ */
+export async function uploadChantierPhotoBatch(
+  artisanId: string,
+  chantierId: string,
+  files: File[],
+  phase: ChantierPhotoPhase,
+): Promise<PhotoBatchReport> {
+  const uploaded: ChantierPhoto[] = [];
+  let failed = 0;
+  for (const file of files) {
+    try {
+      const blob = await compressImageFile(file);
+      if (!blob) {
+        failed++;
+        continue;
+      }
+      const up = await uploadChantierImage(artisanId, chantierId, blob);
+      if (!up.ok) {
+        failed++;
+        continue;
+      }
+      const { error } = await supabase.from("chantier_photos").insert({
+        id: up.id,
+        chantier_id: chantierId,
+        artisan_id: artisanId,
+        path: up.path,
+        phase,
+      });
+      if (error) {
+        await removeStoragePaths([up.path]);
+        failed++;
+        continue;
+      }
+      const url = (await signedUrlForPath(up.path)) ?? "";
+      uploaded.push({
+        id: up.id,
+        date: new Date().toISOString(),
+        dataUrl: url,
+        path: up.path,
+        phase,
+      });
+    } catch (err) {
+      console.warn("[chantiers] photo", err);
+      failed++;
+    }
+  }
+  return {
+    result: failed > 0 ? "upload_failed" : "ok",
+    total: files.length,
+    uploaded,
+    failed,
+  };
 }
 
 function readStorage(): Chantier[] {
@@ -1247,6 +1891,9 @@ function useChantiersState(): ChantiersContextValue {
     readStorage(),
   );
   const [chantiersLoaded, setChantiersLoaded] = useState(false);
+  const [saveError, setSaveError] = useState<ChantierSaveError | null>(null);
+  const chantiersRef = useRef(rawChantiers);
+  chantiersRef.current = rawChantiers;
 
   useEffect(() => {
     writeStorage(dedupeChantiersById(rawChantiers));
@@ -1254,41 +1901,36 @@ function useChantiersState(): ChantiersContextValue {
 
   const refreshChantiersFromSupabase = useCallback(async () => {
     try {
-    const localSnapshot = readStorage();
-    const remote = await fetchChantiersFromSupabase();
-    const user = await getAuthUser();
-    if (!user) {
-      if (remote.length > 0) {
-        setChantiers((prev) =>
-          reconcileChantiersWithRemote(
-            remote,
-            prev,
-            new Map(),
-            new Map(),
-            new Map(),
-          ),
-        );
-      }
-      setChantiersLoaded(true);
-      return;
-    }
-    const remoteIds = new Set(remote.map((c) => c.id));
-    await migrateLocalMediaToSupabase(user.id, localSnapshot, remoteIds);
-    const ids = remote.map((c) => c.id);
-    const [media, pointagesMap, checklistMap] = await Promise.all([
-      fetchChantierMedia(user.id, ids),
-      fetchChantierPointagesMap(user.id, ids),
-      fetchChantierChecklistMap(user.id, ids),
-    ]);
-    setChantiers((prev) =>
-      reconcileChantiersWithRemote(
-        remote,
-        prev,
-        media,
-        pointagesMap,
-        checklistMap,
-      ),
-    );
+      const localSnapshot = readStorage();
+      const fetched = await fetchChantiersFromSupabase();
+      // Erreur réseau / Supabase ou session absente : on ne touche ni à la
+      // liste affichée ni au cache localStorage.
+      if (!fetched.ok) return;
+      const remote = fetched.list;
+      const user = await getAuthUser();
+      if (!user) return;
+      const remoteIds = new Set(remote.map((c) => c.id));
+      await migrateLocalMediaToSupabase(user.id, localSnapshot, remoteIds);
+      const ids = remote.map((c) => c.id);
+      const [media, pointagesMap, checklistMap, documentsMap] =
+        await Promise.all([
+          fetchChantierMedia(user.id, ids),
+          fetchChantierPointagesMap(user.id, ids),
+          fetchChantierChecklistMap(user.id, ids),
+          fetchChantierDocumentsMap(user.id, remote),
+        ]);
+      setChantiers((prev) =>
+        reconcileChantiersWithRemote(
+          remote,
+          prev,
+          media,
+          pointagesMap,
+          checklistMap,
+          { equipeOk: fetched.equipeOk, documents: documentsMap },
+        ),
+      );
+    } catch (err) {
+      console.warn("[chantiers] refresh", err);
     } finally {
       setChantiersLoaded(true);
     }
@@ -1315,34 +1957,42 @@ function useChantiersState(): ChantiersContextValue {
       files: File[],
       phase: ChantierPhotoPhase,
     ): Promise<AddPhotosResult> => {
-      if (files.length === 0) return "ok";
-      const user = await getAuthUser();
-      if (!user) return "upload_failed";
-      const created: ChantierPhoto[] = [];
-      for (const file of files) {
-        const blob = await compressImageFile(file);
-        const uploaded = await uploadChantierImage(user.id, chantierId, blob);
-        if (!uploaded.ok) return "upload_failed";
-        const { error } = await supabase.from("chantier_photos").insert({
-          id: uploaded.id,
-          chantier_id: chantierId,
-          artisan_id: user.id,
-          path: uploaded.path,
-          phase,
-        });
-        if (error) {
-          await removeStoragePaths([uploaded.path]);
-          return "upload_failed";
-        }
-        const url = (await signedUrlForPath(uploaded.path)) ?? "";
-        created.push({
-          id: uploaded.id,
-          date: new Date().toISOString(),
-          dataUrl: url,
-          path: uploaded.path,
-          phase,
-        });
+      return (await addPhotosWithReport(chantierId, files, phase)).result;
+    },
+    [],
+  );
+
+  const addPhotosWithReport = useCallback(
+    async (
+      chantierId: string,
+      files: File[],
+      phase: ChantierPhotoPhase,
+    ): Promise<PhotoBatchReport> => {
+      if (files.length === 0) {
+        return { result: "ok", total: 0, uploaded: [], failed: 0 };
       }
+      let user: Awaited<ReturnType<typeof getAuthUser>> = null;
+      try {
+        user = await getAuthUser();
+      } catch {
+        user = null;
+      }
+      if (!user) {
+        return {
+          result: "upload_failed",
+          total: files.length,
+          uploaded: [],
+          failed: files.length,
+        };
+      }
+      const report = await uploadChantierPhotoBatch(
+        user.id,
+        chantierId,
+        files,
+        phase,
+      );
+      const created = report.uploaded;
+      if (created.length === 0) return report;
       setChantiers((prev) =>
         prev.map((c) =>
           c.id === chantierId
@@ -1374,7 +2024,7 @@ function useChantiersState(): ChantiersContextValue {
           );
         }
       }
-      return "ok";
+      return report;
     },
     [],
   );
@@ -1521,41 +2171,87 @@ function useChantiersState(): ChantiersContextValue {
     [addChantierAsync],
   );
 
-  const extendChantier = useCallback(
-    (chantierId: string, change: { days: number } | { endDate: string }) => {
+  const reportSaveError = useCallback((message: string) => {
+    setSaveError({ message, at: Date.now() });
+  }, []);
+
+  const clearSaveError = useCallback(() => setSaveError(null), []);
+
+  /** Remet les champs d'un chantier tels qu'ils étaient avant l'échec. */
+  const rollbackChantier = useCallback(
+    (snapshot: Chantier, keys: (keyof Chantier)[]) => {
       setChantiers((prev) =>
         prev.map((c) => {
-          if (c.id !== chantierId) return c;
-          const oldEnd = parseDay(c.endDate);
-          const newEnd =
-            "days" in change
-              ? toIsoDay(oldEnd + change.days * DAY_MS + DAY_MS / 2)
-              : change.endDate;
-          if (!newEnd || newEnd === c.endDate || Number.isNaN(parseDay(newEnd))) {
-            return c;
+          if (c.id !== snapshot.id) return c;
+          const restored: Partial<Chantier> = {};
+          for (const k of keys) {
+            (restored as Record<string, unknown>)[k] = snapshot[k];
           }
-          const diff = Math.round((parseDay(newEnd) - oldEnd) / DAY_MS);
-          const label = formatShortDay(newEnd);
-          const text =
-            diff > 0
-              ? `+${diff} jour${diff > 1 ? "s" : ""}, fin le ${label}`
-              : `${diff} jour${diff < -1 ? "s" : ""}, fin le ${label}`;
-          return {
-            ...c,
-            endDate: newEnd,
-            history: [
-              ...c.history,
-              { id: newPhotoId(), date: new Date().toISOString(), text },
-            ],
-          };
+          return withCompatFields({ ...c, ...restored });
         }),
       );
     },
     [],
   );
 
+  const extendChantier = useCallback(
+    async (
+      chantierId: string,
+      change: { days: number } | { endDate: string },
+    ): Promise<boolean> => {
+      const snapshot = chantiersRef.current.find((c) => c.id === chantierId);
+      if (!snapshot) return false;
+      const oldEnd = parseDay(snapshot.endDate);
+      const newEnd =
+        "days" in change
+          ? toIsoDay(oldEnd + change.days * DAY_MS + DAY_MS / 2)
+          : change.endDate;
+      if (
+        !newEnd ||
+        newEnd === snapshot.endDate ||
+        Number.isNaN(parseDay(newEnd))
+      ) {
+        return true;
+      }
+      if (snapshot.startDate && newEnd < snapshot.startDate) {
+        reportSaveError("La fin ne peut pas être avant le début du chantier.");
+        return false;
+      }
+      const diff = Math.round((parseDay(newEnd) - oldEnd) / DAY_MS);
+      const label = formatShortDay(newEnd);
+      const text =
+        diff > 0
+          ? `+${diff} jour${diff > 1 ? "s" : ""}, fin le ${label}`
+          : `${diff} jour${diff < -1 ? "s" : ""}, fin le ${label}`;
+      setChantiers((prev) =>
+        prev.map((c) =>
+          c.id !== chantierId
+            ? c
+            : {
+                ...c,
+                endDate: newEnd,
+                history: [
+                  ...c.history,
+                  { id: newPhotoId(), date: new Date().toISOString(), text },
+                ],
+              },
+        ),
+      );
+      if (pendingCreateChantierIds.has(chantierId)) return true;
+      const res = await updateChantierRemote(chantierId, { end_date: newEnd });
+      if (!res.ok) {
+        rollbackChantier(snapshot, ["endDate", "history"]);
+        reportSaveError("Date de fin non enregistrée, vérifie ta connexion.");
+        return false;
+      }
+      return true;
+    },
+    [reportSaveError, rollbackChantier],
+  );
+
   const updateChantier = useCallback(
-    (chantierId: string, patch: ChantierEditPatch) => {
+    async (chantierId: string, patch: ChantierEditPatch): Promise<boolean> => {
+      const snapshot = chantiersRef.current.find((c) => c.id === chantierId);
       setChantiers((prev) =>
         prev.map((c) =>
           c.id === chantierId
@@ -1569,29 +2265,129 @@ function useChantiersState(): ChantiersContextValue {
             : c,
         ),
       );
+      if (!snapshot || pendingCreateChantierIds.has(chantierId)) return true;
+      const row = chantierPatchToDbRow(patch);
+      // Passage à Terminé ou sortie de Terminé : date de fin réelle (garanties).
+      const wasDone = getStatus(snapshot) === "Terminé";
+      const willBeDone =
+        patch.statutId !== undefined
+          ? patch.statutId === STATUT_TERMINE_ID ||
+            (patch.statutId == null && patch.status === "Terminé")
+          : patch.status !== undefined
+            ? patch.status === "Terminé"
+            : wasDone;
+      if (willBeDone && !wasDone) row.termine_at = new Date().toISOString();
+      if (!willBeDone && wasDone) row.termine_at = null;
+      const tasks: Promise<boolean>[] = [
+        updateChantierRemote(chantierId, row).then((r) => r.ok),
+      ];
       if (patch.equipe) {
         const equipe = patch.equipe;
-        void getAuthUser().then((user) => {
-          if (user) void syncChantierEmployes(user.id, chantierId, equipe);
-        });
+        tasks.push(
+          getAuthUser()
+            .then((user) =>
+              user ? syncChantierEmployes(user.id, chantierId, equipe) : false,
+            )
+            .catch(() => false),
+        );
       }
-      if (patch.statutId !== undefined) {
-        void getAuthUser().then((user) => {
-          if (!user) return;
-          void supabase
-            .from("chantiers")
-            .update({
-              ...(patch.status != null
-                ? { status: uiStatusToDb(patch.status) }
-                : {}),
-              statut_id: patch.statutId ?? null,
-            })
-            .eq("id", chantierId)
-            .eq("artisan_id", user.id);
-        });
+      const results = await Promise.all(tasks);
+      if (results.every(Boolean)) {
+        if (patch.notes !== undefined || patch.devisId !== undefined) {
+          void refreshChantierDocuments(chantierId);
+        }
+        return true;
       }
+      const keys = [
+        ...new Set([
+          ...(Object.keys(patch) as (keyof Chantier)[]),
+          "status",
+          "address",
+          "employeeIds",
+        ] as (keyof Chantier)[]),
+      ];
+      rollbackChantier(snapshot, keys);
+      reportSaveError("Modification non enregistrée, vérifie ta connexion.");
+      return false;
     },
-    [],
+    [reportSaveError, rollbackChantier], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const refreshChantierDocuments = useCallback(async (chantierId: string) => {
+    const c = chantiersRef.current.find((x) => x.id === chantierId);
+    if (!c) return;
+    const user = await getAuthUser().catch(() => null);
+    if (!user) return;
+    const map = await fetchChantierDocumentsMap(user.id, [c]);
+    if (!map) return;
+    const docs = map.get(chantierId) ?? [];
+    setChantiers((prev) =>
+      prev.map((x) => (x.id === chantierId ? { ...x, documents: docs } : x)),
+    );
+  }, []);
+
+  const linkChantierDocument = useCallback(
+    async (
+      chantierId: string,
+      doc: { kind: ChantierDocumentKind; id: string },
+    ): Promise<"ok" | "failed" | "too_long"> => {
+      const c = chantiersRef.current.find((x) => x.id === chantierId);
+      if (!c || pendingCreateChantierIds.has(chantierId)) return "failed";
+      const res = await linkChantierDocumentRemote(c, doc);
+      if (!res.ok) {
+        reportSaveError(
+          res.error === "too_long"
+            ? "Notes trop longues pour lier un document de plus."
+            : "Lien non enregistré, vérifie ta connexion.",
+        );
+        return res.error;
+      }
+      setChantiers((prev) =>
+        prev.map((x) =>
+          x.id === chantierId
+            ? { ...x, notes: res.notes, devisId: res.devisId }
+            : x,
+        ),
+      );
+      chantiersRef.current = chantiersRef.current.map((x) =>
+        x.id === chantierId
+          ? { ...x, notes: res.notes, devisId: res.devisId }
+          : x,
+      );
+      await refreshChantierDocuments(chantierId);
+      return "ok";
+    },
+    [refreshChantierDocuments, reportSaveError],
+  );
+
+  const unlinkChantierDocument = useCallback(
+    async (
+      chantierId: string,
+      doc: { kind: ChantierDocumentKind; id: string },
+    ): Promise<boolean> => {
+      const c = chantiersRef.current.find((x) => x.id === chantierId);
+      if (!c) return false;
+      const res = await unlinkChantierDocumentRemote(c, doc);
+      if (!res.ok) {
+        reportSaveError("Lien non retiré, vérifie ta connexion.");
+        return false;
+      }
+      chantiersRef.current = chantiersRef.current.map((x) =>
+        x.id === chantierId
+          ? { ...x, notes: res.notes, devisId: res.devisId }
+          : x,
+      );
+      setChantiers((prev) =>
+        prev.map((x) =>
+          x.id === chantierId
+            ? { ...x, notes: res.notes, devisId: res.devisId }
+            : x,
+        ),
+      );
+      await refreshChantierDocuments(chantierId);
+      return true;
+    },
+    [refreshChantierDocuments, reportSaveError],
   );
 
   const addJournalEntry = useCallback(
@@ -1607,6 +2403,7 @@ function useChantiersState(): ChantiersContextValue {
       let photoPath: string | null = null;
       if (entry.photoFile) {
         const blob = await compressImageFile(entry.photoFile);
+        if (!blob) return "upload_failed";
         const uploaded = await uploadChantierImage(user.id, chantierId, blob);
         if (!uploaded.ok) return "upload_failed";
         photoPath = uploaded.path;
@@ -1677,9 +2474,30 @@ function useChantiersState(): ChantiersContextValue {
     [],
   );
 
-  const deleteChantier = useCallback((chantierId: string) => {
-    setChantiers((prev) => prev.filter((c) => c.id !== chantierId));
-  }, []);
+  const deleteChantier = useCallback(
+    async (chantierId: string): Promise<boolean> => {
+      const list = chantiersRef.current;
+      const index = list.findIndex((c) => c.id === chantierId);
+      const snapshot = index >= 0 ? list[index] : undefined;
+      setChantiers((prev) => prev.filter((c) => c.id !== chantierId));
+      if (!snapshot || pendingCreateChantierIds.has(chantierId)) return true;
+      const knownPaths = [
+        ...snapshot.photos.map((p) => p.path ?? ""),
+        ...snapshot.journal.map((j) => j.photoPath ?? ""),
+      ];
+      const res = await deleteChantierRemote(chantierId, knownPaths);
+      if (res.ok) return true;
+      setChantiers((prev) => {
+        if (prev.some((c) => c.id === chantierId)) return prev;
+        const next = [...prev];
+        next.splice(Math.min(index, next.length), 0, snapshot);
+        return next;
+      });
+      reportSaveError("Suppression impossible, vérifie ta connexion.");
+      return false;
+    },
+    [reportSaveError],
+  );
 
   const toggleChantierFavorite = useCallback((chantierId: string) => {
     setChantiers((prev) =>
@@ -1729,21 +2547,20 @@ function useChantiersState(): ChantiersContextValue {
               },
         ),
       );
-      void getAuthUser().then((user) => {
-        if (!user) return;
-        void supabase
-          .from("chantiers")
-          .update({
-            status: uiStatusToDb("Terminé"),
-            statut_id: STATUT_TERMINE_ID,
-            termine_at: new Date().toISOString(),
-          })
-          .eq("id", chantierId)
-          .eq("artisan_id", user.id);
-      });
+      if (!pendingCreateChantierIds.has(chantierId)) {
+        void updateChantierRemote(chantierId, {
+          status: uiStatusToDb("Terminé"),
+          statut_id: STATUT_TERMINE_ID,
+          termine_at: new Date().toISOString(),
+        }).then((res) => {
+          if (res.ok) return;
+          rollbackChantier(target, ["status", "statutId", "progress", "history"]);
+          reportSaveError("Statut non enregistré, vérifie ta connexion.");
+        });
+      }
       return "ok";
     },
-    [rawChantiers],
+    [rawChantiers, reportSaveError, rollbackChantier],
   );
 
   const setChantierStatut = useCallback(
@@ -1761,13 +2578,12 @@ function useChantiersState(): ChantiersContextValue {
               c.id === chantierId ? { ...c, statutId: STATUT_TERMINE_ID } : c,
             ),
           );
-          void getAuthUser().then((user) => {
-            if (!user) return;
-            void supabase
-              .from("chantiers")
-              .update({ statut_id: STATUT_TERMINE_ID })
-              .eq("id", chantierId)
-              .eq("artisan_id", user.id);
+          void updateChantierRemote(chantierId, {
+            statut_id: STATUT_TERMINE_ID,
+          }).then((res) => {
+            if (res.ok) return;
+            rollbackChantier(target, ["statutId"]);
+            reportSaveError("Statut non enregistré, vérifie ta connexion.");
           });
           return "ok";
         }
@@ -1789,24 +2605,23 @@ function useChantiersState(): ChantiersContextValue {
             : c,
         ),
       );
-      void getAuthUser().then((user) => {
-        if (!user) return;
-        const patch: Record<string, unknown> = { statut_id: statutId };
-        if (leavingDone) {
-          patch.termine_at = null;
-          patch.status = uiStatusToDb(
-            nextStatus === "À venir" ? "À venir" : "En cours",
-          );
-        }
-        void supabase
-          .from("chantiers")
-          .update(patch)
-          .eq("id", chantierId)
-          .eq("artisan_id", user.id);
-      });
+      const patch: Record<string, unknown> = { statut_id: statutId };
+      if (leavingDone) {
+        patch.termine_at = null;
+        patch.status = uiStatusToDb(
+          nextStatus === "À venir" ? "À venir" : "En cours",
+        );
+      }
+      if (!pendingCreateChantierIds.has(chantierId)) {
+        void updateChantierRemote(chantierId, patch).then((res) => {
+          if (res.ok) return;
+          rollbackChantier(target, ["statutId", "status"]);
+          reportSaveError("Statut non enregistré, vérifie ta connexion.");
+        });
+      }
       return "ok";
     },
-    [markChantierDone, rawChantiers],
+    [markChantierDone, rawChantiers, reportSaveError, rollbackChantier],
   );
 
   const noteRapportEnvoye = useCallback((chantierId: string, at: string) => {
@@ -1985,7 +2800,13 @@ function useChantiersState(): ChantiersContextValue {
   return {
     chantiers,
     chantiersLoaded,
+    saveError,
+    clearSaveError,
     addPhotos,
+    addPhotosWithReport,
+    linkChantierDocument,
+    unlinkChantierDocument,
+    refreshChantierDocuments,
     updatePhotoPhase,
     addChantier,
     addChantierAsync,
