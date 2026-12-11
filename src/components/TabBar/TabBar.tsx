@@ -1,12 +1,10 @@
 import {
   useCallback,
-  useEffect,
   useLayoutEffect,
   useRef,
-  useState,
   type ComponentType,
 } from "react";
-import { supabase } from "../../lib/supabase";
+import { useArtisanIdentity } from "../../lib/artisanIdentity";
 import { motion, useReducedMotion, useSpring } from "motion/react";
 import { Calendar, FileText, HardHat, Phone } from "lucide-react";
 import { hapticTap } from "../ClientFiche/haptics";
@@ -53,7 +51,7 @@ function artisanInitials(
   if (a && b) return `${a}${b}`.toUpperCase();
   if (a) return a.toUpperCase();
   if (b) return b.toUpperCase();
-  return "?";
+  return "";
 }
 
 function indexOfTab(id: TabId): number {
@@ -61,32 +59,13 @@ function indexOfTab(id: TabId): number {
 }
 
 export function TabBar({ active, onChange }: TabBarProps) {
-  const [avatarInitials, setAvatarInitials] = useState("?");
+  // AD-56 · initiales dès le premier rendu (cache mémoire / localStorage / session), revalidées en fond.
+  const { identity } = useArtisanIdentity();
+  const avatarInitials = identity
+    ? artisanInitials(identity.prenom, identity.entreprise)
+    : "";
   const reduceMotion = useReducedMotion();
 
-  useEffect(() => {
-  const load = async () => {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return;
-    const { data } = await supabase
-      .from("artisans")
-      .select("prenom, nom_entreprise, entreprise_nom")
-      .eq("id", user.id)
-      .maybeSingle();
-    if (data) {
-      const row = data as {
-        prenom?: string;
-        nom_entreprise?: string;
-        entreprise_nom?: string;
-      };
-      const entreprise = (row.nom_entreprise ?? row.entreprise_nom ?? "").trim();
-      setAvatarInitials(artisanInitials(row.prenom, entreprise));
-    }
-  };
-    void load();
-  }, []);
   const trackRef = useRef<HTMLDivElement>(null);
   const segmentRef = useRef(0);
   const dragRef = useRef({

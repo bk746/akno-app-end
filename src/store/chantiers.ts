@@ -40,6 +40,7 @@ import {
   type ChantierPointage,
   type PointageSaveInput,
 } from "./pointages";
+import { peekSessionUserId } from "../lib/sessionUser";
 
 export type { ChantierChecklistItem } from "./checklist";
 export type { ChantierPointage, PointageSaveInput } from "./pointages";
@@ -1895,11 +1896,17 @@ function writeStorage(items: Chantier[]): boolean {
   }
 }
 
+/** AD-56 · compte déjà synchronisé une fois : au retour sur l'onglet, pas d'attente avant l'état vide. */
+let chantiersLoadedUid = "";
+
 function useChantiersState(): ChantiersContextValue {
   const [rawChantiers, setChantiers] = useState<Chantier[]>(() =>
     readStorage(),
   );
-  const [chantiersLoaded, setChantiersLoaded] = useState(false);
+  const [chantiersLoaded, setChantiersLoaded] = useState(() => {
+    const uid = peekSessionUserId();
+    return Boolean(uid) && chantiersLoadedUid === uid;
+  });
   const [saveError, setSaveError] = useState<ChantierSaveError | null>(null);
   const chantiersRef = useRef(rawChantiers);
   chantiersRef.current = rawChantiers;
@@ -1941,6 +1948,7 @@ function useChantiersState(): ChantiersContextValue {
     } catch (err) {
       console.warn("[chantiers] refresh", err);
     } finally {
+      chantiersLoadedUid = peekSessionUserId();
       setChantiersLoaded(true);
     }
   }, []);

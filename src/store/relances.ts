@@ -77,6 +77,14 @@ type RelanceDbRow = {
 export const NEW_RELANCE_DRAFT_ID = "new";
 
 let relanceCache: (Relance & RelanceInternal)[] = [];
+/** AD-56 · compte pour lequel relanceCache reflète un chargement complet. */
+let relancesPrimedUid = "";
+
+/** AD-56 · relances déjà chargées pour ce compte (sans brouillon), lecture synchrone ; null = jamais chargées. */
+export function peekRelancesCache(userId: string): Relance[] | null {
+  if (!userId || relancesPrimedUid !== userId) return null;
+  return relanceCache.filter((r) => r.id !== NEW_RELANCE_DRAFT_ID);
+}
 
 function emptyRelanceDraft(): Relance {
   return {
@@ -255,6 +263,7 @@ export async function fetchRelancesForArtisan(): Promise<Relance[]> {
   const user = await getAuthUser();
   if (!user) {
     relanceCache = [];
+    relancesPrimedUid = "";
     return [];
   }
   const { data, error } = await supabase
@@ -381,5 +390,6 @@ export async function fetchRelancesForArtisan(): Promise<Relance[]> {
   });
 
   relanceCache = mapped;
+  relancesPrimedUid = user.id;
   return mapped;
 }

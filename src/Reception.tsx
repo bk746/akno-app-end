@@ -21,10 +21,13 @@ import {
 import { SetupGate } from "./components/setup/SetupGate";
 import { ReglagesReceptionniste } from "./ReglagesReceptionniste";
 import botReceptionImage from "./assets/bot-reception.png";
+import { peekSessionUserId } from "./lib/sessionUser";
 /* VERROUILLÉ — page Réception (exception compteur hebdo validée). Ne pas modifier sans « je déverrouille Reception.tsx ». */
 
 import {
   fetchCalls,
+  peekCachedCalls,
+  peekWeekCallCountCache,
   subscribeCallsInserts,
   subscribeCallsWeekCount,
   type CallListRow,
@@ -150,16 +153,18 @@ export function Reception({ headerRef }: ReceptionProps) {
   const [clientOpen, setClientOpen] = useState(false);
   const [reglagesOpen, setReglagesOpen] = useState(false);
   const [topBarPill, setTopBarPill] = useState<HTMLElement | null>(null);
-  const [calls, setCalls] = useState<CallListRow[]>([]);
-  const [callsReady, setCallsReady] = useState(false);
-  const listPrimedRef = useRef(false);
+  // AD-56 · retour d'onglet : liste déjà chargée affichée au 1er rendu, puis revalidée en fond.
+  const [initialCalls] = useState(() => peekCachedCalls(peekSessionUserId()));
+  const [calls, setCalls] = useState<CallListRow[]>(() => initialCalls ?? []);
+  const [callsReady, setCallsReady] = useState(initialCalls !== null);
+  const listPrimedRef = useRef(initialCalls !== null);
   const [segment, setSegment] = useState(0);
   const [selectedClient, setSelectedClient] = useState<{
     row: ClientLineData;
     recall: boolean;
   } | null>(null);
   const [callsThisWeek, setCallsThisWeek] = useState<number | undefined>(
-    undefined,
+    () => peekWeekCallCountCache(peekSessionUserId()),
   );
   const [receptionEnabled, setReceptionEnabled] = useState(true);
 
@@ -185,8 +190,6 @@ export function Reception({ headerRef }: ReceptionProps) {
 
   useEffect(() => {
     let active = true;
-    listPrimedRef.current = false;
-    setCallsReady(false);
     void fetchCalls().then((rows) => {
       if (!active || rows === null) return;
       setCalls(rows);

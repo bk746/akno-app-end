@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   RELANCE_BUCKET_COLOR,
   fetchRelancesForArtisan,
+  peekRelancesCache,
   formatRelanceAmount,
   relanceSubtitle,
   type Relance,
@@ -10,6 +11,7 @@ import {
 import { DocList, type DocListItem, type DocListSection } from "./DocList";
 import { useHoistedSheetTitle } from "./sheetTitle";
 import { FacturationSheetEmpty } from "./FacturationSheetEmpty";
+import { peekSessionUserId } from "../../lib/sessionUser";
 
 const SECTION_COLOR: Record<RelanceBucket, string> = {
   aujourdhui: "#007AFF",
@@ -40,12 +42,16 @@ export type RelancesListProps = {
 };
 
 export function RelancesList({ onOpenRelance, listTick = 0 }: RelancesListProps) {
-  const [relances, setRelances] = useState<Relance[]>([]);
-  const [loading, setLoading] = useState(true);
+  // AD-56 · relances déjà chargées affichées tout de suite, revalidées en fond (pas d'écran vide).
+  const [relances, setRelances] = useState<Relance[]>(
+    () => peekRelancesCache(peekSessionUserId()) ?? [],
+  );
+  const [loading, setLoading] = useState(
+    () => peekRelancesCache(peekSessionUserId()) === null,
+  );
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
     void fetchRelancesForArtisan()
       .then((rows) => {
         if (active) setRelances(rows);

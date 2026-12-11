@@ -19,6 +19,7 @@ import {
   type AgendaAppointmentDraft,
   type AppointmentDbRow,
 } from "./appointments";
+import { peekSessionUserId } from "../lib/sessionUser";
 
 export const AGENDA_PERSIST_ERROR = "Enregistrement impossible, réessaie.";
 export const AGENDA_LOAD_ERROR =
@@ -129,6 +130,8 @@ async function reloadAppointmentsFromServer(): Promise<void> {
       return;
     }
     applyLoadError(null);
+    const uid = peekSessionUserId();
+    appointmentsCache = uid ? { uid, rows: res.appointments } : null;
     applyRemoteAppointments(res.appointments);
   })().finally(() => {
     reloadPromise = null;
@@ -137,6 +140,14 @@ async function reloadAppointmentsFromServer(): Promise<void> {
 }
 
 let applyRemoteAppointments: (rows: AgendaAppointment[]) => void = () => {};
+
+/** AD-56 · derniers RDV chargés (par compte) : l'Agenda les affiche dès le retour sur l'onglet. */
+let appointmentsCache: { uid: string; rows: AgendaAppointment[] } | null = null;
+
+function peekAppointmentsCache(): AgendaAppointment[] {
+  const uid = peekSessionUserId();
+  return uid && appointmentsCache?.uid === uid ? appointmentsCache.rows : [];
+}
 let applyLoadError: (message: string | null) => void = () => {};
 
 export function reloadAgendaAppointments(): Promise<void> {
@@ -177,7 +188,14 @@ function mergeAppointment(
 }
 
 function useAgendaState(): AgendaContextValue {
-  const [appointments, setAppointments] = useState<AgendaAppointment[]>([]);
+  const [appointments, setAppointments] = useState<AgendaAppointment[]>(
+    peekAppointmentsCache,
+  );
+  useEffect(() => {
+    // Ajouts / modifs / temps réel : le cache suit la liste affichée (même compte uniquement).
+    const uid = peekSessionUserId();
+    if (uid && appointmentsCache?.uid === uid) appointmentsCache = { uid, rows: appointments };
+  }, [appointments]);
   const [persistError, setPersistError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tasks, setTasks] = useState<AgendaTask[]>(() =>
@@ -236,6 +254,7 @@ function useAgendaState(): AgendaContextValue {
       const { data: { session } } = await supabase.auth.getSession();
       if (!active) return;
       if (!session?.user) {
+        appointmentsCache = null;
         setAppointments([]);
         return;
       }
@@ -248,6 +267,7 @@ function useAgendaState(): AgendaContextValue {
       (_event, session) => {
         if (!active) return;
         if (!session?.user) {
+          appointmentsCache = null;
           setAppointments([]);
           return;
         }

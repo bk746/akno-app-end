@@ -69,6 +69,16 @@ export type CallDetail = CallListRow & {
 
 let cachedCalls: CallListRow[] = [];
 let cachedMessageAccueil: string | undefined;
+/** AD-56 · compte pour lequel cachedCalls reflète un chargement complet (liste vide comprise). */
+let callsPrimedUid = "";
+
+/**
+ * AD-56 · Liste déjà chargée pour ce compte, lue de façon synchrone : Réception l'affiche dès le
+ * montage (retour d'onglet) au lieu d'attendre le réseau. null = jamais chargée pour ce compte.
+ */
+export function peekCachedCalls(userId: string): CallListRow[] | null {
+  return userId && callsPrimedUid === userId ? cachedCalls : null;
+}
 
 async function ensureMessageAccueilForCalls(): Promise<string> {
   if (cachedMessageAccueil !== undefined) return cachedMessageAccueil;
@@ -508,8 +518,12 @@ let weekCountAuthSubscribed = false;
 function ensureWeekCountAuthRefresh(): void {
   if (weekCountAuthSubscribed || typeof window === "undefined") return;
   weekCountAuthSubscribed = true;
-  supabase.auth.onAuthStateChange(() => {
-    cachedCalls = [];
+  supabase.auth.onAuthStateChange((_event, session) => {
+    // AD-56 · même compte (INITIAL_SESSION, TOKEN_REFRESHED…) : la liste en cache reste valable.
+    if (!session || session.user.id !== callsPrimedUid) {
+      cachedCalls = [];
+      callsPrimedUid = "";
+    }
     cachedMessageAccueil = undefined;
     lastWeekCountCache = null;
     void countCallsThisWeek().then((count) => {
@@ -722,6 +736,7 @@ export async function fetchCalls(
     const rows = await fetchCallsOnce(user.id);
     if (rows) {
       cachedCalls = rows;
+      callsPrimedUid = user.id;
       return rows;
     }
     if (attempt >= retryDelays.length) return null;
@@ -972,4 +987,13 @@ export function subscribeCallsInserts(
   return () => {
     void supabase.removeChannel(channel);
   };
+}
+if (typeof window !== "undefined") {
+  // AD-56 · changement de compte / déconnexion : le cache synchrone ne doit jamais servir un autre compte.
+  supabase.auth.onAuthStateChange((_event, session) => {
+    if (!session || session.user.id !== callsPrimedUid) {
+      if (callsPrimedUid) cachedCalls = [];
+      callsPrimedUid = "";
+    }
+  });
 }

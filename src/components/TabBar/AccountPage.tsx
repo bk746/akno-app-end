@@ -7,7 +7,7 @@ import { ApprendreAknoScreen } from "../tour/ApprendreAknoScreen";
 import { useAccount, type AccountStatus } from "../../lib/accountApi";
 import { LEGAL_PATH_BY_DOC, supportEmail } from "../../lib/legal";
 import { signOutAndCleanup } from "../../lib/sessionCleanup";
-import { supabase } from "../../lib/supabase";
+import { useArtisanIdentity } from "../../lib/artisanIdentity";
 import { AbonnementScreen, PLAN_NAME } from "../Abonnement/AbonnementScreen";
 import { DeleteAccountScreen, exportMyData } from "./AccountDataScreens";
 import {
@@ -169,13 +169,17 @@ export function AccountPage(_props: AccountPageProps) {
   const subscription = subscriptionDetail(account);
   const [dataMsg, setDataMsg] = useState<{ text: string; error?: boolean } | null>(null);
   const [exporting, setExporting] = useState(false);
-  const [profileName, setProfileName] = useState("");
-  const [profileCompany, setProfileCompany] = useState("");
-  const [profileInitialsLabel, setProfileInitialsLabel] = useState("?");
-  const [profileReady, setProfileReady] = useState(false);
   const [sheet, setSheet] = useState<AccountSheet>(null);
-  const [authUserId, setAuthUserId] = useState("");
-  const [authEmail, setAuthEmail] = useState("");
+  // AD-56 · identité synchrone (cache mémoire / localStorage / session) : plus de « ? » ni « Compte » en attendant le réseau.
+  const { uid: authUserId, email: authEmail, identity } = useArtisanIdentity();
+  const identityPrenom = identity?.prenom ?? "";
+  const identityEntreprise = identity?.entreprise ?? "";
+  const identityKnown = Boolean(identityPrenom || identityEntreprise);
+  const profileName = identityKnown ? artisanDisplayName(identityPrenom, identityEntreprise) : "";
+  const profileCompany = identityPrenom && identityEntreprise ? identityEntreprise : "";
+  const profileInitialsLabel = identityKnown
+    ? artisanInitials(identityPrenom, identityEntreprise)
+    : "";
   const [facturationSettings, setFacturationSettings] = useState(
     () => readFacturationSettingsFromStorage(),
   );
@@ -220,42 +224,6 @@ export function AccountPage(_props: AccountPageProps) {
       window.removeEventListener("akno-premiers-pas-nav", onPremiersPasNav);
   }, []);
 
-  useEffect(() => {
-    const loadArtisan = async (userId: string) => {
-      const { data } = await supabase
-        .from("artisans")
-        .select("prenom, nom_entreprise, entreprise_nom")
-        .eq("id", userId)
-        .maybeSingle();
-      setProfileReady(true);
-      if (!data) return;
-      const row = data as {
-        prenom?: string;
-        entreprise_nom?: string;
-        nom_entreprise?: string;
-      };
-      const prenom = (row.prenom ?? "").trim();
-      const entreprise = (row.entreprise_nom || row.nom_entreprise || "").trim();
-      setProfileName(artisanDisplayName(prenom, entreprise));
-      setProfileCompany(prenom && entreprise ? entreprise : prenom ? "" : "");
-      setProfileInitialsLabel(artisanInitials(prenom, entreprise));
-    };
-    void supabase.auth.getUser().then(({ data: { user } }) => {
-      setAuthUserId(user?.id ?? "");
-      setAuthEmail(user?.email ?? "");
-      if (user?.id) void loadArtisan(user.id);
-      else setProfileReady(true);
-    });
-    const {
-      data: { subscription: authSub },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      setAuthUserId(session?.user?.id ?? "");
-      setAuthEmail(session?.user?.email ?? "");
-      if (session?.user?.id) void loadArtisan(session.user.id);
-    });
-    return () => authSub.unsubscribe();
-  }, []);
-
   const signOut = useCallback(() => {
     void signOutAndCleanup({ reload: true });
   }, []);
@@ -270,8 +238,7 @@ export function AccountPage(_props: AccountPageProps) {
     });
   }, [exporting]);
 
-  const showAccountSetupEmpty =
-    profileReady && profileName === "Compte" && !profileCompany;
+  const showAccountSetupEmpty = Boolean(identity?.fromDb) && !identityKnown;
 
   return (
     <div className="account-page">
@@ -292,10 +259,10 @@ export function AccountPage(_props: AccountPageProps) {
               </span>
               <span className="account-page__profile-text">
                 <span className="account-page__profile-name">
-                  {profileName || "Compte"}
+                  {profileName || "\u00a0"}
                 </span>
                 <span className="account-page__profile-company">
-                  {profileCompany || "—"}
+                  {profileCompany || (identity?.fromDb ? "—" : "\u00a0")}
                 </span>
               </span>
               <ChevronRight

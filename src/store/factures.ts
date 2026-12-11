@@ -611,6 +611,12 @@ const factureStoreListeners = new Set<() => void>();
 const facturePersistErrorListeners = new Set<(message: string) => void>();
 let facturesLoadGen = 0;
 let facturesLoadPromise: Promise<void> | null = null;
+/** AD-56 · compte dont les factures ont été chargées au moins une fois (évite « Aucune facture » pendant le 1er chargement). */
+let facturesLoadedUid = "";
+
+export function isFacturesRemoteLoaded(userId: string): boolean {
+  return Boolean(userId) && facturesLoadedUid === userId;
+}
 
 function notifyFactureStore() {
   factureStoreListeners.forEach((fn) => fn());
@@ -1301,6 +1307,8 @@ async function loadFacturesFromSupabase(): Promise<void> {
   if (gen !== facturesLoadGen) return;
   if (error) {
     console.error("[factures] chargement Supabase:", error.message);
+    facturesLoadedUid = uid;
+    notifyFactureStore();
     return;
   }
   USER_FACTURES.length = 0;
@@ -1320,6 +1328,7 @@ async function loadFacturesFromSupabase(): Promise<void> {
   }
   relinkAvoirsAfterLoad();
   seedNumerotationFromExisting(USER_FACTURES.map((f) => f.number));
+  facturesLoadedUid = uid;
   notifyFactureStore();
 }
 

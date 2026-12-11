@@ -70,9 +70,12 @@ import {
   formatDevisAmountTtc,
   getAllDevis,
   getDevisDetail,
+  isDevisRemoteLoaded,
   isDevisUnread,
+  subscribeDevisStore,
   type Devis,
 } from "../store/devis";
+import { peekSessionUserId } from "../lib/sessionUser";
 import {
   createFactureFromDevis,
   FACTURE_AVOIR_STATUS_COLOR,
@@ -80,6 +83,7 @@ import {
   FACTURE_STATUS_COLOR,
   FACTURE_STATUS_LABEL,
   ensureFacturesLoaded,
+  isFacturesRemoteLoaded,
   factureEmissionShortLabel,
   formatFactureAmountTtc,
   formatFactureDisplayNumber,
@@ -95,6 +99,7 @@ import { SuccessHud } from "../components/SuccessHud";
 import {
   ensureNewRelanceDraft,
   fetchRelancesForArtisan,
+  peekRelancesCache,
   getRelanceDetail,
 } from "../store/relances";
 import {
@@ -1074,10 +1079,12 @@ const FacturationDevisList = memo(function FacturationDevisList({
   );
 
   const devisEmpty = sections.every((s) => s.items.length === 0);
-  useHoistedSheetTitle(devisEmpty ? "Devis" : null);
+  // AD-56 · pas de « Aucun devis » pendant le tout premier chargement.
+  const devisLoaded = isDevisRemoteLoaded();
+  useHoistedSheetTitle(devisEmpty && devisLoaded ? "Devis" : null);
 
   if (devisEmpty) {
-    return <FacturationSheetEmpty segment={0} />;
+    return devisLoaded ? <FacturationSheetEmpty segment={0} /> : null;
   }
 
   return (
@@ -1505,10 +1512,12 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
   const isListEmpty =
     sections.every((s) => s.items.length === 0) && recent.length === 0;
 
-  useHoistedSheetTitle(isListEmpty ? "Factures" : null);
+  // AD-56 · pas de « Aucune facture » pendant le tout premier chargement.
+  const facturesLoaded = isFacturesRemoteLoaded(peekSessionUserId());
+  useHoistedSheetTitle(isListEmpty && facturesLoaded ? "Factures" : null);
 
   if (isListEmpty) {
-    return <FacturationSheetEmpty segment={1} />;
+    return facturesLoaded ? <FacturationSheetEmpty segment={1} /> : null;
   }
 
   if (!showRecent) {
@@ -1942,7 +1951,11 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   );
   const [docLaunch, setDocLaunch] = useState<NouveauDocLaunch | null>(null);
   const [listTick, setListTick] = useState(0);
-  const [relanceMetric, setRelanceMetric] = useState("0");
+  const [relanceMetric, setRelanceMetric] = useState(() => {
+    // AD-56 · compteur déjà connu affiché tout de suite (pas de faux « 0 »).
+    const cached = peekRelancesCache(peekSessionUserId());
+    return cached ? String(cached.filter((r) => r.bucket !== "envoyee").length) : "0";
+  });
   const [devisFicheTick, setDevisFicheTick] = useState(0);
   const [exitingDevisId, setExitingDevisId] = useState<string | null>(null);
   const [enteringDevisId, setEnteringDevisId] = useState<string | null>(null);
@@ -1968,7 +1981,12 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
 
   useEffect(() => {
     void ensureFacturesLoaded().then(() => refreshLists());
-    return subscribeUserFactures(() => refreshLists());
+    const unsubDevis = subscribeDevisStore(() => refreshLists());
+    const unsubFactures = subscribeUserFactures(() => refreshLists());
+    return () => {
+      unsubDevis();
+      unsubFactures();
+    };
   }, []);
 
   useEffect(() => {

@@ -18,6 +18,7 @@ import { AbonnementHost } from "./components/Abonnement/AbonnementScreen";
 import "./index.css";
 import "./styles/large-screen.css";
 import { installTouchScrollGuard } from "./lib/touchScrollGuard";
+import { startTabPreload } from "./lib/preloadTabs";
 
 function legalDocFromPathname(pathname: string): string | null {
   const path = pathname.replace(/\/$/, "") || "/";
@@ -105,6 +106,8 @@ installTouchScrollGuard(isAppPath);
 if (isAppPath()) {
   // AD-51 · purge des données locales à la déconnexion / au changement de compte, retour Stripe hors onboarding.
   installSessionCleanup();
+  // AD-56 · données et écrans des onglets préchargés : aucun temps mort au premier passage.
+  startTabPreload();
   void handleCheckoutReturn(showToast);
 }
 
