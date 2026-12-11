@@ -22,6 +22,9 @@ export const QUOTAS = {
   reception: { voice_minutes: 100, voice_sessions_day: 120 },
 } as const
 
+/** Minutes de réceptionniste IA par mois selon le forfait Akno (Lite : aucune). */
+export const VOICE_MINUTES_BY_PLAN: Record<"lite" | "standard" | "pro", number> = { lite: 0, standard: 300, pro: 1000 }
+
 export const TRIAL_DAYS = () => Math.max(1, Number(env("STRIPE_TRIAL_DAYS") || 30) || 30)
 
 export type Entitlements = {
@@ -101,19 +104,21 @@ export function computeEntitlements(sub: SubRow | null, artisanCreatedAt?: strin
   const base = { billingEnabled: enabled, override: !!normalizeAknoPlanField(sub?.plan_override), hasStripeCustomer: !!sub?.stripe_customer_id, trialEligible: !sub?.status, cancelAtPeriodEnd: !!sub?.cancel_at_period_end, periodEnd: sub?.current_period_end || null }
   const override = legacyPlanFromField(sub?.plan_override)
   if (!enabled) {
-    return { ...base, access: true, status: "free", plan: override || "clients", reception: true, features: ALL, trialEndsAt: null, quotas: { ...QUOTAS.clients, voice_minutes: QUOTAS.reception.voice_minutes, voice_sessions_day: QUOTAS.reception.voice_sessions_day } }
+    return { ...base, access: true, status: "free", plan: override || "clients", reception: true, features: ALL, trialEndsAt: null, quotas: { ...QUOTAS.clients, voice_minutes: VOICE_MINUTES_BY_PLAN.pro, voice_sessions_day: QUOTAS.reception.voice_sessions_day } }
   }
   if (override) {
-    const reception = !!sub?.override_reception
-    return { ...base, access: true, status: "active", plan: override, reception, features: reception ? [...PLAN_FEATURES[override], "reception"] : PLAN_FEATURES[override], trialEndsAt: null, quotas: quotasFor(override, reception) }
+    // Standard et Pro incluent la réceptionniste IA (plus besoin de l'ancienne option override_reception).
+    const reception = true
+    return { ...base, access: true, status: "active", plan: override, reception, features: [...PLAN_FEATURES[override], "reception"], trialEndsAt: null, quotas: quotasFor(override, reception) }
   }
   const plan = asPlan(sub?.plan)
   const st = String(sub?.status || "")
   if (plan && (st === "active" || st === "trialing" || st === "past_due")) {
-    const reception = !!sub?.reception_option
+    // Standard (« bureau ») et Pro (« clients ») incluent la réceptionniste IA, avec ou sans l'ancienne option payante.
+    const reception = true
     return {
       ...base, access: true, status: st === "trialing" ? "trial" : st === "past_due" ? "past_due" : "active", plan, reception,
-      features: reception ? [...PLAN_FEATURES[plan], "reception"] : PLAN_FEATURES[plan],
+      features: [...PLAN_FEATURES[plan], "reception"],
       trialEndsAt: st === "trialing" ? sub?.trial_end || null : null,
       quotas: quotasFor(plan, reception),
     }
@@ -124,14 +129,27 @@ export function computeEntitlements(sub: SubRow | null, artisanCreatedAt?: strin
   return { ...base, access: false, status: st ? "expired" : "none", plan: plan || null, reception: false, features: [], trialEndsAt: null, quotas: { devis_drafts: 0, voice_sessions_day: 0, voice_minutes: 0, sms: 0 } }
 }
 
+/** Minutes IA du forfait : Standard (« bureau ») 300, Pro (« clients ») 1 000. */
+export function voiceMinutesFor(plan: PlanId | null): number {
+  if (plan === "clients") return VOICE_MINUTES_BY_PLAN.pro
+  if (plan === "bureau") return VOICE_MINUTES_BY_PLAN.standard
+  return VOICE_MINUTES_BY_PLAN.lite
+}
+
 function quotasFor(plan: PlanId, reception: boolean) {
   const q = QUOTAS[plan]
   return {
     devis_drafts: q.devis_drafts,
     sms: q.sms,
-    voice_minutes: reception ? QUOTAS.reception.voice_minutes : QUOTAS.trial.voice_minutes,
+    voice_minutes: reception ? voiceMinutesFor(plan) : 0,
     voice_sessions_day: reception ? QUOTAS.reception.voice_sessions_day : q.voice_sessions_day,
   }
+}
+
+/** Plafond de minutes IA atteint ? Un quota à 0 = pas de minutes (jamais « illimité » pour la réceptionniste). */
+export function voiceQuotaReached(e: Entitlements, usedSeconds: number): boolean {
+  const max = e.quotas.voice_minutes
+  return !(max > 0) || usedSeconds >= max * 60
 }
 
 /** update70 · Accès bêta (TestFlight / test interne Play) sans écriture en base :

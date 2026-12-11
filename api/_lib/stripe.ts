@@ -37,6 +37,23 @@ export async function stripe(method: "GET" | "POST" | "DELETE", path: string, pa
 
 export type Interval = "month" | "year"
 
+/** Forfaits Akno actuels (paiement onboarding). Variables STRIPE_PRICE_STANDARD / _ANNUAL, STRIPE_PRICE_PRO / _ANNUAL
+    prioritaires si définies ; sinon les prix live actuels. */
+export const AKNO_CHECKOUT_PRICES = {
+  standard: { mensuel: "price_1UjSN1HQlWBpKYwuArhBTgu5", annuel: "price_1UjSOVHQlWBpKYwuEPoWhF8L" },
+  pro: { mensuel: "price_1UjSQrHQlWBpKYwuyGXW57Q7", annuel: "price_1UjSRFHQlWBpKYwuOVbntcmF" },
+} as const
+
+export function aknoPriceIds() {
+  const v = (k: string, d: string) => (env(k) || "").trim() || d
+  return {
+    standard: v("STRIPE_PRICE_STANDARD", AKNO_CHECKOUT_PRICES.standard.mensuel),
+    standard_annual: v("STRIPE_PRICE_STANDARD_ANNUAL", AKNO_CHECKOUT_PRICES.standard.annuel),
+    pro: v("STRIPE_PRICE_PRO", AKNO_CHECKOUT_PRICES.pro.mensuel),
+    pro_annual: v("STRIPE_PRICE_PRO_ANNUAL", AKNO_CHECKOUT_PRICES.pro.annuel),
+  }
+}
+
 /** update46 · prix mensuels + annuels (-20 %). Un prix annuel absent => l'offre annuelle est simplement masquée. */
 export function priceIds() {
   const v = (k: string) => (env(k) || "").trim()
@@ -65,10 +82,14 @@ export function annualAvailable() {
 /** Déduit l'offre, l'option Réception et l'intervalle des price IDs d'un abonnement (mensuels ET annuels). */
 export function planFromPrices(items: string[]) {
   const p = priceIds()
+  const a = aknoPriceIds()
   const has = (...ids: string[]) => ids.some(id => !!id && items.includes(id))
-  const plan = has(p.clients, p.clients_annual) ? "clients" as const : has(p.bureau, p.bureau_annual) ? "bureau" as const : null
-  const reception = has(p.reception, p.reception_annual)
-  const interval: Interval | null = has(p.bureau_annual, p.clients_annual, p.reception_annual) ? "year" : plan ? "month" : null
+  // Forfaits actuels : Standard = « bureau », Pro = « clients » (noms historiques en base), réceptionniste IA incluse.
+  const aknoPro = has(a.pro, a.pro_annual)
+  const aknoStandard = has(a.standard, a.standard_annual)
+  const plan = aknoPro || has(p.clients, p.clients_annual) ? "clients" as const : aknoStandard || has(p.bureau, p.bureau_annual) ? "bureau" as const : null
+  const reception = aknoPro || aknoStandard || has(p.reception, p.reception_annual)
+  const interval: Interval | null = has(p.bureau_annual, p.clients_annual, p.reception_annual, a.standard_annual, a.pro_annual) ? "year" : plan ? "month" : null
   return { plan, reception, interval }
 }
 

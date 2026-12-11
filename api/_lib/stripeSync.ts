@@ -14,7 +14,9 @@ export async function syncSubscription(subId: string, hintArtisan?: string) {
   const sub = r.data
   const sb = adminClient()
   const customer = String(sub.customer || "")
-  let artisanId = String(((sub.metadata || {}) as Record<string, string>).artisan_id || hintArtisan || "")
+  const meta = (sub.metadata || {}) as Record<string, string>
+  // Abonnements onboarding (Standard / Pro) : l'identifiant artisan est dans metadata.user_id.
+  let artisanId = String(meta.artisan_id || meta.user_id || hintArtisan || "")
   if (!artisanId && customer) {
     const { data } = await sb.from("subscriptions").select("artisan_id").eq("stripe_customer_id", customer).maybeSingle()
     artisanId = String(data?.artisan_id || "")
@@ -22,7 +24,11 @@ export async function syncSubscription(subId: string, hintArtisan?: string) {
   if (!artisanId) return { skipped: "artisan inconnu" }
   // Prix mensuels ET annuels (update46)
   const items = ((sub.items as { data?: Array<{ price?: { id?: string } }> } | undefined)?.data || []).map(i => String(i.price?.id || ""))
-  const { plan, reception, interval } = planFromPrices(items)
+  const fromPrices = planFromPrices(items)
+  const metaPlan = meta.plan === "pro" ? "clients" as const : meta.plan === "standard" ? "bureau" as const : null
+  const plan = fromPrices.plan || metaPlan
+  const reception = fromPrices.reception || !!metaPlan
+  const interval = fromPrices.interval || (metaPlan ? (meta.periode === "annuel" ? "year" as const : "month" as const) : null)
   const status = String(sub.status || "")
   const ended = status === "canceled" || status === "incomplete_expired"
   const row = {

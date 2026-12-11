@@ -17,6 +17,7 @@ import {
   type Res,
 } from "./_lib/http.js"
 import { ensureDefaultPaymentMethod, syncSubscription } from "./_lib/stripeSync.js"
+import { AKNO_CHECKOUT_PRICES } from "./_lib/stripe.js"
 import { notifyArtisan } from "./_lib/push.js"
 import { reportError } from "./_lib/monitoring.js"
 
@@ -24,16 +25,7 @@ export const config = { api: { bodyParser: false } }
 
 /* ─── Checkout (onboarding forfaits) ─── */
 
-const CHECKOUT_PRICES = {
-  standard: {
-    mensuel: "price_1UjSN1HQlWBpKYwuArhBTgu5",
-    annuel: "price_1UjSOVHQlWBpKYwuEPoWhF8L",
-  },
-  pro: {
-    mensuel: "price_1UjSQrHQlWBpKYwuyGXW57Q7",
-    annuel: "price_1UjSRFHQlWBpKYwuOVbntcmF",
-  },
-} as const
+const CHECKOUT_PRICES = AKNO_CHECKOUT_PRICES
 
 type CheckoutPlan = keyof typeof CHECKOUT_PRICES
 type CheckoutPeriode = keyof (typeof CHECKOUT_PRICES)["standard"]
@@ -265,6 +257,18 @@ async function onOnboardingCheckoutCompleted(
 
   try {
     await activateOnboardingFromCheckoutSession(userId, session)
+    // Table subscriptions (droits serveur : réceptionniste, minutes) alimentée dès le paiement.
+    const subId =
+      typeof session.subscription === "string"
+        ? session.subscription
+        : session.subscription?.id
+    if (subId) {
+      try {
+        await syncSubscription(subId, userId)
+      } catch (e) {
+        console.error(`stripe webhook: synchro abonnement onboarding impossible (event ${eventId}): ${safeStripeError(e)}`)
+      }
+    }
     return true
   } catch (e) {
     console.error(
