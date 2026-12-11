@@ -3409,11 +3409,17 @@ export function RapportSheet({
     void (async () => {
       const meta = chantierClientMeta(chantier.notes);
       if (meta.clientId) {
-        const { data } = await supabase
-          .from("client_fiches")
-          .select("email")
-          .eq("id", meta.clientId)
-          .maybeSingle();
+        // client_fiches n'a pas de colonne id : clé = (artisan_id, cle).
+        const { data: auth } = await supabase.auth.getUser();
+        const artisanId = auth?.user?.id;
+        const { data } = artisanId
+          ? await supabase
+              .from("client_fiches")
+              .select("email")
+              .eq("artisan_id", artisanId)
+              .eq("cle", meta.clientId)
+              .maybeSingle()
+          : { data: null };
         const found = String((data as { email?: string } | null)?.email ?? "").trim();
         if (active && found) {
           setEmail(found);

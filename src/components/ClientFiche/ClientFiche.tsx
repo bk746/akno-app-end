@@ -19,16 +19,31 @@ import { formatPhonePairs } from "./phone"
 import { clientFromRow, emptyClientFiche } from "./demo"
 import type { ClientFicheModel, HistItem } from "./types"
 import { PushPage } from "../PushPage/PushPage"
+import { ModalSheet } from "../ModalSheet/ModalSheet"
 import { DevisFiche } from "../Facturation/DevisFiche"
+import { FactureFiche } from "../Facturation/FactureFiche"
+import { NouveauDoc } from "../Facturation/NouveauDoc"
 import { draftDevisFromCall } from "../../lib/devisApi"
-import { signedRecordingUrl } from "../../lib/recordings"
+import {
+  recordingRenewDelay,
+  signRecording,
+  type SignedRecording,
+} from "../../lib/recordings"
 import {
   fetchCallDetail,
+  fetchCallDetailResult,
+  fetchClientHistory,
   findCallIdByListRow,
   resolveCallIdByListRow,
   type CallDetail,
+  type CallFicheEdit,
+  updateCallFiche,
   updateCallRappelSouhaite,
 } from "../../store/calls"
+import { duplicateDevisDirect } from "../../store/devis"
+import { createFactureFromDevis } from "../../store/factures"
+import { CallFicheEditor } from "./CallFicheEditor"
+import { MapsChooser } from "./MapsChooser"
 import "./ClientFiche.css"
 
 export type { ClientFicheModel, HistItem }
@@ -132,7 +147,16 @@ function formatRecordingTime(seconds: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`
 }
 
-function CallRecordingPlayer({ src }: { src: string }) {
+function CallRecordingPlayer({
+  src,
+  onPlayingChange,
+  onLoadError,
+}: {
+  src: string
+  onPlayingChange?: (playing: boolean) => void
+  /** Lien expiré ou refusé : le parent renouvelle le lien (une fois) au lieu d'afficher « indisponible ». */
+  onLoadError?: () => boolean
+}) {
   const audioRef = useRef<HTMLAudioElement>(null)
   const trackRef = useRef<HTMLDivElement>(null)
   const draggingRef = useRef(false)
@@ -167,9 +191,18 @@ function CallRecordingPlayer({ src }: { src: string }) {
       setCurrent(0)
       el.currentTime = 0
     }
-    const onError = () => setUnavailable(true)
-    const onPlay = () => setPlaying(true)
-    const onPause = () => setPlaying(false)
+    const onError = () => {
+      if (onLoadError?.()) return
+      setUnavailable(true)
+    }
+    const onPlay = () => {
+      setPlaying(true)
+      onPlayingChange?.(true)
+    }
+    const onPause = () => {
+      setPlaying(false)
+      onPlayingChange?.(false)
+    }
 
     el.addEventListener("loadedmetadata", onLoadedMetadata)
     el.addEventListener("durationchange", onDurationChange)
@@ -189,7 +222,7 @@ function CallRecordingPlayer({ src }: { src: string }) {
       el.removeEventListener("play", onPlay)
       el.removeEventListener("pause", onPause)
     }
-  }, [src])
+  }, [src, onLoadError, onPlayingChange])
 
   const seekTo = useCallback(
     (time: number) => {
@@ -480,8 +513,23 @@ export function ClientFiche(props: ClientFicheProps) {
   }, [props.callId, props.name, props.time, props.motif])
 
   const [callDetail, setCallDetail] = useState<CallDetail | null>(null)
-  const [audioSrc, setAudioSrc] = useState<string | null>(null)
+  const [detailError, setDetailError] = useState("")
+  const [detailTick, setDetailTick] = useState(0)
+  const [audio, setAudio] = useState<SignedRecording | null>(null)
+  const audioSrc = audio?.url ?? null
   const [audioSignFailed, setAudioSignFailed] = useState(false)
+  const [audioTick, setAudioTick] = useState(0)
+  const audioPlayingRef = useRef(false)
+  const audioRenewPendingRef = useRef(false)
+  const audioRetriedRef = useRef(false)
+  const [editOpen, setEditOpen] = useState<null | "fiche" | "notes">(null)
+  const [mapsOpen, setMapsOpen] = useState(false)
+  const [history, setHistory] = useState<HistItem[] | null>(null)
+  const [historyError, setHistoryError] = useState("")
+  const [historyTick, setHistoryTick] = useState(0)
+  const [nouveauDevisId, setNouveauDevisId] = useState<string | null>(null)
+  const [factureFicheId, setFactureFicheId] = useState<string | null>(null)
+  const [devisTick, setDevisTick] = useState(0)
   const [devisFicheId, setDevisFicheId] = useState<string | null>(null)
   const [draftLoading, setDraftLoading] = useState(false)
   const [draftError, setDraftError] = useState("")
@@ -495,13 +543,16 @@ export function ClientFiche(props: ClientFicheProps) {
       return
     }
     let active = true
-    void fetchCallDetail(resolvedCallId).then((row) => {
-      if (active) setCallDetail(row)
+    setDetailError("")
+    void fetchCallDetailResult(resolvedCallId).then((res) => {
+      if (!active) return
+      if (res.ok) setCallDetail(res.detail)
+      else setDetailError(res.error)
     })
     return () => {
       active = false
     }
-  }, [resolvedCallId])
+  }, [resolvedCallId, detailTick])
 
   useEffect(() => {
     setRecallOverride(null)
@@ -511,20 +562,50 @@ export function ClientFiche(props: ClientFicheProps) {
   useEffect(() => {
     const path = callDetail?.recordingUrl
     if (!path) {
-      setAudioSrc(null)
+      setAudio(null)
       setAudioSignFailed(false)
       return
     }
     let active = true
     setAudioSignFailed(false)
-    void signedRecordingUrl(path).then((url) => {
+    void signRecording(path).then((rec) => {
       if (!active) return
-      setAudioSrc(url)
-      setAudioSignFailed(!url)
+      setAudio((prev) => (prev && rec && prev.url === rec.url ? prev : rec))
+      setAudioSignFailed(!rec)
     })
     return () => {
       active = false
     }
+  }, [callDetail?.recordingUrl, audioTick])
+
+  // Lien signé valable 1 h : renouvelé 5 min avant expiration (après la lecture en cours).
+  useEffect(() => {
+    const delay = recordingRenewDelay(audio)
+    if (delay == null) return
+    const id = window.setTimeout(() => {
+      if (audioPlayingRef.current) audioRenewPendingRef.current = true
+      else setAudioTick((t) => t + 1)
+    }, delay)
+    return () => window.clearTimeout(id)
+  }, [audio])
+
+  const onAudioPlayingChange = useCallback((playing: boolean) => {
+    audioPlayingRef.current = playing
+    if (!playing && audioRenewPendingRef.current) {
+      audioRenewPendingRef.current = false
+      setAudioTick((t) => t + 1)
+    }
+  }, [])
+
+  const onAudioLoadError = useCallback((): boolean => {
+    if (audioRetriedRef.current || audio?.expiresAt == null) return false
+    audioRetriedRef.current = true
+    setAudioTick((t) => t + 1)
+    return true
+  }, [audio])
+
+  useEffect(() => {
+    audioRetriedRef.current = false
   }, [callDetail?.recordingUrl])
 
   const fromRow = named
@@ -550,7 +631,7 @@ export function ClientFiche(props: ClientFicheProps) {
           when: callDetail.callWhen,
           text: callDetail.resume,
         },
-        history: fromRow.history ?? [],
+        history: history ?? fromRow.history ?? [],
       }
     : {
         ...fromRow,
@@ -612,18 +693,68 @@ export function ClientFiche(props: ClientFicheProps) {
       }
     : undefined
 
+  const sendSms = raw
+    ? () => {
+        window.location.href = `sms:${raw}`
+      }
+    : undefined
+
+  const sendMail = email
+    ? () => {
+        window.location.href = `mailto:${encodeURIComponent(email)}`
+      }
+    : undefined
+
+  const openMaps = addr ? () => setMapsOpen(true) : undefined
+
+  // Historique réel du client (appels, RDV, devis, factures, chantiers) pour une fiche ouverte depuis un appel.
+  const historyName = callDetail?.name ?? ""
+  const historyPhone = callDetail?.phone ?? ""
+  useEffect(() => {
+    if (!resolvedCallId || props.history?.length || !callDetail) return
+    let active = true
+    setHistoryError("")
+    void fetchClientHistory({ name: historyName, phone: historyPhone }).then((res) => {
+      if (!active) return
+      if (res.ok) setHistory(res.items.map(({ kind, t, d }) => ({ kind, t, d })))
+      else setHistoryError(res.error)
+    })
+    return () => {
+      active = false
+    }
+  }, [resolvedCallId, props.history?.length, callDetail, historyName, historyPhone, historyTick])
+
+  const ficheEditInitial: CallFicheEdit = {
+    name: callDetail?.name ?? c.name ?? "",
+    phone: c.phone ?? "",
+    email,
+    address: addr,
+    notes,
+  }
+
+  const saveFiche = async (edit: CallFicheEdit) => {
+    if (!resolvedCallId) return { ok: false as const, error: "Appel introuvable." }
+    const res = await updateCallFiche(resolvedCallId, edit)
+    if (!res.ok) return res
+    if (res.detail) setCallDetail(res.detail)
+    setHistoryTick((t) => t + 1)
+    return { ok: true as const }
+  }
+
+  const onEditFiche = props.onEdit ?? (resolvedCallId && callDetail ? () => setEditOpen("fiche") : noop)
+
   const acts: FAct[] = [
     {
       I: MessageSquareText,
       l: "Message",
-      on: raw ? noop : undefined,
+      on: sendSms,
       dis: !raw,
     },
     { I: Phone, l: "Appeler", on: dial, dis: !raw },
     {
       I: Navigation,
       l: "Itinéraire",
-      on: addr ? noop : undefined,
+      on: openMaps,
       dis: !addr,
     },
     {
@@ -675,12 +806,39 @@ export function ClientFiche(props: ClientFicheProps) {
             </DBlk>
           )
         : (
-          <p className="cf-empty-hist">Aucun historique pour l&apos;instant.</p>
+          historyError ? (
+            <div className="cf-empty-hist" role="alert">
+              <p style={{ margin: "0 0 12px" }}>{historyError}</p>
+              <button type="button" style={DEVIS_BTN_STYLE} onClick={() => setHistoryTick((t) => t + 1)}>
+                Réessayer
+              </button>
+            </div>
+          ) : resolvedCallId && callDetail && history == null && !props.history?.length ? (
+            <p className="cf-empty-hist">Chargement…</p>
+          ) : (
+            <p className="cf-empty-hist">Aucun historique pour l&apos;instant.</p>
+          )
           )
       : resolvedCallId && !callDetail
-        ? (
-          <p className="cf-empty-hist">Chargement…</p>
-          )
+        ? detailError
+          ? (
+            <div className="cf-empty-hist" role="alert">
+              <p style={{ margin: "0 0 12px" }}>{detailError}</p>
+              <button
+                type="button"
+                style={DEVIS_BTN_STYLE}
+                onClick={() => {
+                  setDetailError("")
+                  setDetailTick((t) => t + 1)
+                }}
+              >
+                Réessayer
+              </button>
+            </div>
+            )
+          : (
+            <p className="cf-empty-hist">Chargement…</p>
+            )
         : (
           <>
             {c.lastCall && (
@@ -727,7 +885,11 @@ export function ClientFiche(props: ClientFicheProps) {
                 <div className="cf-call">
                   <div className="cf-call-k">Enregistrement</div>
                   {audioSrc ? (
-                    <CallRecordingPlayer src={audioSrc} />
+                    <CallRecordingPlayer
+                      src={audioSrc}
+                      onPlayingChange={onAudioPlayingChange}
+                      onLoadError={onAudioLoadError}
+                    />
                   ) : audioSignFailed ? (
                     <p style={RECORDING_UNAVAILABLE_STYLE}>
                       Enregistrement indisponible
@@ -748,10 +910,10 @@ export function ClientFiche(props: ClientFicheProps) {
               <DBlk>
                 {raw ? <TelRow phone={c.phone || raw} formatted={ph} first /> : null}
                 {email ? (
-                  <DRow first={!raw} l="E-mail" v={email} on={noop} />
+                  <DRow first={!raw} l="E-mail" v={email} on={sendMail} />
                 ) : null}
                 {addr ? (
-                  <DRow first={!raw && !email} l="Adresse" v={addr} on={noop} />
+                  <DRow first={!raw && !email} l="Adresse" v={addr} on={openMaps} />
                 ) : null}
               </DBlk>
             ) : (
@@ -770,12 +932,37 @@ export function ClientFiche(props: ClientFicheProps) {
               </DBlk>
             ) : null}
             <DBlk>
-              <div className="cf-notes">
-                <div className="cf-notes-k">Notes</div>
-                <p className={`cf-notes-v${notes ? "" : " is-empty"}`}>
-                  {notes || "Aucune note. Code d'accès, préférences, matériel…"}
-                </p>
-              </div>
+              {resolvedCallId && callDetail ? (
+                <button
+                  type="button"
+                  className="cf-notes"
+                  aria-label="Modifier les notes"
+                  onClick={() => setEditOpen("notes")}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    margin: 0,
+                    border: "none",
+                    background: "transparent",
+                    color: "inherit",
+                    font: "inherit",
+                    textAlign: "left",
+                    cursor: "pointer",
+                  }}
+                >
+                  <div className="cf-notes-k">Notes</div>
+                  <p className={`cf-notes-v${notes ? "" : " is-empty"}`}>
+                    {notes || "Aucune note. Touche pour ajouter un code d'accès, une préférence, du matériel…"}
+                  </p>
+                </button>
+              ) : (
+                <div className="cf-notes">
+                  <div className="cf-notes-k">Notes</div>
+                  <p className={`cf-notes-v${notes ? "" : " is-empty"}`}>
+                    {notes || "Aucune note. Code d'accès, préférences, matériel…"}
+                  </p>
+                </div>
+              )}
             </DBlk>
             {resolvedCallId ? (
               <DBlk>
@@ -808,7 +995,7 @@ export function ClientFiche(props: ClientFicheProps) {
           acts={acts}
           tab={tab}
           onTab={setTab}
-          onEdit={props.onEdit ?? noop}
+          onEdit={onEditFiche}
         >
           {darkBody}
         </FicheShell>
@@ -821,17 +1008,93 @@ export function ClientFiche(props: ClientFicheProps) {
       >
         {devisFicheId ? (
           <DevisFiche
+            key={`${devisFicheId}-${devisTick}`}
             devisId={devisFicheId}
-            onEditDevis={() => {}}
-            onDuplicateDevis={() => {}}
-            onFacturerSolde={() => {}}
-            onFacturerAcompte={() => {}}
-            onDevisSigned={() => {}}
-            onOpenFacture={() => {}}
-            onDevisDeleted={() => setDevisFicheId(null)}
+            onEditDevis={() => setNouveauDevisId(devisFicheId)}
+            onDuplicateDevis={() => {
+              const newId = duplicateDevisDirect(devisFicheId)
+              if (newId) setDevisFicheId(newId)
+            }}
+            onFacturerSolde={(devisId) => {
+              const factureId = createFactureFromDevis(devisId, "solde")
+              if (factureId) setFactureFicheId(factureId)
+            }}
+            onFacturerAcompte={(devisId, percent) => {
+              const factureId = createFactureFromDevis(devisId, "acompte", percent)
+              if (factureId) setFactureFicheId(factureId)
+            }}
+            onDevisSigned={() => setHistoryTick((t) => t + 1)}
+            onOpenFacture={(factureId) => setFactureFicheId(factureId)}
+            onDevisDeleted={() => {
+              setDevisFicheId(null)
+              setHistoryTick((t) => t + 1)
+            }}
           />
         ) : null}
       </PushPage>
+      <PushPage
+        open={nouveauDevisId != null}
+        onClose={() => setNouveauDevisId(null)}
+        title=""
+        transparentHeader
+      >
+        {nouveauDevisId ? (
+          <NouveauDoc
+            type="devis"
+            mode="edit"
+            sourceId={nouveauDevisId}
+            onClose={() => setNouveauDevisId(null)}
+            onSaved={() => {
+              setNouveauDevisId(null)
+              setDevisTick((t) => t + 1)
+              setHistoryTick((t) => t + 1)
+            }}
+            onCreated={(id) => {
+              setNouveauDevisId(null)
+              setDevisFicheId(id)
+              setHistoryTick((t) => t + 1)
+            }}
+          />
+        ) : null}
+      </PushPage>
+      <PushPage
+        open={factureFicheId != null}
+        onClose={() => setFactureFicheId(null)}
+        title=""
+        transparentHeader
+      >
+        {factureFicheId ? (
+          <FactureFiche
+            factureId={factureFicheId}
+            onOpenNouveauDoc={() => {}}
+            onOpenDevis={(devisId: string) => {
+              setFactureFicheId(null)
+              setDevisFicheId(devisId)
+            }}
+            onFactureDeleted={() => {
+              setFactureFicheId(null)
+              setHistoryTick((t) => t + 1)
+            }}
+            onDocumentsChanged={() => setHistoryTick((t) => t + 1)}
+          />
+        ) : null}
+      </PushPage>
+      <ModalSheet
+        open={editOpen != null}
+        onClose={() => setEditOpen(null)}
+        title=""
+        headerBackground="#F2F2F7"
+      >
+        {editOpen ? (
+          <CallFicheEditor
+            initial={ficheEditInitial}
+            focusNotes={editOpen === "notes"}
+            onSave={saveFiche}
+            onClose={() => setEditOpen(null)}
+          />
+        ) : null}
+      </ModalSheet>
+      <MapsChooser address={addr} open={mapsOpen} onClose={() => setMapsOpen(false)} />
     </>
   )
 }

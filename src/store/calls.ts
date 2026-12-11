@@ -6,6 +6,7 @@ import {
 } from "../lib/voice/callSummary";
 import { getAuthUser, supabase } from "../lib/supabase";
 import { parisDateTimeToIso } from "./appointments";
+import { ficheKey } from "./devis";
 
 export type CallListRow = {
   id: string;
@@ -323,6 +324,31 @@ export function mapCallDetailRow(row: CallDbDetailRow): CallDetail {
     callWhen: formatCallWhen(row.created_at, row.duration),
     urgent: isUrgent(row.urgence),
   };
+}
+
+export type FetchCallDetailResult =
+  | { ok: true; detail: CallDetail }
+  | { ok: false; error: string };
+
+/** Détail d'un appel avec l'erreur (réseau, appel introuvable) au lieu d'un simple null. */
+export async function fetchCallDetailResult(id: string): Promise<FetchCallDetailResult> {
+  try {
+    await ensureMessageAccueilForCalls();
+    const { data, error } = await supabase
+      .from("calls")
+      .select(`${CALLS_SELECT}, ${CALL_DETAIL_EXTRA}`)
+      .eq("id", id)
+      .maybeSingle();
+    if (error) {
+      console.error("[calls] fetchCallDetail", error.message);
+      return { ok: false, error: "Impossible de charger l'appel. Vérifie ta connexion." };
+    }
+    if (!data) return { ok: false, error: "Cet appel n'existe plus." };
+    return { ok: true, detail: mapCallDetailRow(data as CallDbDetailRow) };
+  } catch (err) {
+    console.error("[calls] fetchCallDetail", err);
+    return { ok: false, error: "Impossible de charger l'appel. Vérifie ta connexion." };
+  }
 }
 
 export async function fetchCallDetail(id: string): Promise<CallDetail | null> {
@@ -660,25 +686,231 @@ export async function updateCallRappelSouhaite(
   return { ok: true, recall: mapped.recall };
 }
 
-export async function fetchCalls(): Promise<CallListRow[] | null> {
-  const user = await getAuthUser();
-  if (!user) return null;
+/** Délais entre les tentatives de chargement de la liste (erreur réseau passagère). */
+export const FETCH_CALLS_RETRY_MS = [1000, 3000, 6000];
 
-  await ensureMessageAccueilForCalls();
-  const { data, error } = await supabase
-    .from("calls")
-    .select(CALLS_SELECT)
-    .eq("artisan_id", user.id)
-    .order("created_at", { ascending: false })
-    .limit(100);
-
-  if (error) {
-    console.error("[calls] fetchCalls", error.message);
+async function fetchCallsOnce(userId: string): Promise<CallListRow[] | null> {
+  try {
+    await ensureMessageAccueilForCalls();
+    const { data, error } = await supabase
+      .from("calls")
+      .select(CALLS_SELECT)
+      .eq("artisan_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (error || !Array.isArray(data)) {
+      console.error("[calls] fetchCalls", error?.message);
+      return null;
+    }
+    return (data as CallDbRow[]).map(mapCallRow);
+  } catch (err) {
+    console.error("[calls] fetchCalls", err);
     return null;
   }
-  const rows = (data as CallDbRow[] | null)?.map(mapCallRow) ?? [];
-  cachedCalls = rows;
-  return rows;
+}
+
+/**
+ * Liste des appels. Une erreur ne renvoie jamais une liste vide : on réessaie
+ * (1 s, 3 s, 6 s) puis on renvoie null ; les appels déjà en cache ne sont pas effacés.
+ */
+export async function fetchCalls(
+  retryDelays: number[] = FETCH_CALLS_RETRY_MS,
+): Promise<CallListRow[] | null> {
+  const user = await getAuthUser();
+  if (!user) return null;
+  for (let attempt = 0; ; attempt++) {
+    const rows = await fetchCallsOnce(user.id);
+    if (rows) {
+      cachedCalls = rows;
+      return rows;
+    }
+    if (attempt >= retryDelays.length) return null;
+    await new Promise((r) => setTimeout(r, retryDelays[attempt]));
+  }
+}
+
+/** Remplace un appel à sa place dans la liste (sans le remonter en tête). */
+export function mergeCallRowInPlace(
+  list: CallListRow[],
+  call: CallListRow,
+): CallListRow[] {
+  const i = list.findIndex((c) => c.id === call.id);
+  if (i < 0) return [call, ...list].slice(0, 100);
+  const next = list.slice();
+  next[i] = call;
+  return next;
+}
+
+export type CallFicheEdit = {
+  name: string;
+  phone: string;
+  email: string;
+  address: string;
+  notes: string;
+};
+
+export type UpdateCallFicheResult =
+  | { ok: true; detail: CallDetail | null }
+  | { ok: false; error: string };
+
+/**
+ * Enregistre les infos client modifiées depuis la fiche d'appel : dans l'appel
+ * (calls) puis dans la fiche client (client_fiches, clé = nom normalisé).
+ */
+export async function updateCallFiche(
+  callId: string,
+  edit: CallFicheEdit,
+): Promise<UpdateCallFicheResult> {
+  const user = await getAuthUser();
+  if (!user) return { ok: false, error: "Connecte-toi pour modifier la fiche." };
+  const name = edit.name.trim();
+  if (!name) return { ok: false, error: "Indique le nom du client." };
+  const email = edit.email.trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: "Adresse e-mail invalide." };
+  }
+  const phone = edit.phone.trim();
+  const address = edit.address.trim();
+  const notes = edit.notes.trim();
+  try {
+    const { data, error } = await supabase
+      .from("calls")
+      .update({
+        nom_client: name,
+        telephone_client: phone || null,
+        email_client: email ? email.toLowerCase() : null,
+        adresse: address || null,
+        code_postal: null,
+        ville: null,
+        notes: notes || null,
+      })
+      .eq("id", callId)
+      .eq("artisan_id", user.id)
+      .select(`${CALLS_SELECT}, ${CALL_DETAIL_EXTRA}`)
+      .maybeSingle();
+    if (error || !data) {
+      console.error("[calls] updateCallFiche", error?.message);
+      return { ok: false, error: "Enregistrement impossible, réessaie." };
+    }
+    const detail = mapCallDetailRow(data as CallDbDetailRow);
+    cachedCalls = mergeCallRowInPlace(cachedCalls, mapCallRow(data as CallDbRow));
+    const cle = ficheKey(name);
+    if (cle) {
+      const { error: fErr } = await supabase.from("client_fiches").upsert(
+        {
+          artisan_id: user.id,
+          cle,
+          nom: name,
+          telephone: phone || null,
+          email: email ? email.toLowerCase() : null,
+          adresse: address || null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "artisan_id,cle" },
+      );
+      if (fErr) console.error("[calls] updateCallFiche client_fiches", fErr.message);
+    }
+    return { ok: true, detail };
+  } catch (err) {
+    console.error("[calls] updateCallFiche", err);
+    return { ok: false, error: "Enregistrement impossible, réessaie." };
+  }
+}
+
+export type ClientHistoryKind = "phone" | "calendar" | "file" | "receipt" | "card";
+export type ClientHistoryItem = { kind: ClientHistoryKind; t: string; d: string; at: string };
+
+function sameText(a: unknown, b: string): boolean {
+  return ficheKey(String(a ?? "")) === ficheKey(b);
+}
+
+function digits(v: unknown): string {
+  const d = String(v ?? "").replace(/\D/g, "");
+  return d.length >= 9 ? d.slice(-9) : "";
+}
+
+function shortDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Europe/Paris",
+  });
+}
+
+function euros(v: unknown): string {
+  const n = Number(v);
+  return Number.isFinite(n)
+    ? `${n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
+    : "";
+}
+
+/**
+ * Historique réel d'un client (appels, RDV, devis, factures, chantiers), du plus
+ * récent au plus ancien. Rapprochement par nom normalisé ou par numéro (9 derniers chiffres).
+ */
+export async function fetchClientHistory(input: {
+  name: string;
+  phone?: string;
+}): Promise<{ ok: true; items: ClientHistoryItem[] } | { ok: false; error: string }> {
+  const user = await getAuthUser();
+  if (!user) return { ok: false, error: "Connecte-toi pour voir l'historique." };
+  const name = input.name.trim();
+  const tel = digits(input.phone);
+  if (!ficheKey(name) && !tel) return { ok: true, items: [] };
+  const match = (n: unknown, p: unknown) =>
+    (!!ficheKey(name) && sameText(n, name)) || (!!tel && digits(p) === tel);
+  try {
+    const [calls, rdvs, devis, factures, chantiers] = await Promise.all([
+      supabase.from("calls").select("id, nom_client, telephone_client, motif, created_at, source").eq("artisan_id", user.id).order("created_at", { ascending: false }).limit(300),
+      supabase.from("appointments").select("id, client, telephone_client, title, start, status").eq("artisan_id", user.id).order("start", { ascending: false }).limit(300),
+      supabase.from("devis").select("id, numero, objet, client_nom, client_telephone, total_ttc, created_at").eq("artisan_id", user.id).order("created_at", { ascending: false }).limit(300),
+      supabase.from("factures").select("id, numero, objet, client_nom, total_ttc, created_at").eq("artisan_id", user.id).order("created_at", { ascending: false }).limit(300),
+      supabase.from("chantiers").select("id, title, client_nom, client_telephone, created_at").eq("artisan_id", user.id).order("created_at", { ascending: false }).limit(300),
+    ]);
+    const firstError = [calls, rdvs, devis, factures, chantiers].find((r) => r.error);
+    if (firstError?.error) {
+      console.error("[calls] fetchClientHistory", firstError.error.message);
+      return { ok: false, error: "Historique indisponible, réessaie." };
+    }
+    type R = Record<string, unknown>;
+    const items: ClientHistoryItem[] = [];
+    for (const r of (calls.data ?? []) as R[]) {
+      if (isQuickNoteSource(r.source as string)) continue;
+      if (!match(r.nom_client, r.telephone_client)) continue;
+      const at = String(r.created_at ?? "");
+      items.push({ kind: "phone", t: displayMotif(r.motif as string) || "Appel", d: shortDate(at), at });
+    }
+    for (const r of (rdvs.data ?? []) as R[]) {
+      if (r.status === "annule" || !match(r.client, r.telephone_client)) continue;
+      const at = String(r.start ?? "");
+      items.push({ kind: "calendar", t: String(r.title || "Rendez-vous"), d: shortDate(at), at });
+    }
+    for (const r of (devis.data ?? []) as R[]) {
+      if (!match(r.client_nom, r.client_telephone)) continue;
+      const at = String(r.created_at ?? "");
+      const label = [`Devis ${r.numero ?? ""}`.trim(), euros(r.total_ttc)].filter(Boolean).join(" · ");
+      items.push({ kind: "file", t: label, d: [String(r.objet ?? "").trim(), shortDate(at)].filter(Boolean).join(" · "), at });
+    }
+    for (const r of (factures.data ?? []) as R[]) {
+      if (!match(r.client_nom, null)) continue;
+      const at = String(r.created_at ?? "");
+      const label = [`Facture ${r.numero ?? ""}`.trim(), euros(r.total_ttc)].filter(Boolean).join(" · ");
+      items.push({ kind: "receipt", t: label, d: [String(r.objet ?? "").trim(), shortDate(at)].filter(Boolean).join(" · "), at });
+    }
+    for (const r of (chantiers.data ?? []) as R[]) {
+      if (!match(r.client_nom, r.client_telephone)) continue;
+      const at = String(r.created_at ?? "");
+      items.push({ kind: "card", t: `Chantier · ${String(r.title || "Chantier")}`, d: shortDate(at), at });
+    }
+    items.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+    return { ok: true, items };
+  } catch (err) {
+    console.error("[calls] fetchClientHistory", err);
+    return { ok: false, error: "Historique indisponible, réessaie." };
+  }
 }
 
 function applyCallListRow(mapped: CallListRow): void {
@@ -688,16 +920,31 @@ function applyCallListRow(mapped: CallListRow): void {
   );
 }
 
+/**
+ * Temps réel. INSERT : nouvel appel en tête. UPDATE : l'appel garde sa place.
+ * Sans `onUpdate`, la mise à jour n'est transmise à `onInsert` (qui place en tête)
+ * que si l'appel est déjà le premier de la liste ou n'y figure pas encore.
+ */
 export function subscribeCallsInserts(
   onInsert: (call: CallListRow) => void,
+  onUpdate?: (call: CallListRow) => void,
 ): () => void {
-  const onRow = (row: CallDbRow) => {
+  const onRow = (row: CallDbRow, eventType: "INSERT" | "UPDATE") => {
     if (!row?.id) return;
     void getAuthUser().then((user) => {
       if (!user) return;
       if (row.artisan_id && row.artisan_id !== user.id) return;
       if (isQuickNoteSource(row.source)) return;
       const mapped = mapCallRow(row);
+      if (eventType === "UPDATE") {
+        const index = cachedCalls.findIndex((c) => c.id === mapped.id);
+        if (index >= 0) {
+          cachedCalls = mergeCallRowInPlace(cachedCalls, mapped);
+          if (onUpdate) onUpdate(mapped);
+          else if (index === 0) onInsert(mapped);
+          return;
+        }
+      }
       applyCallListRow(mapped);
       onInsert(mapped);
       refreshWeekCallCount();
@@ -710,14 +957,14 @@ export function subscribeCallsInserts(
       "postgres_changes",
       { event: "INSERT", schema: "public", table: "calls" },
       (payload) => {
-        onRow(payload.new as CallDbRow);
+        onRow(payload.new as CallDbRow, "INSERT");
       },
     )
     .on(
       "postgres_changes",
       { event: "UPDATE", schema: "public", table: "calls" },
       (payload) => {
-        onRow(payload.new as CallDbRow);
+        onRow(payload.new as CallDbRow, "UPDATE");
       },
     )
     .subscribe();
