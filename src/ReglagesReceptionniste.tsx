@@ -42,6 +42,8 @@ import {
 import {
   RECEPTION_SAVE_ERROR,
   loadReception,
+  getCachedReception,
+  setCachedReception,
   saveReception,
   saveReceptionFromSettings,
   settingsFromReception,
@@ -2073,10 +2075,15 @@ function ReglagesHome({
 
 export function ReglagesReceptionniste() {
   const account = useAccount();
-  const receptionBaseRef = useRef<ReceptionLoaded | null>(null);
-  const [loaded, setLoaded] = useState<ReceptionLoaded | null>(null);
+  // AD-58 · démarrage synchrone depuis le cache mémoire (rempli au préchargement) : plus de saut défaut → réel.
+  const cachedRef = useRef<ReceptionLoaded | null | undefined>(undefined);
+  if (cachedRef.current === undefined) cachedRef.current = getCachedReception();
+  const receptionBaseRef = useRef<ReceptionLoaded | null>(cachedRef.current);
+  const [loaded, setLoaded] = useState<ReceptionLoaded | null>(cachedRef.current);
   const [settings, setSettings] = useState(() =>
-    cloneReceptionnisteSettings(DEFAULT_RECEPTIONNISTE_SETTINGS),
+    cachedRef.current
+      ? settingsFromReception(cachedRef.current)
+      : cloneReceptionnisteSettings(DEFAULT_RECEPTIONNISTE_SETTINGS),
   );
   const [persistError, setPersistError] = useState<string | null>(null);
   const aknoNumber = account?.integrations.twilio_number || "";
@@ -2113,6 +2120,7 @@ export function ReglagesReceptionniste() {
         return;
       }
       receptionBaseRef.current = res.data;
+      setCachedReception(res.data);
       setLoaded(res.data);
       setSettings(settingsFromReception(res.data));
     },
@@ -2134,6 +2142,7 @@ export function ReglagesReceptionniste() {
         return;
       }
       receptionBaseRef.current = res.data;
+      setCachedReception(res.data);
       setLoaded(res.data);
       setSettings(settingsFromReception(res.data));
     },

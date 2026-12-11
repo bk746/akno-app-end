@@ -246,12 +246,24 @@ export function mergeReceptionPatch(
   };
 }
 
+/* AD-58 · dernier chargement réussi gardé en mémoire (lecture synchrone) : les réglages Réceptionniste s'ouvrent
+   déjà remplis, sans passer des valeurs par défaut aux vraies valeurs au milieu de la transition. */
+let receptionCache: { uid: string; data: ReceptionLoaded } | null = null;
+let receptionCacheUid = "";
+export function getCachedReception(): ReceptionLoaded | null {
+  return receptionCache && receptionCache.uid === receptionCacheUid ? receptionCache.data : null;
+}
+export function setCachedReception(data: ReceptionLoaded | null): void {
+  receptionCache = data && receptionCacheUid ? { uid: receptionCacheUid, data } : null;
+}
+
 export async function loadReception(): Promise<ReceptionLoaded | null> {
   const {
     data: { session },
   } = await supabase.auth.getSession();
   const userId = session?.user?.id;
   if (!userId) return null;
+  receptionCacheUid = userId;
 
   const { data, error } = await supabase
     .from("artisans")
@@ -265,13 +277,15 @@ export async function loadReception(): Promise<ReceptionLoaded | null> {
   }
   if (!data) return null;
 
-  return rowToLoaded(data as {
+  const loaded = rowToLoaded(data as {
     reception_config: unknown;
     message_accueil: string | null;
     horaires: unknown;
     telephone_urgence: string | null;
     conservation_enregistrements_jours: number | null;
   });
+  setCachedReception(loaded);
+  return loaded;
 }
 
 export async function saveReception(

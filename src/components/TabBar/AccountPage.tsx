@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useState, type RefObject } from "react";
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useState, type RefObject } from "react";
 import { ChevronRight } from "lucide-react";
 import pkg from "../../../package.json";
 import { ReglagesReceptionniste } from "../../ReglagesReceptionniste";
@@ -183,6 +183,11 @@ export function AccountPage(_props: AccountPageProps) {
   const [facturationSettings, setFacturationSettings] = useState(
     () => readFacturationSettingsFromStorage(),
   );
+
+  // AD-58 · à l'ouverture d'Entreprise, relire le stockage (rempli au préchargement) avant la peinture : pas de saut de valeurs.
+  useLayoutEffect(() => {
+    if (sheet === "entreprise") setFacturationSettings(readFacturationSettingsFromStorage());
+  }, [sheet]);
 
   const onFacturationSettingsChange = useCallback((next: FacturationSettings) => {
     setFacturationSettings(applyFacturationSettings(next));

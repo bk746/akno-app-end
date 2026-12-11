@@ -116,14 +116,22 @@ export function planPrice(plan: AknoPlan, annuel: boolean): { amount: string; su
   return { amount: euro(monthly), suffix: "HT / mois", note: "Facturé chaque mois, sans engagement" };
 }
 
+/* AD-58 · dernier compte valide gardé en mémoire : la page n'est JAMAIS remplacée par « Chargement… » ni par une
+   erreur quand un rafraîchissement tourne ou échoue en arrière-plan (c'est ce qui faisait « se relancer » la page). */
+let lastGoodAccount: AccountStatus | null = null;
+
 export function AbonnementScreen() {
-  const { a, state, error: loadError, retry } = useAccountState();
+  const { a: liveAccount, state, error: loadError, retry } = useAccountState();
+  if (liveAccount) lastGoodAccount = liveAccount;
+  const a = liveAccount ?? lastGoodAccount;
   const [annuel, setAnnuel] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  // Rafraîchissement silencieux, APRÈS la fin de la transition (500 ms) : pas de re-rendu en plein glissement.
   useEffect(() => {
-    void reloadAccount();
+    const t = window.setTimeout(() => void reloadAccount(), 700);
+    return () => window.clearTimeout(t);
   }, []);
 
   const openPortal = useCallback(async () => {
@@ -158,11 +166,11 @@ export function AbonnementScreen() {
   );
 
   if (state === "loading" && !a) {
-    return <p className="account-page__footnote" role="status">Chargement de ton abonnement…</p>;
+    return <div className="abo-page"><p className="account-page__footnote" role="status">Chargement de ton abonnement…</p></div>;
   }
   if (!a) {
     return (
-      <div className="account-page__group">
+      <div className="abo-page account-page__group">
         <p className="account-page__footnote" role="alert" style={{ color: "#ff3b30" }}>
           {loadError || "Abonnement indisponible pour le moment."}
         </p>
@@ -199,7 +207,7 @@ export function AbonnementContent({
   const lite = plan === "lite";
   const end = shortDate(b?.period_end ?? null);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 32 }}>
+    <div className="abo-page" style={{ display: "flex", flexDirection: "column", gap: 32 }}>
       <div className="account-page__group">
         <section className="account-page__card" aria-label="Forfait">
           <InfoRow label="Forfait" detail={PLAN_NAME[plan]} />
@@ -324,7 +332,6 @@ export function AbonnementContent({
           {err}
         </p>
       ) : null}
-      <div className="abo-bottom-space" aria-hidden />
     </div>
   );
 }

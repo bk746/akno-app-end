@@ -180,6 +180,12 @@
   opacity: 0.5;
 }
 
-.abo-bottom-space {
-  height: calc(env(safe-area-inset-bottom, 0px) + 32px);
+/* AD-58 · marges iOS : 16 px à gauche et à droite sur TOUTE la page (la feuille PushPage n'ajoute aucun retrait). */
+.abo-page {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 16px calc(env(safe-area-inset-bottom, 0px) + 32px);
+  overflow-x: hidden;
 }

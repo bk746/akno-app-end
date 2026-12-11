@@ -71,6 +71,9 @@ export function reloadAccount() {
     const { data: { session } } = await supabase.auth.getSession()
     const uid = session?.user.id || ""
     if (g !== gen) return
+    // AD-58 · session momentanément vide (rafraîchissement du jeton iOS) : on garde le compte en cache, la vraie
+    // déconnexion est gérée par onAuthStateChange. Avant, ça vidait le compte et faisait clignoter les pages.
+    if (!uid && cacheUid) { if (inflight === run) inflight = null; return }
     if (uid !== cacheUid) resetFor(uid)
     const g2 = gen
     const r = await api("/api/account", { action: "status" })

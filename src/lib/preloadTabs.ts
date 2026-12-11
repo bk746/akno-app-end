@@ -30,6 +30,12 @@ export function startTabPreload(): void {
       void import("../pages/FacturationPage");
       void import("../store/factures").then((m) => m.ensureFacturesLoaded());
       void import("../store/relances").then((m) => m.fetchRelancesForArtisan());
+      // AD-58 · réglages Réceptionniste + Entreprise : lecture seule, gardés en cache pour une ouverture sans saut.
+      void import("../store/reception").then((m) => m.loadReception());
+      void import("../store/facturationSettings").then(async (m) => {
+        const loaded = await m.loadEntrepriseSettingsFromArtisans();
+        if (loaded) m.applyFacturationSettings({ ...m.readFacturationSettingsFromStorage(), entreprise: loaded });
+      });
     });
   });
 }
