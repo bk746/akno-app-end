@@ -80,15 +80,41 @@ export function isPageConfigured(
   return true;
 }
 
-/** Agenda : carte setup visible seulement après la Réception. */
+/**
+ * Agenda : carte setup visible seulement après la Réception… sauf si le forfait n'a pas de réceptionniste.
+ * AD-53 · forfait Lite (sans réceptionniste IA) : jamais de « Configure ta réceptionniste »,
+ * et l'Agenda ne reste plus bloqué à attendre une réceptionniste que l'artisan n'a pas.
+ */
 export function shouldShowSetupGate(
   page: SetupPageId,
   row: ArtisanSetupRow,
   preview: boolean,
+  receptionIncluded = true,
 ): boolean {
   if (preview) return true;
-  if (page === "agenda" && !isReceptionConfigured(row)) return false;
+  if (page === "reception" && !receptionIncluded) return false;
+  if (page === "agenda" && receptionIncluded && !isReceptionConfigured(row)) return false;
   return !isPageConfigured(page, row);
+}
+
+/** Forme minimale du compte (useAccount) utile ici, pour ne pas dépendre de tout accountApi. */
+export type SetupAccountLike = {
+  entitlements: { billingEnabled: boolean; override?: boolean; aknoPlan: string };
+} | null;
+
+/**
+ * AD-53 · Le forfait inclut-il la réceptionniste IA ?
+ * Forfait serveur (subscriptions, via /api/account) prioritaire ; tant qu'il charge, repli sur
+ * user_metadata.plan (choisi à l'inscription) pour ne pas flasher la modale réceptionniste sur un compte Lite.
+ * Paiement désactivé ou plan_override : tout est ouvert (comme les droits de l'interface).
+ */
+export function receptionIncludedFor(account: SetupAccountLike, metaPlan: unknown): boolean {
+  if (account) {
+    const e = account.entitlements;
+    if (!e.billingEnabled || e.override) return true;
+    return e.aknoPlan !== "lite";
+  }
+  return metaPlan !== "lite";
 }
 
 export async function fetchArtisanSetupRow(

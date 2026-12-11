@@ -15,6 +15,7 @@ import { setTopColor } from "../lib/statusBarColor";
 import { isSamePasswordError, mapAuthError } from "./authErrors";
 import { dismissKeyboardAndWait } from "./keyboardDismiss";
 import { installIosDocumentScrollLock } from "./iosDocumentScrollLock";
+import { computeKeyboardInset, revealFocusedField } from "./keyboardInset";
 import {
   ONBOARDING_PHONE_STORAGE_KEY,
   isOnboardingPending,
@@ -956,19 +957,33 @@ export function OnboardingApp({
     const vv = window.visualViewport;
     if (!vv) return;
 
+    // AD-53 · partie du conteneur réellement cachée par le clavier (et plus innerHeight − vv.height,
+    // faux dès que la hauteur du conteneur et innerHeight diffèrent), voir keyboardInset.ts.
+    let revealFrame = 0;
+    const reveal = () => {
+      cancelAnimationFrame(revealFrame);
+      revealFrame = requestAnimationFrame(() => revealFocusedField(host));
+    };
     const syncKeyboardInset = () => {
-      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      host.style.setProperty("--ob-keyboard-inset", `${inset}px`);
       stabilizeDocumentScroll();
+      const rect = host.getBoundingClientRect();
+      const inset = computeKeyboardInset(rect.bottom, rect.height, vv.offsetTop, vv.height);
+      host.style.setProperty("--ob-keyboard-inset", `${inset}px`);
+      host.classList.toggle("ob-keyboard-open", inset > 0);
+      if (inset > 0) reveal();
     };
 
     syncKeyboardInset();
     vv.addEventListener("resize", syncKeyboardInset);
     vv.addEventListener("scroll", syncKeyboardInset);
+    host.addEventListener("focusin", reveal);
     return () => {
+      cancelAnimationFrame(revealFrame);
       vv.removeEventListener("resize", syncKeyboardInset);
       vv.removeEventListener("scroll", syncKeyboardInset);
+      host.removeEventListener("focusin", reveal);
       host.style.removeProperty("--ob-keyboard-inset");
+      host.classList.remove("ob-keyboard-open");
     };
   }, [phase, screen, qStep]);
 

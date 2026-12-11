@@ -77,6 +77,22 @@ export function canContinue(password: string, passwordConfirm: string): boolean 
   );
 }
 
+/**
+ * AD-53 · « Les mots de passe ne correspondent pas » seulement quand c'est vraiment faux :
+ * pendant la saisie, tant que la confirmation est le début du mot de passe, aucun message ;
+ * erreur dès qu'une lettre diffère, quand la confirmation est aussi longue (ou plus), ou en quittant le champ.
+ */
+export function confirmMismatchVisible(
+  password: string,
+  passwordConfirm: string,
+  confirmBlurred: boolean,
+): boolean {
+  if (!passwordConfirm || password === passwordConfirm) return false;
+  if (!password.startsWith(passwordConfirm)) return true;
+  if (passwordConfirm.length >= password.length) return true;
+  return confirmBlurred;
+}
+
 export const SignupPasswordScreen = memo(function SignupPasswordScreen({
   direction,
   busy,
@@ -89,7 +105,7 @@ export const SignupPasswordScreen = memo(function SignupPasswordScreen({
   const [passwordConfirm, setPasswordConfirm] = useState("");
   const [showPwd, setShowPwd] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-  const [confirmTouched, setConfirmTouched] = useState(false);
+  const [confirmBlurred, setConfirmBlurred] = useState(false);
 
   const strength = useMemo(
     () => scorePasswordStrength(password),
@@ -97,10 +113,7 @@ export const SignupPasswordScreen = memo(function SignupPasswordScreen({
   );
   const reduceMotion = useReducedMotion() ?? false;
   const typing = password.length > 0;
-  const confirmMismatch =
-    confirmTouched &&
-    passwordConfirm.length > 0 &&
-    password !== passwordConfirm;
+  const confirmMismatch = confirmMismatchVisible(password, passwordConfirm, confirmBlurred);
   const ready = canContinue(password, passwordConfirm);
   const barTransition = reduceMotion ? OB_REDUCED_FADE : OB_SPRING_ENTER;
 
@@ -160,11 +173,9 @@ export const SignupPasswordScreen = memo(function SignupPasswordScreen({
               autoComplete="new-password"
               placeholder="Confirmer le mot de passe"
               value={passwordConfirm}
-              onChange={(e) => {
-                setConfirmTouched(true);
-                setPasswordConfirm(e.target.value);
-              }}
-              onBlur={() => setConfirmTouched(true)}
+              onChange={(e) => setPasswordConfirm(e.target.value)}
+              onFocus={() => setConfirmBlurred(false)}
+              onBlur={() => setConfirmBlurred(true)}
               aria-invalid={confirmMismatch}
             />
             <EyeToggle

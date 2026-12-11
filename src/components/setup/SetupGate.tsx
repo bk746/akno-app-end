@@ -3,6 +3,7 @@ import { Calendar, FileText, HardHat, Phone } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { MOTION_FADE, MOTION_SPRING_SOFT, motionTransitionSoft } from "../../lib/motion";
 import { supabase } from "../../lib/supabase";
+import { useAccount } from "../../lib/accountApi";
 import { AgendaSetupFlow } from "./AgendaSetupFlow";
 import { ChantierSetupFlow } from "./ChantierSetupFlow";
 import { FacturationSetupFlow } from "./FacturationSetupFlow";
@@ -13,6 +14,7 @@ import {
   isPageConfigured,
   isSetupPreview,
   readReceptionSetupResume,
+  receptionIncludedFor,
   shouldShowSetupGate,
   subscribeArtisanSetup,
   type ArtisanSetupRow,
@@ -74,6 +76,13 @@ export function SetupGate({ page }: SetupGateProps) {
   const blockedRef = useRef(false);
   const rowRef = useRef<ArtisanSetupRow | null>(null);
   const completedLocallyRef = useRef(false);
+  const account = useAccount();
+  const accountRef = useRef(account);
+  accountRef.current = account;
+  const [metaPlan, setMetaPlan] = useState<unknown>(null);
+  const receptionIncluded = receptionIncludedFor(account, metaPlan);
+  const receptionIncludedRef = useRef(receptionIncluded);
+  receptionIncludedRef.current = receptionIncluded;
 
   const preview = isSetupPreview(userId, page);
   const resumeNumber = page === "reception" ? readReceptionSetupResume() : false;
@@ -101,7 +110,8 @@ export function SetupGate({ page }: SetupGateProps) {
         completedLocallyRef.current = false;
       }
       const showGate =
-        !completedLocallyRef.current && shouldShowSetupGate(page, row, previewNow);
+        !completedLocallyRef.current &&
+        shouldShowSetupGate(page, row, previewNow, receptionIncludedRef.current);
       setConfigured(completedLocallyRef.current || configuredNow);
       setGateVisible(showGate);
     },
@@ -114,6 +124,9 @@ export function SetupGate({ page }: SetupGateProps) {
     } = await supabase.auth.getSession();
     const id = session?.user?.id ?? null;
     setUserId(id);
+    const plan = session?.user?.user_metadata?.plan;
+    setMetaPlan(plan);
+    receptionIncludedRef.current = receptionIncludedFor(accountRef.current, plan);
     if (!id) {
       setConfigured(true);
       setGateVisible(false);
@@ -122,11 +135,16 @@ export function SetupGate({ page }: SetupGateProps) {
     const row = await fetchArtisanSetupRow(id);
     if (!row) {
       setConfigured(false);
-      setGateVisible(page === "reception" || preview);
+      setGateVisible((page === "reception" && receptionIncludedRef.current) || preview);
       return;
     }
     applyRow(row, id);
   }, [applyRow, page, preview]);
+
+  // AD-53 · forfait connu (ou changé) après coup : on réapplique la règle sans refaire la requête.
+  useEffect(() => {
+    if (rowRef.current) applyRow(rowRef.current, userId);
+  }, [receptionIncluded, applyRow, userId]);
 
   useEffect(() => {
     void refresh();

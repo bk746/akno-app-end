@@ -49,18 +49,18 @@
   scroll-margin: 0;
 }
 
-.onboarding__host .ob-screen__footer,
-.onboarding__host .ob-screen__footer-dock {
-  transform: translate3d(0, calc(-1 * var(--ob-keyboard-inset, 0px)), 0);
-  transition: transform 0.2s ease-out;
-  will-change: transform;
+/* AD-53 · clavier ouvert : la colonne réserve la hauteur cachée par le clavier. Le pied (« Continuer »)
+   se pose juste au-dessus du clavier, la zone des champs rétrécit et défile : le bouton ne passe plus
+   jamais par-dessus un champ (avant : translate3d du pied seul, qui remontait sur les champs). */
+.onboarding__host .ob-screen__column,
+.email-auth-shell:not(.email-auth-shell--welcome) .ob-screen__column {
+  padding-bottom: var(--ob-keyboard-inset, 0px);
 }
 
-.email-auth-shell:not(.email-auth-shell--welcome) .ob-screen__footer,
-.email-auth-shell:not(.email-auth-shell--welcome) .ob-screen__footer-dock {
-  transform: translate3d(0, calc(-1 * var(--ob-keyboard-inset, 0px)), 0);
-  transition: transform 0.2s ease-out;
-  will-change: transform;
+/* Au-dessus du clavier, la zone de sécurité du bas (barre d'accueil) n'existe plus. */
+.ob-keyboard-open .ob-screen__footer,
+.ob-keyboard-open .ob-screen__footer-dock {
+  padding-bottom: 12px;
 }
 
 .ob-chrome {
