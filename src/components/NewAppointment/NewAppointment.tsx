@@ -1,5 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAgenda, type AppointmentType } from "../../store/agenda";
+import {
+  findOverlappingAppointments,
+  parisDateKey,
+  validateAppointmentRange,
+} from "../../store/appointments";
+import {
+  ficheKey,
+  getClientSnapshotByContactId,
+  listAllContactRows,
+  refreshContactRowsFromSupabase,
+  type DevisClientSnapshot,
+} from "../../store/devis";
 import { memberFullName, memberInitials, useTeam } from "../../store/team";
 import {
   formatCalendarPill,
@@ -16,10 +28,23 @@ import "./InlineTimeWheel.css";
 import "./NewAppointment.css";
 
 function isoToday(): string {
-  const d = new Date();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
+  return parisDateKey(new Date().toISOString());
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function hmLabel(hm: string): string {
+  return hm.replace(":", "h");
+}
+
+/** Fiche client connue pour ce nom (casse et accents ignorés). */
+function findKnownClient(name: string): DevisClientSnapshot | undefined {
+  const key = ficheKey(name);
+  if (!key) return undefined;
+  const row = listAllContactRows().find(
+    (c) => c.name.trim() === name.trim() || ficheKey(c.name) === key,
+  );
+  return row ? getClientSnapshotByContactId(row.id) : undefined;
 }
 
 type OpenPicker = "date" | "start" | "end" | null;
@@ -36,8 +61,13 @@ export type NewAppointmentProps = {
 };
 
 export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) {
-  const { appointments, addAppointment, updateAppointment, persistError } =
-    useAgenda();
+  const {
+    appointments,
+    addAppointment,
+    updateAppointment,
+    persistError,
+    clearPersistError,
+  } = useAgenda();
   const existing = appointmentId
     ? appointments.find((a) => a.id === appointmentId)
     : undefined;
@@ -49,6 +79,16 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
   const defaultStart = nextHalfHourTime();
   const [client, setClient] = useState(existing?.client ?? "");
   const [address, setAddress] = useState(existing?.address ?? "");
+  const [phone, setPhone] = useState(existing?.clientPhone ?? "");
+  const [email, setEmail] = useState(existing?.clientEmail ?? "");
+  const [contactNames, setContactNames] = useState<string[]>(() =>
+    listAllContactRows().map((c) => c.name),
+  );
+  /** Valeurs remplies automatiquement : on ne réécrit jamais une saisie de l'artisan. */
+  const autoFilled = useRef<{ phone: string; email: string }>({
+    phone: "",
+    email: "",
+  });
   const [subject, setSubject] = useState(existing?.subject ?? "");
   const [date, setDate] = useState(existing?.date ?? isoToday());
   const [start, setStart] = useState(existing?.start ?? defaultStart);
@@ -62,7 +102,64 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
   );
   const [notes, setNotes] = useState(existing?.notes ?? "");
 
-  const canSave = client.trim().length > 0 && date.trim().length > 0;
+  const rangeError = validateAppointmentRange(start || "09:00", end || "10:00");
+  const emailError =
+    email.trim() && !EMAIL_RE.test(email.trim()) ? "Adresse e-mail invalide." : null;
+  const overlaps = useMemo(
+    () =>
+      rangeError
+        ? []
+        : findOverlappingAppointments(
+            appointments,
+            { date, start: start || "09:00", end: end || "10:00" },
+            appointmentId ?? null,
+          ),
+    [appointments, appointmentId, date, end, rangeError, start],
+  );
+  const overlapWarning = overlaps.length
+    ? `Attention : un autre RDV est déjà prévu sur ce créneau (${overlaps
+        .map((o) => `${hmLabel(o.start)}–${hmLabel(o.end)}`)
+        .join(", ")}).`
+    : null;
+
+  const canSave =
+    client.trim().length > 0 &&
+    date.trim().length > 0 &&
+    !rangeError &&
+    !emailError;
+
+  useEffect(() => {
+    clearPersistError();
+    let alive = true;
+    void refreshContactRowsFromSupabase()
+      .then((rows) => {
+        if (alive) setContactNames(rows.map((c) => c.name));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [clearPersistError]);
+
+  const applyKnownClient = useCallback((name: string) => {
+    const snap = findKnownClient(name);
+    if (!snap) return;
+    const af = autoFilled.current;
+    if (snap.phone) {
+      setPhone((cur) => {
+        if (cur.trim() && cur !== af.phone) return cur;
+        af.phone = snap.phone ?? "";
+        return af.phone;
+      });
+    }
+    if (snap.email) {
+      setEmail((cur) => {
+        if (cur.trim() && cur !== af.email) return cur;
+        af.email = snap.email ?? "";
+        return af.email;
+      });
+    }
+  }, []);
 
   const togglePicker = useCallback((target: Exclude<OpenPicker, null>) => {
     setOpenPicker((cur) => (cur === target ? null : target));
@@ -84,6 +181,8 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
     if (!canSave) return;
     const draft = {
       client: client.trim(),
+      clientPhone: phone.trim() || null,
+      clientEmail: email.trim() || null,
       address: address.trim(),
       subject: subject.trim(),
       date,
@@ -115,10 +214,20 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
             className="new-appointment__field new-appointment__field--strong"
             data-tour="mission-rdv-client"
             value={client}
-            onChange={(e) => setClient(e.target.value)}
+            onChange={(e) => {
+              setClient(e.target.value);
+              applyKnownClient(e.target.value);
+            }}
+            onBlur={(e) => applyKnownClient(e.target.value)}
             placeholder="Client"
             autoComplete="off"
+            list="new-appointment-clients"
           />
+          <datalist id="new-appointment-clients">
+            {contactNames.map((n) => (
+              <option key={n} value={n} />
+            ))}
+          </datalist>
           <div className="new-appointment__sep" />
           <input
             type="text"
@@ -130,6 +239,30 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
           />
           <div className="new-appointment__sep" />
           <input
+            type="tel"
+            inputMode="tel"
+            className="new-appointment__field"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="Téléphone"
+            autoComplete="tel"
+          />
+          <div className="new-appointment__sep" />
+          <input
+            type="email"
+            inputMode="email"
+            className="new-appointment__field"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="E-mail"
+            autoComplete="email"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-invalid={emailError ? true : undefined}
+          />
+          <div className="new-appointment__sep" />
+          <input
             type="text"
             className="new-appointment__field"
             value={subject}
@@ -138,6 +271,14 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
             autoComplete="off"
           />
         </div>
+
+        {emailError ? (
+          <div className="new-appointment__notes" aria-live="polite">
+            <p className="new-appointment__note new-appointment__note--error" role="alert">
+              {emailError}
+            </p>
+          </div>
+        ) : null}
 
         <div className="new-appointment__card new-appointment__card--pickers">
           <button
@@ -244,6 +385,21 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
             </div>
           </div>
         </div>
+
+        {rangeError || overlapWarning ? (
+          <div className="new-appointment__notes" aria-live="polite">
+            {rangeError ? (
+              <p className="new-appointment__note new-appointment__note--error" role="alert">
+                {rangeError}
+              </p>
+            ) : null}
+            {overlapWarning ? (
+              <p className="new-appointment__note new-appointment__note--warn">
+                {overlapWarning}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="new-appointment__card new-appointment__card--segmented">
           <p className="new-appointment__label">Type</p>

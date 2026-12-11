@@ -96,6 +96,11 @@
   color: rgba(60, 60, 67, 0.6);
 }
 
+.appt-fiche-sheet__msg--error {
+  padding-top: 0;
+  color: #ff3b30;
+}
+
 .appt-fiche-sheet__btn {
   display: block;
   width: 100%;

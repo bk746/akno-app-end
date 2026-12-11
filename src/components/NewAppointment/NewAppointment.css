@@ -311,3 +311,24 @@
 .new-appointment__save:not(:disabled):active {
   transform: scale(0.98);
 }
+/* Pied de section (HIG : footnote 13 pt, sous la carte concernée) */
+.new-appointment__notes {
+  margin: -14px 0 20px;
+  padding: 0 16px;
+}
+
+.new-appointment__note {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: rgba(60, 60, 67, 0.6);
+}
+
+.new-appointment__note--error {
+  color: #ff3b30;
+}
+
+.new-appointment__note--warn {
+  color: #c93400;
+}

@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -62,11 +63,19 @@ function openMaps(address: string) {
 
 type DeleteSheetProps = {
   open: boolean;
+  busy?: boolean;
+  error?: string | null;
   onCancel: () => void;
   onConfirm: () => void;
 };
 
-function DeleteActionSheet({ open, onCancel, onConfirm }: DeleteSheetProps) {
+function DeleteActionSheet({
+  open,
+  busy = false,
+  error = null,
+  onCancel,
+  onConfirm,
+}: DeleteSheetProps) {
   if (!open) return null;
   return createPortal(
     <div
@@ -83,12 +92,19 @@ function DeleteActionSheet({ open, onCancel, onConfirm }: DeleteSheetProps) {
         <p id="appt-delete-title" className="appt-fiche-sheet__msg">
           Ce rendez-vous sera définitivement supprimé de l&apos;agenda.
         </p>
+        {error ? (
+          <p className="appt-fiche-sheet__msg appt-fiche-sheet__msg--error" role="alert">
+            {error}
+          </p>
+        ) : null}
         <button
           type="button"
           className="appt-fiche-sheet__btn appt-fiche-sheet__btn--danger"
           onClick={onConfirm}
+          disabled={busy}
+          aria-busy={busy}
         >
-          Supprimer le rendez-vous
+          {busy ? "Suppression…" : error ? "Réessayer" : "Supprimer le rendez-vous"}
         </button>
       </div>
       <button
@@ -357,6 +373,9 @@ export function AppointmentFicheProvider({ children }: { children: ReactNode }) 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteSheet, setDeleteSheet] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const lastAppointmentRef = useRef<AgendaAppointment | null>(null);
   const [employee, setEmployee] = useState<TeamMember | null>(null);
 
   const appointment = useMemo(
@@ -366,6 +385,10 @@ export function AppointmentFicheProvider({ children }: { children: ReactNode }) 
         : null,
     [appointments, selectedId],
   );
+  if (appointment) lastAppointmentRef.current = appointment;
+  // Pendant la suppression (retrait optimiste), la fiche reste affichée jusqu'à la réponse serveur.
+  const shownAppointment =
+    appointment ?? (deleting && selectedId ? lastAppointmentRef.current : null);
 
   const open = useCallback(
     (id: string) => {
@@ -407,12 +430,28 @@ export function AppointmentFicheProvider({ children }: { children: ReactNode }) 
     setDeleteSheet(false);
   }, []);
 
-  const confirmDelete = useCallback(() => {
-    if (selectedId) removeAppointment(selectedId);
+  const confirmDelete = useCallback(async () => {
+    if (!selectedId || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    const res = await removeAppointment(selectedId);
+    setDeleting(false);
+    if (!res.ok) {
+      setDeleteError(
+        ("error" in res && res.error) || "Suppression impossible, réessaie.",
+      );
+      return;
+    }
     setDeleteSheet(false);
     setSelectedId(null);
     setEditOpen(false);
-  }, [removeAppointment, selectedId]);
+  }, [deleting, removeAppointment, selectedId]);
+
+  const cancelDelete = useCallback(() => {
+    if (deleting) return;
+    setDeleteSheet(false);
+    setDeleteError(null);
+  }, [deleting]);
 
   const employeeMember = employee
     ? members.find((m) => m.id === employee.id) ?? employee
@@ -422,14 +461,14 @@ export function AppointmentFicheProvider({ children }: { children: ReactNode }) 
     <OpenAppointmentContext.Provider value={open}>
       {children}
       <PushPage
-        open={!!appointment}
+        open={!!shownAppointment}
         onClose={closeFiche}
         title=""
         transparentHeader
       >
-        {appointment ? (
+        {shownAppointment ? (
           <AppointmentFiche
-            appointment={appointment}
+            appointment={shownAppointment}
             onRequestEdit={() => setEditOpen(true)}
             onRequestDelete={() => setDeleteSheet(true)}
             onOpenEmployee={(m) => setEmployee(m)}
@@ -464,8 +503,10 @@ export function AppointmentFicheProvider({ children }: { children: ReactNode }) 
       </PushPage>
       <DeleteActionSheet
         open={deleteSheet}
-        onCancel={() => setDeleteSheet(false)}
-        onConfirm={confirmDelete}
+        busy={deleting}
+        error={deleteError}
+        onCancel={cancelDelete}
+        onConfirm={() => void confirmDelete()}
       />
     </OpenAppointmentContext.Provider>
   );
