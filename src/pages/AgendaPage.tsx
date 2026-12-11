@@ -20,7 +20,6 @@ import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
 import { AgendaDay } from "../components/AgendaDay/AgendaDay";
 import { AgendaMonth } from "../components/AgendaMonth/AgendaMonth";
-import { AgendaWeek } from "../components/AgendaWeek/AgendaWeek";
 import { AgendaTeam } from "../components/AgendaTeam/AgendaTeam";
 import { MorphMenu } from "../components/MorphMenu/MorphMenu";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
@@ -35,7 +34,7 @@ import {
 import { SetupGate } from "../components/setup/SetupGate";
 import "./AgendaPage.css";
 
-const SEGMENTS = ["Jour", "Semaine", "Mois", "Équipe"] as const;
+const SEGMENTS = ["Jour", "Mois", "Équipe"] as const;
 const SEG_SPRING = { stiffness: 400, damping: 32 };
 
 /** Même verrouillage que Réception / Facturation : `.sheet-content--locked` piloté par AppleSheet. */
@@ -104,29 +103,12 @@ function weekOffsetForDate(date: Date, today: Date): number {
   return Math.round((a - b) / (7 * 86_400_000));
 }
 
-function addDays(date: Date, days: number): Date {
-  const d = new Date(date);
-  d.setDate(d.getDate() + days);
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
 function isSameDay(a: Date, b: Date): boolean {
   return (
     a.getFullYear() === b.getFullYear() &&
     a.getMonth() === b.getMonth() &&
     a.getDate() === b.getDate()
   );
-}
-
-function startOfWeekMondayWithOffset(anchor: Date, weekOffset: number): Date {
-  const d = new Date(anchor);
-  d.setDate(d.getDate() + weekOffset * 7);
-  const w = d.getDay();
-  const delta = w === 0 ? -6 : 1 - w;
-  d.setDate(d.getDate() + delta);
-  d.setHours(0, 0, 0, 0);
-  return d;
 }
 
 const MONTHS_FULL_FR = [
@@ -149,12 +131,11 @@ function agendaBotMetrics(
   appointments: { date: string }[],
   today: Date,
   selectedDate: Date,
-  weekOffset: number,
 ): { value: number; caption: string } {
   const todayKey = agendaDateKey(today);
   const todayCount = appointments.filter((a) => a.date === todayKey).length;
 
-  if (segment === 3) {
+  if (segment === 2) {
     return { value: todayCount, caption: "rendez-vous aujourd'hui" };
   }
 
@@ -164,20 +145,6 @@ function agendaBotMetrics(
     const caption = isSameDay(selectedDate, today)
       ? "rendez-vous aujourd'hui"
       : "rendez-vous ce jour-là";
-    return { value, caption };
-  }
-
-  if (segment === 1) {
-    const weekStart = startOfWeekMondayWithOffset(today, weekOffset);
-    const weekKeys = new Set(
-      Array.from({ length: 7 }, (_, i) => agendaDateKey(addDays(weekStart, i))),
-    );
-    const value = appointments.filter((a) => weekKeys.has(a.date)).length;
-    const currentWeekStart = startOfWeekMonday(today);
-    const caption =
-      weekStart.getTime() === currentWeekStart.getTime()
-        ? "rendez-vous cette semaine"
-        : "rendez-vous cette semaine-là";
     return { value, caption };
   }
 
@@ -387,14 +354,8 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
 
   const botMetrics = useMemo(
     () =>
-      agendaBotMetrics(
-        segment,
-        appointments,
-        today,
-        selectedDate,
-        weekOffset,
-      ),
-    [segment, appointments, today, selectedDate, weekOffset],
+      agendaBotMetrics(segment, appointments, today, selectedDate),
+    [segment, appointments, today, selectedDate],
   );
 
   const openSearchAppointment = (id: string) => {
@@ -455,14 +416,8 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
               onWeekOffsetChange={setWeekOffset}
             />
           )}
-          {segment === 1 && (
-            <AgendaWeek
-              weekOffset={weekOffset}
-              onWeekOffsetChange={setWeekOffset}
-            />
-          )}
-          {segment === 2 && <AgendaMonth onPickDay={goToDay} />}
-          {segment === 3 && <AgendaTeam />}
+          {segment === 1 && <AgendaMonth onPickDay={goToDay} />}
+          {segment === 2 && <AgendaTeam />}
         </div>
       </AppleSheet>
       <ModalSheet
