@@ -90,18 +90,50 @@ const setH = () => {
 setH();
 window.addEventListener("resize", setH);
 
+const isAppPath = () => {
+  const path = window.location.pathname;
+  return (
+    !publicBookingFromPathname(path) &&
+    !publicDocFromPathname(path) &&
+    !legalDocFromPathname(path)
+  );
+};
+
+const TOUCH_SCROLL_ALLOW_SELECTOR =
+  ".sheet, .modal-sheet, .push-page, .maplibregl-map, .leaflet-container, [class*=\"onboarding\"], [role=\"dialog\"]";
+
+function touchMoveShouldAllow(start: HTMLElement | null): boolean {
+  let el: HTMLElement | null = start;
+  while (el && el !== document.body) {
+    const tag = el.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+    if (el.matches(TOUCH_SCROLL_ALLOW_SELECTOR)) return true;
+    const { overflowY } = window.getComputedStyle(el);
+    if (
+      (overflowY === "auto" || overflowY === "scroll") &&
+      el.scrollHeight > el.clientHeight
+    ) {
+      return true;
+    }
+    el = el.parentElement;
+  }
+  return false;
+}
+
 document.addEventListener(
   "touchmove",
   (e) => {
-    if (e.touches.length > 1) e.preventDefault();
+    if (!isAppPath()) return;
+    if (e.touches.length > 1) {
+      e.preventDefault();
+      return;
+    }
+    const target = e.target instanceof HTMLElement ? e.target : null;
+    if (touchMoveShouldAllow(target)) return;
+    e.preventDefault();
   },
   { passive: false },
 );
-
-const isAppPath = () => {
-  const path = window.location.pathname;
-  return !publicBookingFromPathname(path) && !publicDocFromPathname(path) && !legalDocFromPathname(path);
-};
 if (isAppPath()) {
   // AD-51 · purge des données locales à la déconnexion / au changement de compte, retour Stripe hors onboarding.
   installSessionCleanup();
