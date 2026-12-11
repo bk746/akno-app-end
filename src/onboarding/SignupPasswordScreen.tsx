@@ -110,7 +110,7 @@ export const SignupPasswordScreen = memo(function SignupPasswordScreen({
       direction={direction}
       as="form"
       onSubmit={handleSubmit}
-      title="Créez un mot de passe"
+      title="Crée ton mot de passe"
       error={error}
       footer={
         <button

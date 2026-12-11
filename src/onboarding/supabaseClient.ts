@@ -1,4 +1,6 @@
 import { supabase } from "../lib/supabase";
+import { api } from "../lib/accountApi";
+import { CGV_VERSION } from "../lib/legal";
 import type { OnboardingStepId } from "./questionnaireSteps";
 
 export type AuthSession = {
@@ -176,6 +178,9 @@ export async function completeOnboarding(payload: {
   if (artisanError) throw artisanError;
   if (!data?.length) throw new Error("ARTISAN_ROW_MISSING");
 
+  // AD-51 · trace de l'acceptation des CGV (version + date), jamais bloquant pour l'entrée dans l'app.
+  await recordCgvAcceptance();
+
   const { error: refreshError } = await supabase.auth.refreshSession();
   if (refreshError) throw refreshError;
 }
@@ -213,4 +218,13 @@ export async function fetchArtisanEntrepriseFields(userId: string): Promise<{
 
   if (error) throw error;
   return data;
+}
+/** AD-51 · Enregistre la version des CGV acceptée à l'inscription (artisans.cgv_version / cgv_accepted_at). */
+export async function recordCgvAcceptance(): Promise<boolean> {
+  try {
+    const r = await api("/api/account", { action: "accept_cgv", version: CGV_VERSION });
+    return r.ok;
+  } catch {
+    return false;
+  }
 }

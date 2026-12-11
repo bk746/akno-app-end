@@ -87,7 +87,7 @@ export function OnboardingWelcomeExit({
               : { opacity: 1, y: 0, transition: { ...OB_SPRING_ENTER, delay: 0.12 } }
           }
         >
-          Bienvenue, {prenom}
+          {prenom ? `Bienvenue, ${prenom}` : "Bienvenue"}
         </motion.h1>
         <motion.p
           className="ob-welcome__subtitle"
@@ -98,7 +98,7 @@ export function OnboardingWelcomeExit({
               : { opacity: 1, y: 0, transition: { ...OB_SPRING_ENTER, delay: 0.17 } }
           }
         >
-          Votre espace Akno est prêt.
+          Ton espace Akno est prêt.
         </motion.p>
       </div>
     </motion.div>

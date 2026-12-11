@@ -1,5 +1,5 @@
-export const FORFAITS_LEGAL_NOTICE =
-  "TVA non applicable, art. 293 B du CGI. Sans engagement.";
+// AD-51 · aligné sur les CGV (prix HT + TVA) : l'ancienne mention de franchise de TVA les contredisait.
+export const FORFAITS_LEGAL_NOTICE = "Prix HT, TVA en sus. Sans engagement.";
 
 export type PlanId = "lite" | "standard" | "pro";
 
@@ -46,7 +46,6 @@ export type PlanLimits = {
   minutesAppel?: number;
   sms: boolean;
   relancesAuto: boolean;
-  siteWeb?: boolean;
 };
 
 export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
@@ -72,7 +71,6 @@ export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
     minutesAppel: 1000,
     sms: true,
     relancesAuto: true,
-    siteWeb: true,
   },
 };
 
@@ -110,7 +108,7 @@ export const PLANS: PlanDefinition[] = [
     features: [
       { text: "Tout Standard" },
       { text: "Réceptionniste IA (1 000 min/mois)" },
-      { text: "Site web inclus" },
+      { text: "SMS et relances automatiques" },
     ],
     ctaLabel: "Choisir Pro",
   },

@@ -1903,7 +1903,7 @@ class FacturationCardErrorBoundary extends Component<
             Affichage Facturation indisponible
           </p>
           <p style={{ margin: 0, fontSize: 15, lineHeight: 1.4 }}>
-            Une erreur a bloqué l’affichage. Réessayez ou revenez plus tard.
+            Une erreur a bloqué l’affichage. Réessaie ou reviens plus tard.
           </p>
           <button
             type="button"

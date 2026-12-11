@@ -22,12 +22,12 @@ type EmptyPreset = {
 const BY_SEGMENT: EmptyPreset[] = [
   {
     title: "Aucun devis",
-    help: "Créez un devis avec le bouton + en haut de la feuille.",
+    help: "Crée un devis avec le bouton + en haut de la feuille.",
     icon: FileText,
   },
   {
     title: "Aucune facture",
-    help: "Émettez une facture depuis un devis signé ou le bouton +.",
+    help: "Émets une facture depuis un devis signé ou le bouton +.",
     icon: Receipt,
   },
   {
@@ -97,27 +97,27 @@ export const sheetEmptyPresets = {
   },
   client: {
     title: "Aucun client",
-    help: "Ajoutez un client avec le bouton + en bas de la liste.",
+    help: "Ajoute un client avec le bouton + en bas de la liste.",
     icon: UserRound,
   },
   agendaRdv: {
     title: "Aucun rendez-vous",
-    help: "Planifiez un rendez-vous avec le bouton + de l'agenda.",
+    help: "Planifie un rendez-vous avec le bouton + de l'agenda.",
     icon: Calendar,
   },
   agendaTask: {
     title: "Aucune tâche",
-    help: "Ajoutez une tâche pour structurer votre journée.",
+    help: "Ajoute une tâche pour structurer ta journée.",
     icon: CheckSquare,
   },
   team: {
     title: "Aucun membre d'équipe",
-    help: "Invitez vos salariés avec le bouton ci-dessus.",
+    help: "Invite tes salariés avec le bouton ci-dessus.",
     icon: Users,
   },
   account: {
-    title: "Complétez votre compte",
-    help: "Renseignez votre entreprise dans Organisation → Entreprise.",
+    title: "Complète ton compte",
+    help: "Renseigne ton entreprise dans Organisation › Entreprise.",
     icon: Building2,
   },
 } as const;

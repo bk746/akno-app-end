@@ -111,7 +111,7 @@ export function ReglagesPenalitesRetard() {
   return (
     <ReglagesTextEditorScreen
       title="Pénalités de retard"
-      footnote="Mention légale ajoutée automatiquement sur vos factures."
+      footnote="Mention légale ajoutée automatiquement sur tes factures."
       value={value}
       onChange={setValue}
       onBack={() => nav.pop()}

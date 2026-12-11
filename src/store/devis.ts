@@ -843,7 +843,7 @@ const devisStoreListeners = new Set<() => void>();
 const persistPromises = new Map<string, Promise<boolean>>();
 let devisRemoteLoaded = false;
 let lastDevisPersistError =
-  "Impossible d'enregistrer le devis. Vérifiez votre connexion et réessayez.";
+  "Impossible d'enregistrer le devis. Vérifie ta connexion et réessaie.";
 
 export type DevisPersistResult =
   | { ok: true }
@@ -1210,7 +1210,7 @@ async function upsertDevisRow(
   const artisanId = await resolveArtisanId();
   if (!artisanId) {
     lastDevisPersistError =
-      "Connectez-vous pour enregistrer le devis dans votre compte.";
+      "Connecte-toi pour enregistrer le devis dans ton compte.";
     return false;
   }
 

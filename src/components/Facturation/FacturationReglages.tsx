@@ -209,7 +209,7 @@ function ReglagesHome({
             last
           />
         </section>
-        <p style={FOOTNOTE}>Utilisés pour préremplir vos devis.</p>
+        <p style={FOOTNOTE}>Utilisés pour préremplir tes devis.</p>
 
         <p style={{ ...SECTION_TITLE, marginTop: 24 }}>Documents</p>
         <section style={CARD} aria-label="Documents">
@@ -301,7 +301,7 @@ function ReglagesHome({
           />
         </section>
         <p style={FOOTNOTE}>
-          Ajoutés automatiquement sur vos devis et factures.
+          Ajoutés automatiquement sur tes devis et factures.
         </p>
 
         <p style={{ ...SECTION_TITLE, marginTop: 24 }}>Suivi</p>

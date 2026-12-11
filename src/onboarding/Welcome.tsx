@@ -20,9 +20,9 @@ const WELCOME_ENTERED_KEY = "akno-welcome-entered";
 const STAGGER_S = 0.08;
 const OAUTH_SOON_TITLE = "Bientôt disponible";
 const OAUTH_SOON_DISABLED =
-  "La connexion avec Apple/Google arrive très vite. Utilisez votre e-mail en attendant.";
+  "La connexion avec Apple/Google arrive très vite. Utilise ton e-mail en attendant.";
 const OAUTH_SOON_FALLBACK =
-  "Cette méthode de connexion n’est pas encore activée. Utilisez votre e-mail pour continuer.";
+  "Cette méthode de connexion n’est pas encore activée. Utilise ton e-mail pour continuer.";
 
 function AppleLogo({ className }: { className?: string }) {
   return (
@@ -216,7 +216,7 @@ export function Welcome() {
             </motion.div>
             <motion.div className="welcome__copy" {...appear(1)}>
               <h1 className="welcome__title">
-                <span className="welcome__title-line">Concentrez-vous</span>
+                <span className="welcome__title-line">Concentre-toi</span>
                 <span className="welcome__title-line">sur le chantier.</span>
               </h1>
               <p className="welcome__subtitle">
@@ -261,7 +261,7 @@ export function Welcome() {
               </button>
             </div>
             <p className="welcome__legal">
-              En continuant, vous acceptez les{" "}
+              En continuant, tu acceptes les{" "}
               <button
                 type="button"
                 className="welcome__legal-link"

@@ -176,8 +176,8 @@ export const EntrepriseScreen = memo(function EntrepriseScreen({
       bodyStagger
       as="form"
       onSubmit={handleSubmit}
-      title="Votre entreprise"
-      subtitle="Entrez votre SIRET, on s'occupe du reste."
+      title="Ton entreprise"
+      subtitle="Entre ton SIRET, on s'occupe du reste."
       error={error}
       footer={
         <button

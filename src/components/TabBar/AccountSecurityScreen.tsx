@@ -3,11 +3,23 @@ import { ChevronRight } from "lucide-react";
 import { SwitchRow } from "../Facturation/ReglageChamp";
 import {
   bioAvailable,
+  clearLock,
   disableBio,
   enableBio,
   getLock,
+  hasLock,
+  setCode,
 } from "../../lib/lock";
+import { signOutAndCleanup } from "../../lib/sessionCleanup";
 import { supabase } from "../../lib/supabase";
+import { passwordProblem } from "../PasswordRecovery";
+
+/** AD-51 · Code de verrouillage : exactement 6 chiffres, identiques deux fois. */
+export function lockCodeProblem(code: string, confirm: string): string | null {
+  if (!/^\d{6}$/.test(code)) return "Le code doit contenir 6 chiffres.";
+  if (code !== confirm) return "Les deux codes ne correspondent pas.";
+  return null;
+}
 
 function SettingsRow({
   label,
@@ -56,7 +68,7 @@ function formatBioError(err: unknown): string {
   }
   if (err instanceof DOMException) {
     if (err.name === "NotAllowedError") {
-      return "Autorisation refusée. Réessayez.";
+      return "Autorisation refusée. Réessaie.";
     }
     if (err.name === "InvalidStateError") {
       return "Une clé d'accès est déjà enregistrée sur cet appareil.";
@@ -65,7 +77,7 @@ function formatBioError(err: unknown): string {
       return "Face ID n'est pas disponible sur ce site pour le moment.";
     }
   }
-  return "Impossible de modifier Face ID. Réessayez.";
+  return "Impossible de modifier Face ID. Réessaie.";
 }
 
 function formatPasswordError(message: string): string {
@@ -74,12 +86,12 @@ function formatPasswordError(message: string): string {
     return "Le mot de passe doit contenir au moins 8 caractères.";
   }
   if (m.includes("weak") || m.includes("password")) {
-    return "Mot de passe refusé. Choisissez un mot de passe plus fort (8 caractères minimum).";
+    return "Mot de passe refusé. Choisis un mot de passe plus fort (8 caractères minimum).";
   }
   if (m.includes("session") || m.includes("jwt")) {
-    return "Session expirée. Reconnectez-vous puis réessayez.";
+    return "Session expirée. Reconnecte-toi puis réessaie.";
   }
-  return "Impossible de changer le mot de passe. Réessayez.";
+  return "Impossible de changer le mot de passe. Réessaie.";
 }
 
 const passwordFieldRow: CSSProperties = {
@@ -124,9 +136,58 @@ export function AccountSecurityScreen({
 
   const [globalBusy, setGlobalBusy] = useState(false);
 
+  const [codeOn, setCodeOn] = useState(false);
+  const [codeForm, setCodeForm] = useState(false);
+  const [code1, setCode1] = useState("");
+  const [code2, setCode2] = useState("");
+  const [codeBusy, setCodeBusy] = useState(false);
+
   const refreshBioState = useCallback(() => {
     setBioOn(!!getLock(userId)?.cred);
+    setCodeOn(hasLock(userId));
   }, [userId]);
+
+  const onCodeToggle = useCallback(
+    (next: boolean) => {
+      setMessage(null);
+      if (next) {
+        setCode1("");
+        setCode2("");
+        setCodeForm(true);
+        return;
+      }
+      clearLock(userId);
+      setCodeForm(false);
+      refreshBioState();
+      setMessageIsError(false);
+      setMessage("Verrouillage désactivé sur cet appareil.");
+    },
+    [refreshBioState, userId],
+  );
+
+  const saveCode = useCallback(() => {
+    const problem = lockCodeProblem(code1, code2);
+    if (problem) {
+      setMessageIsError(true);
+      setMessage(problem);
+      return;
+    }
+    setCodeBusy(true);
+    void setCode(userId, code1)
+      .then(() => {
+        setCodeForm(false);
+        setCode1("");
+        setCode2("");
+        refreshBioState();
+        setMessageIsError(false);
+        setMessage("Code enregistré. Akno se verrouillera à l'ouverture et après 5 minutes en arrière-plan.");
+      })
+      .catch(() => {
+        setMessageIsError(true);
+        setMessage("Impossible d'enregistrer le code. Réessaie.");
+      })
+      .finally(() => setCodeBusy(false));
+  }, [code1, code2, refreshBioState, userId]);
 
   useEffect(() => {
     refreshBioState();
@@ -158,14 +219,10 @@ export function AccountSecurityScreen({
 
   const changePassword = useCallback(() => {
     setMessage(null);
-    if (newPassword.length < 8) {
+    const problem = passwordProblem(newPassword, confirmPassword);
+    if (problem) {
       setMessageIsError(true);
-      setMessage("Le mot de passe doit contenir au moins 8 caractères.");
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setMessageIsError(true);
-      setMessage("Les deux mots de passe ne correspondent pas.");
+      setMessage(problem);
       return;
     }
     setPasswordBusy(true);
@@ -187,25 +244,23 @@ export function AccountSecurityScreen({
 
   const signOutEverywhere = useCallback(() => {
     const ok = window.confirm(
-      "Vous serez déconnecté sur tous les appareils. Continuer ?",
+      "Tu seras déconnecté sur tous tes appareils. Continuer ?",
     );
     if (!ok) return;
     setMessage(null);
     setGlobalBusy(true);
     void (async () => {
-      const { error } = await supabase.auth.signOut({ scope: "global" });
-      if (error) {
+      const r = await signOutAndCleanup({ scope: "global", reload: true });
+      if (!r.ok) {
         setGlobalBusy(false);
         setMessageIsError(true);
-        setMessage("La déconnexion a échoué. Réessayez.");
-        return;
+        setMessage("La déconnexion a échoué. Réessaie.");
       }
-      window.location.href = "/";
     })();
   }, []);
 
   return (
-  <div className="account-page__group">
+  <div style={{ display: "flex", flexDirection: "column", gap: 32 }}>
       {message ? (
         <p
           className="account-page__footnote"
@@ -216,24 +271,84 @@ export function AccountSecurityScreen({
         </p>
       ) : null}
 
-      {bioCanUse ? (
-        <>
-          <section className="account-page__card" aria-label="Face ID">
-            <SwitchRow
-              label="Connexion avec Face ID"
-              checked={bioOn}
-              onChange={(v) => void onBioChange(v)}
-              disabled={bioBusy}
-              last
-            />
-          </section>
-          <p className="account-page__footnote">
-            Déverrouillage rapide de l&apos;app sur cet appareil via Face ID ou
-            empreinte.
-          </p>
-        </>
-      ) : null}
+      <div className="account-page__group">
+      <section className="account-page__card" aria-label="Verrouillage">
+        <SwitchRow
+          label="Code à 6 chiffres"
+          checked={codeOn || codeForm}
+          onChange={onCodeToggle}
+          disabled={codeBusy}
+          last={!codeForm && !bioCanUse}
+        />
+        {codeForm ? (
+          <>
+            <div style={passwordFieldRow}>
+              <span style={{ flex: 1, fontSize: 17 }}>Code</span>
+              <input
+                type="password"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={6}
+                autoComplete="off"
+                value={code1}
+                onChange={(e) => setCode1(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                style={passwordInput}
+                placeholder="6 chiffres"
+                disabled={codeBusy}
+              />
+            </div>
+            <div style={passwordFieldRow}>
+              <span style={{ flex: 1, fontSize: 17 }}>Confirmation</span>
+              <input
+                type="password"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={6}
+                autoComplete="off"
+                value={code2}
+                onChange={(e) => setCode2(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                style={passwordInput}
+                disabled={codeBusy}
+              />
+            </div>
+            <button type="button" className="account-page__row" onClick={saveCode} disabled={codeBusy}>
+              <span className="account-page__row-label" style={{ color: "#007aff" }}>
+                {codeBusy ? "Enregistrement…" : "Enregistrer le code"}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="account-page__row"
+              onClick={() => {
+                setCodeForm(false);
+                setCode1("");
+                setCode2("");
+              }}
+              disabled={codeBusy}
+            >
+              <span className="account-page__row-label">Annuler</span>
+            </button>
+          </>
+        ) : null}
+        {bioCanUse ? (
+          <SwitchRow
+            label="Face ID"
+            checked={bioOn}
+            onChange={(v) => void onBioChange(v)}
+            disabled={bioBusy || (!codeOn && !bioOn)}
+            last
+          />
+        ) : null}
+      </section>
+      <p className="account-page__footnote">
+        {codeOn || bioOn
+          ? "Akno se verrouille à l'ouverture et après 5 minutes en arrière-plan, sur cet appareil."
+          : bioCanUse
+            ? "Choisis d'abord un code à 6 chiffres : il sert de secours si Face ID échoue."
+            : "Protège l'accès à Akno sur cet appareil."}
+      </p>
 
+      </div>
       <section className="account-page__card" aria-label="Mot de passe">
         {!passwordForm ? (
           <SettingsRow

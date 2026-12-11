@@ -55,7 +55,7 @@ import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
 import { PLAN_LIMITS, normalizePlanId, type PlanId } from "../onboarding/plans";
 import { supabase } from "../lib/supabase";
-import { loadServerPlan } from "../lib/accountApi";
+import { loadServerPlan, openAbonnement } from "../lib/accountApi";
 import "../components/ChantierMap/ChantierMap.css";
 import { SetupGate } from "../components/setup/SetupGate";
 import "./ChantierPage.css";
@@ -71,12 +71,9 @@ async function loadPlan(): Promise<PlanId | null> {
   return normalizePlanId(await loadServerPlan());
 }
 
+/** AD-51 · Ouvre Compte › Abonnement (choix Standard / Pro) sans renvoyer l'artisan dans l'onboarding. */
 async function openAknoForfaits() {
-  const { error } = await supabase.auth.updateUser({
-    data: { onboarding_pending: true, onboarding_step: "forfait" },
-  });
-  if (error) return;
-  await supabase.auth.refreshSession();
+  openAbonnement();
 }
 
 function liteChantierLimitTitle(): string {

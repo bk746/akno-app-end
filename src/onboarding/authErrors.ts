@@ -15,12 +15,12 @@ function payloadText(err: {
 
 export function mapAuthError(err: unknown, context?: string): string {
   if (err instanceof Error && err.message === "ARTISAN_ROW_MISSING") {
-    return "Profil artisan introuvable. Réessayez dans un instant ou contactez le support.";
+    return "Profil artisan introuvable. Réessaie dans un instant ou contacte le support.";
   }
 
   if (typeof err === "string") {
     if (err === "ARTISAN_ROW_MISSING") {
-      return "Profil artisan introuvable. Réessayez dans un instant ou contactez le support.";
+      return "Profil artisan introuvable. Réessaie dans un instant ou contacte le support.";
     }
     return err;
   }
@@ -46,7 +46,7 @@ export function mapAuthError(err: unknown, context?: string): string {
     code === "over_email_send_rate_limit" ||
     code === "over_request_rate_limit"
   ) {
-    return "Trop de tentatives. Patientez quelques minutes avant de réessayer.";
+    return "Trop de tentatives. Patiente quelques minutes avant de réessayer.";
   }
 
   if (
@@ -54,7 +54,7 @@ export function mapAuthError(err: unknown, context?: string): string {
     code.includes("otp_expired") ||
     code === "otp_expired"
   ) {
-    return "Code expiré. Demandez un nouveau code.";
+    return "Code expiré. Demande un nouveau code.";
   }
 
   if (
@@ -64,7 +64,7 @@ export function mapAuthError(err: unknown, context?: string): string {
       code.includes("otp") ||
       text.includes("verify"))
   ) {
-    return "Code incorrect. Vérifiez les chiffres reçus par e-mail.";
+    return "Code incorrect. Vérifie les chiffres reçus par e-mail.";
   }
 
   if (text.includes("invalid login") || text.includes("invalid credentials")) {
@@ -75,5 +75,5 @@ export function mapAuthError(err: unknown, context?: string): string {
     return "Adresse e-mail invalide.";
   }
 
-  return "Une erreur est survenue. Réessayez.";
+  return "Une erreur est survenue. Réessaie.";
 }

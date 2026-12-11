@@ -15,6 +15,7 @@ import { clickTourTarget } from "../tour/tourNav";
 import { isGuidedTourOpen, requestPremierDevisMission } from "../tour/GuidedTour";
 import { isOnboardingPending } from "../../onboarding/onboardingPending";
 import { supabase } from "../../lib/supabase";
+import { useAccount } from "../../lib/accountApi";
 import {
   PREMIERS_PAS_ORDER,
   fetchPremiersPasFlags,
@@ -111,8 +112,13 @@ function isSetupConfigurationActive(flowOpenFromGate: boolean): boolean {
   return isSetupQueryActive();
 }
 
-function countDone(flags: PremiersPasFlags) {
-  return PREMIERS_PAS_ORDER.filter((id) => flags[id]).length;
+/** AD-51 · en Lite, la réceptionniste n'est pas incluse : l'étape est retirée de la liste (plus de 4/5 bloqué). */
+export function premiersPasSteps(lite: boolean): PremiersPasStepId[] {
+  return lite ? PREMIERS_PAS_ORDER.filter((id) => id !== "receptionniste") : [...PREMIERS_PAS_ORDER];
+}
+
+function countDone(flags: PremiersPasFlags, steps: readonly PremiersPasStepId[]) {
+  return steps.filter((id) => flags[id]).length;
 }
 
 function openStepScreen(id: PremiersPasStepId) {
@@ -378,8 +384,14 @@ export function PremiersPasProvider({ children }: PremiersPasProviderProps) {
     return () => window.removeEventListener(PREMIERS_PAS_STEP_DONE, onStepDone);
   }, [userId, applyStepDone]);
 
-  const done = flags ? countDone(flags) : 0;
-  const total = PREMIERS_PAS_ORDER.length;
+  const account = useAccount();
+  const isLite =
+    !!account?.entitlements.billingEnabled &&
+    !account.entitlements.override &&
+    account.entitlements.aknoPlan === "lite";
+  const steps = premiersPasSteps(isLite);
+  const done = flags ? countDone(flags, steps) : 0;
+  const total = steps.length;
   const allDone = done >= total;
 
   const showReceptionRow =
@@ -455,7 +467,7 @@ export function PremiersPasProvider({ children }: PremiersPasProviderProps) {
                   </p>
                 )}
                 <ul className="premiers-pas-list">
-                  {PREMIERS_PAS_ORDER.map((id) => {
+                  {steps.map((id) => {
                     const doneStep = flags[id];
                     return (
                       <li key={id}>

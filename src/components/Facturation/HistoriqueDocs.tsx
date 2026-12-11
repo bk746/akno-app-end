@@ -535,8 +535,8 @@ const MonthList = memo(function MonthList({
   if (sections.length === 0) {
   const help =
     emptyLabel.toLowerCase().includes("devis")
-      ? "Vos devis archivés s'afficheront ici une fois créés."
-      : "Vos factures archivées s'afficheront ici une fois émises.";
+      ? "Tes devis archivés s'afficheront ici une fois créés."
+      : "Tes factures archivées s'afficheront ici une fois émises.";
     return (
       <FacturationSheetEmpty
         title={emptyLabel}

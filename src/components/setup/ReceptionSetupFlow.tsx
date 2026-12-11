@@ -16,7 +16,7 @@ import {
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
-import { loadServerPlan, api, reloadAccount, useAccount } from "../../lib/accountApi";
+import { loadServerPlan, api, openAbonnement, reloadAccount, useAccount } from "../../lib/accountApi";
 import { useReducedMotion } from "motion/react";
 import { supabase } from "../../lib/supabase";
 import { forwardSteps, type ForwardOperator } from "../../lib/voice/forward";
@@ -749,15 +749,10 @@ export function ReceptionSetupFlow({
   const openOffers = async () => {
     const saved = await runSave(() => finish());
     if (!saved) return;
+    // AD-51 · on ferme le parcours puis on ouvre Compte › Abonnement ; au retour du paiement, le parcours reprend au numéro.
+    onClose();
     markReceptionSetupResume();
-    const { error: authError } = await supabase.auth.updateUser({
-      data: { onboarding_pending: true, onboarding_step: "forfait" },
-    });
-    if (authError) {
-      setError("Impossible d'ouvrir les offres. Réessaie.");
-      return;
-    }
-    await supabase.auth.refreshSession();
+    openAbonnement();
   };
 
   const onPrimary = () => {

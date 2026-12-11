@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ModalSheet } from "./ModalSheet/ModalSheet";
 import { hapticTap } from "./ClientFiche/haptics";
 import { supabase } from "../lib/supabase";
+import { openAbonnement } from "../lib/accountApi";
 import { checkFactureClientPro, flushFacturePersist, refreshFactureFromSupabase } from "../store/factures";
 import { ensureDocumentCoFromArtisans } from "../store/facturationSettings";
 import { PLAN_LIMITS, normalizePlanId, type PlanId } from "../onboarding/plans";
@@ -63,12 +64,9 @@ function useEnvoiSheetBodyFlag(active: boolean) {
   }, [active]);
 }
 
+/** AD-51 · Ouvre Compte › Abonnement (choix Standard / Pro) sans renvoyer l'artisan dans l'onboarding. */
 async function openAknoForfaits() {
-  const { error } = await supabase.auth.updateUser({
-    data: { onboarding_pending: true, onboarding_step: "forfait" },
-  });
-  if (error) return;
-  await supabase.auth.refreshSession();
+  openAbonnement();
 }
 
 export function envoisLimitTitle(limit: number | null): string {

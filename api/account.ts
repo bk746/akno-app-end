@@ -9,6 +9,7 @@ import { sendSmsMetered, smsConfigured } from "./_lib/sms.js"
 import { reportError } from "./_lib/monitoring.js"
 import { handleEquipeInvite, handleEquipeInvite78, previewEquipeInvite, acceptEquipeInvite } from "./_lib/equipe.js"
 import { sendAptSms, onArriveSmsText, companyOf as companyOfApt, artisanSmsOn } from "./_lib/agendaSms.js"
+import { exportAccountData } from "./_lib/exportData.js"
 import { deleteAccount } from "./_lib/deleteAccount.js"
 import { connectOnboard, connectRefresh } from "./_lib/chain.js"
 import { bundlePerArtisan, FALLBACK_MSG, provisionArtisanNumber, submitRegulatory, twilioNumbers } from "./_lib/phoneProvision.js"
@@ -163,7 +164,7 @@ async function checkoutSync(sb: import("@supabase/supabase-js").SupabaseClient, 
   if (!/^cs_(test|live)_[A-Za-z0-9]+$/.test(id)) return { status: 400, body: { error: "Session de paiement invalide." } }
   const s = await stripe("GET", `/checkout/sessions/${id}`)
   if (!s.ok) return { status: 404, body: { error: "Session de paiement introuvable." } }
-  if (String(s.data.client_reference_id || "") !== userId) return { status: 403, body: { error: "Cette session ne correspond pas à votre compte." } }
+  if (String(s.data.client_reference_id || "") !== userId) return { status: 403, body: { error: "Cette session ne correspond pas à ton compte." } }
   const done = s.data.status === "complete"
   if (done && s.data.subscription) {
     try { await syncSubscription(String(s.data.subscription), userId) } catch (e) { await reportError(e, { route: "account", action: "checkout_sync" }) }
@@ -205,7 +206,7 @@ async function saveCalcom(userId: string, body: Json): Promise<ApiResult> {
   }
   if (!/^cal_(live|test)_[A-Za-z0-9]+$/.test(key) && key.length < 20) return { status: 400, body: { error: "Clé Cal.com invalide (elle commence par cal_live_)." } }
   const r = await fetch("https://api.cal.com/v2/me", { headers: { Authorization: `Bearer ${key}`, "cal-api-version": "2024-06-14" } })
-  if (!r.ok) return { status: 400, body: { error: "Cal.com refuse cette clé. Vérifiez-la dans Cal.com → Réglages → Développeur → Clés API." } }
+  if (!r.ok) return { status: 400, body: { error: "Cal.com refuse cette clé. Vérifie-la dans Cal.com → Réglages → Développeur → Clés API." } }
   await admin.from("artisan_secrets").upsert({ artisan_id: userId, calcom_api_key: key, calcom_event_type_id: Number.isFinite(ev) && ev > 0 ? ev : null, updated_at: new Date().toISOString() }, { onConflict: "artisan_id" })
   return { status: 200, body: { ok: true } }
 }
@@ -284,7 +285,7 @@ async function voicePreview(sb: import("@supabase/supabase-js").SupabaseClient, 
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
     return { status: 200, body: { ok: true, mime: phone ? "audio/wav" : "audio/mpeg", audio: btoa(bin) } }
   } catch {
-    return { status: 504, body: { error: "xAI met trop de temps à répondre. Réessayez." } }
+    return { status: 504, body: { error: "La voix met trop de temps à répondre. Réessaie." } }
   } finally { clearTimeout(t) }
 }
 
@@ -311,10 +312,14 @@ export async function handleAccount(authorization?: string, body?: unknown, head
       const ent = await loadEntitlements(supabase, userId)
       return { status: 200, body: { ok: true, plan: ent.aknoPlan, billing: ent.billingEnabled } }
     }
-    if (!await rateLimit(userId, "account", 20)) return { status: 429, body: { error: "Trop de requêtes. Patientez une minute." } }
+    if (!await rateLimit(userId, "account", 20)) return { status: 429, body: { error: "Trop de requêtes. Patiente une minute." } }
     if (action === "checkout" || action === "upgrade") return LEGACY_CHECKOUT_GONE
     if (action === "checkout_sync") return await checkoutSync(supabase, userId, input)
     if (action === "chantier_guard") return await chantierGuard(supabase, userId)
+    if (action === "export_data") { // AD-51 · export RGPD (JSON), lu avec le jeton de l'artisan
+      if (!await rateLimit(userId, "export_data", 3)) return { status: 429, body: { error: "Trop d'exports. Patiente une minute." } }
+      return { status: 200, body: { ok: true, export: await exportAccountData(supabase, { id: userId, email: session.email }) } }
+    }
     if (action === "portal" || action === "billing_portal") return await billingPortal(userId, headers)
     // update71 · Stripe Connect (paiement des factures sur le compte de l'artisan) — inactif tant que STRIPE_CONNECT_ENABLED≠1
     if (action === "connect_status") { try { return { status: 200, body: { ok: true, ...(await connectRefresh(adminClient(), userId)) } } } catch { return { status: 200, body: { ok: true, enabled: false, connected: false, charges: false } } } }
@@ -332,22 +337,22 @@ export async function handleAccount(authorization?: string, body?: unknown, head
       const ent = await loadEntitlements(supabase, userId)
       const { data: a } = await supabase.from("artisans").select("telephone, entreprise_telephone, sms_sender, entreprise_nom, nom_entreprise").eq("id", userId).maybeSingle()
       const to = String(input.to || a?.telephone || a?.entreprise_telephone || "")
-      const r = await sendSmsMetered({ artisanId: userId, to, body: "Akno : ceci est un SMS de test. Vos SMS clients sont prêts.", kind: "test", sender: a?.sms_sender || a?.entreprise_nom || a?.nom_entreprise }, ent.quotas.sms)
+      const r = await sendSmsMetered({ artisanId: userId, to, body: "Akno : ceci est un SMS de test. Tes SMS clients sont prêts.", kind: "test", sender: a?.sms_sender || a?.entreprise_nom || a?.nom_entreprise }, ent.quotas.sms)
       return r.ok ? { status: 200, body: { ok: true } } : { status: r.skipped ? 503 : 502, body: { error: r.error } }
     }
     if (action === "delete_account") { // update70 · suppression du compte (App Store / Google Play)
-      if (!await rateLimit(userId, "delete_account", 3)) return { status: 429, body: { error: "Trop de tentatives. Patientez une minute." } }
+      if (!await rateLimit(userId, "delete_account", 3)) return { status: 429, body: { error: "Trop de tentatives. Patiente une minute." } }
       let admin
-      try { admin = adminClient() } catch { return { status: 503, body: { error: "Suppression indisponible pour le moment. Écrivez au support." } } }
+      try { admin = adminClient() } catch { return { status: 503, body: { error: "Suppression indisponible pour le moment. Écris au support." } } }
       return await deleteAccount(admin, userId, input)
     }
     if (action === "booking_link") { // update78 · lien public + options SMS agenda
       const { data, error } = await supabase.from("artisans").select("booking_token, booking_slug, booking_on, agenda_sms, entreprise_nom, nom_entreprise").eq("id", userId).maybeSingle()
-      if (error && /booking_token|column/i.test(error.message || "")) return { status: 409, body: { error: "Appliquez d'abord la migration update78 (lien de réservation)." } }
+      if (error && /booking_token|column/i.test(error.message || "")) return { status: 409, body: { error: "Applique d'abord la migration update78 (lien de réservation)." } }
       let token = data?.booking_token as string | null
       if (!token) {
         const { data: up, error: uerr } = await supabase.from("artisans").update({ booking_token: crypto.randomUUID() }).eq("id", userId).select("booking_token").maybeSingle()
-        if (uerr) return { status: 409, body: { error: "Appliquez d'abord la migration update78 (lien de réservation)." } }
+        if (uerr) return { status: 409, body: { error: "Applique d'abord la migration update78 (lien de réservation)." } }
         token = up?.booking_token || null
       }
       if (input.booking_on === true || input.booking_on === false || input.agenda_sms === true || input.agenda_sms === false) {
@@ -377,7 +382,7 @@ export async function handleAccount(authorization?: string, body?: unknown, head
       // patron ou employé assigné
       if (apt.artisan_id !== userId) {
         const { data: me } = await supabase.from("employes").select("id").eq("user_id", userId).maybeSingle()
-        if (!me || me.id !== apt.employe_id) return { status: 403, body: { error: "Cette intervention ne vous est pas assignée." } }
+        if (!me || me.id !== apt.employe_id) return { status: 403, body: { error: "Cette intervention ne t'est pas assignée." } }
       }
       const patch: Record<string, unknown> = { status: "en_route" }
       let smsOk = false
@@ -387,7 +392,7 @@ export async function handleAccount(authorization?: string, body?: unknown, head
         if (r.ok) { patch.sms_on_the_way_at = new Date().toISOString(); smsOk = true }
       }
       const { error } = await supabase.from("appointments").update(patch).eq("id", id)
-      if (error && /column|status/i.test(error.message || "")) return { status: 409, body: { error: "Appliquez d'abord la migration update78." } }
+      if (error && /column|status/i.test(error.message || "")) return { status: 409, body: { error: "Applique d'abord la migration update78." } }
       return { status: 200, body: { ok: true, sms: smsOk, status: "en_route" } }
     }
     if (action === "equipe_invite") { // update78 · invitation e-mail (Resend) ; SMS en plus si un mobile est renseigné
@@ -426,7 +431,7 @@ export async function handleAccount(authorization?: string, body?: unknown, head
     }
     if (action === "regulatory_submit") { // update76 · justificatifs (flag TWILIO_BUNDLE_PER_ARTISAN)
       if (!bundlePerArtisan()) return { status: 404, body: { error: "Action inconnue." } }
-      if (!await rateLimit(userId, "regulatory_submit", 5)) return { status: 429, body: { error: "Trop de tentatives. Patientez une minute." } }
+      if (!await rateLimit(userId, "regulatory_submit", 5)) return { status: 429, body: { error: "Trop de tentatives. Patiente une minute." } }
       let admin
       try { admin = adminClient() } catch { return { status: 503, body: { error: "Enregistrement impossible pour le moment." } } }
       const r = await submitRegulatory(admin, userId, input as { company?: string; siret?: string; address?: string; city?: string; postal?: string; representative?: string; email?: string })

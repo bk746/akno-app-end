@@ -48,8 +48,8 @@ export const VerifEntrepriseScreen = memo(function VerifEntrepriseScreen({
       scrollBody
       as="form"
       onSubmit={handleSubmit}
-      title="Vérifiez vos informations"
-      subtitle="Tout est correct ? Vous pourrez modifier plus tard dans Réglages."
+      title="Vérifie tes informations"
+      subtitle="Tout est correct ? Tu pourras modifier plus tard dans Réglages."
       error={error}
       footer={
         <>

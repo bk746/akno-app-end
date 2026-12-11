@@ -4,10 +4,12 @@ import pkg from "../../../package.json";
 import { ReglagesReceptionniste } from "../../ReglagesReceptionniste";
 import { requestGuidedTour, TOUR_ENABLED } from "../tour/GuidedTour";
 import { ApprendreAknoScreen } from "../tour/ApprendreAknoScreen";
-import { api } from "../../lib/accountApi";
-import { EDITOR, LEGAL_PATH_BY_DOC } from "../../lib/legal";
-import { normalizePlanId } from "../../onboarding/plans";
+import { useAccount, type AccountStatus } from "../../lib/accountApi";
+import { LEGAL_PATH_BY_DOC, supportEmail } from "../../lib/legal";
+import { signOutAndCleanup } from "../../lib/sessionCleanup";
 import { supabase } from "../../lib/supabase";
+import { AbonnementScreen, PLAN_NAME } from "../Abonnement/AbonnementScreen";
+import { DeleteAccountScreen, exportMyData } from "./AccountDataScreens";
 import {
   applyFacturationSettings,
   readFacturationSettingsFromStorage,
@@ -73,29 +75,25 @@ type AccountSheet =
   | "notifications"
   | "legal"
   | "securite"
-  | "apprendre";
+  | "apprendre"
+  | "abonnement"
+  | "supprimer";
 
 export type AccountPageProps = {
   headerRef?: RefObject<HTMLElement | null>;
 };
 
-function subscriptionDetail(
-  meta: Record<string, unknown> | undefined,
-): string {
-  const plan = normalizePlanId(meta?.plan);
-  const statut = meta?.plan_statut;
-  const name =
-    plan === "lite"
-      ? "Lite"
-      : plan === "standard"
-        ? "Standard"
-        : plan === "pro"
-          ? "Pro"
-          : null;
-  if (!name) return "";
-  if (plan === "lite") return "Lite · Gratuit";
-  if (statut === "actif") return name;
-  return `${name} · inactif`;
+/** AD-51 · Forfait affiché depuis le serveur (table subscriptions), plus jamais depuis user_metadata. */
+export function subscriptionDetail(a: AccountStatus | null): string {
+  if (!a) return "";
+  const plan = a.billing?.plan ?? a.entitlements.aknoPlan ?? "lite";
+  const statut = a.billing?.statut;
+  const name = PLAN_NAME[plan];
+  if (plan === "lite") return `${name} · Gratuit`;
+  if (statut === "impaye") return `${name} · Paiement en échec`;
+  if (statut === "resiliation") return `${name} · Résilié`;
+  if (statut === "annule") return `${name} · Annulé`;
+  return name;
 }
 
 function SettingsRow({
@@ -167,7 +165,10 @@ export const AccountTopBar = forwardRef<HTMLDivElement>(
 );
 
 export function AccountPage(_props: AccountPageProps) {
-  const [subscription, setSubscription] = useState("");
+  const account = useAccount();
+  const subscription = subscriptionDetail(account);
+  const [dataMsg, setDataMsg] = useState<{ text: string; error?: boolean } | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [profileName, setProfileName] = useState("");
   const [profileCompany, setProfileCompany] = useState("");
   const [profileInitialsLabel, setProfileInitialsLabel] = useState("?");
@@ -188,9 +189,7 @@ export function AccountPage(_props: AccountPageProps) {
   }, []);
 
   const openContactMail = useCallback(() => {
-    if (EDITOR.email) {
-      window.location.href = `mailto:${EDITOR.email}`;
-    }
+    window.location.href = `mailto:${supportEmail()}?subject=${encodeURIComponent("Aide Akno")}`;
   }, []);
 
   const organisationAction = useCallback((label: (typeof ORGANISATION_ROWS)[number]) => {
@@ -222,9 +221,6 @@ export function AccountPage(_props: AccountPageProps) {
   }, []);
 
   useEffect(() => {
-    const apply = (meta: Record<string, unknown> | undefined) => {
-      setSubscription(subscriptionDetail(meta));
-    };
     const loadArtisan = async (userId: string) => {
       const { data } = await supabase
         .from("artisans")
@@ -245,7 +241,6 @@ export function AccountPage(_props: AccountPageProps) {
       setProfileInitialsLabel(artisanInitials(prenom, entreprise));
     };
     void supabase.auth.getUser().then(({ data: { user } }) => {
-      apply(user?.user_metadata);
       setAuthUserId(user?.id ?? "");
       setAuthEmail(user?.email ?? "");
       if (user?.id) void loadArtisan(user.id);
@@ -254,7 +249,6 @@ export function AccountPage(_props: AccountPageProps) {
     const {
       data: { subscription: authSub },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      apply(session?.user.user_metadata);
       setAuthUserId(session?.user?.id ?? "");
       setAuthEmail(session?.user?.email ?? "");
       if (session?.user?.id) void loadArtisan(session.user.id);
@@ -263,48 +257,18 @@ export function AccountPage(_props: AccountPageProps) {
   }, []);
 
   const signOut = useCallback(() => {
-    void supabase.auth.signOut();
+    void signOutAndCleanup({ reload: true });
   }, []);
 
-  const deleteMyAccount = useCallback(() => {
-    const ok = window.confirm(
-      "Supprimer définitivement ton compte et toutes tes données ? Cette action est irréversible.",
-    );
-    if (!ok) return;
-    void (async () => {
-      const r = await api("/api/account", {
-        action: "delete_account",
-        confirm: "SUPPRIMER",
-      });
-      if (!r.ok) {
-        window.alert(r.error || "La suppression a échoué.");
-        return;
-      }
-      await supabase.auth.signOut();
-      window.location.href = "/";
-    })();
-  }, []);
-
-  const openForfaitChooser = useCallback(async () => {
-    const { error } = await supabase.auth.updateUser({
-      data: { onboarding_pending: true, onboarding_step: "forfait" },
+  const exportData = useCallback(() => {
+    if (exporting) return;
+    setExporting(true);
+    setDataMsg(null);
+    void exportMyData().then((err) => {
+      setExporting(false);
+      setDataMsg(err ? { text: err, error: true } : { text: "Export téléchargé (fichier JSON)." });
     });
-    if (error) return;
-    await supabase.auth.refreshSession();
-  }, []);
-
-  const manageSubscription = useCallback(() => {
-    void (async () => {
-      const r = await api("/api/account", { action: "billing_portal" });
-      if (r.ok && typeof r.url === "string") {
-        window.location.href = r.url;
-        return;
-      }
-      if (r.status === 404 || r.offers === true) {
-        await openForfaitChooser();
-      }
-    })();
-  }, [openForfaitChooser]);
+  }, [exporting]);
 
   const showAccountSetupEmpty =
     profileReady && profileName === "Compte" && !profileCompany;
@@ -321,6 +285,7 @@ export function AccountPage(_props: AccountPageProps) {
             <button
               type="button"
               className="account-page__card account-page__profile"
+              onClick={() => setSheet("entreprise")}
             >
               <span className="account-page__avatar" aria-hidden>
                 {profileInitialsLabel}
@@ -346,11 +311,11 @@ export function AccountPage(_props: AccountPageProps) {
                 <SettingsRowWithDetail
                   label="Abonnement"
                   detail={subscription}
-                  onClick={manageSubscription}
+                  onClick={() => setSheet("abonnement")}
                 />
               </section>
               <p className="account-page__footnote">
-                Plan, crédits du mois, paiement et factures Akno.
+                Forfait, usage du mois, paiement et factures Akno.
               </p>
             </div>
 
@@ -395,18 +360,35 @@ export function AccountPage(_props: AccountPageProps) {
               <p className="account-page__footnote">Version {APP_VERSION}</p>
             </div>
 
-            <section
-              className="account-page__card account-page__card--solo"
-              aria-label="Session"
-            >
-              <DestructiveRow label="Se déconnecter" onClick={signOut} />
-              <DestructiveRow
-                label="Supprimer mon compte"
-                onClick={deleteMyAccount}
-              />
-            </section>
+            <div className="account-page__group">
+              <section className="account-page__card" aria-label="Mes données">
+                <SettingsRow
+                  label={exporting ? "Export en cours…" : "Exporter mes données"}
+                  onClick={exportData}
+                />
+              </section>
+              <p
+                className="account-page__footnote"
+                role={dataMsg?.error ? "alert" : undefined}
+                style={dataMsg?.error ? { color: "#ff3b30" } : undefined}
+              >
+                {dataMsg?.text ?? "Copie complète de ton compte (RGPD) au format JSON."}
+              </p>
+            </div>
           </div>
           )}
+
+          <section
+            className="account-page__card account-page__card--solo"
+            aria-label="Session"
+            style={{ marginTop: 32 }}
+          >
+            <DestructiveRow label="Se déconnecter" onClick={signOut} />
+            <DestructiveRow
+              label="Supprimer mon compte"
+              onClick={() => setSheet("supprimer")}
+            />
+          </section>
         </div>
       </div>
 
@@ -466,6 +448,20 @@ export function AccountPage(_props: AccountPageProps) {
         {sheet === "securite" && authUserId ? (
           <AccountSecurityScreen userId={authUserId} email={authEmail} />
         ) : null}
+      </PushPage>
+      <PushPage
+        open={sheet === "abonnement"}
+        onClose={() => setSheet(null)}
+        title="Abonnement"
+      >
+        {sheet === "abonnement" ? <AbonnementScreen /> : null}
+      </PushPage>
+      <PushPage
+        open={sheet === "supprimer"}
+        onClose={() => setSheet(null)}
+        title="Supprimer mon compte"
+      >
+        {sheet === "supprimer" ? <DeleteAccountScreen /> : null}
       </PushPage>
       <PushPage
         open={sheet === "apprendre"}

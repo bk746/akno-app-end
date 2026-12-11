@@ -5,36 +5,75 @@
    - Cas 1 (aucune facture émise, aucun devis signé) : suppression complète du compte Auth (cascade sur toutes les tables).
    - Cas 2 (factures émises ou devis signés, à conserver 10 ans : art. L123-22 C. com., preuve de signature) :
      toutes les autres données sont supprimées, le compte Auth est anonymisé et bloqué (connexion impossible).
-   Aucune migration SQL nécessaire. Les déclencheurs de protection (factures émises, devis signés) restent actifs. */
+   Aucune migration SQL nécessaire. Les déclencheurs de protection (factures émises, devis signés) restent actifs.
+   AD-51 : photos de chantier (sous-dossiers) et bucket agenda supprimés, numéro Twilio libéré (jamais bloquant :
+   en cas d'échec, l'erreur est journalisée et Keryan est prévenu pour le libérer à la main). */
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { billingEnabled } from "./plans.js"
 import { stripe } from "./stripe.js"
+import { notifyKeryan, twilioNumbers, type TwilioNumbers } from "./phoneProvision.js"
 
 export const DELETE_WORD = "SUPPRIMER"
-const BUCKETS = ["recordings", "conformite", "equipe", "logos"] as const
+export const BUCKETS = ["recordings", "conformite", "equipe", "logos", "chantiers", "agenda"] as const
+export type DeleteDeps = { twilio?: TwilioNumbers | null; notify?: Parameters<typeof notifyKeryan>[1] }
 // Ordre important : les tables qui en référencent d'autres sans ON DELETE d'abord.
 const TABLES_RETAINED_MODE = [
-  "facture_relances", "relances", "appointments", "leads", "client_fiches", "chantier_employes", "chantiers", "employes",
+  "facture_relances", "relances", "appointments", "leads", "client_fiches",
+  "chantier_checklist", "chantier_journal", "chantier_photos", "chantier_pointages", "chantier_employes", "chantiers", "employes",
   "devis_modeles", "prestations", "documents_conformite", "push_subscriptions", "sms_log", "usage_counters",
   "rapports_mensuels", "artisan_secrets", "artisan_phone_numbers", "subscriptions",
+  "payment_accounts", "phone_provision_locks",
 ] as const
 
 type Result = { status: number; body: Record<string, unknown> }
 type Step = { step: string; ok: boolean; error?: string }
 
+/** Supprime récursivement prefix/… (les photos de chantier sont rangées dans artisan/chantier/photo.jpg). */
+async function purgePrefix(admin: SupabaseClient, bucket: string, prefix: string, depth: number): Promise<string | null> {
+  for (let round = 0; round < 20; round++) {
+    const { data, error } = await admin.storage.from(bucket).list(prefix, { limit: 1000 })
+    if (error) return /not found|bucket/i.test(error.message || "") && depth === 0 ? null : error.message
+    const items = data || []
+    const files = items.filter(f => f.name && f.id).map(f => `${prefix}/${f.name}`)
+    const dirs = items.filter(f => f.name && !f.id).map(f => `${prefix}/${f.name}`)
+    if (depth < 4) for (const d of dirs) { const e = await purgePrefix(admin, bucket, d, depth + 1); if (e) return e }
+    if (!files.length) break
+    const { error: e2 } = await admin.storage.from(bucket).remove(files)
+    if (e2) return e2.message
+    if (items.length < 1000) break
+  }
+  return null
+}
+
 async function removeFolder(admin: SupabaseClient, bucket: string, prefix: string, log: Step[]) {
   try {
-    for (let round = 0; round < 20; round++) {
-      const { data, error } = await admin.storage.from(bucket).list(prefix, { limit: 1000 })
-      if (error) { log.push({ step: `storage:${bucket}`, ok: false, error: error.message }); return }
-      const files = (data || []).filter(f => f.name && f.id).map(f => `${prefix}/${f.name}`)
-      if (!files.length) break
-      const { error: e2 } = await admin.storage.from(bucket).remove(files)
-      if (e2) { log.push({ step: `storage:${bucket}`, ok: false, error: e2.message }); return }
-      if (files.length < 1000) break
-    }
-    log.push({ step: `storage:${bucket}`, ok: true })
+    const err = await purgePrefix(admin, bucket, prefix, 0)
+    log.push(err ? { step: `storage:${bucket}`, ok: false, error: err } : { step: `storage:${bucket}`, ok: true })
   } catch (e) { log.push({ step: `storage:${bucket}`, ok: false, error: String((e as Error)?.message || e) }) }
+}
+
+/** Libère les numéros Twilio encore attribués. Ne bloque jamais la suppression. */
+async function releaseNumbers(admin: SupabaseClient, userId: string, log: Step[], deps: DeleteDeps) {
+  try {
+    const { data } = await admin.from("artisan_phone_numbers").select("phone_number, twilio_sid, status").eq("artisan_id", userId)
+    const rows = ((data || []) as { phone_number: string; twilio_sid?: string | null; status?: string | null }[]).filter(r => r.status !== "released")
+    if (!rows.length) return
+    const twilio = deps.twilio === undefined ? twilioNumbers() : deps.twilio
+    for (const r of rows) {
+      if (!r.twilio_sid) continue
+      try {
+        if (!twilio) throw new Error("Twilio n'est pas configuré pour libérer le numéro.")
+        await twilio.release(r.twilio_sid)
+        log.push({ step: `twilio:${r.phone_number}`, ok: true })
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e)
+        log.push({ step: `twilio:${r.phone_number}`, ok: false, error: msg })
+        try {
+          await notifyKeryan({ artisanId: userId, subject: "Akno : numéro Twilio à libérer à la main (compte supprimé)", html: `<p>Numéro ${r.phone_number} (${r.twilio_sid}).</p><p>${msg}</p>` }, deps.notify)
+        } catch { /* jamais bloquant */ }
+      }
+    }
+  } catch (e) { log.push({ step: "twilio", ok: false, error: String((e as Error)?.message || e) }) }
 }
 
 async function cancelStripe(admin: SupabaseClient, userId: string, log: Step[]) {
@@ -51,16 +90,17 @@ async function cancelStripe(admin: SupabaseClient, userId: string, log: Step[]) 
   }
 }
 
-export async function deleteAccount(admin: SupabaseClient, userId: string, input: Record<string, unknown>): Promise<Result> {
-  if (String(input.confirm || "").trim().toUpperCase() !== DELETE_WORD) return { status: 400, body: { error: `Tapez ${DELETE_WORD} pour confirmer.` } }
+export async function deleteAccount(admin: SupabaseClient, userId: string, input: Record<string, unknown>, deps: DeleteDeps = {}): Promise<Result> {
+  if (String(input.confirm || "").trim().toUpperCase() !== DELETE_WORD) return { status: 400, body: { error: `Tape ${DELETE_WORD} pour confirmer.` } }
   if (!/^[0-9a-f-]{36}$/i.test(userId)) return { status: 400, body: { error: "Compte invalide." } }
   const log: Step[] = []
 
   // 1. Paiement : plus aucun prélèvement
   try { await cancelStripe(admin, userId, log) } catch (e) { log.push({ step: "stripe", ok: false, error: String((e as Error)?.message || e) }) }
-  if (log.some(s => s.step.startsWith("stripe") && !s.ok)) return { status: 502, body: { error: "La résiliation de l'abonnement a échoué. Rien n'a été supprimé, réessayez dans un instant.", log } }
+  if (log.some(s => s.step.startsWith("stripe") && !s.ok)) return { status: 502, body: { error: "La résiliation de l'abonnement a échoué. Rien n'a été supprimé, réessaie dans un instant.", log } }
 
-  // 2. Fichiers
+  // 2. Numéro de la réceptionniste, puis fichiers
+  await releaseNumbers(admin, userId, log, deps)
   for (const b of BUCKETS) await removeFolder(admin, b, userId, log)
 
   // 3. Pièces à conserver ?
@@ -81,7 +121,7 @@ export async function deleteAccount(admin: SupabaseClient, userId: string, input
 
   if (!retain) {
     const { error } = await admin.auth.admin.deleteUser(userId)
-    if (error) return { status: 500, body: { error: "La suppression du compte a échoué. Contactez le support.", log: [...log, { step: "auth:delete", ok: false, error: error.message }] } }
+    if (error) return { status: 500, body: { error: "La suppression du compte a échoué. Écris au support.", log: [...log, { step: "auth:delete", ok: false, error: error.message }] } }
     return { status: 200, body: { ok: true, mode: "deleted" } }
   }
 
@@ -94,6 +134,6 @@ export async function deleteAccount(admin: SupabaseClient, userId: string, input
     email: `supprime+${userId}@akno.invalid`, email_confirm: true, password: rnd,
     ban_duration: "876000h", user_metadata: { deleted: true, deleted_at: new Date().toISOString() },
   })
-  if (error) return { status: 500, body: { error: "Vos données ont été supprimées mais le compte n'a pas pu être fermé. Contactez le support.", log: [...log, { step: "auth:ban", ok: false, error: error.message }] } }
+  if (error) return { status: 500, body: { error: "Tes données ont été supprimées mais le compte n'a pas pu être fermé. Écris au support.", log: [...log, { step: "auth:ban", ok: false, error: error.message }] } }
   return { status: 200, body: { ok: true, mode: "retained", retained: { factures: emitted || 0, devis_signes: signed || 0 } } }
 }

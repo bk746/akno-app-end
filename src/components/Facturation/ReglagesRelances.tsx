@@ -16,6 +16,7 @@ import {
 import {
   CARD,
   FOOTNOTE,
+  ValidationErrors,
   ReglagesSwitchStyles,
   RowShell,
   SCROLL,
@@ -199,6 +200,7 @@ export function ReglagesRelances({
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
   const [previewTone, setPreviewTone] = useState<MessageTone | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const { editing, draft, setDraft, startEdit, cancelEdit, endEdit } =
     useReglagesEditDraft(settings.relances);
 
@@ -215,9 +217,10 @@ export function ReglagesRelances({
     void (async () => {
       const err = await saveRelancesSettingsToArtisans(relances);
       if (err) {
-        window.alert(err);
+        setSaveError(err);
         return;
       }
+      setSaveError(null);
       const next = applyFacturationSettings({
         ...settings,
         relances,
@@ -246,12 +249,14 @@ export function ReglagesRelances({
         title="Relances"
         onBack={() => {
           cancelEdit();
+          setSaveError(null);
           nav.pop();
         }}
         onOk={editing ? save : startEdit}
         okLabel={editing ? "OK" : "Modifier"}
       />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
+        {saveError ? <ValidationErrors messages={[saveError]} /> : null}
         <section style={CARD}>
           <SwitchRow
             label="Relances automatiques"

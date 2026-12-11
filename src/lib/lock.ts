@@ -90,3 +90,20 @@ export function isMissingGestureError(err: unknown, startedAt: number, fromGestu
   if (!(err instanceof DOMException) || err.name !== "NotAllowedError") return false
   return performance.now() - startedAt < 800
 }
+
+/** AD-51 · Verrou configuré pour ce compte (code à 6 chiffres et/ou Face ID). */
+export const lockConfigured = (uid: string) => { const r = getLock(uid); return !!(r?.hash || r?.cred) }
+/** Un verrou existe-t-il sur cet appareil (lecture synchrone au lancement, avant la session) ? */
+export function anyLockOnDevice(): boolean {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i) || ""
+      if (!k.startsWith("akno-lock:")) continue
+      const r = JSON.parse(localStorage.getItem(k) || "null") as Rec | null
+      if (r?.hash || r?.cred) return true
+    }
+  } catch { /* ignore */ }
+  return false
+}
+/** Délai d'arrière-plan au-delà duquel l'app se reverrouille. */
+export const RELOCK_AFTER_MS = 5 * 60 * 1000

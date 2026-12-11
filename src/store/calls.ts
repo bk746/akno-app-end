@@ -591,9 +591,9 @@ function callNoteInsertError(message: string): string {
     return "Vous n’avez pas l’autorisation d’enregistrer cette note. Reconnectez-vous puis réessayez.";
   }
   if (m.includes("network") || m.includes("fetch")) {
-    return "Connexion impossible. Vérifiez le réseau et réessayez.";
+    return "Connexion impossible. Vérifie le réseau et réessaie.";
   }
-  return "Impossible d’enregistrer la note pour le moment. Réessayez dans quelques instants.";
+  return "Impossible d’enregistrer la note pour le moment. Réessaie dans quelques instants.";
 }
 
 export async function insertCallFromNote(
@@ -603,7 +603,7 @@ export async function insertCallFromNote(
   if (!user) {
     return {
       ok: false,
-      error: "Connectez-vous à votre compte Akno pour enregistrer une note.",
+      error: "Connecte-toi à ton compte Akno pour enregistrer une note.",
     };
   }
 
@@ -659,7 +659,7 @@ export async function updateCallRappelSouhaite(
   if (!user) {
     return {
       ok: false,
-      error: "Connectez-vous pour modifier le rappel.",
+      error: "Connecte-toi pour modifier le rappel.",
     };
   }
 

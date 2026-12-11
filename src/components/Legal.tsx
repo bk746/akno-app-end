@@ -157,7 +157,7 @@ const DOCS: Record<string, Doc> = {
       [
         "Vos droits",
         [
-          "Accès, rectification, effacement, limitation, opposition, portabilité : écrivez à " +
+          "Accès, rectification, effacement, limitation, opposition, portabilité : la copie de vos données est disponible dans Akno (Compte › Exporter mes données) ; pour toute autre demande, écrivez à " +
             contactRgpd() +
             ". Vous pouvez introduire une réclamation auprès de la CNIL (www.cnil.fr). Les clients d'un artisan s'adressent en priorité à cet artisan ; Akno l'aidera à répondre.",
           "Pour ne plus recevoir de SMS d'un artisan, répondez STOP.",
@@ -171,7 +171,7 @@ const DOCS: Record<string, Doc> = {
       [
         "Depuis l'application (le plus rapide)",
         [
-          "Ouvrez Akno, puis Réglages › Données › « Supprimer mon compte ». Confirmez en tapant SUPPRIMER : la suppression est immédiate.",
+          "Ouvrez Akno, puis Compte › « Supprimer mon compte ». Confirmez en tapant SUPPRIMER : la suppression est immédiate.",
         ],
       ],
       [

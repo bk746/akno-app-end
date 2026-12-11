@@ -268,7 +268,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
           data: { plan_periode: planPeriode },
         });
         if (periodeErr) {
-          setCheckoutError("Enregistrement impossible. Réessayez.");
+          setCheckoutError("Enregistrement impossible. Réessaie.");
           return;
         }
         onConfirm(selected);
@@ -281,7 +281,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
           data: planMeta,
         });
         if (metaErr) {
-          setCheckoutError("Enregistrement impossible. Réessayez.");
+          setCheckoutError("Enregistrement impossible. Réessaie.");
           return;
         }
 
@@ -290,7 +290,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
         } = await supabase.auth.getSession();
         const accessToken = liveSession?.access_token;
         if (!accessToken) {
-          setCheckoutError("Session expirée. Reconnectez-vous.");
+          setCheckoutError("Session expirée. Reconnecte-toi.");
           return;
         }
 
@@ -347,7 +347,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
               initial="hidden"
               animate="show"
             >
-              Choisissez votre forfait
+              Choisis ton forfait
             </motion.h1>
             {cancelHint ? (
               <motion.p

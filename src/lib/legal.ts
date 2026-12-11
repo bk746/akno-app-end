@@ -16,9 +16,12 @@ export const EDITOR = {
   email: v(e.VITE_LEGAL_EMAIL) || v(e.VITE_SUPPORT_EMAIL),
   dpo: v(e.VITE_LEGAL_DPO_EMAIL) || v(e.VITE_LEGAL_EMAIL) || v(e.VITE_SUPPORT_EMAIL),
 };
+/** Adresse du support Akno utilisée quand aucune variable VITE_LEGAL_EMAIL / VITE_SUPPORT_EMAIL n'est définie. */
+export const SUPPORT_EMAIL_FALLBACK = "aknoweb.contact@gmail.com";
+/** Adresse à utiliser pour « Aide et contact » (jamais vide). */
+export const supportEmail = () => EDITOR.email || SUPPORT_EMAIL_FALLBACK;
 /** Contact affiché quand aucune adresse e-mail n'est configurée. */
-export const CONTACT_FALLBACK =
-  "le support Akno (dans l'app : Réglages › Aide & support)";
+export const CONTACT_FALLBACK = SUPPORT_EMAIL_FALLBACK;
 export const contactRgpd = () => EDITOR.dpo || CONTACT_FALLBACK;
 
 export const LEGAL_PATH_BY_DOC = {

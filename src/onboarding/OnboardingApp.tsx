@@ -235,7 +235,7 @@ function CheckoutActivatingPanel({
         <div className="ob-checkout-wait__bot">
           <ReceptionBot size={72} />
         </div>
-        <h1 className="ob-checkout-wait__title">Activation de votre forfait…</h1>
+        <h1 className="ob-checkout-wait__title">Activation de ton forfait…</h1>
         {mode === "timeout" ? (
           <>
             <p className="ob-checkout-wait__subtitle">
@@ -520,6 +520,8 @@ export function OnboardingApp({
   const [phoneDigits, setPhoneDigits] = useState("");
   const [otp, setOtp] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetInfo, setResetInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [otpSending, setOtpSending] = useState(false);
@@ -1275,7 +1277,7 @@ export function OnboardingApp({
     if (otpSending) return;
     if (!isValidFrenchMobile(phoneDigits)) {
       setError(
-        "Numéro invalide. Saisissez un mobile français à 9 chiffres (6 ou 7).",
+        "Numéro invalide. Saisis un mobile français à 9 chiffres (6 ou 7).",
       );
       return;
     }
@@ -1517,6 +1519,29 @@ export function OnboardingApp({
     })();
   };
 
+  /** AD-51 · « Mot de passe oublié ? » : lien de réinitialisation Supabase (l'écran PasswordRecovery prend le relais). */
+  const onForgotPassword = async () => {
+    const trimmed = email.trim();
+    setResetInfo(null);
+    if (!isValidEmail(trimmed)) {
+      setError("Saisis ton adresse e-mail, puis touche « Mot de passe oublié ? ».");
+      focusInput(loginEmailRef.current);
+      return;
+    }
+    setError(null);
+    setResetBusy(true);
+    const { error: resetErr } = await supabase.auth.resetPasswordForEmail(trimmed, {
+      redirectTo: `${window.location.origin}/`,
+    });
+    setResetBusy(false);
+    if (resetErr && !/not.?found|user/i.test(resetErr.message)) {
+      setError(/rate|seconds|too many/i.test(resetErr.message) ? "Trop de demandes. Réessaie dans une minute." : "Envoi impossible pour le moment. Réessaie.");
+      return;
+    }
+    // Même message que l'adresse existe ou non (on ne révèle pas les comptes).
+    setResetInfo(`Si un compte existe pour ${trimmed}, tu vas recevoir un e-mail avec un lien pour choisir un nouveau mot de passe.`);
+  };
+
   const onSubmitLogin = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = email.trim();
@@ -1525,7 +1550,7 @@ export function OnboardingApp({
       return;
     }
     if (!loginPassword) {
-      setError("Saisissez votre mot de passe.");
+      setError("Saisis ton mot de passe.");
       return;
     }
     setBusy(true);
@@ -1546,7 +1571,7 @@ export function OnboardingApp({
     const prenom = qValues.prenom.trim();
     const nom = qValues.nom.trim();
     if (!prenom || !nom) {
-      setError("Renseignez votre prénom et votre nom.");
+      setError("Renseigne ton prénom et ton nom.");
       return;
     }
     setError(null);
@@ -1603,7 +1628,7 @@ export function OnboardingApp({
   const onQuestionnaireStep4 = (e: FormEvent) => {
     e.preventDefault();
     if (qValues.timeLosses.length === 0) {
-      setError("Sélectionnez au moins une réponse.");
+      setError("Sélectionne au moins une réponse.");
       return;
     }
     setError(null);
@@ -1786,7 +1811,7 @@ export function OnboardingApp({
             direction={direction}
             as="form"
             onSubmit={onSubmitEmail}
-            title="Votre e-mail"
+            title="Ton e-mail"
             error={error}
             footer={
               <>
@@ -1837,7 +1862,7 @@ export function OnboardingApp({
             direction={direction}
             as="form"
             onSubmit={onSubmitPhone}
-            title="Votre numéro"
+            title="Ton numéro"
             subtitle="Le code de vérification sera envoyé par e-mail, pas par SMS."
             error={error}
             footer={
@@ -1957,18 +1982,29 @@ export function OnboardingApp({
             title="Connexion"
             error={error}
             footer={
-              <button
-                className={`ob-primary${busy ? " ob-primary--busy" : ""}`}
-                type="submit"
-                disabled={busy}
-                {...primaryButtonProps}
-              >
-                {busy ? (
-                  <span className="onboarding__spinner" aria-label="Connexion" />
-                ) : (
-                  "Se connecter"
-                )}
-              </button>
+              <>
+                <button
+                  className={`ob-primary${busy ? " ob-primary--busy" : ""}`}
+                  type="submit"
+                  disabled={busy}
+                  {...primaryButtonProps}
+                >
+                  {busy ? (
+                    <span className="onboarding__spinner" aria-label="Connexion" />
+                  ) : (
+                    "Se connecter"
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="ob-link ob-link--active"
+                  onPointerDown={preventSubmitBlur}
+                  onClick={() => void onForgotPassword()}
+                  disabled={resetBusy}
+                >
+                  {resetBusy ? "Envoi…" : "Mot de passe oublié ?"}
+                </button>
+              </>
             }
           >
             <div className="onboarding__card">
@@ -1992,6 +2028,14 @@ export function OnboardingApp({
                 onChange={(e) => setLoginPassword(e.target.value)}
               />
             </div>
+            {resetInfo ? (
+              <p
+                role="status"
+                style={{ margin: "12px 16px 0", fontSize: 13, lineHeight: 1.35, color: "#8e8e93", textAlign: "center" }}
+              >
+                {resetInfo}
+              </p>
+            ) : null}
           </OnboardingScreen>
         );
 
@@ -2096,7 +2140,7 @@ export function OnboardingApp({
     onExit?.();
   }, [onExit, onSignupComplete]);
 
-  const welcomePrenom = qValues.prenom.trim() || "vous";
+  const welcomePrenom = qValues.prenom.trim();
 
   const flowPanelContent =
     phase === "flow"

@@ -146,7 +146,7 @@ export function Questionnaire({
         direction={direction}
         as="form"
         onSubmit={onStep1Submit}
-        title="Comment vous appelez‑vous ?"
+        title="Comment tu t’appelles ?"
         error={error}
         footer={
           <button
@@ -194,7 +194,7 @@ export function Questionnaire({
         direction={direction}
         scrollBody
         bodyStagger={false}
-        title="Quel est votre métier ?"
+        title="Quel est ton métier ?"
         error={error}
       >
         <ul className="questionnaire__options">
@@ -252,7 +252,7 @@ export function Questionnaire({
         bodyStagger={false}
         as="form"
         onSubmit={onStep4Submit}
-        title="Qu’est-ce qui vous fait perdre le plus de temps ?"
+        title="Qu’est-ce qui te fait perdre le plus de temps ?"
         subtitle="Plusieurs réponses possibles."
         error={error}
         footer={
@@ -299,7 +299,7 @@ export function Questionnaire({
       direction={direction}
       scrollBody
       bodyStagger={false}
-      title="Comment avez-vous connu Akno ?"
+      title="Comment as-tu connu Akno ?"
       error={error}
     >
       <ul className="questionnaire__options">

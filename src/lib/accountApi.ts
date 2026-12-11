@@ -4,7 +4,7 @@ import { supabase } from "./supabase"
 /* update45 · appels authentifiés aux fonctions serveur (compte, abonnement, factures). */
 export type ApiRes = { ok: boolean; status: number; error?: string; [k: string]: unknown }
 
-export async function api(path: "/api/account" | "/api/devis" | "/api/booking", body: Record<string, unknown>): Promise<ApiRes> {
+export async function api(path: "/api/account" | "/api/devis" | "/api/booking" | "/api/notify", body: Record<string, unknown>): Promise<ApiRes> {
   const { data: { session } } = await supabase.auth.getSession()
   const token = session?.access_token
   if (!token) return { ok: false, status: 401, error: "Non authentifié." }
@@ -13,7 +13,7 @@ export async function api(path: "/api/account" | "/api/devis" | "/api/booking", 
     const payload = await res.json().catch(() => ({})) as Record<string, unknown>
     return { ...payload, ok: res.ok && payload.ok !== false, status: res.status, error: typeof payload.error === "string" ? payload.error : res.ok ? undefined : "Service indisponible." }
   } catch {
-    return { ok: false, status: 0, error: "Connexion impossible. Vérifiez votre réseau." }
+    return { ok: false, status: 0, error: "Connexion impossible. Vérifie ton réseau." }
   }
 }
 
@@ -25,21 +25,27 @@ export async function loadServerPlan(): Promise<"lite" | "standard" | "pro" | nu
 }
 
 export type Plan = "bureau" | "clients"
+export type AknoPlan = "lite" | "standard" | "pro"
 export type Entitlements = {
-  billingEnabled: boolean; access: boolean; status: "trial" | "active" | "past_due" | "expired" | "free" | "none"; plan: Plan | null; reception: boolean
+  billingEnabled: boolean; access: boolean; status: "trial" | "active" | "past_due" | "free" | "lite"; plan: Plan | null; aknoPlan: AknoPlan; reception: boolean
   features: string[]; trialEndsAt: string | null; periodEnd: string | null; cancelAtPeriodEnd: boolean; hasStripeCustomer: boolean
-  /** update46 · essai de 30 jours encore possible (jamais abonné) */
-  trialEligible?: boolean
   /** update48 · compte avec plan_override : rien n'est verrouillé dans l'interface */
   override?: boolean
   quotas: { devis_drafts: number; voice_sessions_day: number; voice_minutes: number; sms: number }
 }
+export type BillingStatut = "gratuit" | "actif" | "impaye" | "resiliation" | "annule"
 export type AccountStatus = {
   entitlements: Entitlements
-  usage: { voice_minutes: number; devis_drafts: number; sms: number; voice_sessions_today: number }
-  billing: { enabled: boolean; prices: { bureau: boolean; clients: boolean; reception: boolean }; annual?: boolean; trial_days: number }
+  usage: { voice_minutes: number; devis_drafts: number; sms: number; voice_sessions_today: number; envois: number; chantiers_actifs: number }
+  billing: {
+    enabled: boolean; plan: AknoPlan; statut: BillingStatut; period_end: string | null; cancel_at_period_end: boolean
+    limits: { envois: number | null; chantiers_actifs: number | null; voice_minutes: number }
+  }
   integrations: { calcom: boolean; calcom_global: boolean; sms: boolean; resend: boolean; twilio_number: string; forward_to: string; twilio_number_pending?: boolean; regulatory_per_artisan?: boolean; regulatory_status?: string }
 }
+
+/** AD-51 · Ouvre l'écran « Abonnement » (forfait, usage, changement de forfait) depuis n'importe quel onglet. */
+export const openAbonnement = () => dispatchEvent(new CustomEvent("akno-open-abonnement"))
 
 /* update49 · Cache du compte LIÉ À L'UTILISATEUR. Avant, le cache module survivait à une déconnexion :
    en créant un 2e compte dans le même onglet, l'app réutilisait les droits du compte précédent
@@ -114,18 +120,14 @@ export const canUse = (a: AccountStatus | null, f: string) => !a || !a.entitleme
 
 /* update48 · droits appliqués à l'interface.
    Tout reste ouvert : compte non chargé / serveur absent, paiement désactivé, ou plan_override. */
-export type Rights = { ready: boolean; has: (f: string) => boolean; reception: boolean; clients: boolean; canUpgrade: boolean; plan: Plan | null; annual: boolean }
+export type Rights = { ready: boolean; has: (f: string) => boolean; reception: boolean; clients: boolean; canUpgrade: boolean; plan: Plan | null }
 export function rights(a: AccountStatus | null): Rights {
   const e = a?.entitlements
   const open = !e || !e.billingEnabled || !!e.override
   const has = (f: string) => open || (!!e && e.access && e.features.includes(f))
   // Montée en gamme directe : abonnement Stripe en essai ou actif (pas d'override, pas d'impayé)
   const canUpgrade = !!e && e.billingEnabled && !e.override && e.hasStripeCustomer && (e.status === "trial" || e.status === "active") && !e.cancelAtPeriodEnd
-  return { ready: settled, has, reception: has("reception"), clients: has("avis") && has("leads"), canUpgrade, plan: e?.plan ?? null, annual: !!a?.billing.annual }
+  return { ready: settled, has, reception: has("reception"), clients: has("avis") && has("leads"), canUpgrade, plan: e?.plan ?? null }
 }
 export function useRights() { return rights(useAccount()) }
 export const accountSettled = () => settled
-
-/** Ouvre l'écran « Ajouter l'option » / « Passer en Clients » (monté une fois dans l'app). */
-export type UpgradeKind = "reception" | "clients"
-export const openUpgrade = (kind: UpgradeKind) => dispatchEvent(new CustomEvent("akno-upgrade", { detail: kind }))

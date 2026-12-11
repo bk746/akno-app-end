@@ -9,6 +9,12 @@ import { GuidedMissionHost, GuidedTourHost } from "./components/tour/GuidedTour"
 import { LEGAL_DOC_BY_PATH } from "./lib/legal";
 import { syncPushIfGranted } from "./lib/push";
 import { supabase } from "./lib/supabase";
+import { installSessionCleanup } from "./lib/sessionCleanup";
+import { handleCheckoutReturn } from "./lib/checkoutReturn";
+import { LockGate } from "./components/LockScreen";
+import { AppToastHost, showToast } from "./components/AppToast";
+import { PasswordRecoveryHost } from "./components/PasswordRecovery";
+import { AbonnementHost } from "./components/Abonnement/AbonnementScreen";
 import "./index.css";
 import "./styles/large-screen.css";
 
@@ -53,11 +59,16 @@ function Root() {
   const doc = legalDocFromPathname(window.location.pathname);
   if (doc) return <Legal doc={doc} />;
   return (
-    <PremiersPasProvider>
-      <App />
-      <GuidedTourHost />
-      <GuidedMissionHost />
-    </PremiersPasProvider>
+    <LockGate>
+      <PremiersPasProvider>
+        <App />
+        <GuidedTourHost />
+        <GuidedMissionHost />
+      </PremiersPasProvider>
+      <AbonnementHost />
+      <PasswordRecoveryHost />
+      <AppToastHost />
+    </LockGate>
   );
 }
 
@@ -86,6 +97,16 @@ document.addEventListener(
   },
   { passive: false },
 );
+
+const isAppPath = () => {
+  const path = window.location.pathname;
+  return !publicBookingFromPathname(path) && !publicDocFromPathname(path) && !legalDocFromPathname(path);
+};
+if (isAppPath()) {
+  // AD-51 · purge des données locales à la déconnexion / au changement de compte, retour Stripe hors onboarding.
+  installSessionCleanup();
+  void handleCheckoutReturn(showToast);
+}
 
 void syncPushIfGranted();
 supabase.auth.onAuthStateChange((event) => {
