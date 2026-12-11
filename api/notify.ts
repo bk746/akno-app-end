@@ -1,7 +1,7 @@
 import { nativeCors } from "./_lib/http.js"
 import { createClient } from "@supabase/supabase-js"
 import { adminClient, env } from "./_lib/mail.js"
-import { sendPushToArtisan, type PushPayload } from "./_lib/push.js"
+import { deletePushSubscription, savePushSubscription, sendPushToArtisan, type PushPayload } from "./_lib/push.js"
 import { bridgeArtisan, callerLabel } from "./_lib/twilioVoice.js"
 import {
   SILENT_CLIENT_CALL_SUMMARY,
@@ -136,6 +136,7 @@ async function callPushPayload(body: Json, artisanId: string): Promise<PushPaylo
     body: parts.join(" · "),
     url: body.call_id != null && body.call_id !== "" ? `/reception?appel=${encodeURIComponent(String(body.call_id))}` : "/reception",
     tag: `call-${body.call_id || Date.now()}`,
+    kind: "call",
   }
 }
 
@@ -144,8 +145,8 @@ async function payloadFrom(body: Json, artisanId: string): Promise<PushPayload |
   if (type === "test") {
     return {
       title: "Test de notification",
-      body: "Si vous voyez ceci, les notifications Akno fonctionnent.",
-      url: "/parametres",
+      body: "Si tu vois ceci, les notifications Akno fonctionnent.",
+      url: "/",
       tag: "akno-test",
     }
   }
@@ -160,6 +161,7 @@ async function payloadFrom(body: Json, artisanId: string): Promise<PushPayload |
       body: `${client} · ${when}`,
       url: "/agenda",
       tag: `rdv-${body.appointment_id || Date.now()}`,
+      kind: "rdv",
     }
   }
   return null
@@ -170,12 +172,24 @@ export async function handleNotify(authorization?: string, body?: unknown, bridg
   const session = bridgeId ? { userId: bridgeId } : await authed(authorization)
   if ("status" in session) return session
   const input = (body && typeof body === "object" ? body : {}) as Json
+  // AD-51 · Inscription / désinscription de l'appareil côté serveur (gère un iPhone partagé entre deux comptes).
+  const action = String(input.action || "")
+  if (action === "subscribe" || action === "unsubscribe") {
+    if (bridgeId) return { status: 403, body: { error: "Action réservée à l'app." } }
+    let sb
+    try { sb = adminClient() } catch { return { status: 503, body: { error: "Notifications indisponibles pour le moment." } } }
+    const r = action === "subscribe"
+      ? await savePushSubscription(sb, session.userId, input)
+      : await deletePushSubscription(sb, String(input.endpoint || ""))
+    return r.ok ? { status: 200, body: { ok: true } } : { status: 400, body: { ok: false, error: r.error } }
+  }
   if (String(input.type || "") === "call") {
     await patchSilentCallSummary(session.userId, input.call_id)
   }
   const payload = await payloadFrom(input, session.userId)
   if (!payload) return { status: 400, body: { error: "Type de notification inconnu." } }
   const result = await sendPushToArtisan(session.userId, payload)
+  if (result.muted) return { status: 200, body: { ok: true, sent: 0, muted: true } }
   if (result.skipped) return { status: 503, body: { ok: false, error: result.error || "Notifications non configurées." } }
   return {
     status: result.ok ? 200 : 502,

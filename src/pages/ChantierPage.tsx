@@ -55,6 +55,7 @@ import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
 import { PLAN_LIMITS, normalizePlanId, type PlanId } from "../onboarding/plans";
 import { supabase } from "../lib/supabase";
+import { loadServerPlan } from "../lib/accountApi";
 import "../components/ChantierMap/ChantierMap.css";
 import { SetupGate } from "../components/setup/SetupGate";
 import "./ChantierPage.css";
@@ -65,10 +66,9 @@ function isChantierActif(c: Chantier): boolean {
   return c.status !== "Terminé";
 }
 
-function planFromUserMetadata(
-  meta: Record<string, unknown> | undefined,
-): PlanId | null {
-  return normalizePlanId(meta?.plan);
+/** AD-51 · Forfait lu côté serveur (table subscriptions), jamais dans user_metadata. */
+async function loadPlan(): Promise<PlanId | null> {
+  return normalizePlanId(await loadServerPlan());
 }
 
 async function openAknoForfaits() {
@@ -629,6 +629,7 @@ function ChantierPageContent({
   const [liteUpgradeSheet, setLiteUpgradeSheet] =
     useState<LiteUpgradeSheetKind | null>(null);
   const [plan, setPlan] = useState<PlanId | null>(null);
+  const liteLimitHitRef = useRef(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [reglagesOpen, setReglagesOpen] = useState(false);
   const [topBarPill, setTopBarPill] = useState<HTMLElement | null>(null);
@@ -826,15 +827,23 @@ function ChantierPageContent({
   }, [refreshChantiersFromSupabase]);
 
   useEffect(() => {
-    void supabase.auth.getUser().then(({ data: { user } }) => {
-      setPlan(planFromUserMetadata(user?.user_metadata));
-    });
+    let alive = true;
+    const load = () => {
+      void loadPlan().then((p) => {
+        if (alive) setPlan(p);
+      });
+    };
+    load();
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      setPlan(planFromUserMetadata(session?.user.user_metadata));
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_IN" || event === "USER_UPDATED") load();
+      if (event === "SIGNED_OUT") setPlan(null);
     });
-    return () => subscription.unsubscribe();
+    return () => {
+      alive = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -904,6 +913,12 @@ function ChantierPageContent({
     if (flow.failed) {
       createFlowRef.current = null;
       setCreateListHold(false);
+      if (liteLimitHitRef.current) {
+        liteLimitHitRef.current = false;
+        setPlan("lite");
+        setLiteUpgradeSheet("chantier_actif");
+        return;
+      }
       setNewSeed(flow.seed);
       setNewError(
         "Le chantier n'a pas pu être enregistré. Vérifie ta connexion et réessaie.",
@@ -993,6 +1008,7 @@ function ChantierPageContent({
           }
         } catch (error) {
           flow.failed = true;
+          if (error instanceof Error && error.message === "limite_chantiers") liteLimitHitRef.current = true;
           discardOptimisticChantier(temp.id);
           if (selectedChantierIdRef.current === temp.id) {
             pendingCreatedChantierRef.current = null;
@@ -1039,6 +1055,7 @@ function ChantierPageContent({
         flow.currentId = result.chantier.id;
         revealCreatedChantierRef.current();
       } catch (error) {
+        if (error instanceof Error && error.message === "limite_chantiers") liteLimitHitRef.current = true;
         if (createFlowRef.current === flow) {
           flow.failed = true;
           revealCreatedChantierRef.current();

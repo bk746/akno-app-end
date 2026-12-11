@@ -17,6 +17,13 @@ export async function api(path: "/api/account" | "/api/devis" | "/api/booking", 
   }
 }
 
+/** AD-51 · Forfait effectif Lite / Standard / Pro lu côté serveur (table subscriptions), jamais dans user_metadata. */
+export async function loadServerPlan(): Promise<"lite" | "standard" | "pro" | null> {
+  const r = await api("/api/account", { action: "plan" })
+  const p = r.ok ? r.plan : null
+  return p === "lite" || p === "standard" || p === "pro" ? p : null
+}
+
 export type Plan = "bureau" | "clients"
 export type Entitlements = {
   billingEnabled: boolean; access: boolean; status: "trial" | "active" | "past_due" | "expired" | "free" | "none"; plan: Plan | null; reception: boolean

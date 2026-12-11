@@ -97,6 +97,7 @@ export async function POST(request: Request) {
             body: callerLabel(params.From),
             url: saved.id ? `/reception?appel=${saved.id}` : "/reception",
             tag: `vm-${saved.id || params.CallSid}`,
+            kind: "call",
           }, 1)
         }
       }

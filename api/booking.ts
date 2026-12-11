@@ -882,6 +882,7 @@ async function runPublicBookSideEffects(input: PublicBookSideEffectsInput) {
               body: publicBookPushBody(clientName, result.start!),
               url: `/?rdv=${result.appointment_id}`,
               tag: `rdv-${result.appointment_id}`,
+              kind: "rdv",
             },
             1,
           )

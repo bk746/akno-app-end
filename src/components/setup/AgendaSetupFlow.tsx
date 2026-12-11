@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bell, CalendarClock, Clock, Globe } from "lucide-react";
 import { useReducedMotion } from "motion/react";
-import { api } from "../../lib/accountApi";
+import { loadServerPlan, api } from "../../lib/accountApi";
 import { supabase } from "../../lib/supabase";
 import { normalizePlanId, type PlanId } from "../../onboarding/plans";
 import {
@@ -139,7 +139,9 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
       } = await supabase.auth.getSession();
       const id = session?.user?.id ?? null;
       if (!active) return;
-      setPlanId(normalizePlanId(session?.user?.user_metadata?.plan));
+      void loadServerPlan().then((p) => {
+        if (active) setPlanId(normalizePlanId(p));
+      });
       if (!id) {
         setHoursReady(true);
         return;

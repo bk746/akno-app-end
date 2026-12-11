@@ -16,7 +16,30 @@ function vapidPublicKey(): string | null {
   return key || null
 }
 
-async function upsertPushSubscription(sub: PushSubscription, userId: string) {
+async function pushApi(body: Record<string, unknown>, accessToken?: string): Promise<{ ok: boolean; error?: string }> {
+  let token = accessToken
+  if (!token) {
+    const { data: { session } } = await supabase.auth.getSession()
+    token = session?.access_token
+  }
+  if (!token) return { ok: false, error: "Connecte-toi pour gérer les notifications." }
+  try {
+    const res = await fetch("/api/notify", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    })
+    const payload = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
+    if (!res.ok || payload.ok === false) return { ok: false, error: payload.error || "Service de notifications indisponible." }
+    return { ok: true }
+  } catch {
+    return { ok: false, error: "Connexion impossible. Vérifie ton réseau." }
+  }
+}
+
+/** AD-51 · Inscription côté serveur : un iPhone déjà utilisé par un autre compte est réattribué proprement
+    (avant, l'upsert direct échouait en silence à cause des droits de la table). */
+async function upsertPushSubscription(sub: PushSubscription) {
   const json = sub.toJSON()
   const endpoint = json.endpoint || sub.endpoint
   const p256dh = json.keys?.p256dh
@@ -24,20 +47,50 @@ async function upsertPushSubscription(sub: PushSubscription, userId: string) {
   if (!endpoint || !p256dh || !auth) {
     throw new Error("Abonnement push incomplet.")
   }
+  const r = await pushApi({ action: "subscribe", endpoint, p256dh, auth, ua: navigator.userAgent })
+  if (!r.ok) throw new Error(r.error || "Inscription aux notifications impossible.")
+}
 
-  const { error } = await supabase.from("push_subscriptions").upsert(
-    {
-      artisan_id: userId,
-      user_id: userId,
-      endpoint,
-      p256dh,
-      auth,
-      keys: { p256dh, auth },
-      ua: navigator.userAgent,
-    },
-    { onConflict: "endpoint" },
-  )
-  if (error) throw error
+export type PushDeviceState = {
+  supported: boolean
+  permission: NotificationPermission | "unsupported"
+  subscribed: boolean
+}
+
+/** État réel de l'appareil : notifications supportées, permission iOS, abonnement actif. */
+export async function pushDeviceState(): Promise<PushDeviceState> {
+  if (typeof window === "undefined" || !("PushManager" in window) || !("Notification" in window) || !("serviceWorker" in navigator)) {
+    return { supported: false, permission: "unsupported", subscribed: false }
+  }
+  const permission = Notification.permission
+  if (permission !== "granted") return { supported: true, permission, subscribed: false }
+  try {
+    const reg = await navigator.serviceWorker.getRegistration("/sw.js")
+    const sub = await reg?.pushManager.getSubscription()
+    return { supported: true, permission, subscribed: !!sub }
+  } catch {
+    return { supported: true, permission, subscribed: false }
+  }
+}
+
+/** Envoie une notification test sur les appareils du compte. */
+export async function sendTestPush(): Promise<PushActionResult> {
+  const r = await pushApi({ type: "test" })
+  return r.ok ? { ok: true } : { ok: false, error: r.error || "La notification test n'a pas pu partir." }
+}
+
+/** Déconnexion : désinscrit cet appareil (serveur puis navigateur). Ne lève jamais d'erreur. */
+export async function unsubscribeDeviceOnSignOut(accessToken?: string): Promise<void> {
+  try {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return
+    const reg = await navigator.serviceWorker.getRegistration("/sw.js")
+    const sub = await reg?.pushManager.getSubscription()
+    if (!sub) return
+    if (accessToken) await pushApi({ action: "unsubscribe", endpoint: sub.endpoint }, accessToken)
+    await sub.unsubscribe()
+  } catch (e) {
+    console.warn("[push] unsubscribeDeviceOnSignOut", e)
+  }
 }
 
 export const PENDING_NAV_CACHE = "akno-pending-nav"
@@ -122,16 +175,16 @@ export type PushActionResult = { ok: true } | { ok: false; error: string }
 export async function enablePush(): Promise<PushActionResult> {
   try {
     if (!("PushManager" in window) || !("Notification" in window)) {
-      return { ok: false, error: "Notifications push non supportées." }
+      return { ok: false, error: "Sur iPhone, ajoute Akno à l'écran d'accueil depuis Safari pour recevoir les notifications." }
     }
 
     const user = await getAuthUser()
-    if (!user) return { ok: false, error: "Connectez-vous pour activer les notifications." }
+    if (!user) return { ok: false, error: "Connecte-toi pour activer les notifications." }
 
     await registerServiceWorker()
     const permission = await Notification.requestPermission()
     if (permission !== "granted") {
-      return { ok: false, error: "Permission de notification refusée." }
+      return { ok: false, error: "Notifications refusées. Autorise-les dans Réglages iPhone › Notifications › Akno." }
     }
 
     const registration = await getPushRegistration()
@@ -140,7 +193,7 @@ export async function enablePush(): Promise<PushActionResult> {
     }
 
     const sub = await subscribeWithVapid(registration)
-    await upsertPushSubscription(sub, user.id)
+    await upsertPushSubscription(sub)
     return { ok: true }
   } catch (e) {
     const message = e instanceof Error ? e.message : "Activation push impossible."
@@ -154,15 +207,11 @@ export async function disablePush(): Promise<PushActionResult> {
     const sub = await registration?.pushManager.getSubscription()
     const endpoint = sub?.endpoint
 
-    if (sub) await sub.unsubscribe()
-
     if (endpoint) {
-      const { error } = await supabase
-        .from("push_subscriptions")
-        .delete()
-        .eq("endpoint", endpoint)
-      if (error) throw error
+      const r = await pushApi({ action: "unsubscribe", endpoint })
+      if (!r.ok) throw new Error(r.error)
     }
+    if (sub) await sub.unsubscribe()
 
     return { ok: true }
   } catch (e) {
@@ -187,7 +236,7 @@ export async function syncPushIfGranted(): Promise<void> {
     let sub = await registration.pushManager.getSubscription()
     if (!sub) sub = await subscribeWithVapid(registration)
 
-    await upsertPushSubscription(sub, user.id)
+    await upsertPushSubscription(sub)
   } catch (e) {
     console.warn("[push] syncPushIfGranted", e)
   }

@@ -16,6 +16,47 @@ export type PushPayload = {
   tag?: string
   icon?: string
   badge?: number
+  /** AD-51 · Catégorie soumise aux préférences de l'artisan (Réglages › Notifications). */
+  kind?: PushKind
+}
+
+export type PushKind = "call" | "rdv"
+
+/** Préférences enregistrées dans artisans.reception_config.ui.notifications (par défaut : tout activé). */
+export async function pushAllowed(sb: SupabaseClient, artisanId: string, kind?: PushKind): Promise<boolean> {
+  if (!kind) return true
+  try {
+    const { data } = await sb.from("artisans").select("reception_config").eq("id", artisanId).maybeSingle()
+    const ui = ((data as { reception_config?: { ui?: { notifications?: Record<string, unknown> } } } | null)?.reception_config?.ui) || {}
+    const prefs = ui.notifications || {}
+    if (kind === "call") return prefs.nouvelAppel !== false
+    if (kind === "rdv") return prefs.nouveauRdv !== false
+  } catch { /* préférence illisible : on notifie quand même */ }
+  return true
+}
+
+/** AD-51 · Inscrit l'appareil pour le compte connecté. Un même endpoint (même iPhone) utilisé avant par un autre
+    compte est réattribué au compte courant : l'ancien compte ne reçoit plus les notifications de cet appareil. */
+export async function savePushSubscription(sb: SupabaseClient, userId: string, input: { endpoint?: unknown; p256dh?: unknown; auth?: unknown; ua?: unknown }) {
+  const endpoint = String(input.endpoint || "").trim()
+  const p256dh = String(input.p256dh || "").trim()
+  const auth = String(input.auth || "").trim()
+  if (!/^https:\/\//.test(endpoint) || !p256dh || !auth) return { ok: false as const, error: "Abonnement push incomplet." }
+  const { error: delErr } = await sb.from("push_subscriptions").delete().eq("endpoint", endpoint).neq("artisan_id", userId)
+  if (delErr) return { ok: false as const, error: delErr.message }
+  const { error } = await sb.from("push_subscriptions").upsert(
+    { artisan_id: userId, user_id: userId, endpoint, p256dh, auth, keys: { p256dh, auth }, ua: String(input.ua || "").slice(0, 300) },
+    { onConflict: "endpoint" },
+  )
+  return error ? { ok: false as const, error: error.message } : { ok: true as const }
+}
+
+/** Désinscrit l'appareil (déconnexion, changement de compte). */
+export async function deletePushSubscription(sb: SupabaseClient, endpoint: string) {
+  const ep = String(endpoint || "").trim()
+  if (!ep) return { ok: true as const }
+  const { error } = await sb.from("push_subscriptions").delete().eq("endpoint", ep)
+  return error ? { ok: false as const, error: error.message } : { ok: true as const }
 }
 
 function vapid() {
@@ -36,7 +77,7 @@ export async function artisanBadgeCount(sb: SupabaseClient, artisanId: string) {
   return (aval.count || 0) + (drafts.count || 0) + (calls.count || 0) + (replies.count || 0)
 }
 
-export type PushSendResult = { ok: boolean; sent: number; skipped?: boolean; error?: string }
+export type PushSendResult = { ok: boolean; sent: number; skipped?: boolean; muted?: boolean; error?: string }
 
 export async function sendPushToArtisan(artisanId: string, payload: PushPayload, extraBadge = 0): Promise<PushSendResult> {
   const keys = vapid()
@@ -45,9 +86,11 @@ export async function sendPushToArtisan(artisanId: string, payload: PushPayload,
   try { sb = adminClient() }
   catch { return { ok: false, sent: 0, skipped: true, error: "Configuration Supabase service (SUPABASE_SERVICE_ROLE_KEY) manquante." } }
 
+  if (!await pushAllowed(sb, artisanId, payload.kind)) return { ok: true, sent: 0, muted: true }
+
   const { data } = await sb.from("push_subscriptions").select("id, endpoint, p256dh, auth, keys").or(`artisan_id.eq.${artisanId},user_id.eq.${artisanId}`)
   const subs = data || []
-  if (!subs.length) return { ok: false, sent: 0, error: "Aucun appareil inscrit aux notifications. Activez-les dans Réglages (sur iPhone : depuis l'app ajoutée à l'écran d'accueil)." }
+  if (!subs.length) return { ok: false, sent: 0, error: "Aucun appareil inscrit aux notifications. Active-les dans Réglages › Notifications (sur iPhone : depuis l'app ajoutée à l'écran d'accueil)." }
 
   let badge = payload.badge
   if (badge == null) {
@@ -71,7 +114,7 @@ export async function sendPushToArtisan(artisanId: string, payload: PushPayload,
     const p256dh = rec.p256dh || rec.keys?.p256dh || ""
     const auth = rec.auth || rec.keys?.auth || ""
     if (!rec.endpoint || !p256dh || !auth) {
-      lastError = "Abonnement incomplet (clés manquantes). Désactivez puis réactivez les notifications."
+      lastError = "Abonnement incomplet (clés manquantes). Désactive puis réactive les notifications."
       continue
     }
     try {
@@ -81,9 +124,9 @@ export async function sendPushToArtisan(artisanId: string, payload: PushPayload,
       const status = (e as { statusCode?: number }).statusCode
       if (status === 404 || status === 410) {
         await sb.from("push_subscriptions").delete().eq("endpoint", rec.endpoint)
-        lastError = "Abonnement expiré. Réactivez les notifications dans Réglages."
+        lastError = "Abonnement expiré. Réactive les notifications dans Réglages."
       } else if (status === 401 || status === 403) {
-        lastError = "Envoi refusé (clés VAPID ou abonnement invalide). Vérifiez que VITE_VAPID_PUBLIC_KEY et VAPID_PRIVATE_KEY forment bien la même paire."
+        lastError = "Envoi refusé par le service de notifications (clés VAPID ou abonnement invalide)."
       } else {
         lastError = `Échec d'envoi${status ? ` (${status})` : ""}.`
       }

@@ -1,10 +1,10 @@
 import { adminClient, appUrl, chantierRapportEmailHtml, env, replyToFor, sendResend } from "./_lib/mail.js"
 import { authed, header, isResult, parseBody, type ApiResult, type Headers, type Json, type Req, type Res, nativeCors } from "./_lib/http.js"
-import { billingEnabled, can, loadEntitlements, PLAN_LABEL, TRIAL_DAYS, upgradeError, type PlanId } from "./_lib/plans.js"
+import { billingEnabled, can, loadEntitlements, upgradeError, type PlanId } from "./_lib/plans.js"
+import { PLAN_LIMITS } from "../src/onboarding/plans.js"
 import { consume, dayKey, monthKey, rateLimit } from "./_lib/limits.js"
-import { annualAvailable, priceFor, priceIds, stripe, STRIPE_VERSION_ELEMENTS, type Interval } from "./_lib/stripe.js"
+import { stripe } from "./_lib/stripe.js"
 import { ensureDefaultPaymentMethod, syncSubscription } from "./_lib/stripeSync.js"
-import { upgradeSubscription } from "./_lib/upgrade.js"
 import { sendSmsMetered, smsConfigured } from "./_lib/sms.js"
 import { reportError } from "./_lib/monitoring.js"
 import { handleEquipeInvite, handleEquipeInvite78, previewEquipeInvite, acceptEquipeInvite } from "./_lib/equipe.js"
@@ -61,12 +61,40 @@ async function ensureBookingSlug(
   return null
 }
 
+/** AD-51 · Statut lisible de l'abonnement : actif, impayé, résiliation programmée, annulé ou gratuit (Lite). */
+export function billingStatut(plan: string, stripeStatus: string, cancelAtPeriodEnd: boolean): "gratuit" | "actif" | "impaye" | "resiliation" | "annule" {
+  if (stripeStatus === "past_due" || stripeStatus === "unpaid") return "impaye"
+  if (plan === "lite") return stripeStatus === "canceled" || stripeStatus === "incomplete_expired" ? "annule" : "gratuit"
+  return cancelAtPeriodEnd ? "resiliation" : "actif"
+}
+
+/** Chantiers actifs (non terminés) comptés en base. */
+export async function countActiveChantiers(sb: import("@supabase/supabase-js").SupabaseClient, userId: string): Promise<number> {
+  const { count, error } = await sb.from("chantiers").select("id", { count: "exact", head: true }).eq("artisan_id", userId).neq("status", "done")
+  return error ? 0 : count || 0
+}
+
+/** AD-51 · Limite Lite « 1 chantier actif » contrôlée côté serveur (forfait lu en base, jamais dans user_metadata).
+    Le client demande l'autorisation avant de créer ou de rouvrir un chantier ; les chantiers existants ne sont jamais touchés. */
+export async function chantierGuard(sb: import("@supabase/supabase-js").SupabaseClient, userId: string): Promise<ApiResult> {
+  const ent = await loadEntitlements(sb, userId)
+  const limit = ent.billingEnabled && ent.aknoPlan === "lite" ? PLAN_LIMITS.lite.chantiersActifs : null
+  const active = await countActiveChantiers(sb, userId)
+  if (limit != null && active >= limit) {
+    return { status: 403, body: { ok: false, error: "limite_chantiers", plan: ent.aknoPlan, active, limit } }
+  }
+  return { status: 200, body: { ok: true, plan: ent.aknoPlan, active, limit } }
+}
+
 async function status(sb: import("@supabase/supabase-js").SupabaseClient, userId: string): Promise<ApiResult> {
   const ent = await loadEntitlements(sb, userId)
   const month = monthKey(), day = dayKey()
   const { data: counters } = await sb.from("usage_counters").select("metric, period, count").eq("artisan_id", userId).in("period", [month, day])
   const get = (m: string, p: string) => Number((counters || []).find(c => c.metric === m && c.period === p)?.count || 0)
   let calcom = false, twilioNumber = "", forwardTo = "", pendingNumber = false, bundleStatus = ""
+  const activeChantiers = await countActiveChantiers(sb, userId)
+  const { data: subRow } = await sb.from("subscriptions").select("status").eq("artisan_id", userId).maybeSingle()
+  const subStatut = billingStatut(ent.aknoPlan, String((subRow as { status?: string } | null)?.status || ""), ent.cancelAtPeriodEnd)
   try {
     const { data } = await adminClient().from("artisan_secrets").select("calcom_api_key, twilio_number, forward_to").eq("artisan_id", userId).maybeSingle()
     calcom = !!(data as { calcom_api_key?: string } | null)?.calcom_api_key
@@ -80,7 +108,6 @@ async function status(sb: import("@supabase/supabase-js").SupabaseClient, userId
     const { data: art } = await adminClient().from("artisans").select("twilio_bundle_status").eq("id", userId).maybeSingle()
     bundleStatus = String((art as { twilio_bundle_status?: string } | null)?.twilio_bundle_status || "") || ""
   } catch { /* pas de service role en local */ }
-  const prices = priceIds()
   return {
     status: 200,
     body: {
@@ -91,13 +118,20 @@ async function status(sb: import("@supabase/supabase-js").SupabaseClient, userId
         devis_drafts: get("devis_drafts", month),
         sms: get("sms", month),
         voice_sessions_today: get("voice_sessions", day),
+        envois: get("envois", month),
+        chantiers_actifs: activeChantiers,
       },
       billing: {
         enabled: billingEnabled(),
-        prices: { bureau: !!prices.bureau, clients: !!prices.clients, reception: !!prices.reception },
-        // update46 : offre annuelle (-20 %) proposée seulement si les 3 prix annuels sont configurés
-        annual: annualAvailable(),
-        trial_days: TRIAL_DAYS(),
+        plan: ent.aknoPlan,
+        statut: subStatut,
+        period_end: ent.periodEnd,
+        cancel_at_period_end: ent.cancelAtPeriodEnd,
+        limits: {
+          envois: ent.aknoPlan === "lite" ? PLAN_LIMITS.lite.envoisParMois : null,
+          chantiers_actifs: ent.aknoPlan === "lite" ? PLAN_LIMITS.lite.chantiersActifs : null,
+          voice_minutes: ent.quotas.voice_minutes,
+        },
       },
       integrations: {
         calcom,
@@ -114,104 +148,11 @@ async function status(sb: import("@supabase/supabase-js").SupabaseClient, userId
   }
 }
 
-/* update46 · Couleurs Akno de la page Stripe hébergée (repli si VITE_STRIPE_PUBLISHABLE_KEY manque).
-   Le paiement intégré (ui_mode "elements") est stylé côté client (appearance, billing/StripePane.tsx). */
-const BRANDING = { display_name: "Akno", background_color: "#0B0B0D", button_color: "#FFFFFF", border_style: "rounded", font_family: "inter" }
-
-async function checkout(sb: import("@supabase/supabase-js").SupabaseClient, userId: string, email: string | undefined, body: Json, headers?: Headers): Promise<ApiResult> {
-  if (!billingEnabled()) return { status: 503, body: { error: "Le paiement en ligne n'est pas encore activé (STRIPE_SECRET_KEY manquante)." } }
-  const plan = body.plan === "bureau" ? "bureau" : body.plan === "clients" ? "clients" : null
-  if (!plan) return { status: 400, body: { error: "Offre inconnue." } }
-  const interval: Interval = body.interval === "year" ? "year" : "month"
-  if (interval === "year" && !annualAvailable()) return { status: 503, body: { error: "L'offre annuelle n'est pas encore disponible. Choisissez le paiement mensuel." } }
-  const suffix = interval === "year" ? "_ANNUAL" : ""
-  const price = priceFor(plan, interval)
-  if (!price) return { status: 503, body: { error: `Prix Stripe manquant pour ${PLAN_LABEL[plan]} (STRIPE_PRICE_${plan.toUpperCase()}${suffix}).` } }
-  const reception = body.reception === true
-  const receptionPrice = priceFor("reception", interval)
-  if (reception && !receptionPrice) return { status: 503, body: { error: `Prix Stripe de l'option Réceptionniste manquant (STRIPE_PRICE_RECEPTION${suffix}).` } }
-  const embedded = body.embedded === true
-  const base = origin(headers)
-  if (!base) return { status: 503, body: { error: "APP_URL manquante." } }
-
-  let admin
-  try { admin = adminClient() } catch { return { status: 503, body: { error: "SUPABASE_SERVICE_ROLE_KEY manquante." } } }
-  const { data: sub } = await admin.from("subscriptions").select("stripe_customer_id, stripe_subscription_id, status").eq("artisan_id", userId).maybeSingle()
-  const active = sub?.stripe_subscription_id && ["active", "trialing", "past_due"].includes(String(sub.status))
-  if (active) return { status: 409, body: { error: "Un abonnement est déjà actif. Utilisez « Gérer mon abonnement » pour changer d'offre.", portal: true } }
-
-  const { data: artisan } = await sb.from("artisans").select("entreprise_nom, nom_entreprise, prenom, created_at, entreprise_email, email").eq("id", userId).maybeSingle()
-  let customer = String(sub?.stripe_customer_id || "")
-  if (!customer) {
-    const c = await stripe("POST", "/customers", {
-      email: artisan?.entreprise_email || artisan?.email || email,
-      name: artisan?.entreprise_nom || artisan?.nom_entreprise || undefined,
-      preferred_locales: ["fr"],
-      metadata: { artisan_id: userId },
-    })
-    if (!c.ok) return { status: 502, body: { error: "Stripe : création du client impossible." } }
-    customer = String(c.data.id)
-    await admin.from("subscriptions").upsert({ artisan_id: userId, stripe_customer_id: customer, updated_at: new Date().toISOString() }, { onConflict: "artisan_id" })
-  }
-
-  // update46 · 30 jours d'essai sur toutes les offres, une seule fois par compte :
-  // pas d'essai si un abonnement a déjà existé (ligne subscriptions ou historique Stripe du client).
-  let trialEligible = !sub?.stripe_subscription_id && !sub?.status
-  if (trialEligible) {
-    const past = await stripe("GET", "/subscriptions", { customer, status: "all", limit: 1 })
-    if (past.ok && Array.isArray(past.data.data) && past.data.data.length) trialEligible = false
-  }
-  const params = checkoutParams({
-    userId, customer, plan, interval, price, receptionPrice: reception ? receptionPrice : "", embedded, base,
-    trialDays: trialEligible ? TRIAL_DAYS() : 0,
-    taxRate: (env("STRIPE_TAX_RATE_ID") || "").trim(), autoTax: env("STRIPE_AUTOMATIC_TAX") === "1",
-  })
-  let s = await stripe("POST", "/checkout/sessions", params, embedded ? STRIPE_VERSION_ELEMENTS : undefined)
-  // update55 · PayPal pas (encore) activé sur le compte Stripe (ex. passage en live) : on retombe sur carte + Apple Pay / Google Pay
-  if (!s.ok && /paypal/i.test(String((s.data.error as { message?: string } | undefined)?.message || ""))) {
-    await reportError(new Error("Stripe : PayPal indisponible, repli sur la carte"), { route: "account", action: "checkout_paypal_fallback" })
-    const cardOnly = embedded ? { ...params, allowed_payment_method_types: ["card"] } : { ...params, payment_method_types: ["card"] }
-    s = await stripe("POST", "/checkout/sessions", cardOnly, embedded ? STRIPE_VERSION_ELEMENTS : undefined)
-  }
-  if (!s.ok || !(embedded ? s.data.client_secret : s.data.url)) {
-    const msg = (s.data.error as { message?: string } | undefined)?.message
-    return { status: 502, body: { error: `Stripe : impossible d'ouvrir le paiement${msg ? ` (${msg})` : ""}.` } }
-  }
-  return { status: 200, body: { ok: true, session_id: String(s.data.id), trial_days: trialEligible ? TRIAL_DAYS() : 0, ...(embedded ? { client_secret: String(s.data.client_secret) } : { url: String(s.data.url) }) } }
-}
-
-/** update55 · Moyens de paiement proposés (ordre d'affichage géré côté Payment Element). */
-const PAY_METHODS = ["card", "paypal"]
-
-/** Paramètres de la session Stripe Checkout (exporté pour le test local scripts/test-checkout.ts). */
-export function checkoutParams(o: { methods?: string[]; userId: string; customer: string; plan: PlanId; interval: Interval; price: string; receptionPrice: string; embedded: boolean; base: string; trialDays: number; taxRate: string; autoTax: boolean }) {
-  const line = (p: string) => ({ price: p, quantity: 1, ...(o.taxRate && !o.autoTax ? { tax_rates: [o.taxRate] } : {}) })
-  const back = `${o.base}/reception?billing=ok&session_id={CHECKOUT_SESSION_ID}`
-  const first = o.trialDays ? new Date(Date.now() + o.trialDays * 86400e3).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" }) : ""
-  return {
-    mode: "subscription",
-    customer: o.customer,
-    client_reference_id: o.userId,
-    line_items: [line(o.price), ...(o.receptionPrice ? [line(o.receptionPrice)] : [])],
-    ...(o.embedded
-      // Paiement intégré dans l'écran Akno (Checkout Sessions + Elements).
-      // update55 · carte + PayPal. Apple Pay et Google Pay passent par « card » (portefeuilles, domaine enregistré chez Stripe).
-      // Liste explicite plutôt que la config Dashboard, qui ajouterait Klarna, Amazon Pay… PayPal revient sur return_url.
-      ? { ui_mode: "elements", return_url: back, allowed_payment_method_types: o.methods || PAY_METHODS }
-      : { success_url: back, cancel_url: `${o.base}/reception?billing=cancel`, payment_method_types: o.methods || PAY_METHODS, branding_settings: BRANDING,
-          ...(first ? { custom_text: { submit: { message: `0 € aujourd'hui. Premier prélèvement le ${first}, sauf résiliation avant cette date depuis Akno.` } } } : {}) }),
-    locale: "fr",
-    allow_promotion_codes: true,
-    billing_address_collection: "required",
-    tax_id_collection: { enabled: true },
-    customer_update: { name: "auto", address: "auto" },
-    metadata: { artisan_id: o.userId, plan: o.plan, interval: o.interval, reception: o.receptionPrice ? "1" : "0" },
-    subscription_data: {
-      metadata: { artisan_id: o.userId, plan: o.plan, interval: o.interval },
-      ...(o.trialDays ? { trial_period_days: o.trialDays, trial_settings: { end_behavior: { missing_payment_method: "cancel" } } } : {}),
-    },
-    ...(o.autoTax ? { automatic_tax: { enabled: true } } : {}),
-  }
+/* AD-51 · Anciennes offres « Akno Bureau » / « Clients + Bureau » (essai gratuit de 30 jours, option réceptionniste payante) :
+   désactivées. Le seul paiement possible passe par les forfaits Standard / Pro sans essai (/api/stripe-checkout). */
+const LEGACY_CHECKOUT_GONE: ApiResult = {
+  status: 410,
+  body: { error: "Cette offre n'existe plus. Choisis Standard ou Pro dans Compte › Abonnement.", forfaits: true },
 }
 
 /** update46 · Retour de paiement : relit la session chez Stripe (côté serveur) et met à jour l'abonnement tout de suite,
@@ -232,24 +173,6 @@ async function checkoutSync(sb: import("@supabase/supabase-js").SupabaseClient, 
   return { status: 200, body: { ok: true, complete: done, entitlements: ent as unknown as Json } }
 }
 
-/* update48 · Ajouter la Réceptionniste IA / passer en Clients sur l'abonnement EXISTANT (même pendant l'essai).
-   confirm=false → aperçu des montants ; confirm=true → modification Stripe + synchro directe des droits (sans attendre le webhook). */
-async function upgrade(sb: import("@supabase/supabase-js").SupabaseClient, userId: string, body: Json): Promise<ApiResult> {
-  if (!billingEnabled()) return { status: 503, body: { error: "Paiement non activé." } }
-  const kind = body.add === "reception" ? "reception" : body.add === "clients" ? "clients" : null
-  if (!kind) return { status: 400, body: { error: "Option inconnue." } }
-  let admin
-  try { admin = adminClient() } catch { return { status: 503, body: { error: "SUPABASE_SERVICE_ROLE_KEY manquante." } } }
-  const { data: row } = await admin.from("subscriptions").select("stripe_subscription_id, stripe_customer_id").eq("artisan_id", userId).maybeSingle()
-  if (!row?.stripe_subscription_id) return { status: 409, body: { error: "Aucun abonnement en cours : choisissez d'abord une offre.", offers: true } }
-  const r = await upgradeSubscription(String(row.stripe_subscription_id), kind, { confirm: body.confirm === true, customer: String(row.stripe_customer_id || "") || undefined, artisanId: userId })
-  if (!r.ok) return { status: r.status, body: { error: r.error } }
-  if (body.confirm !== true) return { status: 200, body: { ok: true, preview: r.preview as unknown as Json } }
-  try { await syncSubscription(String(row.stripe_subscription_id), userId) } catch (e) { await reportError(e, { route: "account", action: "upgrade_sync" }) }
-  const ent = await loadEntitlements(sb, userId)
-  return { status: 200, body: { ok: true, done: true, preview: r.preview as unknown as Json, entitlements: ent as unknown as Json } }
-}
-
 async function billingPortal(userId: string, headers?: Headers): Promise<ApiResult> {
   if (!billingEnabled()) return { status: 503, body: { error: "Le paiement en ligne n'est pas encore activé." } }
   let admin
@@ -260,11 +183,14 @@ async function billingPortal(userId: string, headers?: Headers): Promise<ApiResu
     const { data: u } = await admin.auth.admin.getUserById(userId)
     customer = String((u?.user?.user_metadata as Record<string, unknown> | undefined)?.stripe_customer_id || "")
   }
-  if (!customer) return { status: 404, body: { error: "Aucun client Stripe pour ce compte.", offers: true } }
+  if (!customer) return { status: 404, body: { error: "Tu n'as pas encore d'abonnement payant.", offers: true } }
   const base = (origin(headers) || appUrl()).replace(/\/$/, "")
   if (!base) return { status: 503, body: { error: "APP_URL manquante." } }
-  const s = await stripe("POST", "/billing_portal/sessions", { customer, return_url: `${base}/`, locale: "fr" })
-  if (!s.ok || !s.data.url) return { status: 502, body: { error: "Stripe : portail client indisponible (activez-le dans Stripe → Paramètres → Portail client)." } }
+  const s = await stripe("POST", "/billing_portal/sessions", { customer, return_url: `${base}/?billing=portal`, locale: "fr" })
+  if (!s.ok || !s.data.url) {
+    await reportError(new Error("Stripe : portail client indisponible"), { route: "account", action: "billing_portal" })
+    return { status: 502, body: { error: "Le portail d'abonnement Stripe est indisponible pour le moment. Réessaie dans quelques minutes." } }
+  }
   return { status: 200, body: { ok: true, url: String(s.data.url) } }
 }
 
@@ -381,10 +307,14 @@ export async function handleAccount(authorization?: string, body?: unknown, head
   try {
     const action = action0
     if (action === "status") return await status(supabase, userId)
+    if (action === "plan") { // AD-51 · forfait effectif lu en base (jamais user_metadata)
+      const ent = await loadEntitlements(supabase, userId)
+      return { status: 200, body: { ok: true, plan: ent.aknoPlan, billing: ent.billingEnabled } }
+    }
     if (!await rateLimit(userId, "account", 20)) return { status: 429, body: { error: "Trop de requêtes. Patientez une minute." } }
-    if (action === "checkout") return await checkout(supabase, userId, session.email, input, headers)
+    if (action === "checkout" || action === "upgrade") return LEGACY_CHECKOUT_GONE
     if (action === "checkout_sync") return await checkoutSync(supabase, userId, input)
-    if (action === "upgrade") return await upgrade(supabase, userId, input)
+    if (action === "chantier_guard") return await chantierGuard(supabase, userId)
     if (action === "portal" || action === "billing_portal") return await billingPortal(userId, headers)
     // update71 · Stripe Connect (paiement des factures sur le compte de l'artisan) — inactif tant que STRIPE_CONNECT_ENABLED≠1
     if (action === "connect_status") { try { return { status: 200, body: { ok: true, ...(await connectRefresh(adminClient(), userId)) } } } catch { return { status: 200, body: { ok: true, enabled: false, connected: false, charges: false } } } }

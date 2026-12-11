@@ -82,11 +82,12 @@ function assertEmailPdfAttachment(
   }
 }
 
-async function aknoPlanFromSession(supabase: SupabaseClient): Promise<AknoPlanId | null> {
-  const { data: { user } } = await supabase.auth.getUser()
-  const plan = user?.user_metadata?.plan
-  if (plan === "lite" || plan === "standard" || plan === "pro") return plan
-  return null
+/** AD-51 · Forfait effectif lu en BASE (table subscriptions, plan_override, accès bêta), jamais dans
+    user_metadata.plan que l'artisan peut modifier lui-même avec auth.updateUser. */
+async function aknoPlanFromSession(supabase: SupabaseClient, userId: string): Promise<AknoPlanId | null> {
+  const ent = await loadEntitlements(supabase, userId)
+  if (!ent.billingEnabled) return null
+  return ent.aknoPlan
 }
 
 async function envoisQuotaBody(
@@ -122,7 +123,7 @@ async function handleEnvoisUsage(
   const session = await authSession(authorization)
   if (isResult(session)) return session
   const { supabase, userId } = session
-  const plan = await aknoPlanFromSession(supabase)
+  const plan = await aknoPlanFromSession(supabase, userId)
   return { status: 200, body: await envoisQuotaBody(userId, plan) }
 }
 
@@ -504,7 +505,7 @@ async function handleDraft(supabase: SupabaseClient, userId: string, body: Json,
 }
 
 async function handleSend(supabase: SupabaseClient, userId: string, body: Json): Promise<ApiResult> {
-  const plan = await aknoPlanFromSession(supabase)
+  const plan = await aknoPlanFromSession(supabase, userId)
   const blocked = await assertLiteEnvoisAllowed(userId, plan)
   if (blocked) return blocked
   const devisId = String(body.devis_id || "").trim()
@@ -591,6 +592,7 @@ export async function handleDevis(authorization?: string, body?: unknown): Promi
     if (action === "generate") return await handleGenerate(supabase, userId, input, ent)
     if (!ent.access) return { status: 402, body: { error: upgradeError("devis", ent), code: "upgrade" } }
     if (action === "send") return await handleSend(supabase, userId, input)
+    if ((action === "send_sms" || action === "facture_send_sms") && !can(ent, "sms")) return { status: 402, body: { error: upgradeError("sms", ent), code: "upgrade" } }
     if (action === "send_sms") return await handleSendSms(supabase, userId, input, ent)
     if (action.startsWith("facture_") || action === "avoir") {
       if (!can(ent, "factures")) return { status: 402, body: { error: upgradeError("factures", ent), code: "upgrade" } }
@@ -742,7 +744,7 @@ function cleanPdf(raw: unknown) {
 }
 
 async function factureSend(supabase: SupabaseClient, userId: string, body: Json): Promise<ApiResult> {
-  const plan = await aknoPlanFromSession(supabase)
+  const plan = await aknoPlanFromSession(supabase, userId)
   const blocked = await assertLiteEnvoisAllowed(userId, plan)
   if (blocked) return blocked
   const id = String(body.facture_id || "").trim()
@@ -779,7 +781,7 @@ async function factureSend(supabase: SupabaseClient, userId: string, body: Json)
 
 /** update71 · Envoi du lien de signature par SMS (en plus ou à la place de l'e-mail). Un brouillon passe « Envoyé » et les relances J+3/J+7 sont programmées. */
 async function handleSendSms(supabase: SupabaseClient, userId: string, body: Json, ent: Entitlements): Promise<ApiResult> {
-  const plan = await aknoPlanFromSession(supabase)
+  const plan = await aknoPlanFromSession(supabase, userId)
   const blocked = await assertLiteEnvoisAllowed(userId, plan)
   if (blocked) return blocked
   const devisId = String(body.devis_id || "").trim()
@@ -809,7 +811,7 @@ async function handleSendSms(supabase: SupabaseClient, userId: string, body: Jso
 
 /** update71 · Facture émise envoyée par SMS : lien vers la page de paiement (virement, et CB/SEPA si activé). */
 async function factureSendSms(supabase: SupabaseClient, userId: string, body: Json, ent: Entitlements): Promise<ApiResult> {
-  const plan = await aknoPlanFromSession(supabase)
+  const plan = await aknoPlanFromSession(supabase, userId)
   const blocked = await assertLiteEnvoisAllowed(userId, plan)
   if (blocked) return blocked
   const id = String(body.facture_id || "").trim()

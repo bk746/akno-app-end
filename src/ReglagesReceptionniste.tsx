@@ -48,7 +48,7 @@ import {
   type ReceptionLoaded,
 } from "./store/reception";
 import { motionPopoverPhase, motionTransitionStandard } from "./lib/motion";
-import { api, reloadAccount, useAccount } from "./lib/accountApi";
+import { loadServerPlan, api, reloadAccount, useAccount } from "./lib/accountApi";
 import { disablePush, enablePush } from "./lib/push";
 import { supabase } from "./lib/supabase";
 import {
@@ -1448,9 +1448,7 @@ function ReglagesHome({
   const [provisionMsg, setProvisionMsg] = useState("");
 
   useEffect(() => {
-    void supabase.auth.getUser().then(({ data: { user } }) => {
-      setPlanId(normalizePlanId(user?.user_metadata?.plan));
-    });
+    void loadServerPlan().then((p) => setPlanId(normalizePlanId(p)));
   }, []);
 
   const isLite = planId === "lite";

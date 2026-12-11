@@ -1,3 +1,4 @@
+import { api } from "../lib/accountApi";
 import {
   createContext,
   createElement,
@@ -697,6 +698,14 @@ async function insertChantierRemote(
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
   const user = await getAuthUser();
   if (!user) return { ok: false, error: "Non authentifié." };
+
+  // AD-51 · Limite Lite « 1 chantier actif » vérifiée côté serveur (forfait lu en base).
+  if (uiStatusToDb(input.status) !== "done") {
+    const guard = await api("/api/account", { action: "chantier_guard" });
+    if (guard.status === 403 && guard.error === "limite_chantiers") {
+      return { ok: false, error: "limite_chantiers" };
+    }
+  }
 
   const adresse = input.adresse.trim();
   const { data, error } = await supabase

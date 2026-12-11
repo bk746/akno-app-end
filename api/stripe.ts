@@ -17,7 +17,7 @@ import {
   type Res,
 } from "./_lib/http.js"
 import { ensureDefaultPaymentMethod, syncSubscription } from "./_lib/stripeSync.js"
-import { AKNO_CHECKOUT_PRICES } from "./_lib/stripe.js"
+import { AKNO_CHECKOUT_PRICES, planFromPrices, stripe as stripeRest } from "./_lib/stripe.js"
 import { notifyArtisan } from "./_lib/push.js"
 import { reportError } from "./_lib/monitoring.js"
 
@@ -45,6 +45,9 @@ function requestOrigin(headers?: Headers): string {
   if (host) return `https://${host}`.replace(/\/$/, "")
   return ""
 }
+
+/** Statuts Stripe considérés comme un abonnement en cours (un second abonnement est refusé). */
+const ACTIVE_SUB_STATUSES = ["active", "trialing", "past_due", "unpaid", "incomplete"]
 
 function isCheckoutPlan(v: unknown): v is CheckoutPlan {
   return v === "standard" || v === "pro"
@@ -82,10 +85,9 @@ export async function handleStripeCheckout(
 
   const email = session.email
   if (!email) {
-    return { status: 400, body: { error: "E-mail utilisateur manquant." } }
+    return { status: 400, body: { error: "Ton compte n'a pas d'adresse e-mail." } }
   }
 
-  const stripe = new Stripe(stripeKey)
   const userId = session.userId
   const meta = {
     user_id: userId,
@@ -93,30 +95,70 @@ export async function handleStripeCheckout(
     periode,
   }
 
+  let admin: ReturnType<typeof adminClient>
   try {
-    const checkoutSession = await stripe.checkout.sessions.create({
-      mode: "subscription",
-      customer_email: email,
-      client_reference_id: userId,
-      line_items: [{ price: priceId, quantity: 1 }],
-      metadata: meta,
-      subscription_data: { metadata: meta },
-      locale: "fr",
-      allow_promotion_codes: true,
-      success_url: `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${origin}/?checkout=cancel`,
-    })
-    const url = checkoutSession.url
-    if (!url) {
-      return {
-        status: 502,
-        body: { error: "Impossible d'ouvrir le paiement." },
-      }
-    }
-    return { status: 200, body: { url } }
+    admin = adminClient()
   } catch {
-    return { status: 502, body: { error: "Impossible d'ouvrir le paiement." } }
+    return { status: 503, body: { error: "Paiement indisponible pour le moment." } }
   }
+
+  // AD-51 · Un seul abonnement par compte : si un abonnement payant est déjà actif, on renvoie vers le portail Stripe
+  // (changement de forfait Standard ↔ Pro, carte, résiliation) au lieu d'en créer un second.
+  const { data: sub } = await admin
+    .from("subscriptions")
+    .select("stripe_customer_id, stripe_subscription_id, status")
+    .eq("artisan_id", userId)
+    .maybeSingle()
+  const subRow = (sub || null) as { stripe_customer_id?: string | null; stripe_subscription_id?: string | null; status?: string | null } | null
+  if (subRow?.stripe_subscription_id && ACTIVE_SUB_STATUSES.includes(String(subRow.status || ""))) {
+    return {
+      status: 409,
+      body: { error: "Tu as déjà un abonnement actif. Change de forfait depuis le portail Stripe (Compte › Abonnement).", portal: true },
+    }
+  }
+
+  // AD-51 · Réutilise le client Stripe existant (table subscriptions, sinon métadonnées) : plus de doublon de client.
+  let customer = String(subRow?.stripe_customer_id || "").trim()
+  if (!customer) {
+    try {
+      const { data: u } = await admin.auth.admin.getUserById(userId)
+      customer = String(((u?.user?.user_metadata || {}) as Record<string, unknown>).stripe_customer_id || "").trim()
+    } catch {
+      customer = ""
+    }
+  }
+  if (!customer) {
+    const c = await stripeRest("POST", "/customers", {
+      email,
+      preferred_locales: ["fr"],
+      metadata: { artisan_id: userId },
+    })
+    if (!c.ok || !c.data.id) {
+      return { status: 502, body: { error: "Impossible d'ouvrir le paiement. Réessaie dans quelques minutes." } }
+    }
+    customer = String(c.data.id)
+    await admin
+      .from("subscriptions")
+      .upsert({ artisan_id: userId, stripe_customer_id: customer, updated_at: new Date().toISOString() }, { onConflict: "artisan_id" })
+  }
+
+  const s = await stripeRest("POST", "/checkout/sessions", {
+    mode: "subscription",
+    customer,
+    client_reference_id: userId,
+    line_items: [{ price: priceId, quantity: 1 }],
+    metadata: meta,
+    subscription_data: { metadata: meta },
+    locale: "fr",
+    allow_promotion_codes: true,
+    success_url: `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${origin}/?checkout=cancel`,
+  })
+  const url = s.ok ? String(s.data.url || "") : ""
+  if (!url) {
+    return { status: 502, body: { error: "Impossible d'ouvrir le paiement. Réessaie dans quelques minutes." } }
+  }
+  return { status: 200, body: { url } }
 }
 
 /* ─── Webhook ─── */
@@ -289,6 +331,10 @@ async function onOnboardingSubscriptionUpdated(
   const patch: UserMetadata = {
     plan_statut: planStatutFromSubscriptionStatus(sub.status),
   }
+  // AD-51 · Changement Standard ↔ Pro fait dans le portail Stripe : le forfait affiché suit le prix réel.
+  const prices = (sub.items?.data || []).map((i) => String(i.price?.id || ""))
+  const fromPrices = planFromPrices(prices).plan
+  if (fromPrices) patch.plan = fromPrices === "clients" ? "pro" : "standard"
   const endIso = periodEndIso(sub.current_period_end)
   if (sub.cancel_at_period_end && endIso) {
     patch.plan_fin = endIso
@@ -355,20 +401,36 @@ export async function handleStripeConfirm(
     return { status: 503, body: { error: "Paiement indisponible pour le moment." } }
   }
 
-  const stripe = new Stripe(stripeKey)
+  if (!/^cs_(test|live)_[A-Za-z0-9]+$/.test(sessionId)) {
+    return { status: 400, body: { error: "Session de paiement invalide." } }
+  }
   try {
-    const checkoutSession = await stripe.checkout.sessions.retrieve(sessionId)
-    if (checkoutSession.status !== "complete") {
-      return { status: 400, body: { error: "Paiement non finalisé." } }
-    }
+    const r = await stripeRest("GET", `/checkout/sessions/${sessionId}`)
+    if (!r.ok) return { status: 404, body: { error: "Session de paiement introuvable." } }
+    const checkoutSession = r.data as unknown as Stripe.Checkout.Session
     const refId = String(checkoutSession.client_reference_id || "").trim()
     if (refId !== session.userId) {
       return { status: 403, body: { error: "Session non autorisée." } }
     }
+    // AD-51 · Paiement réellement encaissé (ou rien à payer, ex. code promo 100 %) avant d'activer le forfait.
+    const paid = checkoutSession.payment_status === "paid" || checkoutSession.payment_status === "no_payment_required"
+    if (checkoutSession.status !== "complete" || !paid) {
+      return { status: 402, body: { error: "Paiement non finalisé.", plan_statut: "paiement_en_attente" } }
+    }
     await activateOnboardingFromCheckoutSession(session.userId, checkoutSession)
-    return { status: 200, body: { plan_statut: "actif" } }
+    // Droits serveur (table subscriptions) synchronisés tout de suite, sans attendre le webhook.
+    const subId = typeof checkoutSession.subscription === "string" ? checkoutSession.subscription : checkoutSession.subscription?.id
+    if (subId) {
+      try {
+        await syncSubscription(subId, session.userId)
+      } catch (e) {
+        await reportError(e, { route: "stripe-confirm", action: "sync" })
+      }
+    }
+    const meta = (checkoutSession.metadata || {}) as Record<string, string>
+    return { status: 200, body: { plan_statut: "actif", plan: meta.plan || null } }
   } catch {
-    return { status: 502, body: { error: "Activation impossible." } }
+    return { status: 502, body: { error: "Activation impossible. Réessaie dans un instant." } }
   }
 }
 
@@ -511,8 +573,8 @@ export async function handleStripeWebhook(
             String(res.artisanId),
             {
               title: "Paiement Akno refusé",
-              body: "Mettez à jour votre carte dans Réglages → Abonnement pour garder l'accès.",
-              url: "/reglages",
+              body: "Mets à jour ta carte dans Compte › Abonnement pour garder ton forfait.",
+              url: "/?billing=portal",
               tag: "billing",
             },
           )

@@ -16,7 +16,7 @@ import {
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
-import { api, reloadAccount, useAccount } from "../../lib/accountApi";
+import { loadServerPlan, api, reloadAccount, useAccount } from "../../lib/accountApi";
 import { useReducedMotion } from "motion/react";
 import { supabase } from "../../lib/supabase";
 import { forwardSteps, type ForwardOperator } from "../../lib/voice/forward";
@@ -352,9 +352,7 @@ export function ReceptionSetupFlow({
 
   useEffect(() => {
     const readPlan = () => {
-      void supabase.auth.getUser().then(({ data: { user } }) => {
-        setPlanId(normalizePlanId(user?.user_metadata?.plan));
-      });
+      void loadServerPlan().then((p) => setPlanId(normalizePlanId(p)));
     };
     readPlan();
     const onVisible = () => {

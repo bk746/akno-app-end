@@ -12,35 +12,38 @@ export const PLAN_FEATURES: Record<PlanId, Feature[]> = {
   clients: ["devis", "relances_devis", "factures", "relances_impayes", "conformite", "agenda", "sms", "avis", "leads", "rapport_mensuel"],
 }
 
-export const PLAN_LABEL: Record<PlanId, string> = { bureau: "Akno Bureau", clients: "Akno Clients + Bureau" }
+/** Noms affichés : « bureau » = Standard, « clients » = Pro (anciens identifiants Stripe / base conservés). */
+export const PLAN_LABEL: Record<PlanId, string> = { bureau: "Standard", clients: "Pro" }
 
-/** Quotas mensuels (0 = illimité). */
+/** AD-51 · Lite (aucun abonnement payant) : toute l'app sauf réceptionniste IA, SMS et relances automatiques. */
+export const LITE_FEATURES: Feature[] = ["devis", "factures", "conformite", "agenda"]
+
+/** Quotas mensuels (0 = illimité). Standard et Pro : envois, SMS et brouillons illimités (tarifs Akno).
+    Seuls restent des plafonds techniques anti-abus (sessions vocales par jour) et le plafond de minutes IA. */
 export const QUOTAS = {
-  trial: { devis_drafts: 30, voice_sessions_day: 30, voice_minutes: 60, sms: 50 },
-  bureau: { devis_drafts: 300, voice_sessions_day: 20, voice_minutes: 0, sms: 200 },
-  clients: { devis_drafts: 600, voice_sessions_day: 20, voice_minutes: 0, sms: 500 },
+  lite: { devis_drafts: 100, voice_sessions_day: 0, voice_minutes: 0, sms: 0 },
+  bureau: { devis_drafts: 0, voice_sessions_day: 20, voice_minutes: 0, sms: 0 },
+  clients: { devis_drafts: 0, voice_sessions_day: 20, voice_minutes: 0, sms: 0 },
   reception: { voice_minutes: 100, voice_sessions_day: 120 },
 } as const
 
 /** Minutes de réceptionniste IA par mois selon le forfait Akno (Lite : aucune). */
 export const VOICE_MINUTES_BY_PLAN: Record<"lite" | "standard" | "pro", number> = { lite: 0, standard: 300, pro: 1000 }
 
-export const TRIAL_DAYS = () => Math.max(1, Number(env("STRIPE_TRIAL_DAYS") || 30) || 30)
-
 export type Entitlements = {
   billingEnabled: boolean
   access: boolean
-  /** update46 · "none" = aucune offre choisie (nouvel inscrit) : écran « Choisissez votre offre » avant l'app. */
-  status: "trial" | "active" | "past_due" | "expired" | "free" | "none"
+  /** AD-51 · "lite" = aucun abonnement payant actif : forfait Lite (gratuit), accès ouvert hors réceptionniste / SMS / relances auto. */
+  status: "trial" | "active" | "past_due" | "free" | "lite"
   plan: PlanId | null
+  /** Forfait effectif lu en base (jamais dans user_metadata). */
+  aknoPlan: AknoPlanId
   reception: boolean
   features: Feature[]
   trialEndsAt: string | null
   periodEnd: string | null
   cancelAtPeriodEnd: boolean
   hasStripeCustomer: boolean
-  /** update46 · essai de 30 jours possible (jamais eu d'abonnement Stripe). */
-  trialEligible: boolean
   /** update48 · plan_override (compte offert / équipe) : l'interface ne verrouille rien. */
   override: boolean
   quotas: { devis_drafts: number; voice_sessions_day: number; voice_minutes: number; sms: number }
@@ -101,15 +104,15 @@ export async function loadEffectiveAknoPlan(sb: SupabaseClient, artisanId: strin
 /** Droits d'un artisan. Tant que Stripe n'est pas configuré, tout est ouvert (comportement d'avant l'update44). */
 export function computeEntitlements(sub: SubRow | null, artisanCreatedAt?: string | null, now = new Date()): Entitlements {
   const enabled = billingEnabled()
-  const base = { billingEnabled: enabled, override: !!normalizeAknoPlanField(sub?.plan_override), hasStripeCustomer: !!sub?.stripe_customer_id, trialEligible: !sub?.status, cancelAtPeriodEnd: !!sub?.cancel_at_period_end, periodEnd: sub?.current_period_end || null }
+  const base = { billingEnabled: enabled, override: !!normalizeAknoPlanField(sub?.plan_override), hasStripeCustomer: !!sub?.stripe_customer_id, cancelAtPeriodEnd: !!sub?.cancel_at_period_end, periodEnd: sub?.current_period_end || null }
   const override = legacyPlanFromField(sub?.plan_override)
   if (!enabled) {
-    return { ...base, access: true, status: "free", plan: override || "clients", reception: true, features: ALL, trialEndsAt: null, quotas: { ...QUOTAS.clients, voice_minutes: VOICE_MINUTES_BY_PLAN.pro, voice_sessions_day: QUOTAS.reception.voice_sessions_day } }
+    return { ...base, access: true, status: "free", plan: override || "clients", aknoPlan: override === "bureau" ? "standard" : "pro", reception: true, features: ALL, trialEndsAt: null, quotas: { ...QUOTAS.clients, voice_minutes: VOICE_MINUTES_BY_PLAN.pro, voice_sessions_day: QUOTAS.reception.voice_sessions_day } }
   }
   if (override) {
     // Standard et Pro incluent la réceptionniste IA (plus besoin de l'ancienne option override_reception).
     const reception = true
-    return { ...base, access: true, status: "active", plan: override, reception, features: [...PLAN_FEATURES[override], "reception"], trialEndsAt: null, quotas: quotasFor(override, reception) }
+    return { ...base, access: true, status: "active", plan: override, aknoPlan: override === "bureau" ? "standard" : "pro", reception, features: [...PLAN_FEATURES[override], "reception"], trialEndsAt: null, quotas: quotasFor(override, reception) }
   }
   const plan = asPlan(sub?.plan)
   const st = String(sub?.status || "")
@@ -117,16 +120,17 @@ export function computeEntitlements(sub: SubRow | null, artisanCreatedAt?: strin
     // Standard (« bureau ») et Pro (« clients ») incluent la réceptionniste IA, avec ou sans l'ancienne option payante.
     const reception = true
     return {
-      ...base, access: true, status: st === "trialing" ? "trial" : st === "past_due" ? "past_due" : "active", plan, reception,
+      ...base, access: true, status: st === "trialing" ? "trial" : st === "past_due" ? "past_due" : "active", plan, aknoPlan: plan === "bureau" ? "standard" : "pro", reception,
       features: [...PLAN_FEATURES[plan], "reception"],
       trialEndsAt: st === "trialing" ? sub?.trial_end || null : null,
       quotas: quotasFor(plan, reception),
     }
   }
-  // update46 · plus d'essai interne sans carte : l'essai de 30 jours démarre chez Stripe quand l'artisan choisit son offre.
-  // Sans abonnement actif ou en essai (et sans plan_override), l'accès est fermé et l'app affiche le choix d'offre.
+  // AD-51 · Sans abonnement payant actif (jamais abonné, résilié, expiré) : forfait Lite gratuit.
+  // L'app et la facturation restent ouvertes (10 envois / mois et 1 chantier actif, contrôlés côté serveur) ;
+  // réceptionniste IA, SMS et relances automatiques sont fermés.
   void artisanCreatedAt; void now
-  return { ...base, access: false, status: st ? "expired" : "none", plan: plan || null, reception: false, features: [], trialEndsAt: null, quotas: { devis_drafts: 0, voice_sessions_day: 0, voice_minutes: 0, sms: 0 } }
+  return { ...base, access: true, status: "lite", plan: null, aknoPlan: "lite", reception: false, features: [...LITE_FEATURES], trialEndsAt: null, quotas: { ...QUOTAS.lite } }
 }
 
 /** Minutes IA du forfait : Standard (« bureau ») 300, Pro (« clients ») 1 000. */
@@ -178,8 +182,13 @@ export function can(e: Entitlements, f: Feature) {
   return e.access && e.features.includes(f)
 }
 
+/** Message d'upsell (tutoiement, forfaits Lite / Standard / Pro, jamais d'essai gratuit). */
 export function upgradeError(f: Feature, e: Entitlements) {
-  if (!e.access) return e.status === "none" ? "Choisissez votre offre (30 jours d'essai gratuit) pour commencer à utiliser Akno." : "Votre période d'essai est terminée. Choisissez une offre dans Réglages → Abonnement pour continuer."
-  const need = f === "reception" ? "l'option Réceptionniste IA" : PLAN_FEATURES.bureau.includes(f) ? "l'offre Akno Bureau" : "l'offre Akno Clients + Bureau"
-  return `Cette fonctionnalité est incluse dans ${need}. Rendez-vous dans Réglages → Abonnement.`
+  void e
+  const what = f === "reception" ? "La réceptionniste IA est incluse"
+    : f === "sms" ? "Les SMS sont inclus"
+    : f === "relances_devis" || f === "relances_impayes" ? "Les relances automatiques sont incluses"
+    : PLAN_FEATURES.bureau.includes(f) ? "Cette fonction est incluse" : "Cette fonction est incluse"
+  const plan = PLAN_FEATURES.bureau.includes(f) || f === "reception" ? "Standard et Pro" : "Pro"
+  return `${what} dans les forfaits ${plan}. Change de forfait dans Compte › Abonnement.`
 }
