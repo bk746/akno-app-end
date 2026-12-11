@@ -88,29 +88,93 @@ export function nouveauDocKeyboardScrollStyle(
   };
 }
 
-export function scrollFieldInNouveauDocContainer(field: HTMLElement): void {
+const SCROLL_EDGE_GAP = 8;
+/** Dernière hauteur de clavier vue : un champ ne peut pas se cacher « tout seul » entre deux frappes. */
+let lastKeyboardHeight = 0;
+
+const prefersReducedMotion = () =>
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function scrollContentTo(scrollEl: HTMLElement, top: number) {
+  const max = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+  const next = Math.max(0, Math.min(max, top));
+  if (Math.abs(next - scrollEl.scrollTop) < 1) return;
+  if (typeof scrollEl.scrollTo === "function" && !prefersReducedMotion()) {
+    scrollEl.scrollTo({ top: next, behavior: "smooth" });
+  } else {
+    scrollEl.scrollTop = next;
+  }
+}
+
+/**
+ * Garde visible le champ actif (jamais caché sous l'en-tête ni derrière le clavier), en ne faisant défiler
+ * que le contenu de la feuille, en douceur, et seulement si c'est nécessaire.
+ * `companion` (ex. « Total HT / TTC » de la ligne) est rendu visible avec le champ actif si les deux tiennent ;
+ * sinon c'est le champ actif qui gagne.
+ */
+export function scrollFieldInNouveauDocContainer(
+  field: HTMLElement,
+  opts?: { companion?: HTMLElement | null },
+): void {
   pinWindowScroll();
   const scrollEl = field.closest(`.${NOUVEAU_DOC_KEYBOARD_SCROLL}`);
   if (!(scrollEl instanceof HTMLElement)) return;
 
+  // Le champ qui a le focus passe avant tout autre élément (ex. le total) passé en argument.
+  const active = document.activeElement;
+  const focusEl =
+    active instanceof HTMLElement &&
+    active !== field &&
+    scrollEl.contains(active) &&
+    (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
+      ? active
+      : field;
+
   const vv = window.visualViewport;
   const visibleTop = vv?.offsetTop ?? 0;
   const visibleBottom = visibleTop + (vv?.height ?? window.innerHeight);
-  const fieldRect = field.getBoundingClientRect();
   const scrollRect = scrollEl.getBoundingClientRect();
+  const clipTop = Math.max(scrollRect.top, visibleTop) + SCROLL_EDGE_GAP;
+  const clipBottom = Math.min(scrollRect.bottom, visibleBottom) - SCROLL_EDGE_GAP;
+  const viewH = clipBottom - clipTop;
+  if (viewH <= 0) return;
 
-  const clipTop = Math.max(scrollRect.top, visibleTop);
-  const clipBottom = Math.min(scrollRect.bottom, visibleBottom);
+  const f = focusEl.getBoundingClientRect();
+  // delta > 0 : on descend dans le contenu (le contenu monte).
+  let delta = 0;
+  if (f.height >= viewH || f.top < clipTop) {
+    // Champ plus haut que la zone visible, ou caché sous l'en-tête : son haut juste sous l'en-tête.
+    delta = f.top - clipTop;
+  } else if (f.bottom > clipBottom) {
+    delta = f.bottom - clipBottom;
+  }
 
-  const overflowBottom = fieldRect.bottom - clipBottom;
-  if (overflowBottom > 0) {
-    scrollEl.scrollTop += overflowBottom;
-  } else {
-    const overflowTop = clipTop - fieldRect.top;
-    if (overflowTop > 0) {
-      scrollEl.scrollTop -= overflowTop;
+  const companion =
+    opts?.companion && scrollEl.contains(opts.companion) && opts.companion !== focusEl
+      ? opts.companion
+      : opts?.companion === null
+        ? null
+        : scrollEl.querySelector<HTMLElement>("[data-keyboard-companion]");
+  if (companion && companion !== focusEl) {
+    const c = companion.getBoundingClientRect();
+    const fTop = f.top - delta;
+    const cTop = c.top - delta;
+    const spanTop = Math.min(fTop, cTop);
+    const spanBottom = Math.max(f.bottom - delta, c.bottom - delta);
+    if (spanBottom - spanTop <= viewH) {
+      const cBottom = c.bottom - delta;
+      if (cBottom > clipBottom) {
+        const extra = cBottom - clipBottom;
+        if (fTop - extra >= clipTop) delta += extra;
+      } else if (cTop < clipTop) {
+        const extra = clipTop - cTop;
+        if (f.bottom - delta + extra <= clipBottom) delta -= extra;
+      }
     }
   }
+
+  if (Math.abs(delta) >= 1) scrollContentTo(scrollEl, scrollEl.scrollTop + delta);
   pinWindowScroll();
 }
 
@@ -135,8 +199,14 @@ export function onNouveauDocFieldFocusCapture(
   alignFieldInContainer(target);
 
   const vv = window.visualViewport;
+  lastKeyboardHeight = measureKeyboardHeight();
   const onViewportChange = () => {
     pinWindowScroll();
+    // Pendant la frappe, iOS fait parfois défiler la vue visible pour suivre le curseur : on ne touche
+    // au contenu que si le clavier lui-même change de hauteur (ouverture, fermeture, changement de clavier).
+    const h = measureKeyboardHeight();
+    if (Math.abs(h - lastKeyboardHeight) < 2) return;
+    lastKeyboardHeight = h;
     scrollFieldInNouveauDocContainer(target);
   };
   vv?.addEventListener("resize", onViewportChange);

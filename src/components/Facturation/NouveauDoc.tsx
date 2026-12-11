@@ -3950,18 +3950,18 @@ function LineEditor({
 
   const priceHasValue = unitPriceHt.trim().length > 0;
 
-  /* « Total HT / TTC » reste au-dessus du clavier : le contenu défile (jamais le document) dès que le
-     clavier s'ouvre, que le total change ou que la désignation prend une ligne de plus. */
+  /* « Total HT / TTC » visible avec le champ actif si les deux tiennent au-dessus du clavier ; sinon le champ
+     actif (Désignation…) reste visible. Jamais de défilement pendant la frappe : seulement à l'ouverture
+     ou à la fermeture du clavier. */
   const keyboardHeight = useNouveauDocKeyboardHeight();
-  const totalsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (keyboardHeight <= 0) return;
-    const el = totalsRef.current;
-    if (!el) return;
-    scrollFieldInNouveauDocContainer(el);
-    const raf = requestAnimationFrame(() => scrollFieldInNouveauDocContainer(el));
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !active.closest(`.${NOUVEAU_DOC_KEYBOARD_SCROLL}`)) return;
+    scrollFieldInNouveauDocContainer(active);
+    const raf = requestAnimationFrame(() => scrollFieldInNouveauDocContainer(active));
     return () => cancelAnimationFrame(raf);
-  }, [keyboardHeight, totalHt, tva, designation]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keyboardHeight]);
 
   return (
     <>
@@ -4106,7 +4106,7 @@ function LineEditor({
             />
           </div>
         </div>
-        <div ref={totalsRef} className="nouveau-doc__line-totals-outside">
+        <div data-keyboard-companion="totals" className="nouveau-doc__line-totals-outside">
           <p className="nouveau-doc__line-total-ht">
             Total HT&nbsp;&nbsp;{formatMontantFr(totalHt)}
           </p>
