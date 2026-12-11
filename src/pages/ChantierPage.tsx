@@ -13,7 +13,8 @@ import { AnimatePresence, useReducedMotion } from "motion/react";
 import { createPortal } from "react-dom";
 import { History } from "lucide-react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
-import ChMap, { type MapApi } from "../components/ChantierMap/ChMap";
+import ChMap, { type MapApi, type MapItem } from "../components/ChantierMap/ChMap";
+import { ChantierSaveErrorToast } from "../components/ChantierFiche/ChantierFicheExtras";
 import AppleMap, {
   bootstrapMapkitEarly,
   type AppleMapApi,
@@ -29,6 +30,7 @@ import { PushPage } from "../components/PushPage/PushPage";
 import { ReglagesChantier } from "../ReglagesChantier";
 import {
   ChantiersProvider,
+  resolveChantierStatus,
   useChantiers,
   type Chantier,
 } from "../store/chantiers";
@@ -641,12 +643,50 @@ function ChantierPageContent({
     setMapkitFailed(true);
   }, []);
 
+  /** Repères de la carte de secours (Leaflet) : les repères MapKit n'y sont pas. */
+  const fallbackMapItems = useMemo<MapItem[]>(
+    () =>
+      mapkitFailed
+        ? chantiers
+            .filter((c) => {
+              const lat = Number(c.lat);
+              const lng = Number(c.lng);
+              return (
+                Number.isFinite(lat) &&
+                Number.isFinite(lng) &&
+                !(lat === 0 && lng === 0)
+              );
+            })
+            .map((c) => ({
+              id: c.id,
+              lat: Number(c.lat),
+              lng: Number(c.lng),
+              color: resolveChantierStatus(c).color,
+              label: c.title,
+            }))
+        : [],
+    [chantiers, mapkitFailed],
+  );
+
   const focusMapOnChantier = useCallback(
     (chantier: Chantier, ficheTranslateY?: number) => {
-      if (mapkitFailed) return;
       const lat = Number(chantier.lat);
       const lng = Number(chantier.lng);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      if (lat === 0 && lng === 0) return;
+      if (mapkitFailed) {
+        // Carte de secours (Leaflet) : centre le chantier au-dessus de la fiche.
+        const rootH = mapRootRef.current?.getBoundingClientRect().height ?? 0;
+        const visibleTop =
+          typeof ficheTranslateY === "number" && ficheTranslateY > 0
+            ? ficheTranslateY
+            : rootH * 0.55;
+        mapRef.current?.flyTo(lat, lng, {
+          zoom: 16,
+          offsetY: Math.max(0, rootH / 2 - visibleTop / 2),
+        });
+        return;
+      }
       const padding =
         typeof ficheTranslateY === "number"
           ? ficheTargetMapPadding(mapRootRef.current, ficheTranslateY)
@@ -665,7 +705,11 @@ function ChantierPageContent({
   }, []);
 
   const fitMapOverview = useCallback(() => {
-    if (mapkitFailed) return;
+    if (mapkitFailed) {
+      const pts = fallbackMapItems.map((it) => ({ lat: it.lat, lng: it.lng }));
+      if (pts.length > 0) mapRef.current?.fit(pts);
+      return;
+    }
     const root = mapRootRef.current;
     if (!root) return;
     const rect = root.getBoundingClientRect();
@@ -675,7 +719,7 @@ function ChantierPageContent({
       { width: rect.width, height: rect.height },
       true,
     );
-  }, [chantiers, mapkitFailed]);
+  }, [chantiers, fallbackMapItems, mapkitFailed]);
 
   const handleOpenChantierFiche = useCallback(
     (chantier: Chantier) => {
@@ -1051,13 +1095,14 @@ function ChantierPageContent({
   return (
     <>
       {reglagesButton}
+      <ChantierSaveErrorToast />
       <div className="chantier-page__backdrop" aria-hidden>
         <div ref={mapRootRef} className="chantier-page__map chantier-map-root">
           {mapkitFailed ? (
             <ChMap
               ref={mapRef}
-              items={[]}
-              selected={null}
+              items={fallbackMapItems}
+              selected={selectedChantierId}
               layer="sat"
               me={null}
               initial={{ lat: ANNECY.lat, lng: ANNECY.lng, zoom: 12 }}

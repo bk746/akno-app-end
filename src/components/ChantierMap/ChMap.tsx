@@ -115,7 +115,8 @@ const ChMap = forwardRef<MapApi, Props>(function ChMap({ items, selected, layer,
       const c = el.current!; c.style.opacity = "0"
       let done = false
       const show = () => { if (done) return; done = true; requestAnimationFrame(() => { c.style.transition = "opacity .45s cubic-bezier(.22,1,.36,1)"; c.style.opacity = "1" }) }
-      base.once("load", show); setTimeout(show, 1200)
+      // Dès la première tuile reçue (ou au plus tard 600 ms) : jamais bloquée à opacity 0.
+      base.once("tileload", show); base.once("load", show); base.once("tileerror", show); setTimeout(show, 600)
     }
     if (prev) base.once("load", () => { m.removeLayer(prev) })
     const safety = setTimeout(() => { if (prev && m.hasLayer(prev)) m.removeLayer(prev) }, 1500)

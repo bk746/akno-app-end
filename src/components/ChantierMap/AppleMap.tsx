@@ -34,14 +34,20 @@ let preloadMountNode: HTMLDivElement | null = null;
 let mapSurfaceWasRevealed = false;
 let parkedMapHostRoot: HTMLDivElement | null = null;
 
-const MAP_SURFACE_BG = "#000";
+/** Fond neutre pendant le chargement des tuiles (jamais un écran noir). */
+const MAP_SURFACE_BG = "#D9DCE0";
+/** Sans tuile ni canvas après ce délai : bascule sur la carte de secours. */
+const TILE_WATCHDOG_MS = 7000;
+
+/** Erreurs MapKit après l'initialisation (jeton refusé, quota, domaine…). */
+const mapkitRuntimeErrorHandlers = new Set<(status: string) => void>();
 
 function ensureParkedMapHostRoot(): HTMLDivElement {
   if (!parkedMapHostRoot) {
     const root = document.createElement("div");
     root.setAttribute("aria-hidden", "true");
     root.style.cssText =
-      "position:fixed;inset:0;width:100%;height:100%;visibility:hidden;pointer-events:none;z-index:-2;background:#000;overflow:hidden;";
+      "position:fixed;inset:0;width:100%;height:100%;visibility:hidden;pointer-events:none;z-index:-2;background:#D9DCE0;overflow:hidden;";
     document.body.appendChild(root);
     parkedMapHostRoot = root;
   }
@@ -203,12 +209,21 @@ function loadMapkit(): Promise<any> {
       () => reject(new Error("MapKit timeout")),
       LOAD_TIMEOUT_MS,
     );
+    let settled = false;
     const fail = (err: unknown) => {
       window.clearTimeout(timer);
+      if (settled) {
+        const status = err instanceof Error ? err.message : String(err);
+        console.error("mapkit runtime", status);
+        for (const h of [...mapkitRuntimeErrorHandlers]) h(status);
+        return;
+      }
+      settled = true;
       reject(err);
     };
     const succeed = (mk: any) => {
       window.clearTimeout(timer);
+      settled = true;
       resolve(mk);
     };
 
@@ -1415,10 +1430,32 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       for (const fn of queue) fn(m);
     };
 
+    const onRuntimeError = () => {
+      if (!cancelled && !preload) cb.current.onUnavailable?.();
+    };
+    mapkitRuntimeErrorHandlers.add(onRuntimeError);
+    let watchdog: number | undefined;
+
     loadMapkit()
       .then((mk) => {
         if (cancelled) return;
         ensureMap(mk);
+        if (!preload) {
+          window.clearTimeout(watchdog);
+          watchdog = window.setTimeout(() => {
+            if (cancelled) return;
+            const host = getMapHost();
+            const painted =
+              host.querySelector("canvas") != null ||
+              Array.from(host.querySelectorAll("img")).some(
+                (img) => (img as HTMLImageElement).naturalWidth > 0,
+              );
+            if (!painted) {
+              console.error("mapkit", "aucune tuile affichée");
+              cb.current.onUnavailable?.();
+            }
+          }, TILE_WATCHDOG_MS);
+        }
         const m = sharedMap ?? map.current;
         if (m) {
           revealCleanupRef.current?.();
@@ -1447,6 +1484,8 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
 
     return () => {
       cancelled = true;
+      mapkitRuntimeErrorHandlers.delete(onRuntimeError);
+      window.clearTimeout(watchdog);
       revealCleanupRef.current?.();
       revealCleanupRef.current = null;
       if (!preload && !sharedMap) {
@@ -1604,7 +1643,6 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
         style={{
           width: "100%",
           height: "100%",
-          filter: preload ? undefined : "saturate(1.1)",
           opacity:
             mapDisplayed || sharedMap != null || mapSurfaceWasRevealed ? 1 : 0,
         }}
