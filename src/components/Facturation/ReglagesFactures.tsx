@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   applyFacturationSettings,
+  persistFacturationSections,
   type FacturationSettings,
   type FacturesSettings,
 } from "../../store/facturationSettings";
@@ -71,6 +72,7 @@ export function ReglagesFactures({
       factures: { ...draft },
     });
     onSettingsChange(next);
+    void persistFacturationSections(["factures"], next);
     endEdit();
     nav.pop();
   };

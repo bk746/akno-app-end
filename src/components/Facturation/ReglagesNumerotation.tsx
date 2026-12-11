@@ -1,10 +1,11 @@
-import {
-  applyFacturationSettings,
-  type FacturationSettings,
-} from "../../store/facturationSettings";
+import { useEffect, useState } from "react";
+import type { FacturationSettings } from "../../store/facturationSettings";
+import { nextNumbersForSettings } from "../../lib/numerotation";
+import { getAuthUser } from "../../lib/supabase";
 import { ReglagesPushNav, useReglagesNav } from "./ReglagesInternalNav";
 import {
   CARD,
+  FOOTNOTE,
   ReglageChamp,
   ReglagesSwitchStyles,
   SCROLL,
@@ -13,133 +14,76 @@ import {
   SwitchRow,
   useReglagesScroll,
 } from "./ReglageChamp";
-import { useState } from "react";
 
+/* AD-51 · Numérotation en lecture seule : les numéros sont attribués automatiquement, par compte,
+   à partir des documents déjà enregistrés. Une facture reçoit son numéro définitif à l'émission
+   (suite continue, sans trou, exigée par la loi) : un préfixe ou un numéro modifiable ici n'avait aucun effet. */
 export function ReglagesNumerotation({
   settings,
-  onSettingsChange,
 }: {
   settings: FacturationSettings;
-  onSettingsChange: (next: FacturationSettings) => void;
+  onSettingsChange?: (next: FacturationSettings) => void;
 }) {
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
-  const { editing, draftDevis, draftFactures, setDraftDevis, setDraftFactures, startEdit, cancelEdit, endEdit } =
-    useNumerotationDrafts(settings);
+  const [numbers, setNumbers] = useState({
+    devis: settings.devis.nextNumber,
+    facture: settings.factures.nextNumber,
+  });
 
-  const save = () => {
-    const next = applyFacturationSettings({
-      ...settings,
-      devis: { ...settings.devis, ...draftDevis },
-      factures: { ...settings.factures, ...draftFactures },
-    });
-    onSettingsChange(next);
-    endEdit();
-    nav.pop();
-  };
+  useEffect(() => {
+    let alive = true;
+    void getAuthUser()
+      .then((user) => nextNumbersForSettings(user?.id ?? null))
+      .then((next) => {
+        if (alive) setNumbers(next);
+      })
+      .catch(() => {
+        /* on garde les numéros connus */
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   return (
     <div style={SHELL}>
       <ReglagesSwitchStyles />
-      <ReglagesPushNav
-        title="Numérotation"
-        onBack={() => {
-          cancelEdit();
-          nav.pop();
-        }}
-        onOk={editing ? save : startEdit}
-        okLabel={editing ? "OK" : "Modifier"}
-      />
+      <ReglagesPushNav title="Numérotation" onBack={() => nav.pop()} />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
         <p style={SECTION_TITLE}>Devis</p>
         <section style={CARD}>
-          <ReglageChamp
-            label="Préfixe"
-            value={draftDevis.prefix}
-            editing={editing}
-            onChange={(prefix) => setDraftDevis({ ...draftDevis, prefix })}
-          />
+          <ReglageChamp label="Format" value="D-AAAA-NNN" editing={false} onChange={() => {}} />
           <ReglageChamp
             label="Prochain numéro"
-            value={draftDevis.nextNumber}
-            editing={editing}
-            onChange={(nextNumber) => setDraftDevis({ ...draftDevis, nextNumber })}
+            value={numbers.devis || "Automatique"}
+            editing={false}
+            onChange={() => {}}
             last
           />
         </section>
         <p style={SECTION_TITLE}>Factures</p>
         <section style={CARD}>
-          <ReglageChamp
-            label="Préfixe"
-            value={draftFactures.prefix}
-            editing={editing}
-            onChange={(prefix) => setDraftFactures({ ...draftFactures, prefix })}
-          />
+          <ReglageChamp label="Format" value="F-AAAA-NNNN" editing={false} onChange={() => {}} />
           <ReglageChamp
             label="Prochain numéro"
-            value={draftFactures.nextNumber}
-            editing={editing}
-            onChange={(nextNumber) =>
-              setDraftFactures({ ...draftFactures, nextNumber })
-            }
+            value={numbers.facture || "Automatique"}
+            editing={false}
+            onChange={() => {}}
           />
           <SwitchRow
             label="Numérotation continue"
-            checked={draftFactures.continuousNumbering}
-            onChange={(continuousNumbering) =>
-              setDraftFactures({ ...draftFactures, continuousNumbering })
-            }
-            disabled={!editing}
+            checked
+            onChange={() => {}}
+            disabled
             last
           />
         </section>
+        <p style={FOOTNOTE}>
+          Les numéros sont attribués automatiquement, sans trou, et repartent à 1 chaque année. Une facture
+          reçoit son numéro définitif quand tu l'émets.
+        </p>
       </div>
     </div>
   );
-}
-
-function useNumerotationDrafts(settings: FacturationSettings) {
-  const [editing, setEditing] = useState(false);
-  const [draftDevis, setDraftDevis] = useState(() => ({
-    prefix: settings.devis.prefix,
-    nextNumber: settings.devis.nextNumber,
-  }));
-  const [draftFactures, setDraftFactures] = useState(() => ({
-    prefix: settings.factures.prefix,
-    nextNumber: settings.factures.nextNumber,
-    continuousNumbering: settings.factures.continuousNumbering,
-  }));
-
-  const reset = () => {
-    setDraftDevis({
-      prefix: settings.devis.prefix,
-      nextNumber: settings.devis.nextNumber,
-    });
-    setDraftFactures({
-      prefix: settings.factures.prefix,
-      nextNumber: settings.factures.nextNumber,
-      continuousNumbering: settings.factures.continuousNumbering,
-    });
-  };
-
-  const startEdit = () => {
-    reset();
-    setEditing(true);
-  };
-
-  const cancelEdit = () => {
-    reset();
-    setEditing(false);
-  };
-
-  return {
-    editing,
-    draftDevis,
-    draftFactures,
-    setDraftDevis,
-    setDraftFactures,
-    startEdit,
-    cancelEdit,
-    endEdit: () => setEditing(false),
-  };
 }

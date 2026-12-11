@@ -1,3 +1,4 @@
+import { peekNextDocumentNumber } from "../../lib/numerotation";
 import { useCallback, useEffect, useMemo } from "react";
 import { DevisPaper } from "./DevisPaper";
 import {
@@ -137,7 +138,8 @@ function formatFullDocNumber(type: ApercuDocType): string {
   const bag = type === "devis" ? s.devis : s.factures;
   const prefix = bag.prefix.trim();
   const next = bag.nextNumber.trim();
-  if (!prefix && !next) return "Provisoire";
+  // AD-51 · plus de numéro de démo : devis = prochain numéro du compte, facture = attribué à l'émission.
+  if (!next) return type === "devis" ? peekNextDocumentNumber("devis") : "Provisoire";
   if (next && (next.includes("-") || /^\D*\d{4}/.test(next))) return next;
   if (!prefix) return next;
   if (!next) return prefix;

@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -26,6 +27,7 @@ import {
   newClosedPeriodId,
   NOTIFY_BEFORE_LABEL,
   readAgendaReglages,
+  loadAgendaReglagesFromArtisans,
   TRAVEL_TIME_LABEL,
   WEEKDAY_LABEL,
   WEEKDAY_ORDER,
@@ -1111,6 +1113,16 @@ function ReglagesHome({
 
 export function ReglagesAgenda() {
   const [settings, setSettings] = useState(() => readAgendaReglages());
+  // AD-51 · la base fait foi (horaires de la réceptionniste, durée des RDV…).
+  useEffect(() => {
+    let alive = true;
+    void loadAgendaReglagesFromArtisans().then((r) => {
+      if (alive && r) setSettings(r);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   return (
     <ReglagesInternalNavHost>
       <ReglagesHome settings={settings} onSettingsChange={setSettings} />

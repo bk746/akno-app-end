@@ -6,6 +6,9 @@ export type DefaultVatRate = 20 | 10 | 5.5;
 
 import { CO, setCO } from "../lib/devisDoc";
 import { getAuthUser, supabase } from "../lib/supabase";
+import { nextNumbersForSettings, syncNumerotationFromServer } from "../lib/numerotation";
+import { hydratePrixCatalogFromTarifs } from "./prix";
+import { showToast } from "../components/AppToast";
 import { normalizeRelanceDelais } from "../components/setup/facturationSetupSave";
 
 export type EntrepriseSettings = {
@@ -19,9 +22,15 @@ export type EntrepriseSettings = {
   telephone: string;
   email: string;
   siteWeb: string;
+  /** AD-51 · artisans.entreprise_cp_ville (affiché sur les devis / factures). */
+  cpVille: string;
+  /** AD-51 · artisans.tva_non_applicable (franchise en base, art. 293 B du CGI). */
+  tvaNonApplicable: boolean;
   iban: string;
   bic: string;
   logoDataUrl: string | null;
+  /** AD-51 · « Supprimer le logo » : logo_path repasse à null à l'enregistrement. */
+  logoRemoved?: boolean;
 };
 
 export type AssuranceSettings = {
@@ -203,6 +212,8 @@ export function emptyEntrepriseSettings(): EntrepriseSettings {
     telephone: "",
     email: "",
     siteWeb: "",
+    cpVille: "",
+    tvaNonApplicable: false,
     iban: "",
     bic: "",
     logoDataUrl: null,
@@ -210,7 +221,7 @@ export function emptyEntrepriseSettings(): EntrepriseSettings {
 }
 
 const ARTISAN_ENTREPRISE_SELECT =
-  "nom_entreprise, entreprise_nom, entreprise_forme, entreprise_capital, entreprise_siret, entreprise_tva, entreprise_rcs_rm, entreprise_adresse, entreprise_telephone, entreprise_email, iban, bic, logo_path";
+  "nom_entreprise, entreprise_nom, entreprise_forme, entreprise_capital, entreprise_siret, entreprise_tva, entreprise_rcs_rm, entreprise_adresse, entreprise_cp_ville, tva_non_applicable, entreprise_telephone, entreprise_email, iban, bic, logo_path, reception_config";
 
 type ArtisanEntrepriseRow = {
   nom_entreprise: string | null;
@@ -221,6 +232,9 @@ type ArtisanEntrepriseRow = {
   entreprise_tva: string | null;
   entreprise_rcs_rm: string | null;
   entreprise_adresse: string | null;
+  entreprise_cp_ville?: string | null;
+  tva_non_applicable?: boolean | null;
+  reception_config?: unknown;
   entreprise_telephone: string | null;
   entreprise_email: string | null;
   iban: string | null;
@@ -247,10 +261,12 @@ async function signedLogoUrl(logoPath: string | null): Promise<string | null> {
   }
 }
 
-function entrepriseFromArtisanRow(row: ArtisanEntrepriseRow): EntrepriseSettings {
+export function entrepriseFromArtisanRow(row: ArtisanEntrepriseRow): EntrepriseSettings {
   const base = emptyEntrepriseSettings();
+  // AD-51 · même règle partout (PDF, page publique, e-mails) : entreprise_nom d'abord.
   const raison =
-    dbText(row.nom_entreprise) || dbText(row.entreprise_nom);
+    dbText(row.entreprise_nom) || dbText(row.nom_entreprise);
+  const site = objAt(row.reception_config, "entreprise").siteWeb;
   return {
     ...base,
     raisonSociale: raison,
@@ -260,11 +276,238 @@ function entrepriseFromArtisanRow(row: ArtisanEntrepriseRow): EntrepriseSettings
     tvaIntra: dbText(row.entreprise_tva).replace(/\s/g, "").toUpperCase(),
     rcsRm: dbText(row.entreprise_rcs_rm),
     adresse: dbText(row.entreprise_adresse),
+    cpVille: dbText(row.entreprise_cp_ville),
+    tvaNonApplicable: row.tva_non_applicable === true,
     telephone: dbText(row.entreprise_telephone),
     email: dbText(row.entreprise_email),
+    siteWeb: typeof site === "string" ? site.trim() : "",
     iban: dbText(row.iban).replace(/\s/g, "").toUpperCase(),
     bic: dbText(row.bic).toUpperCase(),
   };
+}
+
+/* ── AD-51 · JSON artisans (reception_config, tarifs) : fusion sans écraser les autres clés ── */
+
+type Json = Record<string, unknown>;
+const isObj = (v: unknown): v is Json => !!v && typeof v === "object" && !Array.isArray(v);
+/** Sous-objet `key` d'un JSON (ou {}). */
+export function objAt(raw: unknown, key: string): Json {
+  const v = isObj(raw) ? raw[key] : undefined;
+  return isObj(v) ? v : {};
+}
+/** Fusionne `patch` dans raw[key] en gardant toutes les autres clés (ex. reception_config.facturation.done). */
+export function mergeJsonAt(raw: unknown, key: string, patch: Json): Json {
+  const base = isObj(raw) ? { ...raw } : {};
+  base[key] = { ...objAt(raw, key), ...patch };
+  return base;
+}
+
+/** Patch artisans pour la fiche Entreprise (raison sociale écrite dans les deux colonnes). */
+export function entreprisePatch(entreprise: EntrepriseSettings, prevReceptionConfig: unknown): Json {
+  const nom = entreprise.raisonSociale.trim();
+  return {
+    nom_entreprise: nom,
+    entreprise_nom: nom,
+    entreprise_forme: entreprise.formeJuridique.trim() || null,
+    entreprise_capital: entreprise.capital.trim() || null,
+    entreprise_siret: digitsOnly(entreprise.siret) || null,
+    entreprise_tva: entreprise.tvaIntra.replace(/\s/g, "").toUpperCase() || null,
+    entreprise_rcs_rm: entreprise.rcsRm.trim() || null,
+    entreprise_adresse: entreprise.adresse.trim() || null,
+    entreprise_cp_ville: entreprise.cpVille.trim() || null,
+    tva_non_applicable: entreprise.tvaNonApplicable === true,
+    entreprise_telephone: entreprise.telephone.trim() || null,
+    entreprise_email: entreprise.email.trim() || null,
+    iban: entreprise.iban.replace(/\s/g, "").toUpperCase() || null,
+    bic: entreprise.bic.trim().toUpperCase() || null,
+    reception_config: mergeJsonAt(prevReceptionConfig, "entreprise", { siteWeb: entreprise.siteWeb.trim() }),
+  };
+}
+
+/** Textes par défaut des documents (copie locale : akno.facturation.defaultMentions.v1). */
+export type FacturationMentions = {
+  paymentConditions: string;
+  latePenalties: string;
+  devisMentions: string;
+  clientNote: string;
+};
+export const MENTIONS_STORAGE_KEY = "akno.facturation.defaultMentions.v1";
+
+export type FacturationSection = "devis" | "factures" | "assurance" | "mentions";
+
+const VAT_RATES: DefaultVatRate[] = [20, 10, 5.5];
+
+/** Patch artisans d'une section des réglages Facturation. `prev` = { tarifs, reception_config } actuels. */
+export function facturationPatch(
+  section: FacturationSection,
+  settings: FacturationSettings,
+  mentions: Partial<FacturationMentions> | null,
+  prev: { tarifs?: unknown; reception_config?: unknown },
+): Json {
+  const facturation = objAt(prev.reception_config, "facturation");
+  const withFacturation = (key: string, value: Json) =>
+    mergeJsonAt(prev.reception_config, "facturation", { [key]: { ...objAt(facturation, key), ...value } });
+  if (section === "assurance") {
+    return {
+      assurance_nom: settings.assurance.assureur.trim() || null,
+      assurance_numero: settings.assurance.numeroContrat.trim() || null,
+      assurance_zone: settings.assurance.zoneCouverte.trim() || null,
+    };
+  }
+  if (section === "devis") {
+    const d = settings.devis;
+    return {
+      devis_validite_jours: Math.max(1, Math.round(Number(d.validityDays) || 30)),
+      acompte_pct: Math.min(100, Math.max(0, Number(d.depositPercent) || 0)),
+      devis_pied: d.footerText.trim() || null,
+      tarifs: { ...(isObj(prev.tarifs) ? prev.tarifs : {}), devisGratuit: d.freeQuoteMention },
+      reception_config: withFacturation("devis", { defaultVat: d.defaultVat }),
+    };
+  }
+  if (section === "factures") {
+    const f = settings.factures;
+    return {
+      delai_paiement_jours: Math.max(0, Math.round(Number(f.paymentDelayDays) || 0)),
+      reception_config: withFacturation("factures", {
+        latePenaltyRatePercent: f.latePenaltyRatePercent,
+        flatIndemnity40Pros: f.flatIndemnity40Pros,
+        discountText: f.discountText,
+        retentionGuarantee5: f.retentionGuarantee5,
+        subcontractingAutoliquidation: f.subcontractingAutoliquidation,
+        acceptedPaymentMethods: f.acceptedPaymentMethods,
+      }),
+    };
+  }
+  // Seuls les textes réellement modifiés sont écrits (jamais d'écrasement par une valeur par défaut locale).
+  const m = mentions ?? {};
+  const out: Json = {};
+  if (typeof m.paymentConditions === "string") out.devis_conditions = m.paymentConditions.trim() || null;
+  if (typeof m.devisMentions === "string") out.devis_mentions = m.devisMentions.trim() || null;
+  const rcMentions: Json = {};
+  if (typeof m.latePenalties === "string") rcMentions.latePenalties = m.latePenalties;
+  if (typeof m.clientNote === "string") rcMentions.clientNote = m.clientNote;
+  if (Object.keys(rcMentions).length) out.reception_config = withFacturation("mentions", rcMentions);
+  return out;
+}
+
+/** Réglages Facturation reconstruits depuis la ligne artisans (la base fait foi, le local n'est qu'un cache). */
+export function facturationFromArtisanRow(
+  row: Json,
+  base: FacturationSettings,
+  baseMentions: FacturationMentions,
+): { settings: FacturationSettings; mentions: FacturationMentions } {
+  const next = cloneFacturationSettings(base);
+  const txt = (v: unknown) => (typeof v === "string" ? v : "");
+  const facturation = objAt(row.reception_config, "facturation");
+  const fd = objAt(facturation, "devis");
+  const ff = objAt(facturation, "factures");
+  const fm = objAt(facturation, "mentions");
+  const tarifs = isObj(row.tarifs) ? row.tarifs : {};
+  next.assurance = {
+    assureur: txt(row.assurance_nom).trim(),
+    numeroContrat: txt(row.assurance_numero).trim(),
+    zoneCouverte: txt(row.assurance_zone).trim(),
+  };
+  const validite = Number(row.devis_validite_jours);
+  if (Number.isInteger(validite) && validite > 0) next.devis.validityDays = validite;
+  const acompte = Number(row.acompte_pct);
+  if (row.acompte_pct != null && Number.isFinite(acompte) && acompte >= 0 && acompte <= 100) next.devis.depositPercent = acompte;
+  if ("devis_pied" in row) next.devis.footerText = txt(row.devis_pied);
+  if (typeof tarifs.devisGratuit === "boolean") next.devis.freeQuoteMention = tarifs.devisGratuit;
+  const vat = Number(fd.defaultVat) as DefaultVatRate;
+  if (VAT_RATES.includes(vat)) next.devis.defaultVat = vat;
+  if (typeof row.devis_conditions === "string" && row.devis_conditions.trim()) next.devis.paymentConditions = row.devis_conditions.trim();
+  const delai = Number(row.delai_paiement_jours);
+  if (row.delai_paiement_jours != null && Number.isInteger(delai) && delai >= 0) next.factures.paymentDelayDays = delai;
+  if (typeof ff.latePenaltyRatePercent === "number") next.factures.latePenaltyRatePercent = ff.latePenaltyRatePercent;
+  if (typeof ff.flatIndemnity40Pros === "boolean") next.factures.flatIndemnity40Pros = ff.flatIndemnity40Pros;
+  if (typeof ff.discountText === "string") next.factures.discountText = ff.discountText;
+  if (typeof ff.retentionGuarantee5 === "boolean") next.factures.retentionGuarantee5 = ff.retentionGuarantee5;
+  if (typeof ff.subcontractingAutoliquidation === "boolean") next.factures.subcontractingAutoliquidation = ff.subcontractingAutoliquidation;
+  if (typeof ff.acceptedPaymentMethods === "string") next.factures.acceptedPaymentMethods = ff.acceptedPaymentMethods;
+  const mentions: FacturationMentions = {
+    paymentConditions: typeof row.devis_conditions === "string" && row.devis_conditions.trim() ? row.devis_conditions.trim() : baseMentions.paymentConditions,
+    devisMentions: typeof row.devis_mentions === "string" && row.devis_mentions.trim() ? row.devis_mentions.trim() : baseMentions.devisMentions,
+    latePenalties: typeof fm.latePenalties === "string" ? fm.latePenalties : baseMentions.latePenalties,
+    clientNote: typeof fm.clientNote === "string" ? fm.clientNote : baseMentions.clientNote,
+  };
+  return { settings: next, mentions };
+}
+
+const DEFAULT_MENTIONS: FacturationMentions = {
+  paymentConditions: "Paiement à 30 jours à réception de facture.",
+  latePenalties:
+    "Pénalités de retard : 3 fois le taux d'intérêt légal. Indemnité forfaitaire pour frais de recouvrement : 40 €.",
+  devisMentions: "Devis reçu avant l'exécution des travaux. Bon pour accord, date et signature.",
+  clientNote: "",
+};
+
+function readStoredMentions(): FacturationMentions {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MENTIONS_STORAGE_KEY) || "null") as Partial<FacturationMentions> | null;
+    const pick = (k: keyof FacturationMentions) => (raw && typeof raw[k] === "string" ? (raw[k] as string) : DEFAULT_MENTIONS[k]);
+    return { paymentConditions: pick("paymentConditions"), latePenalties: pick("latePenalties"), devisMentions: pick("devisMentions"), clientNote: pick("clientNote") };
+  } catch {
+    return { ...DEFAULT_MENTIONS };
+  }
+}
+
+function writeStoredMentions(m: FacturationMentions) {
+  try {
+    localStorage.setItem(MENTIONS_STORAGE_KEY, JSON.stringify(m));
+  } catch {
+    /* quota */
+  }
+}
+
+/** Événement émis quand les réglages Facturation locaux ont été rechargés depuis la base. */
+export const FACTURATION_SETTINGS_EVENT = "akno-facturation-settings";
+
+/** Enregistre une ou plusieurs sections en base (artisans). Renvoie un message d'erreur ou null. */
+export async function saveFacturationSections(
+  sections: FacturationSection[],
+  settings: FacturationSettings,
+  mentions: Partial<FacturationMentions> | null = null,
+): Promise<string | null> {
+  const user = await getAuthUser();
+  if (!user) return "Session expirée. Reconnecte-toi.";
+  const { data: prevRow, error: readErr } = await supabase
+    .from("artisans")
+    .select("tarifs, reception_config")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (readErr) return "Enregistrement impossible, réessaie.";
+  const prev = (prevRow ?? {}) as { tarifs?: unknown; reception_config?: unknown };
+  let patch: Json = {};
+  for (const section of sections) {
+    const part = facturationPatch(section, settings, mentions, {
+      tarifs: (patch.tarifs as unknown) ?? prev.tarifs,
+      reception_config: (patch.reception_config as unknown) ?? prev.reception_config,
+    });
+    patch = { ...patch, ...part };
+  }
+  const { error } = await supabase.from("artisans").update(patch).eq("id", user.id);
+  if (error) return "Enregistrement impossible, réessaie.";
+  if (mentions) writeStoredMentions({ ...readStoredMentions(), ...mentions });
+  // L'aperçu et les PDF lisent la ligne artisans : on la recharge tout de suite.
+  setCO(patch);
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("akno-refresh"));
+  return null;
+}
+
+/**
+ * Enregistrement en base après la sauvegarde locale de l'écran (l'écran se ferme tout de suite,
+ * un message d'erreur s'affiche si la base refuse).
+ */
+export function persistFacturationSections(
+  sections: FacturationSection[],
+  settings: FacturationSettings = readFacturationSettingsFromStorage(),
+  mentions: Partial<FacturationMentions> | null = null,
+): Promise<string | null> {
+  return saveFacturationSections(sections, settings, mentions).then((err) => {
+    if (err) showToast(err, "error");
+    return err;
+  });
 }
 
 export async function loadEntrepriseSettingsFromArtisans(): Promise<
@@ -378,7 +621,7 @@ export async function saveRelancesSettingsToArtisans(
   relances: RelancesSettings,
 ): Promise<string | null> {
   const user = await getAuthUser();
-  if (!user) return "Session expirée. Reconnectez-vous.";
+  if (!user) return "Session expirée. Reconnecte-toi.";
 
   const { error } = await supabase
     .from("artisans")
@@ -396,26 +639,23 @@ export async function saveEntrepriseSettingsToArtisans(
   entreprise: EntrepriseSettings,
 ): Promise<string | null> {
   const user = await getAuthUser();
-  if (!user) return "Session expirée. Reconnectez-vous.";
+  if (!user) return "Session expirée. Reconnecte-toi.";
 
-  const patch: Record<string, string | null> = {
-    nom_entreprise: entreprise.raisonSociale.trim(),
-    entreprise_forme: entreprise.formeJuridique.trim() || null,
-    entreprise_capital: entreprise.capital.trim() || null,
-    entreprise_siret: digitsOnly(entreprise.siret) || null,
-    entreprise_tva: entreprise.tvaIntra.replace(/\s/g, "").toUpperCase() || null,
-    entreprise_rcs_rm: entreprise.rcsRm.trim() || null,
-    entreprise_adresse: entreprise.adresse.trim() || null,
-    entreprise_telephone: entreprise.telephone.trim() || null,
-    entreprise_email: entreprise.email.trim() || null,
-    iban: entreprise.iban.replace(/\s/g, "").toUpperCase() || null,
-    bic: entreprise.bic.trim().toUpperCase() || null,
-  };
+  const { data: prevRow, error: readErr } = await supabase
+    .from("artisans")
+    .select("reception_config, logo_path")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (readErr) return "Enregistrement impossible, réessaie.";
+  const prev = (prevRow ?? {}) as { reception_config?: unknown; logo_path?: string | null };
+  const patch = entreprisePatch(entreprise, prev.reception_config);
 
   if (entreprise.logoDataUrl?.startsWith("data:")) {
     const logo = await uploadEntrepriseLogo(user.id, entreprise.logoDataUrl);
-    if (logo.error) return "Enregistrement impossible, réessaie.";
+    if (logo.error) return "Le logo n'a pas pu être envoyé. Réessaie avec une image plus légère.";
     if (logo.path) patch.logo_path = logo.path;
+  } else if (entreprise.logoRemoved) {
+    patch.logo_path = null;
   }
 
   const { error } = await supabase
@@ -423,6 +663,16 @@ export async function saveEntrepriseSettingsToArtisans(
     .update(patch)
     .eq("id", user.id);
   if (error) return "Enregistrement impossible, réessaie.";
+
+  // Logo supprimé : on retire aussi le fichier (jamais bloquant).
+  if (entreprise.logoRemoved && prev.logo_path) {
+    try {
+      await supabase.storage.from("logos").remove([prev.logo_path]);
+    } catch {
+      /* fichier orphelin sans conséquence */
+    }
+  }
+  setCO(patch);
 
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("akno-refresh"));
@@ -442,6 +692,8 @@ export function applyEntrepriseSettingsToDocumentCo(
     entreprise_forme: entreprise.formeJuridique,
     entreprise_capital: entreprise.capital,
     entreprise_adresse: entreprise.adresse,
+    entreprise_cp_ville: entreprise.cpVille,
+    tva_non_applicable: entreprise.tvaNonApplicable,
     entreprise_telephone: entreprise.telephone,
     entreprise_email: entreprise.email,
     entreprise_siret: entreprise.siret,
@@ -453,6 +705,8 @@ export function applyEntrepriseSettingsToDocumentCo(
   if (entreprise.logoDataUrl) {
     CO.logo = entreprise.logoDataUrl;
     CO.logoPath = "artisan-logo";
+  } else if (entreprise.logoRemoved) {
+    setCO({ logo_path: null });
   }
 }
 
@@ -485,33 +739,49 @@ export async function loadDevisCreationDefaults(): Promise<DevisCreationDefaults
   };
 }
 
-let documentCoSyncInflight: Promise<void> | null = null;
+let documentCoSyncInflight: Promise<FacturationSettings | null> | null = null;
 
 /** Synchronise CO (PDF / aperçu) depuis public.artisans. */
-export async function ensureDocumentCoFromArtisans(): Promise<void> {
+export async function ensureDocumentCoFromArtisans(): Promise<FacturationSettings | null> {
   if (!documentCoSyncInflight) {
     documentCoSyncInflight = (async () => {
       const entreprise = await loadEntrepriseSettingsFromArtisans();
-      if (!entreprise) return;
+      if (!entreprise) return null;
       /* Ligne artisans complète (couleur du modèle, TVA, assurance, médiateur, pied de page…) :
          sans elle l'aperçu et le PDF retombaient sur l'accent turquoise par défaut. */
       const user = await getAuthUser();
+      let current = readFacturationSettingsFromStorage();
       if (user) {
         const { data: row } = await supabase
           .from("artisans")
           .select("*")
           .eq("id", user.id)
           .maybeSingle();
-        if (row) setCO(row as Record<string, unknown>);
+        if (row) {
+          setCO(row as Record<string, unknown>);
+          // AD-51 · la base fait foi : devis, factures, assurance, mentions, catalogue et numérotation.
+          const hydrated = facturationFromArtisanRow(row as Json, current, readStoredMentions());
+          current = hydrated.settings;
+          writeStoredMentions(hydrated.mentions);
+          hydratePrixCatalogFromTarifs((row as Json).tarifs);
+          await syncNumerotationFromServer(user.id);
+        }
       }
       applyEntrepriseSettingsToDocumentCo(entreprise);
-      const current = readFacturationSettingsFromStorage();
-      applyFacturationSettings({ ...current, entreprise });
+      const numbers = await nextNumbersForSettings(user?.id ?? null);
+      const applied = applyFacturationSettings({
+        ...current,
+        entreprise,
+        devis: { ...current.devis, prefix: "D", nextNumber: numbers.devis },
+        factures: { ...current.factures, prefix: "F", nextNumber: numbers.facture, continuousNumbering: true },
+      });
+      if (typeof window !== "undefined") window.dispatchEvent(new Event(FACTURATION_SETTINGS_EVENT));
+      return applied;
     })().finally(() => {
       documentCoSyncInflight = null;
     });
   }
-  await documentCoSyncInflight;
+  return documentCoSyncInflight;
 }
 
 let entrepriseDocumentCoBootstrapped = false;
@@ -534,14 +804,15 @@ export function assuranceShortName(name: string): string {
 
 export const DEFAULT_FACTURATION_SETTINGS: FacturationSettings = {
   entreprise: emptyEntrepriseSettings(),
+  // AD-51 · plus aucune valeur de démonstration : tout vient de la ligne artisans.
   assurance: {
-    assureur: "Allianz France",
-    numeroContrat: "DEC-2024-88421",
-    zoneCouverte: "Haute-Savoie · Savoie",
+    assureur: "",
+    numeroContrat: "",
+    zoneCouverte: "",
   },
   devis: {
     prefix: "D",
-    nextNumber: "D-2026-048",
+    nextNumber: "",
     validityDays: 30,
     defaultVat: 10,
     depositPercent: 30,
@@ -552,7 +823,7 @@ export const DEFAULT_FACTURATION_SETTINGS: FacturationSettings = {
   },
   factures: {
     prefix: "F",
-    nextNumber: "F-2026-038",
+    nextNumber: "",
     continuousNumbering: true,
     paymentDelayDays: 30,
     latePenaltyRatePercent: 10,
@@ -592,10 +863,13 @@ function migrateStored(raw: unknown): FacturationSettings | null {
       if (typeof e.telephone === "string") base.entreprise.telephone = e.telephone;
       if (typeof e.email === "string") base.entreprise.email = e.email;
       if (typeof e.siteWeb === "string") base.entreprise.siteWeb = e.siteWeb;
+      if (typeof e.cpVille === "string") base.entreprise.cpVille = e.cpVille;
+      if (typeof e.tvaNonApplicable === "boolean") base.entreprise.tvaNonApplicable = e.tvaNonApplicable;
       if (typeof e.iban === "string") base.entreprise.iban = e.iban.replace(/\s/g, "");
       if (typeof e.bic === "string") base.entreprise.bic = e.bic;
-      if (e.logoDataUrl === null || typeof e.logoDataUrl === "string") {
-        base.entreprise.logoDataUrl = e.logoDataUrl as string | null;
+      // Seule une image locale (data:) est relue : une URL signée expire au bout d'une heure.
+      if (typeof e.logoDataUrl === "string" && e.logoDataUrl.startsWith("data:")) {
+        base.entreprise.logoDataUrl = e.logoDataUrl;
       }
       if (typeof e.ibanBic === "string" && !e.iban) {
         const parts = (e.ibanBic as string).split("·");
@@ -640,9 +914,22 @@ export function readFacturationSettingsFromStorage(): FacturationSettings {
   }
 }
 
+/** Copie locale sans URL signée de logo (elle expire) ni brouillon « logo supprimé ». */
+export function settingsForStorage(settings: FacturationSettings): FacturationSettings {
+  const logo = settings.entreprise.logoDataUrl;
+  return {
+    ...settings,
+    entreprise: {
+      ...settings.entreprise,
+      logoDataUrl: logo && logo.startsWith("data:") ? logo : null,
+      logoRemoved: undefined,
+    },
+  };
+}
+
 export function saveFacturationSettings(settings: FacturationSettings): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settingsForStorage(settings)));
   } catch {
     /* quota / mode privé */
   }

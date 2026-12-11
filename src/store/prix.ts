@@ -1,3 +1,7 @@
+import { setCO } from "../lib/devisDoc";
+import { getAuthUser, supabase } from "../lib/supabase";
+import { showToast } from "../components/AppToast";
+
 export type ArticleCategorie = "main_oeuvre" | "materiaux" | "ouvrages";
 
 export type ArticleUnite = "h" | "m²" | "ml" | "u" | "forfait";
@@ -153,99 +157,37 @@ export function formatPrixLigne(venteHt: number, unite: ArticleUnite): string {
   return `${formatPrixHt(venteHt)} / ${UNIT_LABEL[unite]}`;
 }
 
-const DEFAULT_COMPAGNONS: Compagnon[] = [
-  {
-    id: "c-01",
-    nom: "Lucas Martin",
-    tauxVente: 48,
-    coutRevient: 28,
-  },
-  {
-    id: "c-02",
-    nom: "Amina Benali",
-    tauxVente: 42,
-    coutRevient: 24,
-  },
-];
-
+/* AD-51 · plus de catalogue de démonstration (compagnons fictifs, articles d'électricien) :
+   le catalogue part vide et vit dans artisans.tarifs.catalogue. */
 export const DEFAULT_PRIX_CATALOG: PrixCatalog = {
   taux: {
-    tauxHoraireVente: 52,
-    coutHoraireRevient: 30,
-    fraisDeplacementForfait: 35,
-    compagnons: DEFAULT_COMPAGNONS,
+    tauxHoraireVente: 0,
+    coutHoraireRevient: 0,
+    fraisDeplacementForfait: 0,
+    compagnons: [],
   },
-  articles: [
-    {
-      id: "p-001",
-      nom: "Heure électricien qualifié",
-      categorie: "main_oeuvre",
-      unite: "h",
-      prixAchatHt: 30,
-      coefficient: 1.3,
-      prixVenteHt: 39,
-      tva: 10,
-    },
-    {
-      id: "p-002",
-      nom: "Déplacement atelier → chantier",
-      categorie: "main_oeuvre",
-      unite: "forfait",
-      prixAchatHt: 20,
-      coefficient: 1.3,
-      prixVenteHt: 26,
-      tva: 10,
-    },
-    {
-      id: "p-003",
-      nom: "Câble U-1000 R2V 3G2,5",
-      categorie: "materiaux",
-      unite: "ml",
-      prixAchatHt: 1.2,
-      coefficient: 1.35,
-      prixVenteHt: 1.62,
-      tva: 20,
-    },
-    {
-      id: "p-004",
-      nom: "Tableau 2 rangées + différentiel",
-      categorie: "materiaux",
-      unite: "u",
-      prixAchatHt: 185,
-      coefficient: 1.3,
-      prixVenteHt: 240.5,
-      tva: 20,
-    },
-    {
-      id: "p-005",
-      nom: "Pose prise électrique",
-      categorie: "ouvrages",
-      unite: "u",
-      prixAchatHt: 0,
-      coefficient: 1,
-      prixVenteHt: 0,
-      tva: 10,
-      composants: [
-        { id: "oc-01", articleId: "p-001", quantite: 0.5 },
-        { id: "oc-02", articleId: "p-003", quantite: 4 },
-      ],
-    },
-    {
-      id: "p-006",
-      nom: "Pose carrelage m²",
-      categorie: "ouvrages",
-      unite: "m²",
-      prixAchatHt: 0,
-      coefficient: 1,
-      prixVenteHt: 0,
-      tva: 10,
-      composants: [
-        { id: "oc-03", articleId: "p-001", quantite: 0.85 },
-        { id: "oc-04", articleId: "p-003", quantite: 0.5 },
-      ],
-    },
-  ],
+  articles: [],
 };
+
+/** Anciennes entrées de démo encore présentes dans le stockage local : retirées à la lecture. */
+const DEMO_COMPAGNONS = new Set(["c-01|Lucas Martin", "c-02|Amina Benali"]);
+const DEMO_ARTICLES = new Set([
+  "p-001|Heure électricien qualifié",
+  "p-002|Déplacement atelier → chantier",
+  "p-003|Câble U-1000 R2V 3G2,5",
+  "p-004|Tableau 2 rangées + différentiel",
+  "p-005|Pose prise électrique",
+  "p-006|Pose carrelage m²",
+]);
+export function stripDemoPrix(catalog: PrixCatalog): PrixCatalog {
+  return {
+    taux: {
+      ...catalog.taux,
+      compagnons: catalog.taux.compagnons.filter((c) => !DEMO_COMPAGNONS.has(`${c.id}|${c.nom}`)),
+    },
+    articles: catalog.articles.filter((a) => !DEMO_ARTICLES.has(`${a.id}|${a.nom}`)),
+  };
+}
 
 function clonePrixCatalog(base: PrixCatalog): PrixCatalog {
   return {
@@ -258,18 +200,6 @@ function clonePrixCatalog(base: PrixCatalog): PrixCatalog {
       composants: a.composants?.map((c) => ({ ...c })),
     })),
   };
-}
-
-function mergeDefaultOuvrageComposants(catalog: PrixCatalog): void {
-  for (const def of DEFAULT_PRIX_CATALOG.articles) {
-    if (!def.composants?.length) continue;
-    const idx = catalog.articles.findIndex((a) => a.id === def.id);
-    if (idx < 0) continue;
-    if (!catalog.articles[idx].composants?.length) {
-      catalog.articles[idx].composants = def.composants.map((c) => ({ ...c }));
-      if (def.nom) catalog.articles[idx].nom = def.nom;
-    }
-  }
 }
 
 function migratePrix(raw: unknown): PrixCatalog | null {
@@ -292,10 +222,14 @@ function migratePrix(raw: unknown): PrixCatalog | null {
           : undefined,
       }));
     }
-    mergeDefaultOuvrageComposants(base);
+    const cleaned = stripDemoPrix(base);
+    base.taux = cleaned.taux;
+    base.articles = cleaned.articles;
     for (const article of base.articles) {
       if (isOuvrageCompose(article)) continue;
       if (article.coefficient <= 0) article.coefficient = 1.3;
+      // Ligne ajoutée depuis un devis (prix de vente saisi, pas de prix d'achat) : on garde le prix de vente.
+      if (!(article.prixAchatHt > 0)) continue;
       article.prixVenteHt = venteFromAchatCoefficient(
         article.prixAchatHt,
         article.coefficient,
@@ -337,7 +271,75 @@ export function applyPrixCatalog(next: PrixCatalog): PrixCatalog {
   const cloned = clonePrixCatalog(next);
   syncOuvragesInCatalog(cloned);
   savePrixCatalog(cloned);
+  schedulePrixCatalogServerSave(cloned);
   return cloned;
+}
+
+/* ── AD-51 · catalogue ↔ artisans.tarifs ── */
+
+type Json = Record<string, unknown>;
+const isObj = (v: unknown): v is Json => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** tarifs fusionnés : catalogue complet + taux horaire / déplacement lus par la réceptionniste et l'IA devis. */
+export function tarifsWithCatalogue(prevTarifs: unknown, catalog: PrixCatalog): Json {
+  const next: Json = { ...(isObj(prevTarifs) ? prevTarifs : {}) };
+  next.catalogue = { taux: catalog.taux, articles: catalog.articles };
+  if (catalog.taux.tauxHoraireVente > 0) next.tauxHoraire = catalog.taux.tauxHoraireVente;
+  if (catalog.taux.fraisDeplacementForfait > 0) next.deplacement = catalog.taux.fraisDeplacementForfait;
+  return next;
+}
+
+/** Catalogue lu dans artisans.tarifs (null si jamais enregistré en base). */
+export function prixCatalogFromTarifs(tarifs: unknown): PrixCatalog | null {
+  const cat = isObj(tarifs) ? tarifs.catalogue : null;
+  if (!isObj(cat)) return null;
+  return migratePrix(cat);
+}
+
+/** La base fait foi : remplace la copie locale si un catalogue y est enregistré. */
+export function hydratePrixCatalogFromTarifs(tarifs: unknown): PrixCatalog | null {
+  const cat = prixCatalogFromTarifs(tarifs);
+  if (cat) savePrixCatalog(cat);
+  return cat;
+}
+
+let prixSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let prixSavePending: PrixCatalog | null = null;
+
+function schedulePrixCatalogServerSave(catalog: PrixCatalog) {
+  prixSavePending = catalog;
+  if (prixSaveTimer) clearTimeout(prixSaveTimer);
+  prixSaveTimer = setTimeout(() => {
+    prixSaveTimer = null;
+    const pending = prixSavePending;
+    prixSavePending = null;
+    if (pending) void savePrixCatalogToArtisans(pending);
+  }, 500);
+}
+
+/** Enregistre le catalogue dans artisans.tarifs (lecture-fusion-écriture). Renvoie un message d'erreur ou null. */
+export async function savePrixCatalogToArtisans(catalog: PrixCatalog): Promise<string | null> {
+  const user = await getAuthUser();
+  if (!user) return "Session expirée. Reconnecte-toi.";
+  const { data, error: readErr } = await supabase.from("artisans").select("tarifs").eq("id", user.id).maybeSingle();
+  if (readErr) return "Catalogue non enregistré, réessaie.";
+  const tarifs = tarifsWithCatalogue((data as { tarifs?: unknown } | null)?.tarifs, catalog);
+  const { error } = await supabase.from("artisans").update({ tarifs }).eq("id", user.id);
+  if (error) {
+    showToast("Catalogue non enregistré. Réessaie.", "error");
+    return "Catalogue non enregistré, réessaie.";
+  }
+  setCO({ tarifs });
+  return null;
+}
+
+/** Recharge le catalogue depuis la base (ouverture de Réglages › Prix). */
+export async function loadPrixCatalogFromArtisans(): Promise<PrixCatalog | null> {
+  const user = await getAuthUser();
+  if (!user) return null;
+  const { data, error } = await supabase.from("artisans").select("tarifs").eq("id", user.id).maybeSingle();
+  if (error || !data) return null;
+  return hydratePrixCatalogFromTarifs((data as { tarifs?: unknown }).tarifs);
 }
 
 function articleNomKey(nom: string): string {

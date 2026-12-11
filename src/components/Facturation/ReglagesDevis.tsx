@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ChevronRight } from "lucide-react";
 import {
   applyFacturationSettings,
+  persistFacturationSections,
   formatVatRate,
   type DefaultVatRate,
   type DevisSettings,
@@ -251,6 +252,7 @@ export function ReglagesDevis({
       devis: { ...draft },
     });
     onSettingsChange(next);
+    void persistFacturationSections(["devis"], next);
     endEdit();
     nav.pop();
   };

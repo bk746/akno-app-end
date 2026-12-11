@@ -19,8 +19,11 @@ import {
   validateSiret,
   validateTvaIntra,
 } from "../../store/facturationSettings";
+import { compressLogoFile } from "../../lib/logoImage";
 import {
   CARD,
+  FOOTNOTE,
+  SwitchRow,
   ReglagesSwitchStyles,
   SCROLL,
   SECTION_TITLE,
@@ -67,7 +70,10 @@ const NAV_BTN: CSSProperties = {
   WebkitTapHighlightColor: "transparent",
 };
 
-type EntrepriseFieldId = keyof Omit<EntrepriseSettings, "logoDataUrl">;
+type EntrepriseFieldId = Exclude<
+  keyof EntrepriseSettings,
+  "logoDataUrl" | "logoRemoved" | "tvaNonApplicable"
+>;
 
 type RowInputMode = "text" | "numeric" | "email" | "tel" | "url" | "iban";
 
@@ -101,6 +107,7 @@ const IDENTITY_ROWS: EntrepriseRowConfig[] = [
 
 const CONTACT_ROWS: EntrepriseRowConfig[] = [
   { id: "adresse", label: "Adresse", multiline: true },
+  { id: "cpVille", label: "CP et ville" },
   { id: "telephone", label: "Téléphone", inputMode: "tel" },
   { id: "email", label: "E-mail", inputMode: "email" },
   { id: "siteWeb", label: "Site web", inputMode: "url" },
@@ -578,13 +585,19 @@ export function ReglagesEntreprise({
 
   const onLogoPick = (file: File | undefined) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        patch({ logoDataUrl: reader.result });
+    if (fileRef.current) fileRef.current.value = "";
+    void compressLogoFile(file).then((res) => {
+      if ("error" in res) {
+        setSaveError(res.error);
+        return;
       }
-    };
-    reader.readAsDataURL(file);
+      setSaveError(null);
+      patch({ logoDataUrl: res.dataUrl, logoRemoved: false });
+    });
+  };
+
+  const removeLogo = () => {
+    patch({ logoDataUrl: null, logoRemoved: true });
   };
 
   const renderRows = (rows: EntrepriseRowConfig[]) =>
@@ -689,6 +702,35 @@ export function ReglagesEntreprise({
               {editing ? "Choisir un logo" : "Logo"}
             </span>
           </button>
+          {editing && shown.logoDataUrl ? (
+            <>
+              <div
+                aria-hidden
+                style={{ height: 0.5, marginLeft: 16, background: "rgba(60, 60, 67, 0.12)" }}
+              />
+              <button
+                type="button"
+                onClick={removeLogo}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  width: "100%",
+                  minHeight: 44,
+                  padding: "11px 16px",
+                  margin: 0,
+                  border: "none",
+                  background: "transparent",
+                  color: "#ff3b30",
+                  fontSize: 17,
+                  cursor: "pointer",
+                  boxSizing: "border-box",
+                  WebkitTapHighlightColor: "transparent",
+                }}
+              >
+                Supprimer le logo
+              </button>
+            </>
+          ) : null}
         </section>
 
         {saveError ? (
@@ -708,6 +750,21 @@ export function ReglagesEntreprise({
         <section style={CARD} aria-label="Identité">
           {renderRows(IDENTITY_ROWS)}
         </section>
+
+        <p style={SECTION_TITLE}>TVA</p>
+        <section style={CARD} aria-label="TVA">
+          <SwitchRow
+            label="TVA non applicable"
+            checked={shown.tvaNonApplicable}
+            onChange={(tvaNonApplicable) => patch({ tvaNonApplicable })}
+            disabled={!editing}
+            last
+          />
+        </section>
+        <p style={FOOTNOTE}>
+          À activer si tu es en franchise de TVA (micro-entreprise) : « TVA non applicable, art. 293 B du
+          CGI » apparaît sur tes devis et factures, sans TVA.
+        </p>
 
         <p style={SECTION_TITLE}>Coordonnées</p>
         <section style={CARD} aria-label="Coordonnées">

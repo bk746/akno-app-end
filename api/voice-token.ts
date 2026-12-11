@@ -85,7 +85,7 @@ export async function mintVoiceToken(authorization?: string): Promise<{ status: 
       expires_at: payload.expires_at,
       profile: {
         prenom: artisan?.prenom || "",
-        company: companyName(artisan?.nom_entreprise, artisan?.entreprise_nom),
+        company: companyName(artisan?.entreprise_nom, artisan?.nom_entreprise),
         email: artisan?.entreprise_email || artisan?.email || user.email || "",
         phone: artisan?.entreprise_telephone || artisan?.telephone || "",
         address: artisan?.entreprise_adresse || "",

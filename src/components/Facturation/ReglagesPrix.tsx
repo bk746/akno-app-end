@@ -22,6 +22,7 @@ import {
   newCompagnonId,
   newComposantId,
   readPrixCatalog,
+  loadPrixCatalogFromArtisans,
   venteFromAchatCoefficient,
   coefficientFromAchatVente,
   type ArticleCategorie,
@@ -910,6 +911,16 @@ function CompagnonFiche({
 export function ReglagesPrix() {
   const nav = useReglagesNav();
   const [catalog, setCatalog] = useState(() => readPrixCatalog());
+  // AD-51 · catalogue relu dans artisans.tarifs à l'ouverture (même catalogue sur tous les appareils).
+  useEffect(() => {
+    let alive = true;
+    void loadPrixCatalogFromArtisans().then((c) => {
+      if (alive && c) setCatalog(c);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [query, setQuery] = useState("");
 
   const { scrollRef } = useReglagesScroll();

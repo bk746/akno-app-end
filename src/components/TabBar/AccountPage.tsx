@@ -235,7 +235,7 @@ export function AccountPage(_props: AccountPageProps) {
         nom_entreprise?: string;
       };
       const prenom = (row.prenom ?? "").trim();
-      const entreprise = (row.nom_entreprise ?? row.entreprise_nom ?? "").trim();
+      const entreprise = (row.entreprise_nom || row.nom_entreprise || "").trim();
       setProfileName(artisanDisplayName(prenom, entreprise));
       setProfileCompany(prenom && entreprise ? entreprise : prenom ? "" : "");
       setProfileInitialsLabel(artisanInitials(prenom, entreprise));

@@ -1,3 +1,6 @@
+import { getAuthUser, supabase } from "../lib/supabase";
+import { showToast } from "../components/AppToast";
+
 export type WeekdayId =
   | "lun"
   | "mar"
@@ -163,7 +166,8 @@ export const DEFAULT_AGENDA_REGLAGES: AgendaReglages = {
   zone: {
     mode: "radius",
     radiusKm: 30,
-    cities: ["Annecy", "La Roche-sur-Foron", "Cluses", "Sallanches", "Passy"],
+    // AD-51 · plus de villes de démonstration.
+    cities: [],
   },
   rappels: {
     smsVeille: true,
@@ -309,8 +313,129 @@ export function applyAgendaReglages(
   persist = true,
 ): AgendaReglages {
   const cloned = cloneAgendaReglages(next);
-  if (persist) saveAgendaReglages(cloned);
+  if (persist) {
+    saveAgendaReglages(cloned);
+    scheduleAgendaServerSave(cloned);
+  }
   return cloned;
+}
+
+/* ── AD-51 · Réglages Agenda ↔ artisans.horaires + reception_config.agenda ──
+   horaires et reception_config.agenda sont lus par la réceptionniste et la prise de RDV en ligne :
+   on y écrit les valeurs compatibles (agendaFromRaw), et la copie exacte dans reception_config.agenda_reglages. */
+
+type Json = Record<string, unknown>;
+const isObj = (v: unknown): v is Json => !!v && typeof v === "object" && !Array.isArray(v);
+const hhmm = (h: number, m: number) => `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+function parseHHMM(v: unknown): [number, number] | null {
+  const m = typeof v === "string" ? /^(\d{1,2}):(\d{2})$/.exec(v.trim()) : null;
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  return h >= 0 && h <= 23 && min >= 0 && min <= 59 ? [h, min] : null;
+}
+
+export function agendaReglagesPatch(r: AgendaReglages, prevReceptionConfig: unknown): Json {
+  const horaires: Json = {};
+  for (const id of WEEKDAY_ORDER) {
+    const d = r.horaires.days[id];
+    horaires[id] = d.open ? [hhmm(d.startHour, d.startMinute), hhmm(d.endHour, d.endMinute)] : null;
+  }
+  const rc: Json = isObj(prevReceptionConfig) ? { ...prevReceptionConfig } : {};
+  const prevAgenda = isObj(rc.agenda) ? rc.agenda : {};
+  const rv = r.rendezVous;
+  const lunchDay = WEEKDAY_ORDER.map((id) => r.horaires.days[id]).find((d) => d.open && d.lunchBreak);
+  rc.agenda = {
+    ...prevAgenda,
+    duree: rv.defaultDuration === 240 ? 120 : rv.defaultDuration,
+    trajet: rv.travelTime === 60 ? 45 : rv.travelTime,
+    max_jour: Math.min(24, Math.max(1, Math.round(rv.maxPerDay) || 1)),
+    delai: rv.minDelay === "48h" ? "48h" : rv.minDelay === "veille" ? "lendemain" : "2h",
+    pause: lunchDay
+      ? { on: true, start: hhmm(lunchDay.lunchStartHour, lunchDay.lunchStartMinute), end: hhmm(lunchDay.lunchEndHour, lunchDay.lunchEndMinute) }
+      : { on: false, start: "12:00", end: "13:30" },
+  };
+  rc.agenda_reglages = cloneAgendaReglages(r);
+  return { horaires, agenda_sms: r.rappels.smsVeille, reception_config: rc };
+}
+
+/** Réglages Agenda reconstruits depuis la ligne artisans (horaires et RDV de la réceptionniste font foi). */
+export function agendaReglagesFromArtisanRow(row: Json, base: AgendaReglages): AgendaReglages {
+  const rc = isObj(row.reception_config) ? row.reception_config : {};
+  const next = (isObj(rc.agenda_reglages) ? migrate(rc.agenda_reglages) : null) ?? cloneAgendaReglages(base);
+  const h = isObj(row.horaires) ? row.horaires : null;
+  if (h && WEEKDAY_ORDER.some((id) => id in h)) {
+    for (const id of WEEKDAY_ORDER) {
+      const v = h[id];
+      const day = next.horaires.days[id];
+      const start = Array.isArray(v) ? parseHHMM(v[0]) : null;
+      const end = Array.isArray(v) ? parseHHMM(v[1]) : null;
+      if (start && end) {
+        Object.assign(day, { open: true, startHour: start[0], startMinute: start[1], endHour: end[0], endMinute: end[1] });
+      } else {
+        day.open = false;
+      }
+    }
+  }
+  const a = isObj(rc.agenda) ? rc.agenda : null;
+  if (a) {
+    const rv = next.rendezVous;
+    const duree = Number(a.duree);
+    if ([30, 60, 90, 120].includes(duree) && !(rv.defaultDuration === 240 && duree === 120)) rv.defaultDuration = duree as DefaultDurationMinutes;
+    const trajet = Number(a.trajet);
+    if ([15, 30, 45].includes(trajet) && !(rv.travelTime === 60 && trajet === 45)) rv.travelTime = trajet as TravelTimeMinutes;
+    const max = Number(a.max_jour);
+    if (Number.isFinite(max) && max >= 1) rv.maxPerDay = Math.min(10, Math.round(max));
+    if (a.delai === "48h") rv.minDelay = "48h";
+    else if (a.delai === "lendemain") rv.minDelay = "veille";
+    else if (a.delai === "2h" && rv.minDelay !== "none") rv.minDelay = "2h";
+  }
+  if (typeof row.agenda_sms === "boolean") next.rappels.smsVeille = row.agenda_sms;
+  return next;
+}
+
+let agendaSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let agendaSavePending: AgendaReglages | null = null;
+
+function scheduleAgendaServerSave(r: AgendaReglages) {
+  agendaSavePending = r;
+  if (agendaSaveTimer) clearTimeout(agendaSaveTimer);
+  agendaSaveTimer = setTimeout(() => {
+    agendaSaveTimer = null;
+    const pending = agendaSavePending;
+    agendaSavePending = null;
+    if (pending) void saveAgendaReglagesToArtisans(pending);
+  }, 500);
+}
+
+/** Enregistre en base (lecture-fusion-écriture de reception_config). Renvoie un message d'erreur ou null. */
+export async function saveAgendaReglagesToArtisans(r: AgendaReglages): Promise<string | null> {
+  const user = await getAuthUser();
+  if (!user) return "Session expirée. Reconnecte-toi.";
+  const { data, error: readErr } = await supabase.from("artisans").select("reception_config").eq("id", user.id).maybeSingle();
+  if (readErr) return "Réglages non enregistrés, réessaie.";
+  const patch = agendaReglagesPatch(r, (data as { reception_config?: unknown } | null)?.reception_config);
+  const { error } = await supabase.from("artisans").update(patch).eq("id", user.id);
+  if (error) {
+    showToast("Réglages de l'agenda non enregistrés. Réessaie.", "error");
+    return "Réglages non enregistrés, réessaie.";
+  }
+  return null;
+}
+
+/** Recharge les réglages depuis la base (ouverture de Réglages › Agenda). Aucune écriture. */
+export async function loadAgendaReglagesFromArtisans(): Promise<AgendaReglages | null> {
+  const user = await getAuthUser();
+  if (!user) return null;
+  const { data, error } = await supabase
+    .from("artisans")
+    .select("horaires, agenda_sms, reception_config")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (error || !data) return null;
+  const next = agendaReglagesFromArtisanRow(data as Json, readAgendaReglages());
+  saveAgendaReglages(next);
+  return next;
 }
 
 export function newClosedPeriodId(): string {

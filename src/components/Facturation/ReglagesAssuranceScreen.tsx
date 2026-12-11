@@ -1,5 +1,6 @@
 import {
   applyFacturationSettings,
+  persistFacturationSections,
   type FacturationSettings,
 } from "../../store/facturationSettings";
 import { ReglagesPushNav, useReglagesNav } from "./ReglagesInternalNav";
@@ -26,7 +27,7 @@ export function ReglagesAssuranceScreen({
 
   const save = () => {
     if (!draft.assureur.trim()) {
-      setErrors(["Indiquez le nom de l'assureur."]);
+      setErrors(["Indique le nom de l'assureur."]);
       return;
     }
     setErrors([]);
@@ -35,6 +36,7 @@ export function ReglagesAssuranceScreen({
       assurance: { ...draft },
     });
     onSettingsChange(next);
+    void persistFacturationSections(["assurance"], next);
     endEdit();
     nav.pop();
   };

@@ -26,7 +26,7 @@ function artisanDisplayName(
   artisan: ArtisanNameRow | null | undefined,
   fallback = "votre artisan",
 ): string {
-  const nom = String(artisan?.nom_entreprise ?? "").trim()
+  const nom = String(artisan?.entreprise_nom || artisan?.nom_entreprise || "").trim()
   if (nom) return nom
   const prenom = String(artisan?.prenom ?? "").trim()
   if (prenom) return prenom
@@ -195,7 +195,7 @@ Règles :
 - Réponds uniquement en JSON valide, sans markdown :
 {"objet":"libellé court des travaux","lines":[{"l":"désignation","q":1,"u":"u","pu":120,"tv":10}]}`
 
-function formatArtisanTarifs(raw: unknown): string {
+export function formatArtisanTarifs(raw: unknown): string {
   if (!raw || typeof raw !== "object") return ""
   const t = raw as Record<string, unknown>
   const euro = (v: unknown) => typeof v === "number" && Number.isFinite(v) ? `${String(v).replace(".", ",")} € HT` : null
@@ -207,6 +207,17 @@ function formatArtisanTarifs(raw: unknown): string {
   if (t.devisGratuit === true) lines.push("- Devis : gratuit")
   if (t.devisGratuit === false) lines.push("- Devis : payant")
   if (typeof t.majorationUrgence === "number" && Number.isFinite(t.majorationUrgence)) lines.push(`- Majoration urgence : +${t.majorationUrgence} %`)
+  // AD-51 · catalogue de prix (Réglages › Prix) : prix de VENTE uniquement, jamais les prix d'achat ni les coûts.
+  const cat = t.catalogue && typeof t.catalogue === "object" ? (t.catalogue as { articles?: unknown }).articles : null
+  if (Array.isArray(cat)) {
+    for (const a of cat.slice(0, 40)) {
+      const art = (a ?? {}) as Record<string, unknown>
+      const nom = typeof art.nom === "string" ? art.nom.trim().slice(0, 80) : ""
+      const pv = euro(art.prixVenteHt)
+      const unite = typeof art.unite === "string" ? art.unite : ""
+      if (nom && pv && (art.prixVenteHt as number) > 0) lines.push(`- ${nom} : ${pv}${unite ? ` / ${unite}` : ""}`)
+    }
+  }
   if (!lines.length) return ""
   return `Tarifs de l'artisan (à utiliser pour les postes correspondants, sans inventer d'autres prix forfaitaires) :\n${lines.join("\n")}`
 }

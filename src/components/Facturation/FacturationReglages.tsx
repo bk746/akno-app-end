@@ -1,7 +1,8 @@
-import { useMemo, type ReactElement } from "react";
+import { useEffect, useMemo, type ReactElement } from "react";
 import { readMentionsDefaults } from "../../store/devis";
 import {
   assuranceShortName,
+  ensureDocumentCoFromArtisans,
   entrepriseInitials,
   formatVatRate,
   type FacturationSettings,
@@ -56,8 +57,11 @@ export type FacturationReglagesProps = {
   onSettingsChange: (next: FacturationSettings) => void;
 };
 
-function reglagesNumeroShort(prefix: string, nextNumber: string): string {
-  const full = `${prefix}${nextNumber}`.trim();
+export function reglagesNumeroShort(prefix: string, nextNumber: string): string {
+  // AD-51 · nextNumber contient déjà le numéro complet (D-2026-012) : ne pas recoller le préfixe.
+  const n = nextNumber.trim();
+  if (!n) return "Auto";
+  const full = /^(D|F|A)-/i.test(n) ? n : `${prefix}${n}`.trim();
   const m = /^(D|F|A)-(\d{4})-(\d+)$/i.exec(full);
   if (m) return `${m[1]!.toUpperCase()}-${m[3]}`;
   return full;
@@ -70,14 +74,28 @@ function ReglagesHome({
   const nav = useReglagesNav();
   const { scrollRef, scrollProgress } = useReglagesScroll();
 
+  // AD-51 · à l'ouverture, la base fait foi (devis, factures, assurance, mentions, catalogue, numéros).
+  useEffect(() => {
+    let alive = true;
+    void ensureDocumentCoFromArtisans().then((next) => {
+      if (alive && next) onSettingsChange(next);
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const { entreprise, factures, relances, assurance, devis } = settings;
   const catalog = useMemo(() => readPrixCatalog(), [nav.depth, settings]);
   const mentionsDefaults = useMemo(
     () => readMentionsDefaults(),
     [nav.depth, settings],
   );
-  const tauxLabel = `${formatPrixHt(catalog.taux.tauxHoraireVente)}/h`;
-  const biblioLabel = `${catalog.articles.length} articles`;
+  const tauxLabel =
+    catalog.taux.tauxHoraireVente > 0 ? `${formatPrixHt(catalog.taux.tauxHoraireVente)}/h` : "À renseigner";
+  const biblioLabel =
+    catalog.articles.length === 1 ? "1 article" : `${catalog.articles.length} articles`;
   const devisSummary = `${devis.validityDays} jours`;
   const facturesSummary =
     devis.depositPercent > 0
@@ -323,7 +341,7 @@ function ReglagesHome({
           />
           <SettingsNavRow
             label="Assurance décennale"
-            summary={assuranceShortName(assurance.assureur)}
+            summary={assurance.assureur.trim() ? assuranceShortName(assurance.assureur) : "À renseigner"}
             icon={<Shield size={17} strokeWidth={2.2} />}
             iconBg="#8e8e93"
             onPress={() =>

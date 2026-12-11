@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   applyFacturationSettings,
+  persistFacturationSections,
   type FacturationSettings,
 } from "../../store/facturationSettings";
 import { readMentionsDefaults, writeMentionsDefaults } from "../../store/devis";
@@ -35,14 +36,14 @@ export function ReglagesConditionsPaiement({
   );
 
   const save = () => {
-    onSettingsChange(
-      applyFacturationSettings({
-        ...settings,
-        factures: { ...settings.factures, paymentDelayDays: delayDays },
-      }),
-    );
+    const next = applyFacturationSettings({
+      ...settings,
+      factures: { ...settings.factures, paymentDelayDays: delayDays },
+    });
+    onSettingsChange(next);
     const current = readMentionsDefaults();
     writeMentionsDefaults({ ...current, paymentConditions: value });
+    void persistFacturationSections(["factures", "mentions"], next, { paymentConditions: value });
     nav.pop();
   };
 
@@ -118,6 +119,7 @@ export function ReglagesPenalitesRetard() {
       onOk={() => {
         const current = readMentionsDefaults();
         writeMentionsDefaults({ ...current, latePenalties: value });
+        void persistFacturationSections(["mentions"], undefined, { latePenalties: value });
         nav.pop();
       }}
     />
@@ -140,6 +142,7 @@ export function ReglagesMentionsDevis() {
       onOk={() => {
         const current = readMentionsDefaults();
         writeMentionsDefaults({ ...current, devisMentions: value });
+        void persistFacturationSections(["mentions"], undefined, { devisMentions: value });
         nav.pop();
       }}
     />
@@ -160,6 +163,7 @@ export function ReglagesNoteClient() {
       onOk={() => {
         const current = readMentionsDefaults();
         writeMentionsDefaults({ ...current, clientNote: value });
+        void persistFacturationSections(["mentions"], undefined, { clientNote: value });
         nav.pop();
       }}
     />
