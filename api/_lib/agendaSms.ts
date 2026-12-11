@@ -1,6 +1,6 @@
 /* update78 · SMS agenda : confirmation, rappel veille, « on arrive ». Désactivés proprement sans clés Twilio. */
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { sendSms, smsConfigured, type SmsKind } from "./sms.js"
+import { sendSms, smsCapable, smsConfigured, type SmsKind } from "./sms.js"
 import { consume, monthKey } from "./limits.js"
 import { loadEntitlements } from "./plans.js"
 
@@ -91,8 +91,9 @@ export function eveSmsText(
 
 export function onArriveSmsText(company: string, etaMin?: number | null, who?: string) {
   const eta = etaMin && etaMin > 0 ? `dans environ ${Math.max(5, Math.round(etaMin / 5) * 5)} min` : "sous peu"
-  const from = (who || "").trim() || "Nous"
-  return `${company} : ${from} arrivons ${eta}.`
+  const name = (who || "").trim()
+  // « Keryan arrive » (3e personne) ; sans prénom : « Nous arrivons ».
+  return name ? `${company} : ${name} arrive ${eta}.` : `${company} : nous arrivons ${eta}.`
 }
 
 export async function artisanSmsOn(sb: SupabaseClient, artisanId: string) {
@@ -113,6 +114,8 @@ export async function sendAptSms(
   kind: Extract<SmsKind, "rappel_rdv" | "confirm_rdv" | "on_arrive">,
 ): Promise<{ ok: boolean; skipped?: boolean }> {
   if (!smsConfigured() || !to) return { ok: false, skipped: true }
+  // Fixe français (01–05, 08, 09) : un SMS n'arriverait jamais → aucun crédit consommé, aucun appel Twilio.
+  if (!smsCapable(to)) return { ok: false, skipped: true }
   const { on, artisan } = await artisanSmsOn(sb, artisanId)
   if (!on || !artisan) return { ok: false, skipped: true }
   try {

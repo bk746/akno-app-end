@@ -214,6 +214,9 @@ export function publicBookingConfirmEmailHtml(input: {
   adresse: string
   motif?: string
   companyPhone?: string
+  /** Affiche « Vous recevrez un SMS de rappel la veille » seulement si le rappel SMS partira vraiment
+   *  (Twilio configuré, artisan hors Lite avec SMS agenda actifs, client sur un mobile). */
+  smsReminder?: boolean
 }): string {
   const who = input.clientName?.trim() ? ` ${escapeHtml(input.clientName.trim())}` : ""
   const details: string[] = [
@@ -237,8 +240,7 @@ export function publicBookingConfirmEmailHtml(input: {
 <p>Votre rendez-vous avec <strong>${escapeHtml(input.company)}</strong> est bien enregistré.</p>
 ${details.join("\n")}
 <p style="margin:16px 0 0">En cas d'empêchement, merci de prévenir au moins 24&nbsp;h à l'avance.</p>
-<p style="margin:8px 0 0">Vous recevrez un SMS de rappel la veille.</p>
-<p style="margin:24px 0 0">Cordialement,<br/>${escapeHtml(input.company)}</p>
+${input.smsReminder ? `<p style="margin:8px 0 0">Vous recevrez un SMS de rappel la veille.</p>\n` : ""}<p style="margin:24px 0 0">Cordialement,<br/>${escapeHtml(input.company)}</p>
 </div>`
 }
 
@@ -251,6 +253,74 @@ function parisParts(d: Date) {
 }
 
 function pad(n: number) { return String(n).padStart(2, "0") }
+
+type RecapRow = [label: string, value: string | null | undefined]
+
+function recapTable(rows: RecapRow[]) {
+  const kept = rows.filter(([, v]) => !!(v && String(v).trim()))
+  if (!kept.length) return ""
+  return `<table style="border-collapse:collapse;width:100%;max-width:520px;font-size:15px;margin:8px 0 0">${kept.map(([a, b]) => `<tr><td style="padding:8px 12px 8px 0;border-bottom:1px solid #eee;color:#6e6e73;vertical-align:top;white-space:nowrap">${escapeHtml(a)}</td><td style="padding:8px 0;border-bottom:1px solid #eee;font-weight:600">${escapeHtml(String(b).trim()).replace(/\n/g, "<br/>")}</td></tr>`).join("")}</table>`
+}
+
+/** E-mail récapitulatif envoyé à l'artisan quand la réceptionniste IA termine un appel. */
+export function artisanCallRecapEmailHtml(input: {
+  client: string
+  telephone?: string | null
+  email?: string | null
+  adresse?: string | null
+  motif?: string | null
+  resume?: string | null
+  rdvLabel?: string | null
+  rappel?: string | null
+  urgent?: boolean
+  url: string
+}): string {
+  const title = input.urgent ? "Appel urgent reçu par votre réceptionniste" : "Nouvel appel reçu par votre réceptionniste"
+  const lead = input.rdvLabel
+    ? `Un rendez-vous a été pris pour le ${escapeHtml(input.rdvLabel)}.`
+    : input.rappel
+      ? "Le client souhaite être rappelé."
+      : "Voici le résumé de l'appel."
+  return emailShell(`<h1 style="font-size:21px;font-weight:700;margin:0 0 12px">${escapeHtml(title)}</h1>
+<p style="margin:0 0 8px">${lead}</p>
+${recapTable([
+    ["Client", input.client],
+    ["Téléphone", input.telephone],
+    ["E-mail", input.email],
+    ["Adresse", input.adresse],
+    ["Motif", input.motif],
+    ["Rendez-vous", input.rdvLabel],
+    ["Rappel", input.rappel],
+    ["Résumé", input.resume],
+  ])}
+${emailButton(input.url, "Ouvrir dans Réception")}
+<p style="color:#8e8e93;font-size:12px;margin:16px 0 0">Akno · message automatique</p>`)
+}
+
+/** E-mail récapitulatif envoyé à l'artisan pour un rendez-vous pris sans appel (réservation en ligne, etc.). */
+export function artisanBookingRecapEmailHtml(input: {
+  client: string
+  telephone?: string | null
+  email?: string | null
+  whenLabel: string
+  motif?: string | null
+  adresse?: string | null
+  sourceLabel?: string | null
+  url: string
+}): string {
+  return emailShell(`<h1 style="font-size:21px;font-weight:700;margin:0 0 12px">Nouveau rendez-vous</h1>
+<p style="margin:0 0 8px">${escapeHtml(input.client)} a pris rendez-vous${input.sourceLabel ? ` ${escapeHtml(input.sourceLabel)}` : ""}.</p>
+${recapTable([
+    ["Client", input.client],
+    ["Date et heure", input.whenLabel],
+    ["Téléphone", input.telephone],
+    ["E-mail", input.email],
+    ["Motif", input.motif],
+    ["Adresse", input.adresse],
+  ])}
+${emailButton(input.url, "Ouvrir l'agenda")}
+<p style="color:#8e8e93;font-size:12px;margin:16px 0 0">Akno · message automatique</p>`)
+}
 
 export function parisYmd(d = new Date()) {
   const p = parisParts(d)

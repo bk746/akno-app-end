@@ -40,6 +40,15 @@ export function isMobileFr(e164: string) {
   return /^\+33[67]\d{8}$/.test(e164)
 }
 
+/** Numéro capable de recevoir un SMS : en France uniquement 06 / 07 (les fixes 01–05, 08, 09 ne reçoivent pas de SMS).
+ *  Hors France métropolitaine, on ne peut pas distinguer fixe / mobile : on laisse passer. */
+export function smsCapable(raw?: string | null) {
+  const e164 = toE164(raw)
+  if (!e164) return false
+  if (e164.startsWith("+33")) return isMobileFr(e164)
+  return true
+}
+
 export async function sendSms(sb: SupabaseClient, input: { artisanId: string; to?: string | null; body: string; kind: SmsKind; sender?: string | null }): Promise<SmsResult> {
   if (!smsConfigured()) return { ok: false, skipped: true, error: "SMS non configurés (variables TWILIO_* manquantes)." }
   try {

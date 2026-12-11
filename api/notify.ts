@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js"
 import { adminClient, env } from "./_lib/mail.js"
 import { deletePushSubscription, savePushSubscription, sendPushToArtisan, type PushPayload } from "./_lib/push.js"
 import { bridgeArtisan, callerLabel } from "./_lib/twilioVoice.js"
+import { sendArtisanBookingRecap, sendArtisanCallRecap } from "./_lib/artisanRecap.js"
 import {
   SILENT_CLIENT_CALL_SUMMARY,
   isSilentClientCall,
@@ -54,7 +55,8 @@ function formatRdvFrench(value: string): string {
 }
 
 async function rdvTextForCall(body: Json, artisanId: string): Promise<string | null> {
-  const fromPayload = String(body.rdv ?? body.rdv_date ?? "").trim()
+  // Le relais vocal envoie rdv_start (ISO) ; rdv / rdv_date restent acceptés.
+  const fromPayload = String(body.rdv_start ?? body.rdv ?? body.rdv_date ?? "").trim()
   if (fromPayload) return formatRdvFrench(fromPayload)
 
   const callId = body.call_id
@@ -167,6 +169,42 @@ async function payloadFrom(body: Json, artisanId: string): Promise<PushPayload |
   return null
 }
 
+/** AD-62 · E-mail récap à l'artisan (fin d'appel IA, ou RDV ajouté après la fiche d'appel). Jamais bloquant. */
+async function sendRecapEmail(artisanId: string, input: Json) {
+  const type = String(input.type || "")
+  if (type !== "call" && type !== "appointment") return
+  try {
+    const sb = adminClient()
+    if (type === "call") {
+      await sendArtisanCallRecap(sb, artisanId, input)
+      return
+    }
+    const appointmentId = String(input.appointment_id || "").trim()
+    if (!appointmentId) return
+    const { data: apt } = await sb
+      .from("appointments")
+      .select("artisan_id, client, telephone_client, email_client, start, title, notes, adresse, ville, booking_source")
+      .eq("id", appointmentId)
+      .maybeSingle()
+    if (!apt || String(apt.artisan_id) !== artisanId || !apt.start) return
+    const title = String(apt.title || "").trim()
+    const motif = title && !/^rendez-vous$/i.test(title) ? title : String(apt.notes || "").trim()
+    await sendArtisanBookingRecap(sb, artisanId, {
+      appointmentId,
+      client: String(apt.client || input.client || ""),
+      telephone: apt.telephone_client,
+      email: apt.email_client,
+      start: String(apt.start),
+      motif: motif || null,
+      adresse: apt.adresse,
+      ville: apt.ville,
+      sourceLabel: apt.booking_source === "public" ? "en ligne" : apt.booking_source === "reception" || apt.booking_source === "calcom" ? "par téléphone" : null,
+    })
+  } catch (e) {
+    console.error("[notify] e-mail récap artisan : erreur", e instanceof Error ? e.message : e, { artisanId, type })
+  }
+}
+
 export async function handleNotify(authorization?: string, body?: unknown, bridgeId?: string | null): Promise<ApiResult> {
   // update56 : notifications envoyées par le relais téléphonique (BRIDGE_SECRET) pour l'artisan appelé.
   const session = bridgeId ? { userId: bridgeId } : await authed(authorization)
@@ -188,7 +226,8 @@ export async function handleNotify(authorization?: string, body?: unknown, bridg
   }
   const payload = await payloadFrom(input, session.userId)
   if (!payload) return { status: 400, body: { error: "Type de notification inconnu." } }
-  const result = await sendPushToArtisan(session.userId, payload)
+  // E-mail récap et push en parallèle : l'e-mail part même si la push est coupée ou sans appareil inscrit.
+  const [result] = await Promise.all([sendPushToArtisan(session.userId, payload), sendRecapEmail(session.userId, input)])
   if (result.muted) return { status: 200, body: { ok: true, sent: 0, muted: true } }
   if (result.skipped) return { status: 503, body: { ok: false, error: result.error || "Notifications non configurées." } }
   return {

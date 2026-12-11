@@ -13,8 +13,10 @@ import { sendAptSms, confirmSmsText, companyOf as companyOfSms, artisanSmsOn } f
 import { monthKey, usage } from "./_lib/limits.js"
 import { loadEffectiveAknoPlan, loadEntitlements } from "./_lib/plans.js"
 import { notifyArtisan } from "./_lib/push.js"
-import { smsConfigured } from "./_lib/sms.js"
+import { smsCapable, smsConfigured } from "./_lib/sms.js"
 import { bridgeArtisan } from "./_lib/twilioVoice.js"
+import { sendArtisanBookingRecap, smsReminderActive } from "./_lib/artisanRecap.js"
+import { ensureClientFiche } from "./_lib/clientFiche.js"
 import { waitUntil } from "@vercel/functions"
 
 type Json = Record<string, unknown>
@@ -746,6 +748,11 @@ export async function internalBook(db: SupabaseClient, userId: string, input: Bo
   if (source !== "public") {
     await sendBookingConfirmSms(db, userId, saved.id, input, start, source)
   }
+  if (source === "reception") {
+    // AD-62 · RDV pris par la réceptionniste : e-mail de confirmation au client + fiche client, en arrière-plan
+    // (le relais vocal attend cette réponse : rien de lent ni de bloquant ici).
+    schedulePhoneBookSideEffects({ db, artisanId: userId, appointmentId: saved.id, input, start, end, source })
+  }
   return {
     ok: true,
     confirmation: `Rendez-vous confirmé ${formatParisLabel(start.toISOString())} pour ${name}.`,
@@ -770,6 +777,7 @@ async function reasonConfirmSmsSkipped(
   if (!on) return "agenda_sms désactivé"
   const to = toE164(telephone)
   if (!to) return "numéro invalide"
+  if (!smsCapable(to)) return "numéro fixe (SMS impossible, aucun crédit consommé)"
   try {
     if (await loadEffectiveAknoPlan(db, artisanId) === "lite") return "forfait Lite (SMS non inclus)"
   } catch { /* lecture plan impossible */ }
@@ -851,7 +859,7 @@ async function runPublicBookSideEffects(input: PublicBookSideEffectsInput) {
     jobs.push(
       (async () => {
         try {
-          await sendPublicBookingConfirmEmail(
+          await sendClientBookingConfirmEmail(
             admin,
             artisanId,
             company,
@@ -865,6 +873,29 @@ async function runPublicBookSideEffects(input: PublicBookSideEffectsInput) {
             e instanceof Error ? e.message : e,
             { artisanId },
           )
+        }
+      })(),
+    )
+  }
+
+  if (result.start) {
+    // AD-62 · récap e-mail à l'artisan (la réservation en ligne ne passe pas par /api/notify).
+    jobs.push(
+      (async () => {
+        try {
+          await sendArtisanBookingRecap(admin, artisanId, {
+            appointmentId: result.appointment_id ?? null,
+            client: bookInput.client,
+            telephone: bookInput.telephone,
+            email: emailClient,
+            start: result.start!,
+            motif: (bookInput.objet || bookInput.notes || "").trim() || null,
+            adresse: bookInput.adresse,
+            ville: bookInput.ville,
+            sourceLabel: "en ligne",
+          })
+        } catch (e) {
+          console.error("[booking] E-mail récap artisan : erreur inattendue", e instanceof Error ? e.message : e, { artisanId })
         }
       })(),
     )
@@ -936,7 +967,64 @@ async function persistAppointment(db: SupabaseClient, artisanId: string, input: 
   if (source !== "public") {
     await sendBookingConfirmSms(db, artisanId, saved.id, input, start, source)
   }
+  if (source === "calcom") {
+    // AD-62 · même suivi qu'un RDV d'agenda interne pris par la réceptionniste (relais vocal avec Cal.com).
+    schedulePhoneBookSideEffects({ db, artisanId, appointmentId: saved.id, input, start, end, source })
+  }
   return saved
+}
+
+type PhoneBookSideEffectsInput = {
+  db: SupabaseClient
+  artisanId: string
+  appointmentId: string | null
+  input: BookInput
+  start: Date
+  end: Date
+  source: string
+}
+
+/** AD-62 · Après un RDV téléphonique : e-mail de confirmation client (vouvoiement) et fiche client. Jamais bloquant.
+ *  Le récap artisan part avec la notification de fin d'appel (/api/notify type « call ») : pas de doublon ici. */
+async function runPhoneBookSideEffects(p: PhoneBookSideEffectsInput) {
+  const { db, artisanId, appointmentId, input, start, end, source } = p
+  const raw = input as BookInput & { prenom?: string; nom?: string }
+  const jobs: Promise<void>[] = []
+  const email = (input.email || "").trim()
+  if (looksLikeEmail(email)) {
+    jobs.push((async () => {
+      try {
+        await sendClientBookingConfirmEmail(db, artisanId, undefined, { ...input, email }, start.toISOString(), end.toISOString())
+      } catch (e) {
+        console.error("[booking] E-mail confirmation client (téléphone) : erreur inattendue", e instanceof Error ? e.message : e, { artisanId, appointmentId, bookingSource: source })
+      }
+    })())
+  }
+  jobs.push((async () => {
+    try {
+      await ensureClientFiche(db, artisanId, {
+        nom: input.client,
+        prenom: raw.prenom,
+        nomFamille: raw.nom,
+        telephone: input.telephone,
+        email,
+        adresse: input.adresse,
+        ville: input.ville,
+      })
+    } catch (e) {
+      console.error("[booking] Fiche client auto : erreur", e instanceof Error ? e.message : e, { artisanId, appointmentId })
+    }
+  })())
+  await Promise.allSettled(jobs)
+}
+
+function schedulePhoneBookSideEffects(p: PhoneBookSideEffectsInput) {
+  const task = runPhoneBookSideEffects(p).catch(() => undefined)
+  try {
+    waitUntil(task)
+  } catch {
+    void task
+  }
 }
 
 function cityFromCpVille(raw?: string | null) {
@@ -1016,10 +1104,10 @@ async function assertPublicBookAllowed(admin: SupabaseClient, artisanId: string,
   return null
 }
 
-async function sendPublicBookingConfirmEmail(
+async function sendClientBookingConfirmEmail(
   admin: SupabaseClient,
   artisanId: string,
-  company: string,
+  companyIn: string | undefined,
   input: BookInput,
   startIso: string,
   endIso: string,
@@ -1028,9 +1116,10 @@ async function sendPublicBookingConfirmEmail(
   if (!looksLikeEmail(to)) return
   const { data: artisan } = await admin
     .from("artisans")
-    .select("email, entreprise_email, entreprise_telephone, telephone")
+    .select("email, entreprise_email, entreprise_telephone, telephone, entreprise_nom, nom_entreprise")
     .eq("id", artisanId)
     .maybeSingle()
+  const company = (companyIn || "").trim() || String(artisan?.entreprise_nom || artisan?.nom_entreprise || "").trim() || "Votre artisan"
   const artisanEmail = String(artisan?.entreprise_email || artisan?.email || "").trim()
   const companyPhone = String(artisan?.entreprise_telephone || artisan?.telephone || "").trim()
   const adresse = [input.adresse, input.ville].filter(Boolean).join(", ").trim() || (input.adresse || "").trim()
@@ -1043,6 +1132,7 @@ async function sendPublicBookingConfirmEmail(
     adresse: adresse || "—",
     motif: motif || undefined,
     companyPhone: companyPhone || undefined,
+    smsReminder: await smsReminderActive(admin, artisanId, input.telephone),
   })
   const r = await sendResend({
     to,
