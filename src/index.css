@@ -366,3 +366,11 @@ html.ios-pwa .root {
   top: 0;
   bottom: auto !important;
 }
+/* AD-54 · Le corps des onglets ne défile jamais : la carte blanche (absolute, plus haute que l'écran)
+   rendait .app-pages défilant (overflow: auto de TabBar.css) et un glissement sur le fond noir faisait
+   monter toute la page. clip = ni défilement tactile, ni défilement programmé (focus d'un champ). */
+.root > .app-pages {
+  overflow: hidden;
+  overflow: clip;
+  overscroll-behavior: none;
+}

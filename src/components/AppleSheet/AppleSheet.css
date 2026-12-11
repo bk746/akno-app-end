@@ -19,7 +19,11 @@
     var(--app-h, 100%) - (env(safe-area-inset-top, 0px) + 12px) + 8px
   );
   display: block;
-  overflow: hidden;
+  /* AD-54 (accord de Keryan, 11/12/2026) : découpe des coins du haut SANS couper le bas.
+     Avant, overflow: hidden coupait aussi le prolongement blanc .sheet::after : en tirant la carte,
+     on voyait le noir dessous. Le clip descend de 100vh sous la carte. */
+  -webkit-clip-path: inset(0 0 -100vh 0 round 38px 38px 0 0);
+  clip-path: inset(0 0 -100vh 0 round 38px 38px 0 0);
   isolation: isolate;
   background: #fff;
   border-radius: 38px 38px 0 0;
