@@ -2,7 +2,7 @@ import { adminClient, appUrl, escapeHtml } from "./_lib/mail.js"
 import { verifyTwilioSignature, toE164 } from "./_lib/sms.js"
 import { notifyArtisan } from "./_lib/push.js"
 import { reportError } from "./_lib/monitoring.js"
-import { artisanForNumber, voicemail } from "./_lib/twilioVoice.js"
+import { artisanForNumber, callerLabel, saveVoicemail, voicemail } from "./_lib/twilioVoice.js"
 
 /* update48 · Préparation de la vraie ligne téléphonique (débordement), SANS toucher à la
    réceptionniste vocale de l'app (xAI Grok Voice, inchangée).
@@ -90,20 +90,15 @@ export async function POST(request: Request) {
     if (event === "voicemail") {
       const a = await findArtisan(params.To || "")
       if (a && params.RecordingUrl) {
-        const sb = adminClient()
-        const { data: call } = await sb.from("calls").insert({
-          artisan_id: a.id,
-          nom_client: "Appel téléphonique",
-          telephone_client: params.From || null,
-          motif: "Message vocal",
-          resume: `Message vocal laissé sur la ligne (${Number(params.RecordingDuration) || 0} s). Écoutez l'enregistrement et rappelez le client.`,
-          recording_url: `${params.RecordingUrl}.mp3`,
-          duration: Number(params.RecordingDuration) || 0,
-          statut: "a_rappeler",
-          rappel_souhaite: true,
-          source: "telephone",
-        }).select("id").maybeSingle()
-        await notifyArtisan(a.id, { title: "Nouveau message vocal", body: params.From || "Numéro masqué", url: "/", tag: `vm-${call?.id || params.CallSid}` }, 1)
+        const saved = await saveVoicemail(a.id, params)
+        if (saved.isNew) {
+          await notifyArtisan(a.id, {
+            title: "Nouveau message vocal",
+            body: callerLabel(params.From),
+            url: saved.id ? `/reception?appel=${saved.id}` : "/reception",
+            tag: `vm-${saved.id || params.CallSid}`,
+          }, 1)
+        }
       }
       return xml(say("Merci, votre message a bien été transmis. Au revoir.") + "<Hangup/>")
     }

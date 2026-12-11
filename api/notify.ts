@@ -2,7 +2,7 @@ import { nativeCors } from "./_lib/http.js"
 import { createClient } from "@supabase/supabase-js"
 import { adminClient, env } from "./_lib/mail.js"
 import { sendPushToArtisan, type PushPayload } from "./_lib/push.js"
-import { bridgeArtisan } from "./_lib/twilioVoice.js"
+import { bridgeArtisan, callerLabel } from "./_lib/twilioVoice.js"
 import {
   SILENT_CLIENT_CALL_SUMMARY,
   isSilentClientCall,
@@ -35,8 +35,7 @@ function callPartyLabel(body: Json): string {
   const client = String(body.client ?? body.nom_client ?? "").trim()
   const phone = String(body.telephone ?? body.telephone_client ?? "").trim()
   if (!isGenericClient(client)) return client
-  if (phone) return phone
-  return "numéro inconnu"
+  return callerLabel(phone)
 }
 
 function formatRdvFrench(value: string): string {
@@ -135,7 +134,7 @@ async function callPushPayload(body: Json, artisanId: string): Promise<PushPaylo
   return {
     title: "Nouvel appel reçu",
     body: parts.join(" · "),
-    url: "/reception",
+    url: body.call_id != null && body.call_id !== "" ? `/reception?appel=${encodeURIComponent(String(body.call_id))}` : "/reception",
     tag: `call-${body.call_id || Date.now()}`,
   }
 }

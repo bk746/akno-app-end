@@ -1,9 +1,9 @@
 import { adminClient, appUrl, env } from "./_lib/mail.js"
 import { verifyTwilioSignature, toE164 } from "./_lib/sms.js"
-import { can, loadEffectiveAknoPlan, loadEntitlements } from "./_lib/plans.js"
+import { can, loadEffectiveAknoPlan, loadEntitlements, voiceQuotaReached } from "./_lib/plans.js"
 import { monthKey, usage } from "./_lib/limits.js"
 import { reportError } from "./_lib/monitoring.js"
-import { artisanForNumber, bridgeStreamUrl, connectStreamTwiml, dialNumberTwiml, sayHangup, signBridgeToken, voicemail } from "./_lib/twilioVoice.js"
+import { artisanForNumber, bridgeStreamUrl, callerLabel, callerNumber, connectStreamTwiml, dialNumberTwiml, isWithinOpeningHours, sayHangup, signBridgeToken, voicemail } from "./_lib/twilioVoice.js"
 import { forwardLoopRisk } from "../src/lib/voice/forward.js"
 import {
   SILENT_CLIENT_CALL_SUMMARY,
@@ -30,6 +30,25 @@ function publicUrl(request: Request) {
 const UNAVAILABLE = "Bonjour, l'assistante n'est pas disponible pour le moment. Merci de rappeler plus tard ou de laisser un message à l'entreprise par un autre moyen. Au revoir."
 const LITE_LINE_MSG = "Ce numéro n'est pas disponible pour le moment."
 
+/** Appel non pris par l'IA (pause, mode « hors horaires » pendant l'ouverture) : fiche « telephone »
+    créée tout de suite, pour que la fin d'appel ne la compte pas en minutes IA (trigger calls_count_seconds). */
+async function markLineCall(sb: ReturnType<typeof adminClient>, artisanId: string, p: Record<string, string>, motif: string) {
+  if (!p.CallSid) return
+  try {
+    const { error } = await sb.from("calls").upsert({
+      artisan_id: artisanId,
+      twilio_call_sid: p.CallSid,
+      telephone_client: callerNumber(p.From),
+      nom_client: "Appel téléphonique",
+      motif,
+      source: "telephone",
+    }, { onConflict: "twilio_call_sid" })
+    if (error) console.error("[twilio-voice] fiche appel (ligne) :", error.message)
+  } catch (e) {
+    console.error("[twilio-voice] fiche appel (ligne) :", e instanceof Error ? e.message : e)
+  }
+}
+
 async function incoming(p: Record<string, string>, base: string) {
   const artisanId = await artisanForNumber(p.To || "")
   if (!artisanId) return sayHangup("Bonjour, ce numéro n'est pas encore activé. Merci de rappeler plus tard. Au revoir.")
@@ -38,19 +57,25 @@ async function incoming(p: Record<string, string>, base: string) {
   const ent = await loadEntitlements(sb, artisanId)
   if (!can(ent, "reception")) return sayHangup(UNAVAILABLE)
   // update74/75 · enabled absent = l'IA répond. Si l'IA est coupée : Dial le portable seulement s'il n'y a pas de boucle.
-  const { data: rec, error: recErr } = await sb.from("artisans").select("reception_config, telephone, entreprise_telephone, entreprise_nom, nom_entreprise").eq("id", artisanId).maybeSingle()
+  const { data: rec, error: recErr } = await sb.from("artisans").select("reception_config, horaires, telephone, entreprise_telephone, entreprise_nom, nom_entreprise").eq("id", artisanId).maybeSingle()
   const company = String(rec?.entreprise_nom || rec?.nom_entreprise || "")
   const raw = rec?.reception_config
   const cfg = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {}
-  const iaOn = recErr || !rec ? true : cfg.enabled !== false
+  const iaEnabled = recErr || !rec ? true : cfg.enabled !== false
+  const ui = cfg.ui && typeof cfg.ui === "object" && !Array.isArray(cfg.ui) ? cfg.ui as Record<string, unknown> : {}
+  // Mode « Hors horaires seulement » : pendant les horaires d'ouverture (heure de Paris), l'IA ne décroche pas.
+  const closedOnly = ui.mode === "hors_horaires"
+  const iaOn = iaEnabled && !(closedOnly && rec && isWithinOpeningHours((rec as { horaires?: unknown }).horaires))
   if (!iaOn) {
+    await markLineCall(sb, artisanId, p, iaEnabled ? "Appel pendant les horaires" : "Appel (réceptionniste en pause)")
     const mobile = toE164(String(rec?.telephone || rec?.entreprise_telephone || ""))
     const applied = cfg.forwardApplied === "off" || cfg.forwardApplied === "direct" || cfg.forwardApplied === "fallback" ? cfg.forwardApplied : ""
     const loop = !mobile || mobile === (toE164(p.To || "") || p.To) || forwardLoopRisk({ artisanMobile: mobile, forwardedFrom: p.ForwardedFrom, from: p.From, forwardApplied: applied })
     if (!loop) return dialNumberTwiml(mobile, { callerId: p.To || "", action: `${base}/api/twilio-voice?event=dial-off`, timeout: 25 })
     return voicemail(base, company)
   }
-  if (ent.quotas.voice_minutes > 0 && await usage(artisanId, "voice_seconds", monthKey()) >= ent.quotas.voice_minutes * 60) {
+  if (voiceQuotaReached(ent, await usage(artisanId, "voice_seconds", monthKey()))) {
+    await markLineCall(sb, artisanId, p, "Appel (plafond de minutes atteint)")
     return sayHangup("Bonjour, l'assistante a atteint sa limite d'appels ce mois-ci. Merci de rappeler l'entreprise un peu plus tard. Au revoir.")
   }
   const url = bridgeStreamUrl(), secret = (env("BRIDGE_SECRET") || "").trim()
@@ -109,15 +134,35 @@ async function status(p: Record<string, string>) {
   if (!artisanId) return
   const sb = adminClient()
   const duration = Math.max(0, Number(p.CallDuration) || 0)
-  // Upsert minimal : si le relais a déjà enregistré la fiche, on ne touche qu'à la durée et au numéro.
-  const { data } = await sb.from("calls").upsert({
-    artisan_id: artisanId, twilio_call_sid: p.CallSid, telephone_client: p.From || null, duration, source: "ia_telephone",
-  }, { onConflict: "twilio_call_sid" }).select("id, resume").maybeSingle()
+  const phone = callerNumber(p.From)
+  const { data: existing } = await sb.from("calls").select("id, resume, source, telephone_client").eq("twilio_call_sid", p.CallSid).maybeSingle()
+  if (existing?.source === "telephone") {
+    // Appel non pris par l'IA (pause, hors horaires, messagerie) : durée seule, jamais en minutes IA.
+    await sb.from("calls").update({ duration }).eq("id", existing.id)
+    if (!existing.resume) {
+      await sb.from("calls").update({
+        statut: "a_rappeler", rappel_souhaite: true, urgence: "normal", type_demande: "autre",
+        resume: `Appel de ${callerLabel(p.From)} (${duration} s), non décroché et sans message. Rappelle le client.`,
+      }).eq("id", existing.id).is("resume", null)
+    }
+    return
+  }
+  let data: { id: unknown; resume: string | null } | null = null
+  if (existing) {
+    // Le relais a déjà enregistré la fiche : on ne touche qu'à la durée (et au numéro s'il manque).
+    await sb.from("calls").update({ duration, ...(!existing.telephone_client && phone ? { telephone_client: phone } : {}) }).eq("id", existing.id)
+    data = { id: existing.id, resume: existing.resume }
+  } else {
+    const ins = await sb.from("calls").upsert({
+      artisan_id: artisanId, twilio_call_sid: p.CallSid, telephone_client: phone, duration, source: "ia_telephone",
+    }, { onConflict: "twilio_call_sid" }).select("id, resume").maybeSingle()
+    data = ins.data as typeof data
+  }
   if (data && !data.resume) {
     // Le relais n'a rien enregistré (appel trop court, coupure) : fiche « à rappeler ».
     await sb.from("calls").update({
       nom_client: "Appel téléphonique", motif: "Appel", statut: "a_rappeler", rappel_souhaite: true, urgence: "normal", type_demande: "autre",
-      resume: `Appel de ${p.From || "numéro masqué"} (${duration} s), sans informations recueillies par l'assistante. Rappelez le client.`,
+      resume: `Appel de ${callerLabel(p.From)} (${duration} s), sans informations recueillies par l'assistante. Rappelez le client.`,
     }).eq("id", data.id).is("resume", null)
   }
   await patchSilentCallAfterEnd(sb, artisanId, p.CallSid)
@@ -135,7 +180,16 @@ export async function POST(request: Request) {
     if (event === "status") { await status(params); return new Response("", { status: 204 }) }
     // update75 · retour du Dial vers le portable (IA coupée) : pas de relais IA, pour éviter une boucle.
     if (event === "dial-off") {
-      if (params.DialCallStatus === "completed") return twiml("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Hangup/></Response>")
+      if (params.DialCallStatus === "completed") {
+        if (params.CallSid) {
+          // L'artisan a décroché sur son portable : rien à rappeler.
+          await adminClient().from("calls").update({
+            motif: "Appel décroché", statut: "traite", rappel_souhaite: false,
+            resume: `Appel de ${callerLabel(params.From)} décroché sur ton portable.`,
+          }).eq("twilio_call_sid", params.CallSid).eq("source", "telephone").is("resume", null)
+        }
+        return twiml("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Hangup/></Response>")
+      }
       const artisanId = await artisanForNumber(params.To || "")
       let company = ""
       if (artisanId) {

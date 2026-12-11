@@ -88,3 +88,81 @@ export function bridgeArtisan(headers: Record<string, string | string[] | undefi
   if (!given || !/^[0-9a-f-]{36}$/i.test(artisan)) return null
   return timingSafeEqual(given, secret) ? artisan : null
 }
+
+/* ─── Helpers purs : horaires (heure de Paris), numéro masqué ─── */
+
+const DAY_IDS: Record<string, string> = { Mon: "lun", Tue: "mar", Wed: "mer", Thu: "jeu", Fri: "ven", Sat: "sam", Sun: "dim" }
+const DEFAULT_HOURS: Record<string, [string, string] | null> = {
+  lun: ["08:00", "18:00"], mar: ["08:00", "18:00"], mer: ["08:00", "18:00"], jeu: ["08:00", "18:00"], ven: ["08:00", "18:00"], sam: null, dim: null,
+}
+
+function hmMinutes(v: unknown): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(v ?? "").trim())
+  if (!m) return null
+  const h = Number(m[1]), min = Number(m[2])
+  return h >= 0 && h <= 24 && min >= 0 && min < 60 ? h * 60 + min : null
+}
+
+/** L'artisan est-il dans ses horaires d'ouverture (artisans.horaires, heure de Paris) ? */
+export function isWithinOpeningHours(horairesRaw: unknown, now = new Date()): boolean {
+  const raw = horairesRaw && typeof horairesRaw === "object" && !Array.isArray(horairesRaw) ? horairesRaw as Record<string, unknown> : null
+  const map = raw && Object.keys(DEFAULT_HOURS).some(k => k in raw) ? raw : DEFAULT_HOURS
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Paris", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(now).map(p => [p.type, p.value]),
+  ) as Record<string, string>
+  const day = DAY_IDS[parts.weekday || ""]
+  const pair = day ? map[day] : null
+  if (!Array.isArray(pair) || pair.length < 2) return false
+  const open = hmMinutes(pair[0]), close = hmMinutes(pair[1])
+  if (open == null || close == null) return false
+  const cur = Number(parts.hour) * 60 + Number(parts.minute)
+  return close > open ? cur >= open && cur < close : false
+}
+
+const MASKED = /^(anonymous|private|restricted|unknown|unavailable|blocked|masked)$/i
+
+/** Numéro de l'appelant pour la base : null si masqué (Twilio envoie « anonymous », « +266696687 »…). */
+export function callerNumber(from?: string | null): string | null {
+  const v = String(from ?? "").trim()
+  if (!v || MASKED.test(v.replace(/^\+/, "")) || v === "+266696687" || v === "+7378742833" || v === "+2562533" || v === "+8656696") return null
+  return v
+}
+
+/** Libellé de l'appelant dans un résumé ou une notification. */
+export function callerLabel(from?: string | null): string {
+  return callerNumber(from) || "Numéro masqué"
+}
+
+/** Message vocal rattaché à l'appel Twilio (CallSid) : une seule fiche par appel, même si Twilio renvoie le webhook. */
+export async function saveVoicemail(artisanId: string, params: Record<string, string>): Promise<{ id: string | null; isNew: boolean }> {
+  const sb = adminClient()
+  const seconds = Number(params.RecordingDuration) || 0
+  const recording = `${params.RecordingUrl}.mp3`
+  const fields = {
+    nom_client: "Appel téléphonique",
+    motif: "Message vocal",
+    resume: `Message vocal laissé sur la ligne (${seconds} s). Écoute l'enregistrement et rappelle le client.`,
+    recording_url: recording,
+    statut: "a_rappeler",
+    rappel_souhaite: true,
+  }
+  const sid = String(params.CallSid || "").trim()
+  if (sid) {
+    const { data: existing } = await sb.from("calls").select("id, recording_url").eq("twilio_call_sid", sid).maybeSingle()
+    if (existing?.id) {
+      if (existing.recording_url === recording) return { id: String(existing.id), isNew: false }
+      await sb.from("calls").update({ ...fields, source: "telephone" }).eq("id", existing.id)
+      return { id: String(existing.id), isNew: !existing.recording_url }
+    }
+  }
+  const { data: call } = await sb.from("calls").upsert({
+    artisan_id: artisanId,
+    ...(sid ? { twilio_call_sid: sid } : {}),
+    telephone_client: callerNumber(params.From),
+    ...fields,
+    duration: seconds,
+    source: "telephone",
+  }, sid ? { onConflict: "twilio_call_sid" } : undefined).select("id").maybeSingle()
+  return { id: call?.id != null ? String(call.id) : null, isNew: true }
+}
