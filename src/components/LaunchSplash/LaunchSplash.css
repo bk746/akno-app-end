@@ -1,0 +1,69 @@
+/* AD-59 · Écran de lancement Akno (fond noir uni = icône / theme-color de l'app). */
+.launch-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  background: #000;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  opacity: 1;
+  transition: opacity 250ms ease-out;
+}
+
+.launch-splash--out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.launch-splash__logo {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+  font-size: 56px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: #fff;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: geometricPrecision;
+}
+
+.launch-splash__spinner {
+  position: absolute;
+  left: 50%;
+  bottom: calc(18% + env(safe-area-inset-bottom, 0px));
+  margin-left: -13px;
+  opacity: 0;
+  animation:
+    launch-splash-fade 200ms ease-out 150ms forwards,
+    launch-splash-spin 0.85s linear infinite;
+}
+
+.launch-splash__spinner path {
+  stroke-linecap: round;
+}
+
+@keyframes launch-splash-fade {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes launch-splash-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launch-splash {
+    transition-duration: 120ms;
+  }
+  .launch-splash__spinner {
+    animation: launch-splash-fade 200ms ease-out 150ms forwards;
+  }
+}

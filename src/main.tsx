@@ -19,6 +19,7 @@ import "./index.css";
 import "./styles/large-screen.css";
 import { installTouchScrollGuard } from "./lib/touchScrollGuard";
 import { startTabPreload } from "./lib/preloadTabs";
+import { LaunchSplash } from "./components/LaunchSplash/LaunchSplash";
 
 function legalDocFromPathname(pathname: string): string | null {
   const path = pathname.replace(/\/$/, "") || "/";
@@ -120,6 +121,7 @@ supabase.auth.onAuthStateChange((event) => {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <LaunchSplash />
     <Root />
   </StrictMode>,
 );
