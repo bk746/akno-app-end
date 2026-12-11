@@ -4,6 +4,10 @@ import { readReceptionConfigBlob } from "./agendaSetupSave";
 
 export type FacturationSetupMeta = { done?: boolean };
 
+function objOrEmpty(v: unknown): Record<string, unknown> {
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+}
+
 export function facturationFromRaw(raw: unknown): FacturationSetupMeta | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const facturation = (raw as Record<string, unknown>).facturation;
@@ -24,7 +28,8 @@ export async function restoreFacturationOnReceptionConfig(
   const prev = await readReceptionConfigBlob();
   await supabase
     .from("artisans")
-    .update({ reception_config: { ...prev, facturation: meta } })
+    // AD-52 · garde devis / factures / mentions déjà réglés dans Réglages → Facturation.
+    .update({ reception_config: { ...prev, facturation: { ...objOrEmpty(prev.facturation), ...meta } } })
     .eq("id", userId);
 }
 
@@ -122,7 +127,8 @@ export async function saveFacturationSetup(
   const prev = await readReceptionConfigBlob();
   const reception_config = {
     ...prev,
-    facturation: { done: true },
+    // AD-52 · ne pas écraser les sous-clés devis / factures / mentions.
+    facturation: { ...objOrEmpty(prev.facturation), done: true },
   };
 
   const patch: Record<string, unknown> = {

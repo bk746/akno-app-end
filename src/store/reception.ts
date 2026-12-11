@@ -288,7 +288,18 @@ export async function saveReception(
 
   const merged = mergeReceptionPatch(base, patch);
   const config = merged.config;
+  // AD-52 · reception_config porte aussi agenda, facturation, chantier, entreprise… :
+  // on relit le blob actuel et on ne remplace que les clés de la réceptionniste.
+  const { data: currentRow } = await supabase
+    .from("artisans")
+    .select("reception_config")
+    .eq("id", userId)
+    .maybeSingle();
+  const current = (currentRow as { reception_config?: unknown } | null)?.reception_config;
   const reception_config = {
+    ...(current && typeof current === "object" && !Array.isArray(current)
+      ? (current as Record<string, unknown>)
+      : {}),
     ...serializeConfig(config),
     ui: merged.ui,
   };
