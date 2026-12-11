@@ -368,6 +368,42 @@ type SrcLine = {
 const DEFAULT_COND =
   "Acompte de 30 % à la signature, solde à réception de facture en fin de travaux.";
 
+const normAddr = (s: string) => s.replace(/\s+/g, " ").trim().toLocaleLowerCase("fr");
+
+/** Adresse du chantier lié au document (liste locale des chantiers), si elle est connue. */
+function linkedChantierAddress(name: string): string {
+  if (!name || typeof localStorage === "undefined") return "";
+  try {
+    const raw = localStorage.getItem("akno-chantiers");
+    const list = raw ? (JSON.parse(raw) as { title?: string; adresse?: string; address?: string }[]) : [];
+    const c = Array.isArray(list) ? list.find((x) => x && normAddr(String(x.title || "")) === normAddr(name)) : undefined;
+    return (c?.adresse || c?.address || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Adresse affichée dans « Adresse du chantier » : adresse du chantier lié, sinon adresse du client.
+ * Jamais le nom du chantier ou du client seul, jamais un texte de remplacement : chaîne vide = bloc masqué.
+ */
+export function docSiteAddress(d: DDoc): string {
+  const site = (d.site || "").trim();
+  const clientName = (d.client?.name || "").trim();
+  const clientAddr = (d.client?.addr || "").trim();
+  const placeholder = /^(—|-|adresse (du chantier )?à préciser)$/i;
+  if (!site || placeholder.test(site)) return clientAddr;
+  if (clientName && normAddr(site) === normAddr(clientName)) return clientAddr;
+  // « Nom du chantier — adresse » : l'adresse après le tiret, sinon celle du chantier lié.
+  const dash = site.indexOf(" — ");
+  if (dash > 0 && site.slice(dash + 3).trim()) return site.slice(dash + 3).trim();
+  const linked = linkedChantierAddress(site);
+  if (linked) return linked;
+  // Un nom de chantier sans adresse connue : on ne l'affiche pas comme adresse.
+  const looksLikeAddress = /\d/.test(site) || /,/.test(site);
+  return looksLikeAddress ? site : clientAddr;
+}
+
 export function buildDoc(
   dv: {
     num: number;
@@ -610,7 +646,7 @@ export const MENTIONS = (d: DDoc) => {
       : "";
   out.push([
     "Conditions de paiement",
-    `${cond}${acompteText} Règlement par virement ou chèque. Pas d'escompte pour paiement anticipé.`.trim(),
+    `${cond}${acompteText} ${/virement|ch[eè]que|esp[eè]ces|carte/i.test(cond) ? "" : "Règlement par virement ou chèque. "}${/escompte/i.test(cond) ? "" : "Pas d'escompte pour paiement anticipé."}`.replace(/\s+/g, " ").trim(),
   ]);
   out.push([
     "Pénalités de retard",

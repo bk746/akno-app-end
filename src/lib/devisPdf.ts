@@ -10,6 +10,7 @@ import {
   docHeaderCap,
   docNumberLabel,
   docSituationTitle,
+  docSiteAddress,
   e2 as e2Doc,
   legalLine,
   legalName,
@@ -102,17 +103,22 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
   // 3. blocs Client / Chantier (hauteur = contenu le plus long)
   const bw = (CW - 6) / 2
   const cliL = [d.client.addr, d.client.phone && `Tél. ${d.client.phone}`, d.client.email].filter(Boolean) as string[]
-  const cName = wrap(d.client.name || "Client", bw - 10, 10.5, true), cRest = cliL.flatMap(s => wrap(s, bw - 10, 8.5)), site = wrap(d.site || d.client.addr || "Adresse à préciser", bw - 10, 9.2, true)
+  const siteAddr = docSiteAddress(d)
+  const cName = wrap(d.client.name || "Client", bw - 10, 10.5, true), cRest = cliL.flatMap(s => wrap(s, bw - 10, 8.5)), site = siteAddr ? wrap(siteAddr, bw - 10, 9.2, true) : []
   const bh = Math.max(9 + cName.length * lh(10.5) + cRest.length * lh(8.5), 9 + site.length * lh(9.2)) + 2
   ensure(bh)
-  ;[M, M + bw + 6].forEach(x => { pdf.setDrawColor(...LINE); pdf.setLineWidth(.25); pdf.roundedRect(x, y, bw, bh, 2, 2, "S") })
+  ;(siteAddr ? [M, M + bw + 6] : [M]).forEach(x => { pdf.setDrawColor(...LINE); pdf.setLineWidth(.25); pdf.roundedRect(x, y, bw, bh, 2, 2, "S") })
   cap("Client", M + 5, y + 6); let cy = y + 11.2; cy += txt(cName, M + 5, cy, { sz: 10.5, b: true }); txt(cRest, M + 5, cy, { sz: 8.5, c: MUT })
-  cap("Adresse du chantier", M + bw + 11, y + 6); txt(site, M + bw + 11, y + 11.2, { sz: 9.2, b: true })
+  if (siteAddr) { cap("Adresse du chantier", M + bw + 11, y + 6); txt(site, M + bw + 11, y + 11.2, { sz: 9.2, b: true }) }
   y += bh + 7
 
   // 4. objet des travaux
-  const obj = wrap(d.objet || "Travaux", CW, 12, true); ensure(8 + obj.length * lh(12))
-  cap(kind === "devis" ? "Objet des travaux" : "Objet", M, y); y += 5.2; y += txt(obj, M, y, { sz: 12, b: true }) + 1
+  const objetRaw = (d.objet || "").trim()
+  const hasObjet = objetRaw.length > 0 && objetRaw !== "—" && objetRaw !== "-"
+  if (hasObjet) {
+    const obj = wrap(objetRaw, CW, 12, true); ensure(8 + obj.length * lh(12))
+    cap(kind === "devis" ? "Objet des travaux" : "Objet", M, y); y += 5.2; y += txt(obj, M, y, { sz: 12, b: true }) + 1
+  }
   if (situationTitle) {
     txt(situationTitle, M, y, { sz: 10, b: true })
     y += 5
@@ -153,46 +159,10 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
 
   const pdfPhotos = docPhotos(d)
   if (pdfPhotos.length) {
-    ensure(12)
-    cap("Photos", M, y)
+    // Photos en annexe (fin de document) : dans le corps, une seule ligne discrète.
+    ensure(8)
+    txt(`Photos jointes en annexe (${pdfPhotos.length})`, M, y + 2, { sz: 8, c: MUT })
     y += 7
-    const colW = (CW - 20) / 3
-    const gap = 10
-    const capSz = 7.2
-    let rowY = y
-    for (let i = 0; i < pdfPhotos.length; i += 3) {
-      const row = pdfPhotos.slice(i, i + 3)
-      const imgHeights = row.map((ph) => {
-        const ar = ph.w > 0 && ph.h > 0 ? ph.h / ph.w : 0.75
-        return colW * ar
-      })
-      const rowImgH = Math.max(...imgHeights, 0)
-      const capLines = row.map((ph) =>
-        ph.caption.trim() ? (wrap(ph.caption.trim(), colW, capSz) as string[]) : [],
-      )
-      const capH =
-        Math.max(capLines[0]?.length ?? 0, capLines[1]?.length ?? 0, capLines[2]?.length ?? 0) *
-        lh(capSz)
-      ensure(rowImgH + capH + 6)
-      if (i > 0 && rowY + rowImgH + capH > BOT) {
-        newPage()
-        rowY = y
-      }
-      row.forEach((ph, col) => {
-        const x = M + col * (colW + gap)
-        const ar = ph.w > 0 && ph.h > 0 ? ph.h / ph.w : 0.75
-        const imgH = colW * ar
-        try {
-          const fmt = /^data:image\/png/i.test(ph.dataUrl) ? "PNG" : "JPEG"
-          pdf.addImage(ph.dataUrl, fmt, x, rowY, colW, imgH, undefined, "FAST")
-        } catch { /* image facultative */ }
-        if (ph.caption.trim()) {
-          txt(capLines[col] ?? [], x, rowY + imgH + 2.5, { sz: capSz, c: MUT })
-        }
-      })
-      rowY += rowImgH + capH + 8
-    }
-    y = rowY + 4
   }
 
   // 6. totaux (à droite) + conditions de paiement (à gauche), gardés ensemble
@@ -267,30 +237,42 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
     y += 36
   }
 
-  // 8. mentions légales : conservées, mais discrètes (petites, grises, sur deux colonnes, à la fin)
+  // 8. mentions légales : conservées, mais discrètes (petites, grises, sur deux colonnes, à la fin).
+  //    Chaque paragraphe (titre + texte) reste entier dans une seule colonne.
   const ms = MENTIONS(d).filter(([h]) => h !== "Conditions de paiement")
   if (ms.length) {
     const SZ = 6.3, colW = (CW - 8) / 2, L = lh(SZ) * .96
-    // flux ligne par ligne sur deux colonnes équilibrées (un paragraphe peut continuer en haut de la colonne suivante)
-    const items: { s: string; b: boolean; gap: number }[] = []
-    ms.forEach(([h, s0]) => { items.push({ s: h, b: true, gap: 0 }); wrap(s0, colW, SZ).forEach((l, i, arr) => items.push({ s: l, b: false, gap: i === arr.length - 1 ? 1.8 : 0 })) })
-    ensure(14); pdf.setDrawColor(...LINE); pdf.setLineWidth(.2); pdf.line(M, y, W - M, y); y += 5
+    const paras = ms.map(([h, s0]) => ({ h, lines: wrap(s0, colW, SZ) as string[], gap: 1.8 }))
+    const paraH = (p: { lines: string[] }) => L + p.lines.length * L
+    const total = paras.reduce((a2, p) => a2 + paraH(p) + p.gap, 0)
+    pdf.setDrawColor(...LINE); pdf.setLineWidth(.2); pdf.line(M, y, W - M, y); y += 5
     txt("MENTIONS LÉGALES", M, y, { sz: 6.4, b: true, c: MUT }); y += 4
-    let i = 0
-    while (i < items.length) {
-      const y0 = y, rest = items.slice(i).reduce((a2, it) => a2 + L + it.gap, 0), room = BOT - y0
-      const target = Math.min(room, rest / 2 + L)
-      let yc = y0, col = 0, maxY = y0
-      while (i < items.length) {
-        const it = items[i], lim = col === 0 ? y0 + target : BOT
-        if (yc + L > lim && !(it.b === false && items[i - 1]?.b)) { if (col === 0) { col = 1; yc = y0; continue } break }
-        font(SZ, it.b, MUT); pdf.text(pdfSafe(it.s), M + col * (colW + 8), yc); yc += L + it.gap; maxY = Math.max(maxY, yc); i++
-      }
-      y = maxY
-      if (i < items.length) newPage()
+    // Point de coupure entre colonnes : après un paragraphe entier, au plus près de la moitié.
+    let acc = 0, best = paras.length, bestDiff = Infinity
+    for (let k = 0; k < paras.length; k++) {
+      acc += paraH(paras[k]) + paras[k].gap
+      const diff = Math.abs(acc - total / 2)
+      if (diff < bestDiff) { bestDiff = diff; best = k + 1 }
     }
+    const drawPara = (p: { h: string; lines: string[] }, x: number, yy: number) => {
+      txt(p.h, x, yy, { sz: SZ, b: true, c: MUT }); yy += L
+      txt(p.lines, x, yy, { sz: SZ, c: MUT }); yy += p.lines.length * L
+      return yy
+    }
+    const tallest = Math.max(
+      paras.slice(0, best).reduce((a2, p) => a2 + paraH(p) + p.gap, 0),
+      paras.slice(best).reduce((a2, p) => a2 + paraH(p) + p.gap, 0),
+    )
+    ensure(14 + tallest)
+    const y0 = y
+    let yl = y0
+    for (const p of paras.slice(0, best)) { yl = drawPara(p, M, yl) + p.gap }
+    let yr = y0
+    for (const p of paras.slice(best)) { yr = drawPara(p, M + colW + 8, yr) + p.gap }
+    y = Math.max(yl, yr)
   }
 
+  if (pdfPhotos.length) photoAnnex(pdf, d, pdfPhotos, { W, M, CW, BOT, ACC, MUT, txt, lh })
   if (sig) certificate(pdf, d, sig, (s, x, yy, o) => Math.round(txt(s, x, yy, o) / lh(o?.sz || 9)), { W, M, ACC, MUT })
   const n = pdf.getNumberOfPages()
   for (let i = 1; i <= n; i++) { pdf.setPage(i); pdf.setDrawColor(...LINE); pdf.setLineWidth(.2); pdf.line(M, 285, W - M, 285); txt(CO.pied || [legalName(), CO.siret && `SIRET ${CO.siret}`, CO.rm].filter(Boolean).join(" · "), M, 289, { sz: 6.5, c: MUT, w: CW - 26 }); txt(`${headerCap} n° ${numberLabel} · page ${i} / ${n}`, W - M, 289, { sz: 6.5, c: MUT, al: "right" }) }
@@ -300,6 +282,49 @@ export const downloadPdf = (d: DDoc, sig?: SignProof) => {
   const cap = docHeaderCap(d)
   const num = docNumberLabel(d).replace(/\s+/g, "")
   makePdf(d, sig).save(`${cap}-${num}${sig ? "-signe" : ""}.pdf`)
+}
+
+/** Annexe photos : nouvelle page, grille 2 colonnes, cadrage 4:3 « cover », coins légèrement arrondis, légende sous chaque photo. */
+function photoAnnex(
+  pdf: jsPDF,
+  d: DDoc,
+  photos: DocPhoto[],
+  k: { W: number; M: number; CW: number; BOT: number; ACC: [number, number, number]; MUT: [number, number, number]; txt: Txt; lh: (sz: number) => number },
+) {
+  const { W, M, CW, BOT, ACC, MUT, txt, lh } = k
+  const gap = 8, colW = (CW - gap) / 2, imgH = (colW * 3) / 4, capSz = 8
+  pdf.addPage(); pdf.setFillColor(...ACC); pdf.rect(0, 0, W, 1.6, "F")
+  txt("Annexe : photos", M, 22, { sz: 16, b: true })
+  txt(`${docHeaderCap(d)} n° ${docNumberLabel(d)} · ${photos.length} photo${photos.length > 1 ? "s" : ""}`, M, 29, { sz: 9.5, c: MUT })
+  let y = 38
+  for (let i = 0; i < photos.length; i += 2) {
+    const row = photos.slice(i, i + 2)
+    const caps = row.map((ph, j) => pdf.splitTextToSize(pdfSafe(ph.caption.trim() || `Photo ${i + j + 1}`), colW) as string[])
+    const capH = Math.max(...caps.map((c) => c.length)) * lh(capSz)
+    if (y + imgH + capH + 4 > BOT) {
+      pdf.addPage(); pdf.setFillColor(...ACC); pdf.rect(0, 0, W, 1.6, "F"); y = 18
+    }
+    row.forEach((ph, col) => {
+      const x = M + col * (colW + gap)
+      const ar = ph.w > 0 && ph.h > 0 ? ph.w / ph.h : 4 / 3
+      const boxAr = colW / imgH
+      let dw = colW, dh = imgH
+      if (ar > boxAr) dw = imgH * ar
+      else dh = colW / ar
+      const dx = x - (dw - colW) / 2, dy = y - (dh - imgH) / 2
+      try {
+        pdf.saveGraphicsState()
+        pdf.roundedRect(x, y, colW, imgH, 2, 2, null)
+        pdf.clip()
+        pdf.discardPath()
+        const fmt = /^data:image\/png/i.test(ph.dataUrl) ? "PNG" : "JPEG"
+        pdf.addImage(ph.dataUrl, fmt, dx, dy, dw, dh, undefined, "FAST")
+        pdf.restoreGraphicsState()
+      } catch { try { pdf.restoreGraphicsState() } catch { /* */ } }
+      (caps[col] ?? []).forEach((l, li) => txt(l, x, y + imgH + 4 + li * lh(capSz), { sz: capSz, c: MUT }))
+    })
+    y += imgH + capH + 10
+  }
 }
 
 type Txt = (s: string, x: number, y: number, o?: { sz?: number; b?: boolean; c?: number[]; al?: "right" | "left" | "center"; w?: number }) => number

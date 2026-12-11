@@ -13,6 +13,7 @@ import {
   AUTO_LIQUIDATION_DOC_MENTION,
   docHeaderCap,
   docNumberLabel,
+  docSiteAddress,
   docSituationTitle,
   type DDoc,
 } from "../../lib/devisDoc";
@@ -92,6 +93,14 @@ const PAPER_CSS = `
 .devis-paper-mentions-cols p { margin: 0 0 6px; break-inside: avoid-column; }
 .devis-paper-footer { margin-top: 24px; display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid #e4e4e9; padding-top: 10px; font-size: 10px; color: #6c6c74; }
 .devis-paper-tabular { font-variant-numeric: tabular-nums; }
+.devis-paper-photos-note { margin: 14px 0 0; font-size: 10.5px; color: #6c6c74; }
+.devis-paper-annex { margin-top: 36px; break-before: page; page-break-before: always; padding-top: 20px; border-top: 1px solid #e4e4e9; }
+.devis-paper-annex-title { font-size: 17px; font-weight: 700; color: #16161a; }
+.devis-paper-annex-grid { margin-top: 16px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px 16px; }
+.devis-paper-annex-item { margin: 0; break-inside: avoid; page-break-inside: avoid; }
+.devis-paper-annex-img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; background: #f7f7f9; }
+.devis-paper-annex-cap { margin-top: 6px; font-size: 10.5px; line-height: 1.35; color: #6c6c74; }
+.devis-paper-mentions-cols > p { break-inside: avoid; page-break-inside: avoid; -webkit-column-break-inside: avoid; }
 .devis-paper-photos { margin-top: 28px; }
 .devis-paper-photos-title { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #6c6c74; }
 .devis-paper-photos-grid { margin-top: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
@@ -143,6 +152,9 @@ export function DevisPaper({ d, sig, forClient }: DevisPaperProps) {
   const ms = MENTIONS(d).filter(([head]) => head !== "Conditions de paiement");
   const legal = legalLine();
   const photos = docPhotos(d);
+  const siteAddress = docSiteAddress(d);
+  const objetText = (d.objet || "").trim();
+  const hasObjet = objetText.length > 0 && objetText !== "—" && objetText !== "-";
   const onsite = !sig ? resolveOnSiteSignForDDoc(d) : null;
   const sigResolved =
     sig ??
@@ -244,25 +256,31 @@ export function DevisPaper({ d, sig, forClient }: DevisPaperProps) {
                   <div className="devis-paper-mut">{d.client.email}</div>
                 )}
               </div>
-              <div className="devis-paper-box">
-                <div className="devis-paper-cap" style={{ color: TEAL }}>
-                  Adresse du chantier
+              {siteAddress ? (
+                <div className="devis-paper-box">
+                  <div className="devis-paper-cap" style={{ color: TEAL }}>
+                    Adresse du chantier
+                  </div>
+                  <div className="devis-paper-site">{siteAddress}</div>
                 </div>
-                <div className="devis-paper-site">
-                  {d.site || d.client.addr || "Adresse à préciser"}
-                </div>
-              </div>
+              ) : null}
             </div>
 
+            {hasObjet || situationTitle ? (
             <div className="devis-paper-objet-wrap">
-              <div className="devis-paper-cap" style={{ color: TEAL }}>
-                Objet des travaux
-              </div>
-              <div className="devis-paper-objet">{d.objet}</div>
+              {hasObjet ? (
+                <>
+                  <div className="devis-paper-cap" style={{ color: TEAL }}>
+                    Objet des travaux
+                  </div>
+                  <div className="devis-paper-objet">{d.objet}</div>
+                </>
+              ) : null}
               {situationTitle ? (
                 <p className="devis-paper-situation-title">{situationTitle}</p>
               ) : null}
             </div>
+            ) : null}
 
             <table className="devis-paper-table">
               <colgroup>
@@ -360,23 +378,9 @@ export function DevisPaper({ d, sig, forClient }: DevisPaperProps) {
             </table>
 
             {photos.length > 0 ? (
-              <div className="devis-paper-photos">
-                <div className="devis-paper-photos-title">Photos</div>
-                <div className="devis-paper-photos-grid">
-                  {photos.map((ph) => (
-                    <div key={ph.id}>
-                      <img
-                        src={ph.dataUrl}
-                        alt={ph.caption.trim() || "Photo du document"}
-                        className="devis-paper-photo-img"
-                      />
-                      {ph.caption.trim() ? (
-                        <p className="devis-paper-photo-cap">{ph.caption.trim()}</p>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <p className="devis-paper-photos-note">
+                Photos jointes en annexe ({photos.length})
+              </p>
             ) : null}
 
             <div className="devis-paper-totals-wrap">
@@ -561,6 +565,26 @@ export function DevisPaper({ d, sig, forClient }: DevisPaperProps) {
                 </div>
               </div>
             )}
+
+            {photos.length > 0 ? (
+              <div className="devis-paper-annex">
+                <div className="devis-paper-annex-title">Annexe : photos</div>
+                <div className="devis-paper-annex-grid">
+                  {photos.map((ph, i) => (
+                    <figure key={ph.id} className="devis-paper-annex-item">
+                      <img
+                        src={ph.dataUrl}
+                        alt={ph.caption.trim() || `Photo ${i + 1}`}
+                        className="devis-paper-annex-img"
+                      />
+                      <figcaption className="devis-paper-annex-cap">
+                        {ph.caption.trim() || `Photo ${i + 1}`}
+                      </figcaption>
+                    </figure>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             <div className="devis-paper-footer">
               <span>

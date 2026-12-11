@@ -151,7 +151,7 @@ function buildMinimalPaymentConditions(
   acomptePercent: number,
   type: ApercuDocType,
 ): string {
-  const chunks: string[] = [DELAY_PHRASE[form.delayId] ?? DELAY_PHRASE["30"]];
+  const delay = DELAY_PHRASE[form.delayId] ?? DELAY_PHRASE["30"];
 
   const means = [
     form.means.virement && "virement",
@@ -159,9 +159,12 @@ function buildMinimalPaymentConditions(
     form.means.especes && "espèces",
     form.means.carte && "carte bancaire",
   ].filter(Boolean) as string[];
-  if (means.length > 0) {
-    chunks.push(means.join(", "));
-  }
+  // « Paiement à 30 jours. » + « par virement ou chèque. » → « Paiement à 30 jours par virement ou chèque. »
+  const meansText =
+    means.length > 1 ? `${means.slice(0, -1).join(", ")} ou ${means[means.length - 1]}` : means[0] ?? "";
+  const chunks: string[] = [
+    meansText ? `${delay.replace(/\.\s*$/, "")} par ${meansText}.` : delay,
+  ];
 
   if (form.earlyDiscount) {
     chunks.push("Escompte pour paiement anticipé selon accord.");
