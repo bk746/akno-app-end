@@ -92,6 +92,7 @@ import {
 import { seedNumerotationFromExisting } from "../../lib/numerotation";
 import { loadDevisCreationDefaults } from "../../store/facturationSettings";
 import { setTopColor } from "../../lib/statusBarColor";
+import { acompteTotalsFor, docTotals, r2 } from "../../lib/docCalc";
 import {
   NOUVEAU_DOC_FOCUS_DELAY_MS,
   NOUVEAU_DOC_KEYBOARD_SCROLL,
@@ -324,64 +325,35 @@ function computeTotals(
   retenueGarantieAmount: number;
   netAPayer: number;
 } {
-  const totalHtBrut = lines.reduce((acc, l) => acc + lineHt(l), 0);
-  let remiseAmount = 0;
-  if (remise.mode === "percent") {
-    remiseAmount = (totalHtBrut * remise.value) / 100;
-  } else {
-    remiseAmount = remise.value;
-  }
-  remiseAmount = Math.min(Math.max(0, remiseAmount), totalHtBrut);
-  const totalHtNet = totalHtBrut - remiseAmount;
-
+  /* Même calcul que la base et le PDF (docCalc) : lignes et TVA au centime, remise ventilée par taux. */
+  const zeroTva = billingOptions?.autoliquidationTva === true;
+  const t = docTotals(
+    lines.map((l) => ({ q: l.quantity, pu: l.unitPriceHt, tv: l.tva })),
+    { remise, zeroTva },
+  );
   const tvaByRate: Partial<Record<"20" | "10" | "5.5", number>> = {};
-  let totalTva = 0;
-
-  for (const line of lines) {
-    const ht = lineHt(line);
-    const share = totalHtBrut > 0 ? ht / totalHtBrut : 0;
-    const htNet = ht - remiseAmount * share;
-    const tva = htNet * (line.tva / 100);
-    if (line.tva === 0) {
-      totalTva += 0;
-    } else {
-      const key = String(line.tva) as "20" | "10" | "5.5";
-      tvaByRate[key] = (tvaByRate[key] ?? 0) + tva;
-      totalTva += tva;
+  if (!zeroTva) {
+    for (const rate of t.rates) {
+      if (rate.r === 0) continue;
+      const key = String(rate.r) as "20" | "10" | "5.5";
+      tvaByRate[key] = rate.tva;
     }
   }
-
-  if (billingOptions?.autoliquidationTva) {
-    totalTva = 0;
-    for (const key of Object.keys(tvaByRate) as ("20" | "10" | "5.5")[]) {
-      tvaByRate[key] = 0;
-    }
-  }
-
-  const totalTtc = totalHtNet + totalTva;
-  const acompteAmount = includeAcompte
-    ? (totalTtc * acomptePercent) / 100
-    : 0;
+  const totalTtc = t.ttc;
+  /* Acompte par taux de TVA, comme la facture d'acompte qui sera créée. */
+  const acompteAmount = includeAcompte ? acompteTotalsFor(t.rates, acomptePercent, zeroTva).ttc : 0;
   const retenueGarantieAmount = billingOptions?.retenueGarantieEnabled
-    ? Math.round(
-        ((totalTtc * clampRetenueRatePercent(
-          billingOptions.retenueGarantieRatePercent,
-        )) /
-          100) *
-          100,
-      ) / 100
+    ? r2((totalTtc * clampRetenueRatePercent(billingOptions.retenueGarantieRatePercent)) / 100)
     : 0;
-  const afterRetenue = totalTtc - retenueGarantieAmount;
-  const netAPayer = includeAcompte
-    ? afterRetenue - acompteAmount
-    : afterRetenue;
+  const afterRetenue = r2(totalTtc - retenueGarantieAmount);
+  const netAPayer = includeAcompte ? afterRetenue - acompteAmount : afterRetenue;
 
   return {
-    totalHtBrut,
-    remiseAmount,
-    totalHtNet,
+    totalHtBrut: t.brut,
+    remiseAmount: t.remise,
+    totalHtNet: t.ht,
     tvaByRate,
-    totalTva,
+    totalTva: t.tva,
     totalTtc,
     acompteAmount,
     retenueGarantieAmount,
@@ -4654,7 +4626,7 @@ export function NouveauDoc({
         remise,
         acomptePercent,
         type === "devis",
-        type === "devis" ? billingOptions : undefined,
+        billingOptions,
       ),
     [lines, remise, acomptePercent, type, billingOptions],
   );
@@ -4722,6 +4694,7 @@ export function NouveauDoc({
     if (seed.penaltiesForm) setPenaltiesForm(seed.penaltiesForm);
     setClientNote(seed.clientNote);
     setDocPhotos(seed.docPhotos);
+    setBillingOptions(seed.billingOptions ?? defaultBillingOptions());
     factureSourceDevisRef.current = {
       id: seed.sourceDevisId,
       number: seed.sourceDevisNumber,
@@ -5289,6 +5262,7 @@ export function NouveauDoc({
         editorSnapshot: buildFactureEditorSnapshot(),
         sourceDevisId: factureSourceDevisRef.current.id,
         sourceDevisNumber: factureSourceDevisRef.current.number,
+        billingOptions,
       };
       if (mode === "edit" && sourceId) {
         if (updateFactureFromDraft(sourceId, base)) {
@@ -6150,6 +6124,7 @@ export function NouveauDoc({
                     clientNote={clientNote}
                     showBonPourAccord={devisMentionsForm.bonPourAccord}
                     photos={docPhotos}
+                    billing={billingOptions}
                     onRegisterShare={registerApercuShare}
                   />
                 ) : null}

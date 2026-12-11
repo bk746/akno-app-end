@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo } from "react";
 import { DevisPaper } from "./DevisPaper";
 import {
   CO,
+  billingFromOptions,
   ddocClientFromSnapshot,
   factureDetailToDDoc,
   setCO,
@@ -9,12 +10,13 @@ import {
   type DLine,
 } from "../../lib/devisDoc";
 import { makePdf } from "../../lib/devisPdf";
+import { remiseLinesFor } from "../../lib/docCalc";
 import {
   ensureDocumentCoFromArtisans,
   readFacturationSettingsFromStorage,
 } from "../../store/facturationSettings";
 import { UNIT_LABEL, type ArticleUnite } from "../../store/prix";
-import type { DevisClientSnapshot } from "../../store/devis";
+import type { DevisClientSnapshot, DocumentBillingOptions } from "../../store/devis";
 import { getFactureDetail } from "../../store/factures";
 import { PushPage } from "../PushPage/PushPage";
 import { Share } from "lucide-react";
@@ -82,6 +84,8 @@ export type ApercuDocProps = {
   clientNote: string;
   showBonPourAccord: boolean;
   photos: DocPhoto[];
+  /** Autoliquidation / retenue de garantie : mêmes totaux et mentions que le PDF envoyé. */
+  billing?: DocumentBillingOptions;
   onRegisterShare?: (share: (() => void) | null) => void;
 };
 
@@ -177,7 +181,7 @@ function buildMinimalPaymentConditions(
   return cond;
 }
 
-function buildDDocFromProps(props: ApercuDocProps): DDoc {
+export function buildDDocFromProps(props: ApercuDocProps): DDoc {
   const today = new Date();
   const issued = frDate(today);
 
@@ -243,18 +247,12 @@ function buildDDocFromProps(props: ApercuDocProps): DDoc {
     }
   }
 
-  if (props.totals.remiseAmount > 0.004) {
-    dLines.push({
-      l:
-        props.remise.mode === "percent"
-          ? `Remise (${String(props.remise.value).replace(".", ",")} %)`
-          : "Remise",
-      q: 1,
-      pu: -props.totals.remiseAmount,
-      u: "",
-      tv: props.remise.mode === "percent" ? props.remise.value : 0,
-      k: "rem",
-    });
+  /* Remise globale : une ligne par taux de TVA (jamais le % de remise comme taux), comme en base et dans le PDF. */
+  for (const rem of remiseLinesFor(
+    props.lines.map((l) => ({ q: l.quantity, pu: l.unitPriceHt, tv: l.tva })),
+    props.remise,
+  )) {
+    dLines.push({ ...rem });
   }
 
   const notesParts = [
@@ -291,6 +289,11 @@ function buildDDocFromProps(props: ApercuDocProps): DDoc {
   };
   if (props.photos.length > 0) {
     doc.photos = props.photos;
+  }
+  const billing = billingFromOptions(props.billing);
+  if (billing) {
+    doc.billing = billing;
+    if (billing.autoliquidationTva) doc.lines = doc.lines.map((x) => (x.k === "sec" ? x : { ...x, tv: 0 }));
   }
   return doc as DDoc;
 }

@@ -1,3 +1,4 @@
+import { docTotals, normPu, normQ, remiseLinesFor } from "../lib/docCalc";
 import {
   allocateNextDocumentNumber,
   seedNumerotationFromExisting,
@@ -907,12 +908,21 @@ function buildLignesJsonb(
     if (!designation) continue;
     out.push({
       l: designation.slice(0, 1200),
-      q: line.quantity,
+      q: normQ(line.quantity),
       u: (line.unite || "u").slice(0, 12),
-      pu: line.unitPriceHt,
+      pu: normPu(line.unitPriceHt),
       tv: line.tvaRate,
     });
   }
+  /* Remise globale enregistrée en lignes « rem » par taux : le serveur (acompte, facture) la retrouve telle quelle. */
+  out.push(
+    ...remiseLinesFor(
+      editorLines
+        .filter((l) => l.designation.trim())
+        .map((l) => ({ q: l.quantity, pu: l.unitPriceHt, tv: l.tvaRate })),
+      input.remise,
+    ),
+  );
   const draftForm = merged.draftForm;
   const history = extra?.history ?? [];
   out.push({
@@ -940,7 +950,7 @@ function linesFromLignesJson(raw: unknown): DevisLine[] {
   for (const item of raw) {
     if (!item || typeof item !== "object") continue;
     const o = item as Record<string, unknown>;
-    if (o.k === "sec" || o.k === "meta") continue;
+    if (o.k === "sec" || o.k === "meta" || o.k === "rem") continue;
     const designation = String(o.l ?? o.designation ?? "").trim();
     const quantity = num(o.q ?? o.quantite);
     const unitPriceHt = num(o.pu ?? o.prix_ht);
@@ -1396,12 +1406,14 @@ export type AddDevisDraftInput = {
   billingOptions?: DocumentBillingOptions;
 };
 
-function amountTtcFromDraftLines(lines: DevisDraftLineInput[]): number {
-  const ttc = lines.reduce((acc, l) => {
-    const ht = l.quantity * l.unitPriceHt;
-    return acc + ht * (1 + l.tvaRate / 100);
-  }, 0);
-  return Math.round(ttc);
+function amountTtcFromDraftLines(
+  lines: DevisDraftLineInput[],
+  remise?: { mode: DevisRemiseMode; value: number },
+): number {
+  return docTotals(
+    lines.map((l) => ({ q: l.quantity, pu: l.unitPriceHt, tv: l.tvaRate })),
+    { remise },
+  ).ttc;
 }
 
 function buildDevisDraftForm(input: AddDevisDraftInput, subject: string): DevisDraftFormData | undefined {
@@ -1499,7 +1511,7 @@ function mergeDevisDraftInput(id: string, input: AddDevisDraftInput): {
     input.lines[0]?.designation.trim() ||
     "Devis";
   const amountTtc =
-    input.totals?.totalTtc ?? amountTtcFromDraftLines(input.lines);
+    input.totals?.totalTtc ?? amountTtcFromDraftLines(input.lines, input.remise);
   const storeLines = devisLinesFromInput(input);
   const draftForm = buildDevisDraftForm(input, subject);
   const validUntil = new Date();
@@ -1625,20 +1637,16 @@ export function duplicateDevisDirect(sourceId: string): string | null {
     unitPriceHt: l.unitPriceHt,
     tvaRate: l.tvaRate,
   }));
-  const totalTtc = amountTtcFromDraftLines(lines);
-  const totalHtBrut = lines.reduce(
-    (acc, l) => acc + l.quantity * l.unitPriceHt,
-    0,
+  /* Duplication : mêmes totaux exacts que l'éditeur (remise par taux, TVA au centime). */
+  const t = docTotals(
+    lines.map((l) => ({ q: l.quantity, pu: l.unitPriceHt, tv: l.tvaRate })),
+    { remise: seed.remise },
   );
-  let remiseAmount = 0;
-  if (seed.remise.mode === "percent") {
-    remiseAmount = (totalHtBrut * seed.remise.value) / 100;
-  } else {
-    remiseAmount = seed.remise.value;
-  }
-  remiseAmount = Math.min(Math.max(0, remiseAmount), totalHtBrut);
-  const totalHtNet = totalHtBrut - remiseAmount;
-  const totalTva = totalTtc - totalHtNet;
+  const totalTtc = t.ttc;
+  const totalHtBrut = t.brut;
+  const totalHtNet = t.ht;
+  const tvaByRate: Record<string, number> = {};
+  for (const r of t.rates) if (r.r > 0) tvaByRate[String(r.r)] = r.tva;
 
   return addDevisDraft({
     clientName: seed.clientName,
@@ -1653,7 +1661,7 @@ export function duplicateDevisDirect(sourceId: string): string | null {
     totals: {
       totalHtBrut,
       totalHtNet,
-      tvaByRate: { 20: totalTva },
+      tvaByRate,
       totalTtc,
       acompteAmount: 0,
       netAPayer: totalTtc,
