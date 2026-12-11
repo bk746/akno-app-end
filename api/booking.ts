@@ -601,15 +601,20 @@ function parisDay(ymd: string, h: number, m: number) {
   return zonedTimeToUtc(Number(ymd.slice(0, 4)), Number(ymd.slice(5, 7)), Number(ymd.slice(8, 10)), h, m)
 }
 
+/** Un RDV annulé libère son créneau (statut null = ancien RDV actif). */
+function isActiveAppointment(r: unknown): boolean {
+  return String((r as { status?: string | null }).status ?? "") !== "annule"
+}
+
 async function busyRanges(db: SupabaseClient, userId: string, fromIso: string, toIso: string) {
-  const { data } = await db.from("appointments").select("start, end").eq("artisan_id", userId).lt("start", toIso).gt("end", fromIso).limit(500)
-  return (data || []).map(r => ({ a: new Date(String((r as { start: string }).start)).getTime(), b: new Date(String((r as { end?: string }).end || (r as { start: string }).start)).getTime() }))
+  const { data } = await db.from("appointments").select("start, end, status").eq("artisan_id", userId).lt("start", toIso).gt("end", fromIso).limit(500)
+  return (data || []).filter(isActiveAppointment).map(r => ({ a: new Date(String((r as { start: string }).start)).getTime(), b: new Date(String((r as { end?: string }).end || (r as { start: string }).start)).getTime() }))
 }
 
 async function appointmentCountByDay(db: SupabaseClient, userId: string, fromIso: string, toIso: string) {
-  const { data } = await db.from("appointments").select("start").eq("artisan_id", userId).gte("start", fromIso).lt("start", toIso).limit(500)
+  const { data } = await db.from("appointments").select("start, status").eq("artisan_id", userId).gte("start", fromIso).lt("start", toIso).limit(500)
   const counts = new Map<string, number>()
-  for (const r of data || []) {
+  for (const r of (data || []).filter(isActiveAppointment)) {
     const p = parisParts(new Date(String((r as { start: string }).start)))
     const day = isoDay(p.year, p.month, p.day)
     counts.set(day, (counts.get(day) || 0) + 1)
@@ -617,7 +622,55 @@ async function appointmentCountByDay(db: SupabaseClient, userId: string, fromIso
   return counts
 }
 
-async function internalSlots(db: SupabaseClient, userId: string, input: SlotsInput) {
+export const SLOT_TAKEN_MESSAGE = "Ce créneau vient d'être réservé, veuillez en choisir un autre."
+export const BOOK_SAVE_ERROR_MESSAGE = "Le rendez-vous n'a pas pu être enregistré. Veuillez réessayer."
+
+/**
+ * Anti-double réservation sans contrainte en base : après l'insertion, on relit les RDV actifs
+ * qui chevauchent (trajet compris). Le plus ancien (created_at, puis id) garde le créneau ;
+ * l'insertion concurrente est retirée. `true` = notre RDV garde le créneau.
+ */
+async function keepsSlotAfterInsert(db: SupabaseClient, userId: string, newId: string, start: Date, end: Date, trajetMin: number): Promise<boolean> {
+  const pad = Math.max(0, trajetMin) * 60_000
+  const { data, error } = await db
+    .from("appointments")
+    .select("id, start, end, status, created_at")
+    .eq("artisan_id", userId)
+    .lt("start", new Date(end.getTime() + pad).toISOString())
+    .gt("end", new Date(start.getTime() - pad).toISOString())
+    .limit(500)
+  if (error || !Array.isArray(data)) {
+    // Relecture impossible : on ne confirme pas un créneau incertain.
+    await releaseAppointment(db, newId)
+    return false
+  }
+  const rows = (data as { id: string; status?: string | null; created_at?: string | null }[])
+    .filter(isActiveAppointment)
+    .sort((x, y) => {
+      const ax = new Date(String(x.created_at || 0)).getTime() || 0
+      const ay = new Date(String(y.created_at || 0)).getTime() || 0
+      if (ax !== ay) return ax - ay
+      return String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0
+    })
+  if (!rows.length || rows[0].id === newId) return true
+  await releaseAppointment(db, newId)
+  return false
+}
+
+/** Retire un RDV inséré en trop : suppression, sinon passage en « annulé ». */
+async function releaseAppointment(db: SupabaseClient, id: string) {
+  try {
+    const { error } = await db.from("appointments").delete().eq("id", id)
+    if (!error) return
+  } catch { /* on tente l'annulation */ }
+  try {
+    await db.from("appointments").update({ status: "annule" }).eq("id", id)
+  } catch (e) {
+    console.error("[booking] doublon non retiré", id, e instanceof Error ? e.message : e)
+  }
+}
+
+export async function internalSlots(db: SupabaseClient, userId: string, input: SlotsInput) {
   const range = resolveRange(input)
   const rules = await loadAgendaRules(db, userId, input.duree_minutes)
   const duration = rules.duree
@@ -651,7 +704,7 @@ async function internalSlots(db: SupabaseClient, userId: string, input: SlotsInp
   return { ok: true, timezone: TZ, slots: out, provider: "akno" }
 }
 
-async function internalBook(db: SupabaseClient, userId: string, input: BookInput) {
+export async function internalBook(db: SupabaseClient, userId: string, input: BookInput) {
   const rules = await loadAgendaRules(db, userId, input.duree_minutes)
   const parsed = parseInternalBookStart(input, rules)
   if ("error" in parsed) {
@@ -680,7 +733,19 @@ async function internalBook(db: SupabaseClient, userId: string, input: BookInput
     return { ok: false, reason: "invalid", error: "Ce créneau est déjà passé.", alternatives: [] }
   }
   const name = (input.client || "Client").trim()
-  const saved = await persistAppointment(db, userId, input, start, end, (input as BookInput & { source?: string }).source || "akno")
+  const source = (input as BookInput & { source?: string }).source || "akno"
+  const saved = await insertAppointmentRow(db, userId, input, start, end, source)
+  if (!saved.id) {
+    console.error("[booking] insertion RDV refusée", saved.error)
+    return { ok: false, reason: "error", error: BOOK_SAVE_ERROR_MESSAGE, alternatives: [] }
+  }
+  if (!(await keepsSlotAfterInsert(db, userId, saved.id, start, end, rules.trajet))) {
+    const alts = await internalSlots(db, userId, { date_from: input.date, date_to: addDaysYmd(input.date || todayParis(), 7), duree_minutes: rules.duree })
+    return { ok: false, reason: "taken", error: SLOT_TAKEN_MESSAGE, alternatives: alts.slots.slice(0, 4) }
+  }
+  if (source !== "public") {
+    await sendBookingConfirmSms(db, userId, saved.id, input, start, source)
+  }
   return {
     ok: true,
     confirmation: `Rendez-vous confirmé ${formatParisLabel(start.toISOString())} pour ${name}.`,
@@ -837,7 +902,7 @@ function schedulePublicBookSideEffects(input: PublicBookSideEffectsInput) {
   }
 }
 
-async function persistAppointment(db: SupabaseClient, artisanId: string, input: BookInput & { kind?: string }, start: Date, end: Date, source: string) {
+async function insertAppointmentRow(db: SupabaseClient, artisanId: string, input: BookInput & { kind?: string }, start: Date, end: Date, source: string) {
   const name = (input.client || "Client").trim()
   const row: Record<string, unknown> = {
     artisan_id: artisanId,
@@ -859,11 +924,18 @@ async function persistAppointment(db: SupabaseClient, artisanId: string, input: 
     const core = { artisan_id: artisanId, title: row.title, client: name, start: row.start, end: row.end, telephone_client: row.telephone_client, email_client: row.email_client, adresse: row.adresse, ville: row.ville, notes: row.notes }
     ;({ data, error } = await db.from("appointments").insert(core).select("id").maybeSingle())
   }
-  if (error || !data) return { id: null as string | null, error: error?.message }
+  if (error || !data || !(data as { id?: string }).id) return { id: null as string | null, error: error?.message || "insert_failed" }
+  return { id: (data as { id: string }).id, error: undefined as string | undefined }
+}
+
+/** Miroir Cal.com : insertion puis SMS de confirmation si elle a réussi. */
+async function persistAppointment(db: SupabaseClient, artisanId: string, input: BookInput & { kind?: string }, start: Date, end: Date, source: string) {
+  const saved = await insertAppointmentRow(db, artisanId, input, start, end, source)
+  if (!saved.id) return saved
   if (source !== "public") {
-    await sendBookingConfirmSms(db, artisanId, data.id as string, input, start, source)
+    await sendBookingConfirmSms(db, artisanId, saved.id, input, start, source)
   }
-  return { id: data.id as string, error: undefined }
+  return saved
 }
 
 function cityFromCpVille(raw?: string | null) {
@@ -1007,7 +1079,7 @@ async function handlePublicBooking(input: BookInput & SlotsInput & { action?: st
     return { status: 400, body: { ok: false, reason: "invalid", error: "Adresse e-mail invalide.", alternatives: [] } }
   }
   const result = await internalBook(admin, artisanId, { ...input, email: emailClient, source: "public" } as BookInput)
-  if (!result.ok) return { status: 409, body: result }
+  if (!result.ok) return { status: result.reason === "error" ? 503 : 409, body: result }
   schedulePublicBookSideEffects({
     admin,
     artisanId,
@@ -1038,7 +1110,7 @@ export async function handleBooking(authorization: string | undefined, body: unk
       if (input.action === "slots") return { status: 200, body: await internalSlots(db, user.id, input) }
       if (input.action === "book") {
         const result = await internalBook(db, user.id, { ...input, source: "reception" } as BookInput)
-        return { status: result.ok ? 200 : 409, body: result }
+        return { status: result.ok ? 200 : result.reason === "error" ? 502 : 409, body: result }
       }
       return { status: 400, body: { error: "Action inconnue." } }
     }
