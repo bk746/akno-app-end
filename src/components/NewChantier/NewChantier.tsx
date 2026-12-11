@@ -35,6 +35,7 @@ import {
   listAllDevisForArtisan,
   listDevisForClientContact,
   registerUserClientProfile,
+  saveClientPro,
   resolveContactIdByName,
   resolveDocumentClientContactId,
   type ClientDevisListItem,
@@ -301,7 +302,11 @@ function appendUserContactFromDraft(draft: NewClientDraft): {
     address: parsed.address,
     postalCode: parsed.postalCode,
     city: parsed.city,
+    ...(draft.pro ? { pro: true } : {}),
+    ...(draft.pro && draft.siren ? { siren: draft.siren } : {}),
   });
+  /* Client pro : enregistré aussi dans la fiche client du compte (type_client + siren). */
+  if (draft.pro) void saveClientPro(id, { pro: true, siren: draft.siren });
   return { id, name };
 }
 

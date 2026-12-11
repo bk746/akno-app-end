@@ -5,9 +5,11 @@ import {
 import { supabase } from "../lib/supabase";
 import { CO, docSiteAddress, type DDoc } from "../lib/devisDoc";
 import { api } from "../lib/accountApi";
+import { cleanSiren, clientProProblem } from "../lib/clientPro";
 import { docTotals, remiseLinesFor, r2 } from "../lib/docCalc";
 import {
   clientSnapshotForName,
+  getClientSnapshotByContactId,
   computeRetenueGarantieAmount,
   clampRetenueRatePercent,
   formatClientSnapshotAddress,
@@ -1001,7 +1003,19 @@ function clientFromDbRow(row: FactureDbRow): DevisClientSnapshot {
     address: adresse || fromName?.address,
     postalCode: fromName?.postalCode,
     city: fromName?.city,
+    ...clientProFromRow(row, fromName),
   };
+}
+
+/** Client pro / SIREN : les colonnes de la facture font foi, sinon la fiche client. */
+function clientProFromRow(
+  row: FactureDbRow,
+  fromName?: DevisClientSnapshot,
+): { pro?: true; siren?: string } {
+  const pro = row.client_pro === true || (row.client_pro == null && fromName?.pro === true);
+  if (!pro) return {};
+  const siren = cleanSiren(row.client_siren) || cleanSiren(fromName?.siren);
+  return { pro: true, ...(siren ? { siren } : {}) };
 }
 
 type ParsedFactureLignes = {
@@ -1190,7 +1204,12 @@ function applyDbRowToLocal(row: FactureDbRow): void {
     lines,
     history,
     sourceDevisId: row.devis_id ?? (typeof akno.sourceDevisId === "string" ? akno.sourceDevisId : undefined),
-    client: (akno.client as DevisClientSnapshot | undefined) ?? clientFromDbRow(row),
+    client: (() => {
+      const stored = akno.client as DevisClientSnapshot | undefined;
+      if (!stored) return clientFromDbRow(row);
+      const { pro: _p, siren: _s, ...plain } = stored;
+      return { ...plain, ...clientProFromRow(row) };
+    })(),
     fallbackTvaRate,
     adresseChantier: row.adresse_chantier ?? null,
     ...(akno.situation ? { situation: akno.situation as FactureSituationData } : {}),
@@ -1344,6 +1363,8 @@ function buildSupabasePayload(
     client_email: client.email?.trim() || null,
     client_telephone: client.phone?.trim() || null,
     client_adresse: formatClientSnapshotAddress(client) || null,
+    client_pro: client.pro === true,
+    client_siren: client.pro === true && cleanSiren(client.siren) ? cleanSiren(client.siren) : null,
     adresse_chantier: factureSiteAddress(factureId),
     objet: subject,
     lignes: buildFactureLignes(factureId),
@@ -1417,6 +1438,35 @@ async function persistFactureToSupabase(
     return false;
   }
   return true;
+}
+
+/** Avant émission : reprend le réglage « client pro » + SIREN de la fiche client (modifiable depuis la création du brouillon),
+    l'enregistre sur le brouillon, puis renvoie le message à afficher à l'artisan si le SIREN manque ou est incomplet. */
+export async function checkFactureClientPro(factureId: string): Promise<string | null> {
+  const detail = getFactureDetail(factureId);
+  const extra = USER_FACTURE_EXTRA[factureId];
+  if (!detail || !extra) return null;
+  if (!factureHasOfficialNumero(detail.number)) {
+    const current =
+      (detail.client?.contactId ? getClientSnapshotByContactId(detail.client.contactId) : undefined) ??
+      clientSnapshotForName(detail.clientName);
+    const base = extra.client ?? detail.client;
+    if (current && base) {
+      const pro = current.pro === true;
+      const siren = pro ? cleanSiren(current.siren) : "";
+      if ((base.pro === true) !== pro || cleanSiren(base.siren) !== siren) {
+        const { pro: _p, siren: _s, ...plain } = base;
+        USER_FACTURE_EXTRA[factureId] = {
+          ...extra,
+          client: { ...plain, ...(pro ? { pro: true as const } : {}), ...(siren ? { siren } : {}) },
+        };
+        notifyFactureStore();
+        await queuePersistFacture(factureId, "update");
+      }
+    }
+  }
+  const client = USER_FACTURE_EXTRA[factureId]?.client ?? detail.client;
+  return clientProProblem(client?.pro, client?.siren);
 }
 
 export async function refreshFactureFromSupabase(

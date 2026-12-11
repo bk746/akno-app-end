@@ -1,3 +1,4 @@
+import { cleanSiren } from "../lib/clientPro";
 import { docTotals, normPu, normQ, remiseLinesFor } from "../lib/docCalc";
 import {
   allocateNextDocumentNumber,
@@ -16,6 +17,10 @@ export type DevisClientSnapshot = {
   address?: string;
   postalCode?: string;
   city?: string;
+  /** Client professionnel (client_fiches.type_client = « pro ») : son SIREN figure alors sur les factures. */
+  pro?: boolean;
+  /** SIREN à 9 chiffres (sans espaces). */
+  siren?: string;
 };
 
 let contactRowsCache: { id: string; name: string }[] | null = null;
@@ -34,12 +39,18 @@ function mergeContactRows(
   buckets: { id: string; name: string }[][],
 ): { id: string; name: string }[] {
   const map = new Map<string, { id: string; name: string }>();
+  const names = new Set<string>();
   for (const list of buckets) {
     for (const r of list) {
       const name = r.name.trim();
       if (!name) continue;
       const id = (r.id?.trim() || ficheKey(name)).trim();
-      if (!map.has(id)) map.set(id, { id, name });
+      /* Un client créé sur l'appareil et sa fiche enregistrée en base ne forment qu'une seule ligne. */
+      const nameKey = ficheKey(name);
+      if (!map.has(id) && !names.has(nameKey)) {
+        map.set(id, { id, name });
+        names.add(nameKey);
+      }
     }
   }
   return [...map.values()].sort((a, b) =>
@@ -67,7 +78,7 @@ export async function refreshContactRowsFromSupabase(): Promise<
 
   const { data: fiches, error: fErr } = await supabase
     .from("client_fiches")
-    .select("cle, nom, telephone, email, adresse, ville")
+    .select("cle, nom, telephone, email, adresse, ville, siren, type_client")
     .eq("artisan_id", user.id);
   if (!fErr && Array.isArray(fiches)) {
     buckets.push(
@@ -89,6 +100,12 @@ export async function refreshContactRowsFromSupabase(): Promise<
       const id = cle || ficheKey(nom);
       const adresse = String(r.adresse ?? "").trim();
       const parsed = parseFrenchAddress(adresse);
+      const dbSiren = cleanSiren(r.siren);
+      const dbPro = String(r.type_client ?? "") === "pro" || dbSiren.length > 0;
+      /* Client pro : la base fait foi ; sans information en base, on garde ce qui est enregistré sur l'appareil. */
+      const known = readStoredClientProfiles()[id];
+      const pro = dbPro ? true : known?.pro;
+      const siren = dbSiren || (dbPro ? undefined : known?.siren) || undefined;
       registerUserClientProfile({
         contactId: id,
         name: nom,
@@ -97,6 +114,8 @@ export async function refreshContactRowsFromSupabase(): Promise<
         address: parsed.address ?? (adresse || undefined),
         postalCode: parsed.postalCode,
         city: String(r.ville ?? "").trim() || parsed.city,
+        ...(pro ? { pro: true } : {}),
+        ...(siren ? { siren } : {}),
       });
     }
   }
@@ -197,6 +216,59 @@ export function clientSnapshotForName(name: string): DevisClientSnapshot | undef
   const contactId = resolveContactIdByName(name);
   if (!contactId) return undefined;
   return getClientSnapshotByContactId(contactId);
+}
+
+/** Enregistre « client professionnel » + SIREN : sur l'appareil, puis dans client_fiches (colonnes type_client et siren).
+    Renvoie un message d'erreur (tutoiement) si la base refuse, null sinon. */
+export async function saveClientPro(
+  contactId: string,
+  value: { pro: boolean; siren: string },
+): Promise<string | null> {
+  const snap = getClientSnapshotByContactId(contactId);
+  if (!snap) return "Client introuvable.";
+  const siren = cleanSiren(value.siren);
+  const next: DevisClientSnapshot = { ...snap, pro: value.pro };
+  if (value.pro && siren) next.siren = siren;
+  else delete next.siren;
+  if (!value.pro) delete next.pro;
+  registerUserClientProfile(next);
+  return syncClientFicheToDb(next);
+}
+
+async function syncClientFicheToDb(c: DevisClientSnapshot): Promise<string | null> {
+  const user = await getAuthUser();
+  if (!user) return null;
+  const keys = [...new Set([c.contactId, ficheKey(c.name)].filter(Boolean))];
+  const { data: found, error } = await supabase
+    .from("client_fiches")
+    .select("cle, type_client")
+    .eq("artisan_id", user.id)
+    .in("cle", keys);
+  if (error) return "Le SIREN est enregistré sur cet appareil, mais pas encore dans ton compte. Réessaie plus tard.";
+  const siren = c.pro && c.siren ? c.siren : null;
+  const existing = (found ?? [])[0] as { cle: string; type_client: string | null } | undefined;
+  if (existing) {
+    const type = c.pro ? "pro" : existing.type_client === "pro" ? "particulier" : existing.type_client;
+    const { error: uErr } = await supabase
+      .from("client_fiches")
+      .update({ type_client: type, siren, updated_at: new Date().toISOString() })
+      .eq("artisan_id", user.id)
+      .eq("cle", existing.cle);
+    return uErr ? "Enregistrement impossible pour le moment. Réessaie." : null;
+  }
+  if (!c.pro) return null;
+  const { error: iErr } = await supabase.from("client_fiches").insert({
+    artisan_id: user.id,
+    cle: ficheKey(c.name),
+    nom: c.name,
+    telephone: c.phone?.trim() || null,
+    email: c.email?.trim() || null,
+    adresse: formatClientSnapshotAddress(c) || null,
+    ville: c.city?.trim() || null,
+    type_client: "pro",
+    siren,
+  });
+  return iErr ? "Enregistrement impossible pour le moment. Réessaie." : null;
 }
 
 export function formatClientSnapshotAddress(
@@ -887,6 +959,14 @@ function editorLinesFromInput(input: AddDevisDraftInput): DevisEditorLineStored[
   }));
 }
 
+function clientProMeta(
+  client: DevisClientSnapshot | undefined,
+): { clientPro?: true; clientSiren?: string } {
+  if (!client?.pro) return {};
+  const siren = cleanSiren(client.siren);
+  return { clientPro: true, ...(siren ? { clientSiren: siren } : {}) };
+}
+
 function buildLignesJsonb(
   input: AddDevisDraftInput,
   merged: ReturnType<typeof mergeDevisDraftInput>,
@@ -938,6 +1018,8 @@ function buildLignesJsonb(
         history,
         chantierName: input.chantierName ?? null,
         onSiteSignature: undefined,
+        /* Client professionnel : conservé sur le devis (la table devis n'a pas de colonne SIREN). */
+        ...clientProMeta(input.client ?? clientSnapshotForName(input.clientName)),
       },
     },
   });
@@ -991,6 +1073,11 @@ function hydrateDevisFromRow(row: DevisDbRow): void {
   const patch = DEVIS_RUNTIME[row.id];
   const clientName = row.client_nom?.trim() || "Client";
   const parsedAddr = parseFrenchAddress(row.client_adresse ?? "");
+  const named = clientSnapshotForName(clientName);
+  const metaPro = akno.clientPro === true;
+  const metaSiren = cleanSiren(akno.clientSiren);
+  const pro = metaPro || named?.pro === true;
+  const siren = metaSiren || cleanSiren(named?.siren);
   const client: DevisClientSnapshot = {
     contactId: resolveContactIdByName(clientName) ?? "",
     name: clientName,
@@ -999,8 +1086,18 @@ function hydrateDevisFromRow(row: DevisDbRow): void {
     address: parsedAddr.address,
     postalCode: parsedAddr.postalCode,
     city: parsedAddr.city,
+    ...(pro ? { pro: true } : {}),
+    ...(pro && siren ? { siren } : {}),
   };
-  if (client.contactId && client.email) registerUserClientProfile(client);
+  if (client.contactId && client.email) {
+    /* Le profil client garde son propre réglage « pro » (la fiche client fait foi, pas un ancien devis). */
+    const { pro: _p, siren: _s, ...plain } = client;
+    registerUserClientProfile({
+      ...plain,
+      ...(named?.pro ? { pro: true } : {}),
+      ...(named?.pro && named.siren ? { siren: named.siren } : {}),
+    });
+  }
 
   const subject = row.objet?.trim() || "Devis";
   const validUntil = (() => {
@@ -1094,6 +1191,10 @@ export function devisDetailFromPublicRow(row: {
       address: parsedAddr.address,
       postalCode: parsedAddr.postalCode,
       city: parsedAddr.city,
+      ...(akno.clientPro === true ? { pro: true } : {}),
+      ...(akno.clientPro === true && cleanSiren(akno.clientSiren)
+        ? { siren: cleanSiren(akno.clientSiren) }
+        : {}),
     },
   };
 }

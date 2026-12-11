@@ -19,6 +19,7 @@ import {
 } from "../../lib/devisDoc";
 import type { DocPhoto } from "./ApercuDoc";
 import { resolveOnSiteSignForDDoc } from "../../store/devis";
+import { formatSiren } from "../../lib/clientPro";
 
 function docPhotos(d: DDoc): DocPhoto[] {
   const raw = d.photos;
@@ -248,6 +249,11 @@ export function DevisPaper({ d, sig, forClient }: DevisPaperProps) {
                 <div className="devis-paper-client-name">{d.client.name}</div>
                 {d.client.addr && (
                   <div className="devis-paper-mut">{d.client.addr}</div>
+                )}
+                {d.client.siren && (
+                  <div className="devis-paper-mut">
+                    SIREN {formatSiren(d.client.siren)}
+                  </div>
                 )}
                 {d.client.phone && (
                   <div className="devis-paper-mut">Tél. {d.client.phone}</div>

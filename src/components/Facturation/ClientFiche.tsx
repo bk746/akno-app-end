@@ -31,8 +31,11 @@ import {
   getClientNotes,
   getClientSnapshotByContactId,
   listDevisForClientContact,
+  saveClientPro,
   setClientNotes,
 } from "../../store/devis";
+import { ListRow } from "../ui/ListRow";
+import { cleanSiren, formatSiren } from "../../lib/clientPro";
 import {
   fetchCallsForClientName,
   type ClientCallSummary,
@@ -295,6 +298,9 @@ export function ClientFicheScreen({
   );
 
   const [notes, setNotes] = useState(() => getClientNotes(contactId));
+  const [pro, setPro] = useState(() => profile?.pro === true);
+  const [siren, setSiren] = useState(() => cleanSiren(profile?.siren));
+  const [proError, setProError] = useState<string | null>(null);
   const [devisFicheId, setDevisFicheId] = useState<string | null>(null);
   const [factureFicheId, setFactureFicheId] = useState<string | null>(null);
   const [chantierId, setChantierId] = useState<string | null>(null);
@@ -305,7 +311,25 @@ export function ClientFicheScreen({
 
   useEffect(() => {
     setNotes(getClientNotes(contactId));
+    const p = getClientSnapshotByContactId(contactId);
+    setPro(p?.pro === true);
+    setSiren(cleanSiren(p?.siren));
+    setProError(null);
   }, [contactId]);
+
+  /* Enregistre « client professionnel » + SIREN (appareil + fiche client du compte). Un SIREN partiel n'est pas enregistré. */
+  const savePro = useCallback(
+    async (nextPro: boolean, nextSiren: string) => {
+      if (nextPro && nextSiren.length > 0 && nextSiren.length < 9) {
+        setProError(`Le SIREN doit comporter 9 chiffres (${nextSiren.length} saisis).`);
+        return;
+      }
+      setProError(null);
+      const err = await saveClientPro(contactId, { pro: nextPro, siren: nextSiren });
+      if (err) setProError(err);
+    },
+    [contactId],
+  );
 
   useEffect(() => {
     void listRevision;
@@ -509,6 +533,61 @@ export function ClientFicheScreen({
             }
           />
         </section>
+
+        <p style={SECTION_TITLE}>Professionnel</p>
+        <section style={CARD} aria-label="Client professionnel">
+          <ListRow
+            label="Client professionnel"
+            accessory="switch"
+            switchOn={pro}
+            switchAriaLabel="Client professionnel"
+            onSwitchChange={(on) => {
+              setPro(on);
+              void savePro(on, siren);
+            }}
+          />
+          {pro ? (
+            <div style={{ position: "relative", padding: "11px 16px", display: "flex", alignItems: "center", gap: 12 }}>
+              <span style={{ color: "#000", fontSize: 17, lineHeight: 1.25 }}>SIREN</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                aria-label="SIREN du client"
+                aria-invalid={Boolean(proError)}
+                placeholder="9 chiffres"
+                value={formatSiren(siren)}
+                onChange={(e) => {
+                  setSiren(cleanSiren(e.target.value));
+                  setProError(null);
+                }}
+                onBlur={() => void savePro(true, siren)}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  border: "none",
+                  outline: "none",
+                  background: "transparent",
+                  textAlign: "right",
+                  font: "inherit",
+                  fontSize: 17,
+                  color: proError ? "#ff3b30" : "#000",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              />
+              <span
+                aria-hidden
+                style={{ position: "absolute", right: 0, top: 0, left: 16, height: 0.5, background: "rgba(60, 60, 67, 0.12)" }}
+              />
+            </div>
+          ) : null}
+        </section>
+        <p style={{ margin: "8px 32px 0", fontSize: 13, lineHeight: 1.3, color: proError ? "#ff3b30" : VALUE_GRAY }} role={proError ? "alert" : undefined}>
+          {proError ??
+            (pro && siren.length === 0
+              ? "Indique le SIREN : il est obligatoire pour émettre une facture à un client professionnel."
+              : "Le SIREN du client figure sur ses devis et ses factures.")}
+        </p>
 
         <p style={SECTION_TITLE}>Devis</p>
         <section style={CARD} aria-label="Devis">

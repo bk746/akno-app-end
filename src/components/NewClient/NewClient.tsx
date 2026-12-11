@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { ListRow } from "../ui/ListRow";
+import { cleanSiren, formatSiren } from "../../lib/clientPro";
 import "./NewClient.css";
 
 export type NewClientDraft = {
@@ -8,6 +10,10 @@ export type NewClientDraft = {
   email: string;
   address: string;
   notes: string;
+  /** Client professionnel : son SIREN (9 chiffres) figure sur les factures. */
+  pro: boolean;
+  /** SIREN sans espaces ; vide si non renseigné. */
+  siren: string;
 };
 
 export type NewClientProps = {
@@ -54,10 +60,17 @@ export function NewClient({
   const [postalCode, setPostalCode] = useState("");
   const [city, setCity] = useState("");
   const [notes, setNotes] = useState("");
+  const [pro, setPro] = useState(false);
+  const [siren, setSiren] = useState("");
 
-  const canSave = embedded
-    ? firstName.trim().length > 0 || lastName.trim().length > 0
-    : firstName.trim().length > 0 && lastName.trim().length > 0;
+  /* SIREN partiel (1 à 8 chiffres) : message clair et enregistrement bloqué ; vide = à compléter plus tard. */
+  const sirenIncomplete = pro && siren.length > 0 && siren.length < 9;
+
+  const canSave =
+    (embedded
+      ? firstName.trim().length > 0 || lastName.trim().length > 0
+      : firstName.trim().length > 0 && lastName.trim().length > 0) &&
+    !sirenIncomplete;
 
   const handleSave = () => {
     if (!canSave) return;
@@ -68,6 +81,8 @@ export function NewClient({
       email: email.trim(),
       address: formatNewClientAddress(streetAddress, postalCode, city),
       notes: notes.trim(),
+      pro,
+      siren: pro ? siren : "",
     });
     onClose();
   };
@@ -176,6 +191,41 @@ export function NewClient({
             name={fieldName("adresse-ville")}
             enterKeyHint="next"
           />
+        </div>
+
+        <div className="new-client__card new-client__card--flush">
+          <ListRow
+            label="Client professionnel"
+            accessory="switch"
+            switchOn={pro}
+            onSwitchChange={setPro}
+            switchAriaLabel="Client professionnel"
+          />
+          {pro ? (
+            <div className="new-client__siren">
+              <input
+                type="text"
+                inputMode="numeric"
+                className="new-client__field"
+                value={formatSiren(siren)}
+                onChange={(e) => setSiren(cleanSiren(e.target.value))}
+                placeholder="SIREN (9 chiffres)"
+                autoComplete="off"
+                name={fieldName("siren")}
+                enterKeyHint="done"
+                aria-invalid={sirenIncomplete}
+              />
+              {sirenIncomplete ? (
+                <p className="new-client__error" role="alert">
+                  Le SIREN doit comporter 9 chiffres ({siren.length} saisis).
+                </p>
+              ) : (
+                <p className="new-client__hint">
+                  Obligatoire sur la facture d’un client professionnel.
+                </p>
+              )}
+            </div>
+          ) : null}
         </div>
 
         <div className="new-client__card">

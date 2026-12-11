@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
+import { formatSiren } from "./clientPro"
 import {
   AUTO_LIQUIDATION_DOC_MENTION,
   CO,
@@ -102,7 +103,7 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
 
   // 3. blocs Client / Chantier (hauteur = contenu le plus long)
   const bw = (CW - 6) / 2
-  const cliL = [d.client.addr, d.client.phone && `Tél. ${d.client.phone}`, d.client.email].filter(Boolean) as string[]
+  const cliL = [d.client.addr, d.client.siren && `SIREN ${formatSiren(d.client.siren)}`, d.client.phone && `Tél. ${d.client.phone}`, d.client.email].filter(Boolean) as string[]
   const siteAddr = docSiteAddress(d)
   const cName = wrap(d.client.name || "Client", bw - 10, 10.5, true), cRest = cliL.flatMap(s => wrap(s, bw - 10, 8.5)), site = siteAddr ? wrap(siteAddr, bw - 10, 9.2, true) : []
   const bh = Math.max(9 + cName.length * lh(10.5) + cRest.length * lh(8.5), 9 + site.length * lh(9.2)) + 2

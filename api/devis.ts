@@ -688,11 +688,16 @@ async function factureFromDevis(supabase: SupabaseClient, userId: string, body: 
 async function factureEmit(supabase: SupabaseClient, body: Json): Promise<ApiResult> {
   const id = String(body.facture_id || "").trim()
   if (!id) return { status: 400, body: { error: "facture_id manquant." } }
-  const { data: f } = await supabase.from("factures").select("id, artisan_id, lignes, numero, type, statut, facture_origine_id, total_ht, total_tva, total_ttc, autoliquidation").eq("id", id).maybeSingle()
+  const { data: f } = await supabase.from("factures").select("id, artisan_id, lignes, numero, type, statut, facture_origine_id, total_ht, total_tva, total_ttc, autoliquidation, client_pro, client_siren").eq("id", id).maybeSingle()
   if (!f) return { status: 404, body: { error: "Facture introuvable." } }
   if (!f.numero) {
     const lines = cleanLines(f.lignes)
     if (!lines.length) return { status: 400, body: { error: "La facture ne contient aucune ligne." } }
+    /* Client professionnel : SIREN à 9 chiffres obligatoire (la base refuse un SIREN vide, ici on exige aussi la longueur). */
+    if (f.client_pro) {
+      const siren = String(f.client_siren || "").replace(/\D/g, "")
+      if (siren.length !== 9) return { status: 400, body: { error: siren ? `Le SIREN du client est incomplet (${siren.length} chiffres sur 9). Complète-le sur sa fiche client.` : "Ce client est un professionnel : indique son SIREN (9 chiffres) sur sa fiche client." } }
+    }
     const { data: a } = await supabase.from("artisans").select("tva_non_applicable").eq("id", f.artisan_id).maybeSingle()
     const totals = factureTotals(lines, !!f.autoliquidation || !!(a as { tva_non_applicable?: boolean } | null)?.tva_non_applicable)
     /* Les lignes enregistrées (sections, remise, réglages du brouillon) sont gardées telles quelles :

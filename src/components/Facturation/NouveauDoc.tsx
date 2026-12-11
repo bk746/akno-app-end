@@ -61,6 +61,7 @@ import {
   getDevisNouveauDocSeed,
   readMentionsDefaults,
   registerUserClientProfile,
+  saveClientPro,
   resolveContactIdByName,
   type DevisClientSnapshot,
   type DocumentBillingOptions,
@@ -4803,8 +4804,11 @@ export function NouveauDoc({
       phone: draft.phone.trim() || undefined,
       email: draft.email.trim() || undefined,
       address: draft.address.trim() || undefined,
+      ...(draft.pro ? { pro: true as const } : {}),
+      ...(draft.pro && draft.siren ? { siren: draft.siren } : {}),
     };
     registerUserClientProfile(snapshot);
+    if (draft.pro) void saveClientPro(id, { pro: true, siren: draft.siren });
     setClientDetailsByName((prev) => ({
       ...prev,
       [name]: {

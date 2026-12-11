@@ -19,6 +19,8 @@ import {
   appendUserContactRow,
   getClientSnapshotByContactId,
   refreshContactRowsFromSupabase,
+  registerUserClientProfile,
+  saveClientPro,
 } from "../../store/devis";
 import "./ContactsList.css";
 
@@ -263,6 +265,16 @@ export function ContactsList() {
     const name = `${draft.firstName} ${draft.lastName}`.trim();
     const id = `contact-${Date.now()}`;
     appendUserContactRow({ id, name });
+    registerUserClientProfile({
+      contactId: id,
+      name,
+      phone: draft.phone.trim() || undefined,
+      email: draft.email.trim() || undefined,
+      address: draft.address.trim() || undefined,
+      ...(draft.pro ? { pro: true } : {}),
+      ...(draft.pro && draft.siren ? { siren: draft.siren } : {}),
+    });
+    if (draft.pro) void saveClientPro(id, { pro: true, siren: draft.siren });
     setContacts((prev) => [...prev, { id, name }]);
     setNewClientOpen(false);
   };

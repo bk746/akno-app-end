@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ModalSheet } from "./ModalSheet/ModalSheet";
 import { hapticTap } from "./ClientFiche/haptics";
 import { supabase } from "../lib/supabase";
-import { flushFacturePersist, refreshFactureFromSupabase } from "../store/factures";
+import { checkFactureClientPro, flushFacturePersist, refreshFactureFromSupabase } from "../store/factures";
 import { ensureDocumentCoFromArtisans } from "../store/facturationSettings";
 import { PLAN_LIMITS, normalizePlanId, type PlanId } from "../onboarding/plans";
 import "./EnvoiSheet.css";
@@ -445,6 +445,13 @@ export function EnvoiSheet({
     setSendPhase("sending");
     try {
       if (kind === "facture") {
+        /* Client professionnel : le SIREN (9 chiffres) est obligatoire sur la facture, sinon l'émission est refusée. */
+        const proProblem = await checkFactureClientPro(documentId);
+        if (proProblem) {
+          setError(proProblem);
+          setSendPhase("idle");
+          return;
+        }
         /* La dernière version du brouillon doit être en base avant l'émission (numéro + empreinte). */
         const saved = await flushFacturePersist(documentId);
         if (!saved) {

@@ -9,6 +9,7 @@ import {
 } from "../store/devis";
 import type { FactureDetail } from "../store/factures";
 import { computeFacture, type FLine } from "../../api/_lib/factureCalc";
+import { cleanSiren, isValidSiren } from "./clientPro";
 import { acompteTotalsFor, r2, remiseLinesFor } from "./docCalc";
 
 /* Données d'entreprise : remplies depuis le profil artisan (table artisans) au chargement.
@@ -264,6 +265,8 @@ export type DDoc = {
     addr?: string;
     phone?: string;
     email?: string;
+    /** SIREN d'un client professionnel (9 chiffres, sans espaces). */
+    siren?: string;
   };
   photos?: DDocPhoto[];
   site: string;
@@ -296,6 +299,7 @@ export function ddocClientFromSnapshot(
     addr: addr || undefined,
     phone: snapshot.phone?.trim() || undefined,
     email: snapshot.email?.trim() || undefined,
+    siren: snapshot.pro && isValidSiren(snapshot.siren) ? cleanSiren(snapshot.siren) : undefined,
   };
 }
 
