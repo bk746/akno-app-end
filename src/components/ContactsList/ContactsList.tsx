@@ -5,7 +5,6 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import { motion } from "motion/react";
 import { Plus, Search, X } from "lucide-react";
 import { ClientFicheScreen } from "../Facturation/ClientFiche";
 import { hapticTap } from "../ClientFiche/haptics";
@@ -24,11 +23,6 @@ import {
 } from "../../store/devis";
 import "./ContactsList.css";
 
-const APPLE_SPRING = {
-  type: "spring" as const,
-  stiffness: 420,
-  damping: 34,
-};
 
 const SEARCH_DOCK_FLOAT: CSSProperties = {
   position: "absolute",
@@ -276,7 +270,12 @@ export function ContactsList() {
     });
     if (draft.pro) void saveClientPro(id, { pro: true, siren: draft.siren });
     setContacts((prev) => [...prev, { id, name }]);
-    setNewClientOpen(false);
+  };
+
+  const openNewClient = () => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) active.blur();
+    setNewClientOpen(true);
   };
 
   return (
@@ -355,13 +354,7 @@ export function ContactsList() {
           </div>
         ) : null}
 
-        <motion.div
-          className="contacts-list__search-wrap"
-          style={SEARCH_DOCK_FLOAT}
-          initial={{ y: 28, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={APPLE_SPRING}
-        >
+        <div className="contacts-list__search-wrap" style={SEARCH_DOCK_FLOAT}>
           <div
             className="contacts-list__search-row"
             style={SEARCH_ROW_POINTER}
@@ -399,12 +392,12 @@ export function ContactsList() {
               type="button"
               className="contacts-list__add"
               aria-label="Nouveau client"
-              onClick={() => setNewClientOpen(true)}
+              onClick={openNewClient}
             >
               <Plus size={22} strokeWidth={2.4} aria-hidden />
             </button>
           </div>
-        </motion.div>
+        </div>
       </div>
 
       <PushPage

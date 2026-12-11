@@ -2,7 +2,7 @@
   display: flex;
   flex-direction: column;
   flex: 1;
-  min-height: 0;
+  min-height: 100%;
   height: 100%;
   box-sizing: border-box;
   padding-top: calc(max(env(safe-area-inset-top), 47px) + 60px);
@@ -75,12 +75,17 @@
 
 .new-client__footer {
   flex: none;
+  margin-top: auto;
   padding: 12px 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
   background: #f2f2f7;
+  box-sizing: border-box;
 }
 
 .new-client__save {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   width: 100%;
   margin: 0;
   padding: 0;
@@ -109,6 +114,34 @@
   outline: 2px solid rgba(0, 122, 255, 0.45);
   outline-offset: 2px;
 }
+.new-client__save--saved {
+  background: #34c759;
+  pointer-events: none;
+}
+
+.new-client__save-check {
+  flex: none;
+}
+
+.new-client__save-check-path {
+  stroke-dasharray: 22;
+  stroke-dashoffset: 22;
+  animation: new-client-save-check-draw 0.28s ease forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-client__save-check-path {
+    stroke-dashoffset: 0;
+    animation: none;
+  }
+}
+
+@keyframes new-client-save-check-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
 .new-client__card--flush {
   padding: 0;
 }

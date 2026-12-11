@@ -1,7 +1,40 @@
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MutableRefObject,
+} from "react";
+import { hapticTap } from "../ClientFiche/haptics";
 import { ListRow } from "../ui/ListRow";
 import { cleanSiren, formatSiren } from "../../lib/clientPro";
 import "./NewClient.css";
+
+const SAVE_CONFIRM_MS = 350;
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function tapPushPageBack(backBtn: HTMLButtonElement) {
+  const rect = backBtn.getBoundingClientRect();
+  const clientX = rect.left + rect.width / 2;
+  const clientY = rect.top + rect.height / 2;
+  const init = {
+    bubbles: true,
+    cancelable: true,
+    clientX,
+    clientY,
+    pointerId: 1,
+    pointerType: "touch" as const,
+    buttons: 1,
+  };
+  backBtn.dispatchEvent(new PointerEvent("pointerdown", init));
+  backBtn.dispatchEvent(
+    new PointerEvent("pointerup", { ...init, buttons: 0 }),
+  );
+}
 
 export type NewClientDraft = {
   firstName: string;
@@ -51,7 +84,10 @@ export function NewClient({
   submitRef,
   onCanSaveChange,
 }: NewClientProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const firstRef = useRef<HTMLInputElement>(null);
+  const saveLockRef = useRef(false);
+  const [saveState, setSaveState] = useState<"idle" | "saved">("idle");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
@@ -72,8 +108,23 @@ export function NewClient({
       : firstName.trim().length > 0 && lastName.trim().length > 0) &&
     !sirenIncomplete;
 
-  const handleSave = () => {
-    if (!canSave) return;
+  const dismissAfterSave = useCallback(() => {
+    if (embedded) {
+      onClose();
+      return;
+    }
+    const page = rootRef.current?.closest(".push-page");
+    const backBtn = page?.querySelector<HTMLButtonElement>(".push-page-back");
+    if (backBtn) {
+      tapPushPageBack(backBtn);
+      return;
+    }
+    onClose();
+  }, [embedded, onClose]);
+
+  const handleSave = useCallback(() => {
+    if (!canSave || saveLockRef.current || saveState === "saved") return;
+    saveLockRef.current = true;
     onSave({
       firstName: firstName.trim(),
       lastName: lastName.trim(),
@@ -84,8 +135,30 @@ export function NewClient({
       pro,
       siren: pro ? siren : "",
     });
-    onClose();
-  };
+    setSaveState("saved");
+    if (!prefersReducedMotion()) {
+      void hapticTap("select");
+    }
+    const delay = prefersReducedMotion() ? 0 : SAVE_CONFIRM_MS;
+    window.setTimeout(() => {
+      dismissAfterSave();
+    }, delay);
+  }, [
+    canSave,
+    city,
+    dismissAfterSave,
+    email,
+    firstName,
+    lastName,
+    notes,
+    onSave,
+    phone,
+    postalCode,
+    pro,
+    saveState,
+    siren,
+    streetAddress,
+  ]);
 
   if (submitRef) submitRef.current = handleSave;
 
@@ -105,7 +178,7 @@ export function NewClient({
     embedded ? `akno-search-client-${value}` : undefined;
 
   return (
-    <div className="new-client">
+    <div ref={rootRef} className="new-client">
       {embedded ? null : <h1 className="new-client__title">Nouveau client</h1>}
 
       <div className="new-client__scroll">
@@ -243,11 +316,36 @@ export function NewClient({
         <div className="new-client__footer">
           <button
             type="button"
-            className="new-client__save"
-            disabled={!canSave}
+            className={`new-client__save${
+              saveState === "saved" ? " new-client__save--saved" : ""
+            }`}
+            disabled={!canSave || saveState === "saved"}
             onClick={handleSave}
           >
-            Enregistrer
+            {saveState === "saved" ? (
+              <>
+                <svg
+                  className="new-client__save-check"
+                  viewBox="0 0 24 24"
+                  width={22}
+                  height={22}
+                  aria-hidden
+                >
+                  <path
+                    className="new-client__save-check-path"
+                    d="M5 13l4 4L19 7"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                Enregistré
+              </>
+            ) : (
+              "Enregistrer"
+            )}
           </button>
         </div>
       )}
