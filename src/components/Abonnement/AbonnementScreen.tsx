@@ -2,13 +2,13 @@
    et portail Stripe pour les abonnés. Remplace le simple lien vers le portail qui échouait en silence et
    l'ancien renvoi vers l'onboarding. */
 import { useCallback, useEffect, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { api, reloadAccount, useAccountState, type AccountStatus, type AknoPlan, type BillingStatut } from "../../lib/accountApi";
 import { PLAN_ANNUAL_PRICING, PLAN_LIMITS, type PlanPeriode } from "../../onboarding/plans";
 import { supabase } from "../../lib/supabase";
-import { SwitchRow } from "../Facturation/ReglageChamp";
 import { PushPage } from "../PushPage/PushPage";
 import "../TabBar/AccountPage.css";
+import "./AbonnementPlans.css";
 
 export const PLAN_NAME: Record<AknoPlan, string> = { lite: "Lite", standard: "Standard", pro: "Pro" };
 
@@ -78,6 +78,42 @@ export async function startCheckout(plan: "standard" | "pro", periode: PlanPerio
   } catch {
     return { error: "Connexion impossible. Vérifie ton réseau." };
   }
+}
+
+/** AD-57 · Cartes d'offres : mêmes tarifs et limites que l'onboarding (plans.ts), rien d'inventé. */
+const PLAN_CARDS: { id: AknoPlan; features: string[] }[] = [
+  {
+    id: "lite",
+    features: [
+      "Toute l'app sauf la réceptionniste IA",
+      "Devis et factures illimités",
+      `${PLAN_LIMITS.lite.envoisParMois} envois par mois depuis l'app`,
+      `${PLAN_LIMITS.lite.chantiersActifs} chantier actif`,
+    ],
+  },
+  {
+    id: "standard",
+    features: [
+      "Réceptionniste IA · 300 min",
+      "Envois illimités",
+      "SMS et relances automatiques",
+      "Chantiers illimités",
+    ],
+  },
+  {
+    id: "pro",
+    features: ["Tout Standard", "Réceptionniste IA · 1 000 min"],
+  },
+];
+
+export function planPrice(plan: AknoPlan, annuel: boolean): { amount: string; suffix: string; note: string } {
+  if (plan === "lite") return { amount: "0 €", suffix: "/ mois", note: "Gratuit, sans carte bancaire" };
+  const monthly = plan === "standard" ? 89 : 149;
+  const a = PLAN_ANNUAL_PRICING[plan];
+  if (annuel && a) {
+    return { amount: euro(a.monthlyEquivalentHt), suffix: "HT / mois", note: `Soit ${euro(a.yearlyTotalHt)} HT facturés par an` };
+  }
+  return { amount: euro(monthly), suffix: "HT / mois", note: "Facturé chaque mois, sans engagement" };
 }
 
 export function AbonnementScreen() {
@@ -190,34 +226,105 @@ export function AbonnementContent({
         <p className="account-page__footnote">Compteurs du mois en cours, remis à zéro le 1er.</p>
       </div>
 
-      {lite ? (
-        <div className="account-page__group">
-          <section className="account-page__card" aria-label="Changer de forfait">
-            <SwitchRow label="Paiement annuel (−20 %)" checked={annuel} onChange={setAnnuel} disabled={busy} />
-            <ActionRow label="Passer en Standard" detail={priceLabel("standard", annuel ? "annuel" : "mensuel")} onClick={() => onChoose("standard")} disabled={busy} />
-            <ActionRow label="Passer en Pro" detail={priceLabel("pro", annuel ? "annuel" : "mensuel")} onClick={() => onChoose("pro")} disabled={busy} />
-          </section>
-          <p className="account-page__footnote">
-            Standard : réceptionniste IA 300 min, envois, SMS, relances et chantiers illimités. Pro : tout Standard avec 1 000 min.
-            Sans engagement, sans essai gratuit. Prix HT, TVA en sus.
-          </p>
+      <div className="account-page__group">
+        {/* AD-57 · sélecteur segmenté iOS (remplace l'interrupteur sans style qui s'affichait en rectangle noir). */}
+        <div className="abo-segmented" role="radiogroup" aria-label="Période de paiement">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={!annuel}
+            className={`abo-segmented__item${!annuel ? " abo-segmented__item--on" : ""}`}
+            onClick={() => setAnnuel(false)}
+            disabled={busy}
+          >
+            Mensuel
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={annuel}
+            className={`abo-segmented__item${annuel ? " abo-segmented__item--on" : ""}`}
+            onClick={() => setAnnuel(true)}
+            disabled={busy}
+          >
+            Annuel <span className="abo-segmented__save">−20 %</span>
+          </button>
         </div>
-      ) : (
-        <div className="account-page__group">
-          <section className="account-page__card" aria-label="Gérer">
-            <ActionRow label={busy ? "Ouverture…" : "Gérer mon abonnement"} onClick={onPortal} disabled={busy} />
-          </section>
-          <p className="account-page__footnote">
-            Changer de forfait (Standard ↔ Pro), mettre à jour ta carte, télécharger tes factures ou résilier, sur la page sécurisée Stripe.
-          </p>
+
+        <div className="abo-plans">
+          {PLAN_CARDS.map((card) => {
+            const current = card.id === plan;
+            const highlight = current || (lite && card.id === "standard");
+            const pr = planPrice(card.id, annuel);
+            let cta: { label: string; onClick?: () => void; kind: "primary" | "secondary" | "none" };
+            if (current) {
+              cta = lite
+                ? { label: "Forfait actuel", kind: "none" }
+                : { label: busy ? "Ouverture…" : "Gérer mon abonnement", onClick: onPortal, kind: "secondary" };
+            } else if (card.id === "lite") {
+              cta = { label: "Inclus gratuitement", kind: "none" };
+            } else if (lite) {
+              const target = card.id;
+              cta = { label: busy ? "Ouverture…" : `Passer en ${PLAN_NAME[target]}`, onClick: () => onChoose(target), kind: "primary" };
+            } else {
+              cta = { label: `Passer en ${PLAN_NAME[card.id]}`, onClick: onPortal, kind: "secondary" };
+            }
+            return (
+              <section
+                key={card.id}
+                className={`abo-plan${highlight ? " abo-plan--highlight" : ""}`}
+                aria-label={`Forfait ${PLAN_NAME[card.id]}`}
+              >
+                <div className="abo-plan__head">
+                  <h3 className="abo-plan__name">{PLAN_NAME[card.id]}</h3>
+                  {current ? (
+                    <span className="abo-plan__badge abo-plan__badge--current">Forfait actuel</span>
+                  ) : lite && card.id === "standard" ? (
+                    <span className="abo-plan__badge">Populaire</span>
+                  ) : null}
+                </div>
+                <p className="abo-plan__price">
+                  <span className="abo-plan__amount">{pr.amount}</span>
+                  <span className="abo-plan__suffix">{pr.suffix}</span>
+                </p>
+                <p className="abo-plan__billing">{pr.note}</p>
+                <ul className="abo-plan__features">
+                  {card.features.map((f) => (
+                    <li key={f} className="abo-plan__feature">
+                      <Check className="abo-plan__check" size={16} strokeWidth={2.6} aria-hidden />
+                      <span>{f}</span>
+                    </li>
+                  ))}
+                </ul>
+                {cta.kind === "none" ? (
+                  <div className="abo-plan__cta abo-plan__cta--static" aria-disabled="true">{cta.label}</div>
+                ) : (
+                  <button
+                    type="button"
+                    className={`abo-plan__cta abo-plan__cta--${cta.kind}`}
+                    onClick={cta.onClick}
+                    disabled={busy}
+                  >
+                    {cta.label}
+                  </button>
+                )}
+              </section>
+            );
+          })}
         </div>
-      )}
+        <p className="account-page__footnote">
+          {lite
+            ? "Sans engagement, sans essai gratuit. Prix HT, TVA en sus."
+            : "Changer de forfait (Standard ↔ Pro), mettre à jour ta carte, télécharger tes factures ou résilier, sur la page sécurisée Stripe. Prix HT, TVA en sus."}
+        </p>
+      </div>
 
       {err ? (
         <p className="account-page__footnote" role="alert" style={{ color: "#ff3b30", marginTop: -16 }}>
           {err}
         </p>
       ) : null}
+      <div className="abo-bottom-space" aria-hidden />
     </div>
   );
 }

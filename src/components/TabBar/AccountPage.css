@@ -10,6 +10,9 @@
 .account-page {
   position: relative;
   z-index: 0;
+  /* AD-57 · rien ne déborde de la page pendant le glissement retour (titre « Compte » qui bavait à gauche). */
+  overflow: hidden;
+  overflow: clip;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -43,7 +46,7 @@
   padding:
     0
     20px
-    calc(58px + env(safe-area-inset-bottom, 0px) + 24px);
+    calc(58px + max(8px, calc(env(safe-area-inset-bottom, 0px) - 4px)) + 32px);
 }
 
 .account-page__sections {
@@ -207,4 +210,17 @@
   text-align: center;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+.account-page__version {
+  margin: 24px 0 0;
+  font-size: 13px;
+  line-height: 1.38;
+  color: #8e8e93;
+  text-align: center;
+}
+
+.account-page__title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

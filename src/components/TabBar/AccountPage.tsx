@@ -324,7 +324,6 @@ export function AccountPage(_props: AccountPageProps) {
                   />
                 ))}
               </section>
-              <p className="account-page__footnote">Version {APP_VERSION}</p>
             </div>
 
             <div className="account-page__group">
@@ -356,6 +355,8 @@ export function AccountPage(_props: AccountPageProps) {
               onClick={() => setSheet("supprimer")}
             />
           </section>
+          {/* AD-57 · version en pied de page, centrée, au-dessus de la barre d'onglets. */}
+          <p className="account-page__version">Version {APP_VERSION}</p>
         </div>
       </div>
 

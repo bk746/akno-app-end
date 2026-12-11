@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { ChevronRight } from "lucide-react";
-import { SwitchRow } from "../Facturation/ReglageChamp";
+import { ReglagesSwitchStyles, SwitchRow } from "../Facturation/ReglageChamp";
 import {
   bioAvailable,
   clearLock,
@@ -261,6 +261,7 @@ export function AccountSecurityScreen({
 
   return (
   <div style={{ display: "flex", flexDirection: "column", gap: 32 }}>
+      <ReglagesSwitchStyles />
       {message ? (
         <p
           className="account-page__footnote"

@@ -1,0 +1,185 @@
+/* AD-57 · Page Abonnement : sélecteur segmenté iOS + cartes d'offres (HIG : segmented control, bouton pleine largeur, 44 pt). */
+.abo-segmented {
+  display: flex;
+  gap: 2px;
+  margin: 0 0 16px;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgba(118, 118, 128, 0.12);
+}
+
+.abo-segmented__item {
+  flex: 1;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #000;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.abo-segmented__item--on {
+  background: #fff;
+  font-weight: 600;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 3px 1px rgba(0, 0, 0, 0.04);
+}
+
+.abo-segmented__item:disabled {
+  opacity: 0.5;
+}
+
+.abo-segmented__save {
+  color: #34c759;
+  font-weight: 600;
+}
+
+.abo-plans {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.abo-plan {
+  box-sizing: border-box;
+  padding: 20px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.abo-plan--highlight {
+  border: 2px solid #007aff;
+  padding: 19px;
+}
+
+.abo-plan__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.abo-plan__name {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.27;
+  color: #000;
+}
+
+.abo-plan__badge {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #007aff;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.33;
+}
+
+.abo-plan__badge--current {
+  background: rgba(52, 199, 89, 0.15);
+  color: #248a3d;
+}
+
+.abo-plan__price {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 10px 0 0;
+}
+
+.abo-plan__amount {
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: #000;
+}
+
+.abo-plan__suffix {
+  font-size: 15px;
+  color: #8e8e93;
+}
+
+.abo-plan__billing {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.38;
+  color: #8e8e93;
+}
+
+.abo-plan__features {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.abo-plan__feature {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 15px;
+  line-height: 1.33;
+  color: #000;
+}
+
+.abo-plan__check {
+  flex: none;
+  margin-top: 2px;
+  color: #34c759;
+}
+
+.abo-plan__cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 50px;
+  margin: 20px 0 0;
+  padding: 0 16px;
+  border: none;
+  border-radius: 14px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.29;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.abo-plan__cta--primary {
+  background: #007aff;
+  color: #fff;
+}
+
+.abo-plan__cta--secondary {
+  background: rgba(0, 122, 255, 0.12);
+  color: #007aff;
+}
+
+.abo-plan__cta--static {
+  background: rgba(118, 118, 128, 0.12);
+  color: #8e8e93;
+  cursor: default;
+}
+
+.abo-plan__cta:disabled {
+  opacity: 0.5;
+}
+
+.abo-bottom-space {
+  height: calc(env(safe-area-inset-bottom, 0px) + 32px);
+}
