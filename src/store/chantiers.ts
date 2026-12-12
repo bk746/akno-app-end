@@ -1210,6 +1210,12 @@ function stripMediaForStorage(c: Chantier): Chantier {
 /** Créations locales encore en cours d'envoi (ids provisoires). */
 const pendingCreateChantierIds = new Set<string>();
 
+/**
+ * Suppressions en cours d'envoi : un rafraîchissement lancé avant la fin du
+ * DELETE ne doit pas faire réapparaître le chantier (« il revient »).
+ */
+const deletingChantierIds = new Set<string>();
+
 function dedupeChantiersById(list: Chantier[]): Chantier[] {
   const byId = new Map<string, Chantier>();
   for (const c of list) byId.set(c.id, c);
@@ -1291,7 +1297,9 @@ export function reconcileChantiersWithRemote(
   extras: RemoteMergeExtras = {},
 ): Chantier[] {
   const merged = mergeRemoteChantiers(
-    remote,
+    deletingChantierIds.size > 0
+      ? remote.filter((c) => !deletingChantierIds.has(c.id))
+      : remote,
     prev,
     media,
     pointages,
@@ -1671,60 +1679,99 @@ export async function updateChantierRemote(
   }
 }
 
+/** Attend une promesse au plus `ms` ms (lecture facultative qui ne doit jamais bloquer la suppression). */
+async function withTimeout<T>(p: PromiseLike<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve(p),
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), ms);
+      }),
+    ]);
+  } catch {
+    return fallback;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 /**
- * Suppression : lit d'abord les fichiers du chantier (photos, notes, dossier
- * Storage), supprime la ligne (cascade photos/journal/checklist/pointages),
- * puis nettoie le bucket en meilleur effort.
+ * Suppression : la ligne `chantiers` est supprimée EN PREMIER (cascade
+ * photos/journal/checklist/pointages/équipe). La lecture des fichiers à
+ * nettoyer (photos, notes, dossier Storage) est facultative et bornée dans le
+ * temps : elle ne peut ni bloquer ni faire échouer la suppression. Le bucket
+ * est nettoyé ensuite, en meilleur effort.
  */
 export async function deleteChantierRemote(
   chantierId: string,
   knownPaths: string[] = [],
 ): Promise<RemoteWriteResult & { removedPaths?: string[] }> {
   try {
-    const user = await getAuthUser();
+    let user = await getAuthUser().catch(() => null);
+    if (!user) user = (await supabase.auth.getSession()).data.session?.user ?? null;
     if (!user) return { ok: false, error: "Non authentifié." };
     const paths = new Set(knownPaths.filter(Boolean));
-    const [photoRes, journalRes] = await Promise.all([
+    // Lecture facultative (bornée à 4 s) des fichiers à effacer du Storage.
+    await withTimeout(
+      (async () => {
+        const [photoRes, journalRes] = await Promise.all([
+          supabase
+            .from("chantier_photos")
+            .select("path")
+            .eq("chantier_id", chantierId)
+            .eq("artisan_id", user.id),
+          supabase
+            .from("chantier_journal")
+            .select("photo_path")
+            .eq("chantier_id", chantierId)
+            .eq("artisan_id", user.id),
+        ]);
+        for (const r of (photoRes.data ?? []) as { path: string | null }[]) {
+          if (r.path) paths.add(r.path);
+        }
+        for (const r of (journalRes.data ?? []) as { photo_path: string | null }[]) {
+          if (r.photo_path) paths.add(r.photo_path);
+        }
+        const folder = `${user.id}/${chantierId}`;
+        const { data: listed } = await supabase.storage
+          .from(CHANTIERS_BUCKET)
+          .list(folder, { limit: 1000 });
+        for (const f of (listed ?? []) as { name?: string }[]) {
+          if (f.name) paths.add(`${folder}/${f.name}`);
+        }
+      })(),
+      4000,
+      undefined,
+    );
+    const runDelete = () =>
       supabase
-        .from("chantier_photos")
-        .select("path")
-        .eq("chantier_id", chantierId)
-        .eq("artisan_id", user.id),
-      supabase
-        .from("chantier_journal")
-        .select("photo_path")
-        .eq("chantier_id", chantierId)
-        .eq("artisan_id", user.id),
-    ]);
-    for (const r of (photoRes.data ?? []) as { path: string | null }[]) {
-      if (r.path) paths.add(r.path);
+        .from("chantiers")
+        .delete()
+        .eq("id", chantierId)
+        .eq("artisan_id", user.id)
+        .select("id");
+    let { data, error } = await runDelete();
+    if (error && !error.code) {
+      // Erreur réseau (pas de code Postgres) : une seule nouvelle tentative.
+      ({ data, error } = await runDelete());
     }
-    for (const r of (journalRes.data ?? []) as { photo_path: string | null }[]) {
-      if (r.photo_path) paths.add(r.photo_path);
-    }
-    try {
-      const folder = `${user.id}/${chantierId}`;
-      const { data: listed } = await supabase.storage
-        .from(CHANTIERS_BUCKET)
-        .list(folder, { limit: 1000 });
-      for (const f of (listed ?? []) as { name?: string }[]) {
-        if (f.name) paths.add(`${folder}/${f.name}`);
-      }
-    } catch {
-      /* liste facultative */
-    }
-    const { data, error } = await supabase
-      .from("chantiers")
-      .delete()
-      .eq("id", chantierId)
-      .eq("artisan_id", user.id)
-      .select("id");
     if (error) {
       console.warn("[chantiers] delete", error.message);
       return { ok: false, error: error.message };
     }
     if (Array.isArray(data) && data.length === 0) {
-      return { ok: false, error: "Chantier introuvable." };
+      // Aucune ligne supprimée : si le chantier n'existe plus (supprimé depuis
+      // un autre appareil), c'est un succès ; sinon la base l'a refusé.
+      const { data: still, error: checkErr } = await supabase
+        .from("chantiers")
+        .select("id")
+        .eq("id", chantierId)
+        .eq("artisan_id", user.id)
+        .maybeSingle();
+      if (checkErr || still) {
+        return { ok: false, error: "Suppression refusée par la base." };
+      }
     }
     const own = [...paths].filter((p) => p.startsWith(`${user.id}/`));
     await removeStoragePaths(own);
@@ -2496,21 +2543,36 @@ function useChantiersState(): ChantiersContextValue {
       const list = chantiersRef.current;
       const index = list.findIndex((c) => c.id === chantierId);
       const snapshot = index >= 0 ? list[index] : undefined;
+      const remaining = list.filter((c) => c.id !== chantierId);
+      // Cache local mis à jour tout de suite : même si l'app est fermée juste
+      // après, le chantier supprimé ne revient pas depuis le localStorage.
+      writeStorage(dedupeChantiersById(remaining));
       setChantiers((prev) => prev.filter((c) => c.id !== chantierId));
       if (!snapshot || pendingCreateChantierIds.has(chantierId)) return true;
+      deletingChantierIds.add(chantierId);
       const knownPaths = [
         ...snapshot.photos.map((p) => p.path ?? ""),
         ...snapshot.journal.map((j) => j.photoPath ?? ""),
       ];
       const res = await deleteChantierRemote(chantierId, knownPaths);
-      if (res.ok) return true;
+      if (res.ok) {
+        // On garde le marqueur un court instant : un rafraîchissement déjà en
+        // vol (lancé avant le DELETE) ne doit pas réafficher le chantier.
+        window.setTimeout(() => deletingChantierIds.delete(chantierId), 15000);
+        return true;
+      }
+      deletingChantierIds.delete(chantierId);
       setChantiers((prev) => {
         if (prev.some((c) => c.id === chantierId)) return prev;
         const next = [...prev];
         next.splice(Math.min(index, next.length), 0, snapshot);
         return next;
       });
-      reportSaveError("Suppression impossible, vérifie ta connexion.");
+      reportSaveError(
+        res.error === "network" || res.error === "Non authentifié."
+          ? "Suppression impossible, vérifie ta connexion."
+          : `Suppression impossible : ${res.error ?? "refusée"}`,
+      );
       return false;
     },
     [reportSaveError],

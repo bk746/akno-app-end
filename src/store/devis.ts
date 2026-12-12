@@ -1803,17 +1803,45 @@ export function getAllDevis(): Devis[] {
 export function deleteDevis(id: string): boolean {
   const userIdx = USER_DEVIS.findIndex((d) => d.id === id);
   if (userIdx >= 0) {
+    const removed = USER_DEVIS[userIdx]!;
+    const removedExtra = USER_DEVIS_EXTRA[id];
+    const removedRuntime = DEVIS_RUNTIME[id];
     USER_DEVIS.splice(userIdx, 1);
     delete USER_DEVIS_EXTRA[id];
     delete DEVIS_RUNTIME[id];
-    void resolveArtisanId().then((artisanId) => {
-      if (!artisanId) return;
-      void supabase
+    /* Remet le devis dans la liste si la base refuse la suppression (par ex.
+       devis signé conservé comme preuve) : il ne « disparaît » plus pour
+       revenir au prochain chargement. */
+    const restore = () => {
+      if (USER_DEVIS.some((d) => d.id === id)) return;
+      USER_DEVIS.splice(Math.min(userIdx, USER_DEVIS.length), 0, removed);
+      if (removedExtra) USER_DEVIS_EXTRA[id] = removedExtra;
+      if (removedRuntime) DEVIS_RUNTIME[id] = removedRuntime;
+      notifyDevisStoreListeners();
+    };
+    void (async () => {
+      /* Attend un enregistrement en cours pour ne pas recréer la ligne après suppression. */
+      try {
+        await persistPromises.get(id);
+      } catch {
+        /* ignoré */
+      }
+      const artisanId = await resolveArtisanId();
+      if (!artisanId) {
+        restore();
+        return;
+      }
+      const { error } = await supabase
         .from("devis")
         .delete()
         .eq("id", id)
-        .eq("artisan_id", artisanId);
-    });
+        .eq("artisan_id", artisanId)
+        .select("id");
+      if (error) {
+        console.warn("[devis] delete", error.message);
+        restore();
+      }
+    })();
     notifyDevisStoreListeners();
     return true;
   }

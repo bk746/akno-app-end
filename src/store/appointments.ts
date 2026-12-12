@@ -502,9 +502,11 @@ export async function deleteAppointment(
   id: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
+    // Vraie suppression (et plus un simple statut « annulé » qui laissait la
+    // ligne en base). Les rappels liés partent avec (ON DELETE CASCADE).
     const { data, error } = await supabase
       .from("appointments")
-      .update({ status: "annule" })
+      .delete()
       .eq("id", id)
       .select("id");
     if (error) {
@@ -512,7 +514,13 @@ export async function deleteAppointment(
       return { ok: false, error: error.message || "delete_failed" };
     }
     if (Array.isArray(data) && data.length === 0) {
-      return { ok: false, error: "not_found" };
+      // Rien supprimé : déjà supprimé ailleurs (succès) ou refusé par la base.
+      const { data: still, error: checkErr } = await supabase
+        .from("appointments")
+        .select("id")
+        .eq("id", id)
+        .maybeSingle();
+      if (checkErr || still) return { ok: false, error: "not_found" };
     }
     return { ok: true };
   } catch (err) {

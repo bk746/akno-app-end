@@ -1369,6 +1369,8 @@ export function DevisFiche({
   }
 
   const statusColor = DEVIS_STATUS_COLOR[devis.status];
+  /* Devis signé ou déjà facturé : conservé comme preuve, la base refuse sa suppression. */
+  const deleteBlocked = devis.status === "signe" || devis.status === "facture";
   const statusLabel = sendPatch?.statusLabel ?? DEVIS_STATUS_LABEL[devis.status];
   const totalsBreakdown = documentTotalsBreakdown({
     totalHt: devis.totalHt,
@@ -1906,13 +1908,18 @@ export function DevisFiche({
 
       <IosAlert
         open={deleteAlertOpen}
-        title="Supprimer ce devis ?"
-        message="Cette action est irréversible."
-        confirmLabel="Supprimer"
-        destructive
+        title={deleteBlocked ? "Suppression impossible" : "Supprimer ce devis ?"}
+        message={
+          deleteBlocked
+            ? "Un devis signé est conservé comme preuve : il ne peut pas être supprimé."
+            : "Cette action est irréversible."
+        }
+        confirmLabel={deleteBlocked ? "OK" : "Supprimer"}
+        destructive={!deleteBlocked}
         onCancel={() => setDeleteAlertOpen(false)}
         onConfirm={() => {
           setDeleteAlertOpen(false);
+          if (deleteBlocked) return;
           onDocumentsChanged?.();
           onDevisDeleted();
         }}
