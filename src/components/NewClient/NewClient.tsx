@@ -6,6 +6,7 @@ import {
   type MutableRefObject,
 } from "react";
 import { hapticTap } from "../ClientFiche/haptics";
+import { measureKeyboardHeight, pinWindowScroll } from "../../hooks/useKeyboardInset";
 import { ListRow } from "../ui/ListRow";
 import { cleanSiren, formatSiren } from "../../lib/clientPro";
 import "./NewClient.css";
@@ -34,6 +35,53 @@ function tapPushPageBack(backBtn: HTMLButtonElement) {
   backBtn.dispatchEvent(
     new PointerEvent("pointerup", { ...init, buttons: 0 }),
   );
+}
+
+/**
+ * Hauteur du clavier iOS (visualViewport). En PWA le clavier se superpose à la page sans la
+ * redimensionner : sans compensation, le bas du formulaire reste caché derrière le clavier et le
+ * défilement « bute » sur le bas de la zone, en dessous des champs visibles.
+ */
+function useKeyboardHeight(rootRef: MutableRefObject<HTMLDivElement | null>): number {
+  const [height, setHeight] = useState(0);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    let last = -1;
+    const sync = () => {
+      pinWindowScroll();
+      const h = measureKeyboardHeight();
+      if (Math.abs(h - last) < 2) return;
+      const opening = h > last;
+      last = h;
+      setHeight(h);
+      if (!opening || h === 0) return;
+      // Le clavier vient d'apparaître : garde le champ actif visible dans la zone qui défile.
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        rootRef.current?.contains(active) &&
+        (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
+      ) {
+        window.setTimeout(() => {
+          active.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          pinWindowScroll();
+        }, 60);
+      }
+    };
+    sync();
+    vv.addEventListener("resize", sync);
+    vv.addEventListener("scroll", sync);
+    window.addEventListener("scroll", pinWindowScroll, { passive: true });
+    return () => {
+      vv.removeEventListener("resize", sync);
+      vv.removeEventListener("scroll", sync);
+      window.removeEventListener("scroll", pinWindowScroll);
+    };
+  }, [rootRef]);
+
+  return height;
 }
 
 export type NewClientDraft = {
@@ -98,6 +146,7 @@ export function NewClient({
   const [notes, setNotes] = useState("");
   const [pro, setPro] = useState(false);
   const [siren, setSiren] = useState("");
+  const keyboardHeight = useKeyboardHeight(rootRef);
 
   /* SIREN partiel (1 à 8 chiffres) : message clair et enregistrement bloqué ; vide = à compléter plus tard. */
   const sirenIncomplete = pro && siren.length > 0 && siren.length < 9;
@@ -178,7 +227,11 @@ export function NewClient({
     embedded ? `akno-search-client-${value}` : undefined;
 
   return (
-    <div ref={rootRef} className="new-client">
+    <div
+      ref={rootRef}
+      className={`new-client${keyboardHeight > 0 ? " new-client--keyboard" : ""}`}
+      style={keyboardHeight > 0 ? { paddingBottom: keyboardHeight } : undefined}
+    >
       {embedded ? null : <h1 className="new-client__title">Nouveau client</h1>}
 
       <div className="new-client__scroll">

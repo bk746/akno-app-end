@@ -34,6 +34,12 @@
   padding: 0 16px 16px;
 }
 
+/* Clavier ouvert : la zone qui défile s'arrête au-dessus du clavier (padding-bottom posé en JS),
+   le pied de page n'a plus besoin de l'inset de sécurité du bas. */
+.new-client--keyboard .new-client__footer {
+  padding-bottom: 12px;
+}
+
 .new-client__card {
   margin-bottom: 20px;
   border-radius: 14px;
