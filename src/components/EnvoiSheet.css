@@ -30,8 +30,71 @@ body[data-akno-facturation-envoi-sheet]
   max-height: min(92vh, calc(100vh - env(safe-area-inset-top, 0px) - 10px));
 }
 
+/* Clavier iOS : quand iOS fait remonter la page, la zone sous la feuille montrait le fond
+   noir de html (ModalSheet). Le prolongement blanc ::after de .modal-sheet existe déjà
+   mais était rogné par overflow: hidden — on le laisse dépasser pour cette feuille
+   (son contenu est court et ne déborde jamais). */
+body[data-akno-facturation-envoi-sheet]
+  > .modal-sheet-portal:has(.envoi-sheet)
+  .modal-sheet {
+  overflow: visible;
+}
+
+body[data-akno-facturation-envoi-sheet]
+  > .modal-sheet-portal:has(.envoi-sheet)
+  .modal-sheet::after {
+  height: 150vh;
+  background: #fff;
+}
+
 .envoi-sheet {
+  position: relative;
   padding: 0 20px calc(env(safe-area-inset-bottom, 0px) + 16px);
+}
+
+/* Validation « Devis envoyé » : recouvre le formulaire sans changer la hauteur de la feuille. */
+.envoi-sheet__success {
+  position: absolute;
+  inset: -8px 0 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 20px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  background: #fff;
+  text-align: center;
+}
+
+.envoi-sheet__success-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 8px;
+  border-radius: 50%;
+  background: #34c759;
+}
+
+.envoi-sheet__success-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #000;
+}
+
+.envoi-sheet__success-subtitle {
+  margin: 0;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 1.3;
+  color: #8e8e93;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .envoi-sheet__doc-subtitle {
@@ -146,6 +209,18 @@ body[data-akno-facturation-envoi-sheet]
 .envoi-sheet__primary:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+/* Pendant l'envoi le bouton reste plein (spinner visible), pas grisé. */
+.envoi-sheet__primary[aria-busy="true"]:disabled {
+  opacity: 1;
+}
+
+.envoi-sheet__primary--success,
+.envoi-sheet__primary--success:disabled {
+  background: #34c759;
+  opacity: 1;
+  transition: background-color 0.2s ease-out;
 }
 
 .envoi-sheet__spinner {

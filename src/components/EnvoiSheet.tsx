@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ModalSheet } from "./ModalSheet/ModalSheet";
-import { hapticTap } from "./ClientFiche/haptics";
 import { supabase } from "../lib/supabase";
 import { openAbonnement } from "../lib/accountApi";
 import { checkFactureClientPro, flushFacturePersist, refreshFactureFromSupabase } from "../store/factures";
 import { ensureDocumentCoFromArtisans } from "../store/facturationSettings";
+import { MOTION_CHECK_DRAW, MOTION_FADE, MOTION_SPRING_STANDARD } from "../lib/motion";
 import { PLAN_LIMITS, normalizePlanId, type PlanId } from "../onboarding/plans";
 import "./EnvoiSheet.css";
 
@@ -133,6 +134,84 @@ type ApiSendResult = {
 
 const MIN_PDF_BYTES = 1024;
 
+/** Durée d'affichage de la validation « Devis envoyé » avant fermeture de la feuille. */
+const SUCCESS_VISIBLE_MS = 1100;
+
+function successHaptic() {
+  try {
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      navigator.vibrate?.([12, 60, 18]);
+    }
+  } catch {
+    /* */
+  }
+}
+
+/** Validation iOS dans la feuille : pastille verte, coche dessinée, « Devis envoyé ». */
+function EnvoiSuccessView({
+  kind,
+  channel,
+  destination,
+}: {
+  kind: "devis" | "facture";
+  channel: SendChannel;
+  destination: string;
+}) {
+  const reduceMotion = useReducedMotion() ?? false;
+  return (
+    <motion.div
+      className="envoi-sheet__success"
+      role="status"
+      aria-live="assertive"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={MOTION_FADE}
+    >
+      <motion.div
+        className="envoi-sheet__success-badge"
+        initial={reduceMotion ? { opacity: 0 } : { scale: 0.4, opacity: 0 }}
+        animate={reduceMotion ? { opacity: 1 } : { scale: 1, opacity: 1 }}
+        transition={reduceMotion ? MOTION_FADE : { ...MOTION_SPRING_STANDARD, damping: 22 }}
+      >
+        <svg width={40} height={40} viewBox="0 0 44 44" fill="none" aria-hidden>
+          <motion.path
+            d="M12 22.5 L19.5 30 L32 14"
+            stroke="#fff"
+            strokeWidth={3.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            initial={{ pathLength: 0 }}
+            animate={{ pathLength: 1 }}
+            transition={
+              reduceMotion
+                ? { duration: 0.15 }
+                : { ...MOTION_CHECK_DRAW, delay: 0.12 }
+            }
+          />
+        </svg>
+      </motion.div>
+      <motion.p
+        className="envoi-sheet__success-title"
+        initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ ...MOTION_FADE, delay: reduceMotion ? 0 : 0.15 }}
+      >
+        {kind === "devis" ? "Devis envoyé" : "Facture envoyée"}
+      </motion.p>
+      <motion.p
+        className="envoi-sheet__success-subtitle"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ ...MOTION_FADE, delay: reduceMotion ? 0 : 0.22 }}
+      >
+        {channel === "email" ? "Par e-mail à " : "Par SMS au "}
+        {destination}
+      </motion.p>
+    </motion.div>
+  );
+}
+
 function stripPdfBase64Client(raw: string): string {
   let s = raw.trim();
   const m = /^data:application\/pdf(?:;[^,]*)?;base64,/i.exec(s);
@@ -233,7 +312,8 @@ function EnvoiPrimaryButton({
   return (
     <button
       type="button"
-      className="envoi-sheet__primary"
+      className={`envoi-sheet__primary${phase === "success" ? " envoi-sheet__primary--success" : ""}`}
+      aria-busy={phase === "sending"}
       data-tour="mission-envoi-send"
       disabled={disabled}
       onClick={onClick}
@@ -395,6 +475,18 @@ export function EnvoiSheet({
   const [quota, setQuota] = useState<EnvoisQuota | null>(null);
   const [limitSheetOpen, setLimitSheetOpen] = useState(false);
   const [limitForSheet, setLimitForSheet] = useState<number | null>(null);
+  const [sentTo, setSentTo] = useState<{ channel: SendChannel; destination: string } | null>(null);
+  const sendingRef = useRef(false);
+  const closeTimerRef = useRef<number | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(
+    () => () => {
+      if (closeTimerRef.current != null) window.clearTimeout(closeTimerRef.current);
+    },
+    [],
+  );
 
   const sheetRaised = open || limitSheetOpen;
   useClearRootAfterModalSheet(sheetRaised);
@@ -406,13 +498,24 @@ export function EnvoiSheet({
     return q;
   }, []);
 
+  /* Réinitialise uniquement à l'ouverture : après l'envoi, la fiche met à jour l'e-mail /
+     le téléphone du client (defaultEmail change) et cela ne doit pas effacer la validation. */
+  const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
+    if (closeTimerRef.current != null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
     setChannel("email");
     setEmail(defaultEmail);
     setPhone(defaultPhone);
     setError(null);
     setSendPhase("idle");
+    setSentTo(null);
+    sendingRef.current = false;
     setLimitSheetOpen(false);
     void refreshQuota();
   }, [open, defaultEmail, defaultPhone, refreshQuota]);
@@ -424,6 +527,17 @@ export function EnvoiSheet({
   };
 
   const handleSend = async () => {
+    /* Bloque le double tap : un seul envoi à la fois, jusqu'à la réponse du serveur. */
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    try {
+      await runSend();
+    } finally {
+      sendingRef.current = false;
+    }
+  };
+
+  const runSend = async () => {
     setError(null);
     if (!documentId.trim()) {
       setError(
@@ -441,6 +555,8 @@ export function EnvoiSheet({
     }
 
     setSendPhase("sending");
+    /* Ferme le clavier : la feuille redescend et la validation reste bien visible. */
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     try {
       if (kind === "facture") {
         /* Client professionnel : le SIREN (9 chiffres) est obligatoire sur la facture, sinon l'émission est refusée. */
@@ -528,13 +644,16 @@ export function EnvoiSheet({
       if (kind === "facture") {
         await refreshFactureFromSupabase(documentId);
       }
-      onSendSuccess(channel, channel === "email" ? email.trim() : phone.trim());
+      const destination = channel === "email" ? email.trim() : phone.trim();
+      onSendSuccess(channel, destination);
+      setSentTo({ channel, destination });
       setSendPhase("success");
-      void hapticTap("light");
-      window.setTimeout(() => {
-        onClose();
-        setSendPhase("idle");
-      }, 480);
+      successHaptic();
+      if (closeTimerRef.current != null) window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = window.setTimeout(() => {
+        closeTimerRef.current = null;
+        onCloseRef.current();
+      }, SUCCESS_VISIBLE_MS);
     } catch {
       setError("Connexion impossible.");
       setSendPhase("idle");
@@ -562,7 +681,19 @@ export function EnvoiSheet({
   return (
     <>
       <ModalSheet open={open} onClose={onClose} title={title}>
-        <div className="envoi-sheet">
+        <div
+          className={`envoi-sheet${sendPhase === "success" ? " envoi-sheet--sent" : ""}`}
+        >
+          <AnimatePresence>
+            {sendPhase === "success" && sentTo ? (
+              <EnvoiSuccessView
+                key="envoi-success"
+                kind={kind}
+                channel={sentTo.channel}
+                destination={sentTo.destination}
+              />
+            ) : null}
+          </AnimatePresence>
           {subtitle ? (
             <p className="envoi-sheet__doc-subtitle">{subtitle}</p>
           ) : null}
