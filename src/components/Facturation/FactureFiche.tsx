@@ -829,16 +829,59 @@ function TopNav({
   );
 }
 
+/** Spinner iOS (même tracé que DevisLoadingIcon de la fiche client). SMIL : pas de CSS global ajouté. */
+function PdfLoadingIcon({ size = 20 }: { size?: number | string; strokeWidth?: number | string }) {
+  const px = typeof size === "number" ? size : Number(size) || 20;
+  return (
+    <svg
+      width={px}
+      height={px}
+      viewBox="0 0 18 18"
+      aria-hidden
+      style={{ display: "block" }}
+    >
+      <circle
+        cx="9"
+        cy="9"
+        r="6.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeDasharray="28 14"
+      >
+        <animateTransform
+          attributeName="transform"
+          type="rotate"
+          from="0 9 9"
+          to="360 9 9"
+          dur="0.75s"
+          repeatCount="indefinite"
+        />
+      </circle>
+    </svg>
+  );
+}
+
+function nextPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
+
 function ActionChip({
   icon: Icon,
   label,
   onPress,
   disabled,
+  busy = false,
 }: {
-  icon: typeof Send;
+  icon: typeof Send | typeof PdfLoadingIcon;
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  /** Chargement : bloque les taps sans changer l'apparence du bouton. */
+  busy?: boolean;
 }) {
   const [pressed, setPressed] = useState(false);
 
@@ -846,8 +889,11 @@ function ActionChip({
     <button
       type="button"
       aria-label={label}
+      aria-busy={busy || undefined}
       disabled={disabled}
-      onClick={onPress}
+      onClick={() => {
+        if (!busy) onPress();
+      }}
       onPointerDown={() => setPressed(true)}
       onPointerUp={() => setPressed(false)}
       onPointerCancel={() => setPressed(false)}
@@ -1263,6 +1309,30 @@ export function FactureFiche({
   const [avoirChoiceOpen, setAvoirChoiceOpen] = useState(false);
   const [partialAvoirOpen, setPartialAvoirOpen] = useState(false);
   const [apercuOpen, setApercuOpen] = useState(false);
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const pdfLoadingRef = useRef(false);
+  const pdfMountedRef = useRef(true);
+  useEffect(() => {
+    pdfMountedRef.current = true;
+    return () => {
+      pdfMountedRef.current = false;
+    };
+  }, []);
+  /* Le bouton PDF attend la synchro entreprise (réseau) avant d'ouvrir l'aperçu :
+     on affiche le spinner dès le tap, après avoir laissé iOS peindre une frame. */
+  const handleOpenPdf = async () => {
+    if (pdfLoadingRef.current) return;
+    pdfLoadingRef.current = true;
+    setPdfLoading(true);
+    try {
+      await nextPaint();
+      await ensureDocumentCoFromArtisans();
+      setApercuOpen(true);
+    } finally {
+      pdfLoadingRef.current = false;
+      if (pdfMountedRef.current) setPdfLoading(false);
+    }
+  };
   const [photoLightbox, setPhotoLightbox] = useState<string | null>(null);
   const [clientFicheContactId, setClientFicheContactId] = useState<
     string | null
@@ -1692,12 +1762,11 @@ export function FactureFiche({
                 onPress={() => setEnvoiOpen(true)}
               />
               <ActionChip
-                icon={FileText}
-                label="PDF"
+                icon={pdfLoading ? PdfLoadingIcon : FileText}
+                label={pdfLoading ? "PDF…" : "PDF"}
+                busy={pdfLoading}
                 onPress={() => {
-                  void ensureDocumentCoFromArtisans().then(() =>
-                    setApercuOpen(true),
-                  );
+                  void handleOpenPdf();
                 }}
               />
             </>

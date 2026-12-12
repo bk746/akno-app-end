@@ -121,6 +121,46 @@ async function buildDevisPdfForEmail(detail: DevisDetail): Promise<{
   return { pdfBase64: arrayBufferToBase64(buffer), filename };
 }
 
+/** Spinner iOS (même tracé que DevisLoadingIcon de la fiche client). SMIL : pas de CSS global ajouté. */
+function PdfLoadingIcon({ size = 20 }: { size?: number | string; strokeWidth?: number | string }) {
+  const px = typeof size === "number" ? size : Number(size) || 20;
+  return (
+    <svg
+      width={px}
+      height={px}
+      viewBox="0 0 18 18"
+      aria-hidden
+      style={{ display: "block" }}
+    >
+      <circle
+        cx="9"
+        cy="9"
+        r="6.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeDasharray="28 14"
+      >
+        <animateTransform
+          attributeName="transform"
+          type="rotate"
+          from="0 9 9"
+          to="360 9 9"
+          dur="0.75s"
+          repeatCount="indefinite"
+        />
+      </circle>
+    </svg>
+  );
+}
+
+function nextPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
+
 const BG = "#f2f2f7";
 const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
 const NAV_H = 44;
@@ -465,12 +505,15 @@ function ActionChip({
   label,
   onPress,
   disabled = false,
+  busy = false,
   dataTour,
 }: {
-  icon: typeof Send;
+  icon: typeof Send | typeof PdfLoadingIcon;
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  /** Chargement : bloque les taps sans changer l'opacité du bouton. */
+  busy?: boolean;
   dataTour?: string;
 }) {
   const [pressed, setPressed] = useState(false);
@@ -479,10 +522,11 @@ function ActionChip({
     <button
       type="button"
       aria-label={label}
+      aria-busy={busy || undefined}
       data-tour={dataTour}
       disabled={disabled}
       onClick={() => {
-        if (!disabled) onPress();
+        if (!disabled && !busy) onPress();
       }}
       onPointerDown={() => setPressed(true)}
       onPointerUp={() => setPressed(false)}
@@ -1281,6 +1325,30 @@ export function DevisFiche({
   const [navBarElevated, setNavBarElevated] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [apercuOpen, setApercuOpen] = useState(false);
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const pdfLoadingRef = useRef(false);
+  const pdfMountedRef = useRef(true);
+  useEffect(() => {
+    pdfMountedRef.current = true;
+    return () => {
+      pdfMountedRef.current = false;
+    };
+  }, []);
+  /* Le bouton PDF attend la synchro entreprise (réseau) avant d'ouvrir l'aperçu :
+     on affiche le spinner dès le tap, après avoir laissé iOS peindre une frame. */
+  const handleOpenPdf = async () => {
+    if (pdfLoadingRef.current) return;
+    pdfLoadingRef.current = true;
+    setPdfLoading(true);
+    try {
+      await nextPaint();
+      await ensureDocumentCoFromArtisans();
+      setApercuOpen(true);
+    } finally {
+      pdfLoadingRef.current = false;
+      if (pdfMountedRef.current) setPdfLoading(false);
+    }
+  };
   const [signatureOpen, setSignatureOpen] = useState(false);
   const [deleteAlertOpen, setDeleteAlertOpen] = useState(false);
   const [acompteAlertOpen, setAcompteAlertOpen] = useState(false);
@@ -1580,8 +1648,9 @@ export function DevisFiche({
             });
           }}
           onEnvoi={() => setEnvoiOpen(true)}
+          pdfLoading={pdfLoading}
           onPdf={() => {
-            void ensureDocumentCoFromArtisans().then(() => setApercuOpen(true));
+            void handleOpenPdf();
           }}
           onEdit={() => onEditDevis()}
           onEditBlocked={() => {
@@ -1987,6 +2056,7 @@ function DevisQuickActions({
   devis: _devis,
   signed,
   relanceBusy,
+  pdfLoading = false,
   onRelancer,
   onEnvoi,
   onPdf,
@@ -1996,6 +2066,7 @@ function DevisQuickActions({
   devis: DevisDetail;
   signed: boolean;
   relanceBusy?: boolean;
+  pdfLoading?: boolean;
   onRelancer: () => void;
   onEnvoi: () => void;
   onPdf: () => void;
@@ -2035,8 +2106,9 @@ function DevisQuickActions({
         }}
       />
       <ActionChip
-        icon={FileText}
-        label="PDF"
+        icon={pdfLoading ? PdfLoadingIcon : FileText}
+        label={pdfLoading ? "PDF…" : "PDF"}
+        busy={pdfLoading}
         onPress={onPdf}
       />
     </div>
