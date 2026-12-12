@@ -102,7 +102,6 @@ import {
   SECTION_TITLE,
   SEP,
   SHELL,
-  SwitchRow,
   useReglagesScroll,
 } from "./components/Facturation/ReglageChamp";
 import {
@@ -123,6 +122,8 @@ const RECEPTION_LINK_BTN: CSSProperties = {
   color: "#007aff",
   fontSize: 17,
   textAlign: "center",
+  textDecoration: "none",
+  boxSizing: "border-box",
   cursor: "pointer",
 };
 
@@ -223,28 +224,74 @@ function ReceptionDetailRow({
   onConfirm?: () => void;
   last?: boolean;
 }) {
+  const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
+    },
+    [],
+  );
+  const handleAction = () => {
+    onAction?.();
+    setCopied(true);
+    if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
+    copiedTimer.current = window.setTimeout(() => setCopied(false), 1800);
+  };
   const linkBtn: CSSProperties = {
     flex: "none",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 44,
+    minWidth: 44,
     marginLeft: 8,
     padding: 0,
     border: "none",
     background: "transparent",
     color: "#007aff",
     fontSize: 17,
+    textDecoration: "none",
+    whiteSpace: "nowrap",
     cursor: "pointer",
   };
   return (
-    <div className="reception-reglages__row reception-reglages__pick-row--plain">
-      <span className="reception-reglages__row-label">{label}</span>
+    <div
+      className="reception-reglages__row reception-reglages__pick-row--plain"
+      style={{ minHeight: 56, paddingTop: 8, paddingBottom: 8 }}
+    >
       <span
-        className="reception-reglages__row-value"
-        style={{ fontFamily: "ui-monospace, monospace", fontSize: 15 }}
+        style={{
+          flex: "1 1 auto",
+          minWidth: 0,
+          display: "flex",
+          flexDirection: "column",
+          gap: 2,
+        }}
       >
-        {detail}
+        <span
+          className="reception-reglages__row-label"
+          style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+        >
+          {label}
+        </span>
+        <span
+          style={{
+            fontSize: 13,
+            lineHeight: 1.25,
+            color: "#8e8e93",
+            fontVariantNumeric: "tabular-nums",
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+          }}
+        >
+          {detail}
+        </span>
       </span>
       {actionLabel && onAction ? (
-        <button type="button" onClick={onAction} style={linkBtn}>
-          {actionLabel}
+        <button type="button" onClick={handleAction} style={linkBtn} aria-live="polite">
+          {copied ? "Copié" : actionLabel}
         </button>
       ) : null}
       {confirmLabel && onConfirm ? (
@@ -1507,28 +1554,22 @@ function ReglagesHome({
     ? `tel:${aknoNumber.replace(/\D/g, "")}`
     : undefined;
 
-  const forwardFallbackSteps = aknoNumber
-    ? forwardSteps(
-        operator,
-        aknoNumber,
-        receptionConfig.forwardApplied,
-        "fallback",
-      )
+  // Code d'activation selon le mode : toujours calculé depuis « off » pour rester affiché
+  // même quand le renvoi est déjà marqué comme appliqué.
+  const activationTarget =
+    settings.statut.mode === "a_ma_place" ? "direct" : "fallback";
+  const activateSteps = aknoNumber
+    ? forwardSteps(operator, aknoNumber, "off", activationTarget)
     : [];
-  const fallbackCode =
-    forwardFallbackSteps.find((s) => s.id === "fallback")?.code ??
-    forwardFallbackSteps.find((s) => s.id === "direct")?.code ??
-    forwardFallbackSteps[0]?.code ??
+  const activateCode =
+    activateSteps.find((st) => st.id === activationTarget)?.code ??
+    activateSteps[0]?.code ??
     "";
+  // Désactivation : on part de « direct » pour obtenir le code même si forwardApplied vaut « off ».
   const cancelSteps = aknoNumber
-    ? forwardSteps(
-        operator,
-        aknoNumber,
-        receptionConfig.forwardApplied,
-        "off",
-      )
+    ? forwardSteps(operator, aknoNumber, "direct", "off")
     : [];
-  const cancelCode = cancelSteps[0]?.code ?? "";
+  const cancelCode = aknoNumber ? cancelSteps[0]?.code || "##002#" : "";
   const forwardActivationApplied =
     settings.statut.mode === "a_ma_place" ? "direct" : "fallback";
 
@@ -1621,7 +1662,7 @@ function ReglagesHome({
         </ReglagesLargeTitle>
 
         <section className="reception-reglages__card" style={CARD}>
-          <SwitchRow
+          <ReceptionSwitchRow
             label="Réceptionniste active"
             checked={receptionConfig.enabled}
             onChange={(enabled) => void onReceptionConfigPatch({ enabled })}
@@ -1675,12 +1716,12 @@ function ReglagesHome({
                 iconBg="#ff9500"
                 onClick={openOperatorMenu}
               />
-              {fallbackCode ? (
+              {activateCode ? (
                 <ReceptionDetailRow
-                  label="Si je ne décroche pas"
-                  detail={fallbackCode}
+                  label="Activer le renvoi"
+                  detail={activateCode}
                   actionLabel="Copier"
-                  onAction={() => copyText(fallbackCode)}
+                  onAction={() => copyText(activateCode)}
                   confirmLabel="C'est fait"
                   onConfirm={() =>
                     void onReceptionConfigPatch({
@@ -1691,7 +1732,7 @@ function ReglagesHome({
               ) : null}
               {cancelCode ? (
                 <ReceptionDetailRow
-                  label="Annuler le renvoi"
+                  label="Désactiver le renvoi"
                   detail={cancelCode}
                   actionLabel="Copier"
                   onAction={() => copyText(cancelCode)}
@@ -1737,8 +1778,8 @@ function ReglagesHome({
           </p>
         ) : formattedAkno ? (
           <p style={FOOTNOTE}>
-            Compose les codes de renvoi sur ton portable pour que les appels
-            arrivent sur ce numéro.
+            Copie un code puis colle-le dans le clavier Téléphone de ton iPhone
+            et appuie sur Appeler.
           </p>
         ) : null}
 
