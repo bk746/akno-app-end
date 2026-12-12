@@ -4,6 +4,10 @@ import {
   displayCallSummary,
   isSilentClientCall,
 } from "../lib/voice/callSummary";
+import {
+  parseAndCleanTranscript,
+  type TranscriptTurn,
+} from "../lib/voice/transcriptClean";
 import { getAuthUser, supabase } from "../lib/supabase";
 import { parisDateTimeToIso } from "./appointments";
 import { ficheKey } from "./devis";
@@ -61,6 +65,7 @@ export type CallDetail = CallListRow & {
   address: string;
   notes: string;
   transcriptLines: string[];
+  transcriptTurns: TranscriptTurn[];
   recordingUrl: string | null;
   rdvLabel: string | null;
   callWhen: string;
@@ -278,11 +283,8 @@ function formatRdvLabel(
   return creneau ? `${base} · ${creneau}` : base;
 }
 
-function transcriptLines(transcript: string | null | undefined): string[] {
-  return (transcript ?? "")
-    .split(/\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+function transcriptLinesFromTurns(turns: TranscriptTurn[]): string[] {
+  return turns.map((t) => `${t.label}: ${t.text}`);
 }
 
 function isUrgent(urgence: string | null | undefined): boolean {
@@ -328,7 +330,13 @@ export function mapCallDetailRow(row: CallDbDetailRow): CallDetail {
     email: (row.email_client ?? "").trim(),
     address: formatAddress(row),
     notes: (row.notes ?? "").trim(),
-    transcriptLines: transcriptLines(row.transcript),
+    ...(() => {
+      const transcriptTurns = parseAndCleanTranscript(row.transcript);
+      return {
+        transcriptTurns,
+        transcriptLines: transcriptLinesFromTurns(transcriptTurns),
+      };
+    })(),
     recordingUrl: (row.recording_url ?? "").trim() || null,
     rdvLabel: formatRdvLabel(row.rdv_date, row.rappel_creneau),
     callWhen: formatCallWhen(row.created_at, row.duration),

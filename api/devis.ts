@@ -11,6 +11,7 @@ import { reportError } from "./_lib/monitoring.js"
 import { normStatut, withStatut } from "./_lib/devisStatut.js"
 import { devisHash, logEvent } from "./_lib/signature.js"
 import { acompteLines, cleanLines, devisToFactureLines, computeFacture, r2, situationLines, soldeLines, type FLine } from "./_lib/factureCalc.js"
+import { transcriptToPlainText } from "../src/lib/voice/transcriptClean.js"
 
 type Json = Record<string, unknown>
 type Line = { l: string; q: number; u: string; pu: number; tv: number }
@@ -246,7 +247,9 @@ async function draftFromXai(input: {
     input.resume ? `Résumé de l'appel : ${input.resume}` : "",
     input.notes ? `Notes : ${input.notes}` : "",
     input.tarifs ? input.tarifs : "",
-    input.transcript ? `Transcription :\n${input.transcript.slice(0, 8000)}` : "",
+    input.transcript
+      ? `Transcription :\n${transcriptToPlainText(input.transcript).slice(0, 8000)}`
+      : "",
   ].filter(Boolean)
   const models = [CHAT_MODEL(), "grok-4-fast-non-reasoning", "grok-4-latest", "grok-4"].filter((m, i, a) => m && a.indexOf(m) === i)
   let lastError = "Impossible de générer le brouillon de devis pour le moment."

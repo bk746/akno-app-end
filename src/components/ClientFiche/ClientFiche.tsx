@@ -9,7 +9,6 @@ import {
   Pause,
   Phone,
   Play,
-  Receipt,
   Send,
   type LucideIcon,
 } from "lucide-react"
@@ -40,6 +39,7 @@ import {
   updateCallFiche,
   updateCallRappelSouhaite,
 } from "../../store/calls"
+import type { TranscriptTurn } from "../../lib/voice/transcriptClean"
 import { duplicateDevisDirect } from "../../store/devis"
 import { createFactureFromDevis } from "../../store/factures"
 import { CallFicheEditor } from "./CallFicheEditor"
@@ -54,7 +54,7 @@ const HIST_ICON = {
   calendar: CalendarDays,
   send: Send,
   file: FileText,
-  receipt: Receipt,
+  receipt: FileText,
   card: CreditCard,
 } as const
 
@@ -145,6 +145,49 @@ function formatRecordingTime(seconds: number): string {
   const m = Math.floor(seconds / 60)
   const s = Math.floor(seconds % 60)
   return `${m}:${s.toString().padStart(2, "0")}`
+}
+
+const TRANSCRIPT_PREVIEW_TURNS = 5
+
+function CallTranscript({ turns }: { turns: TranscriptTurn[] }) {
+  const [expanded, setExpanded] = useState(false)
+  if (!turns.length) return null
+
+  const hidden = turns.length > TRANSCRIPT_PREVIEW_TURNS
+  const visible = expanded || !hidden ? turns : turns.slice(0, TRANSCRIPT_PREVIEW_TURNS)
+  const countLabel =
+    turns.length === 1 ? "1 échange" : `${turns.length} échanges`
+
+  return (
+    <DBlk>
+      <div className="cf-transcript">
+        <div className="cf-notes-k">Transcription</div>
+        <div className="cf-transcript-thread" role="log" aria-label="Transcription de l'appel">
+          {visible.map((turn, i) => (
+            <div
+              key={`${turn.speaker}-${i}-${turn.text.slice(0, 24)}`}
+              className={`cf-transcript-turn cf-transcript-turn--${turn.speaker === "akno" ? "akno" : "client"}`}
+            >
+              <span className="cf-transcript-who">{turn.label}</span>
+              <p className="cf-transcript-text">{turn.text}</p>
+            </div>
+          ))}
+        </div>
+        {hidden ? (
+          <button
+            type="button"
+            className="cf-transcript-toggle"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((v) => !v)}
+          >
+            {expanded
+              ? "Réduire"
+              : `Voir toute la transcription (${countLabel})`}
+          </button>
+        ) : null}
+      </div>
+    </DBlk>
+  )
 }
 
 function CallRecordingPlayer({
@@ -758,7 +801,7 @@ export function ClientFiche(props: ClientFicheProps) {
       dis: !addr,
     },
     {
-      I: draftLoading ? DevisLoadingIconAct : Receipt,
+      I: draftLoading ? DevisLoadingIconAct : FileText,
       l: draftLoading ? "Création…" : "Devis",
       on: resolvedCallId ? () => void handleDraftDevis() : undefined,
       dis: !resolvedCallId,
@@ -921,15 +964,8 @@ export function ClientFiche(props: ClientFicheProps) {
                 <div className="cf-empty">Aucune coordonnée.</div>
               </DBlk>
             )}
-            {callDetail?.transcriptLines.length ? (
-              <DBlk>
-                <div className="cf-notes">
-                  <div className="cf-notes-k">Transcription</div>
-                  <p className="cf-notes-v">
-                    {callDetail.transcriptLines.join("\n")}
-                  </p>
-                </div>
-              </DBlk>
+            {callDetail?.transcriptTurns.length ? (
+              <CallTranscript turns={callDetail.transcriptTurns} />
             ) : null}
             <DBlk>
               {resolvedCallId && callDetail ? (
