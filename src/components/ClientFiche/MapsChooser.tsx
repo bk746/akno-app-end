@@ -22,10 +22,13 @@ export function MapsChooser({
 }) {
   if (!open || !address.trim() || typeof document === "undefined") return null
   const links = mapsLinks(address)
-  const go = (url: string) => {
-    onClose()
-    window.open(url, "_blank", "noopener,noreferrer")
-  }
+  const linkBtnStyle = {
+    color: "#007aff",
+    textDecoration: "none",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  } as const
   return createPortal(
     <div className="appt-fiche-sheet-root" role="presentation" onClick={onClose}>
       <div
@@ -37,15 +40,36 @@ export function MapsChooser({
         <p id="cf-maps-title" className="appt-fiche-sheet__msg">
           Itinéraire vers {address}
         </p>
-        <button type="button" className="appt-fiche-sheet__btn" style={{ color: "#007aff" }} onClick={() => go(links.plans)}>
+        <a
+          href={links.plans}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="appt-fiche-sheet__btn"
+          style={linkBtnStyle}
+          onClick={onClose}
+        >
           Plans
-        </button>
-        <button type="button" className="appt-fiche-sheet__btn" style={{ color: "#007aff" }} onClick={() => go(links.waze)}>
+        </a>
+        <a
+          href={links.waze}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="appt-fiche-sheet__btn"
+          style={linkBtnStyle}
+          onClick={onClose}
+        >
           Waze
-        </button>
-        <button type="button" className="appt-fiche-sheet__btn" style={{ color: "#007aff" }} onClick={() => go(links.google)}>
+        </a>
+        <a
+          href={links.google}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="appt-fiche-sheet__btn"
+          style={linkBtnStyle}
+          onClick={onClose}
+        >
           Google Maps
-        </button>
+        </a>
       </div>
       <button type="button" className="appt-fiche-sheet__btn appt-fiche-sheet__btn--cancel" onClick={onClose}>
         Annuler
