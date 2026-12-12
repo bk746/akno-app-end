@@ -29,6 +29,7 @@ import {
   formatClientSnapshotAddress,
 } from "../../store/devis";
 import { factureDetailToDDoc } from "../../lib/devisDoc";
+import { factureNatureLabel } from "../../lib/conformite";
 import { loadMakePdf } from "../../lib/loadDevisPdf";
 import {
   bootstrapEntrepriseDocumentCoOnAuth,
@@ -1794,6 +1795,7 @@ export function FactureFiche({
             <GroupedRow label="E-mail" value={facture.client.email} />
           ) : null}
           <GroupedRow label="Type" value={typeDisplay} />
+          <GroupedRow label="Nature" value={factureNatureLabel(facture.nature)} />
           {isAvoir && facture.avoir ? (
             <GroupedRow
               label="Facture d'origine"

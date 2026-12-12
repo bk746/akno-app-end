@@ -53,6 +53,7 @@ import {
   type DevisStatus,
 } from "../../store/devis";
 import { devisDetailToDDoc } from "../../lib/devisDoc";
+import { cleanTravauxInfo, formatDebutTravaux } from "../../lib/conformite";
 import { loadMakePdf } from "../../lib/loadDevisPdf";
 import {
   bootstrapEntrepriseDocumentCoOnAuth,
@@ -1449,6 +1450,7 @@ export function DevisFiche({
     acompteAmount: devis.draftForm?.totals?.acompteAmount,
   });
   const docPhotos = devis.draftForm?.docPhotos ?? [];
+  const ficheTravaux = cleanTravauxInfo(devis.draftForm?.travaux);
   const clientAddress = formatClientSnapshotAddress(devis.client);
   const clientContactId = resolveDocumentClientContactId(
     devis.client,
@@ -1687,7 +1689,28 @@ export function DevisFiche({
             value={devis.chantierName ?? "Aucun"}
           />
           <GroupedRow label="Émission" value={devis.issuedAt} />
-          <GroupedRow label="Validité" value={devis.validUntil} last />
+          <GroupedRow label="Validité" value={devis.validUntil} last={!ficheTravaux} />
+          {ficheTravaux?.debut ? (
+            <GroupedRow
+              label="Début des travaux"
+              value={formatDebutTravaux(ficheTravaux.debut)}
+              last={!ficheTravaux.duree && !ficheTravaux.dechets}
+            />
+          ) : null}
+          {ficheTravaux?.duree ? (
+            <GroupedRow
+              label="Durée estimée"
+              value={ficheTravaux.duree}
+              last={!ficheTravaux.dechets}
+            />
+          ) : null}
+          {ficheTravaux?.dechets ? (
+            <GroupedRow
+              label="Déchets (loi AGEC)"
+              value={ficheTravaux.dechets.modalites || "Renseignés"}
+              last
+            />
+          ) : null}
         </section>
 
         {docPhotos.length > 0 ? (

@@ -20,6 +20,7 @@ import {
 import type { DocPhoto } from "./ApercuDoc";
 import { resolveOnSiteSignForDDoc } from "../../store/devis";
 import { formatSiren } from "../../lib/clientPro";
+import { factureNatureLabel, travauxPlanningItems } from "../../lib/conformite";
 
 function docPhotos(d: DDoc): DocPhoto[] {
   const raw = d.photos;
@@ -156,6 +157,9 @@ export function DevisPaper({ d, sig, forClient }: DevisPaperProps) {
   const siteAddress = docSiteAddress(d);
   const objetText = (d.objet || "").trim();
   const hasObjet = objetText.length > 0 && objetText !== "—" && objetText !== "-";
+  /* Devis : début prévu et durée estimée · Factures : nature de l'opération (réforme facturation électronique). */
+  const planning = kind === "devis" ? travauxPlanningItems(d.travaux) : [];
+  const natureText = kind !== "devis" ? factureNatureLabel(d.nature) : "";
   const onsite = !sig ? resolveOnSiteSignForDDoc(d) : null;
   const sigResolved =
     sig ??
@@ -286,6 +290,23 @@ export function DevisPaper({ d, sig, forClient }: DevisPaperProps) {
                 <p className="devis-paper-situation-title">{situationTitle}</p>
               ) : null}
             </div>
+            ) : null}
+            {planning.length > 0 || natureText ? (
+              <p className="devis-paper-origin-line">
+                {planning.map(([label, value], i) => (
+                  <span key={label}>
+                    {i > 0 ? " · " : ""}
+                    <span className="devis-paper-mut">{label} : </span>
+                    <b>{value}</b>
+                  </span>
+                ))}
+                {natureText ? (
+                  <span>
+                    <span className="devis-paper-mut">Nature de l&apos;opération : </span>
+                    <b>{natureText}</b>
+                  </span>
+                ) : null}
+              </p>
             ) : null}
 
             <table className="devis-paper-table">

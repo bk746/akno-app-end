@@ -91,6 +91,19 @@ import {
   type FactureRemiseMode,
 } from "../../store/factures";
 import { seedNumerotationFromExisting } from "../../lib/numerotation";
+import {
+  DECHETS_PRESETS,
+  FACTURE_NATURE_OPTIONS,
+  emptyDechets,
+  factureNatureShortLabel,
+  formatDebutTravaux,
+  hasDechetsInfo,
+  isDechetsComplete,
+  readDechetsDefaults,
+  writeDechetsDefaults,
+  type DevisDechetsInfo,
+  type FactureNature,
+} from "../../lib/conformite";
 import { loadDevisCreationDefaults } from "../../store/facturationSettings";
 import { setTopColor } from "../../lib/statusBarColor";
 import { acompteTotalsFor, docTotals, r2 } from "../../lib/docCalc";
@@ -2371,6 +2384,7 @@ type PushScreen =
       penalties: PenaltiesForm;
     }
   | { kind: "mention"; field: "note"; title: string; note: string }
+  | { kind: "mention"; field: "dechets"; title: string; dechets: DevisDechetsInfo }
   | { kind: "section"; draft: string }
   | { kind: "line"; line: LocalLine; isNew: boolean }
   | { kind: "newClient" }
@@ -2875,6 +2889,117 @@ function PenaltiesPushBody({
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Loi AGEC : les 4 informations obligatoires sur la gestion des déchets d'un devis de travaux. */
+function DechetsPushBody({
+  value,
+  onChange,
+}: {
+  value: DevisDechetsInfo;
+  onChange: (next: DevisDechetsInfo) => void;
+}) {
+  const scrollPad = useNouveauDocScrollPadding();
+  const presetRows = (field: "quantite" | "modalites" | "cout") =>
+    DECHETS_PRESETS[field].map((preset) => (
+      <div key={preset}>
+        <div className="nouveau-doc__sep" />
+        <button
+          type="button"
+          className="nouveau-doc__settings-row"
+          onClick={() => onChange({ ...value, [field]: preset })}
+        >
+          <span
+            className="nouveau-doc__settings-row-label"
+            style={{ whiteSpace: "normal", color: "#007aff" }}
+          >
+            {preset}
+          </span>
+          {value[field].trim() === preset ? (
+            <span className="nouveau-doc__check">✓</span>
+          ) : null}
+        </button>
+      </div>
+    ));
+  return (
+    <div
+      className={`nouveau-doc__scroll nouveau-doc__scroll--in-push ${NOUVEAU_DOC_KEYBOARD_SCROLL}`}
+      style={scrollPad}
+      onFocusCapture={onNouveauDocFieldFocusCapture}
+      onTouchEndCapture={onNouveauDocEditableTouchEndCapture}
+    >
+      <div className="nouveau-doc__settings-group">
+        <p className="nouveau-doc__settings-group-title">Quantité estimée</p>
+        <div className="nouveau-doc__card">
+          <input
+            type="text"
+            className="nouveau-doc__settings-field-inset"
+            value={value.quantite}
+            onChange={(e) => onChange({ ...value, quantite: e.target.value })}
+            placeholder="Ex. Environ 0,5 m³ de gravats"
+            name="devis-dechets-quantite"
+            autoComplete="off"
+            autoCapitalize="sentences"
+          />
+          {presetRows("quantite")}
+        </div>
+      </div>
+
+      <div className="nouveau-doc__settings-group">
+        <p className="nouveau-doc__settings-group-title">Gestion et enlèvement</p>
+        <div className="nouveau-doc__card">
+          <input
+            type="text"
+            className="nouveau-doc__settings-field-inset"
+            value={value.modalites}
+            onChange={(e) => onChange({ ...value, modalites: e.target.value })}
+            placeholder="Ex. Tri et évacuation par l'entreprise"
+            name="devis-dechets-modalites"
+            autoComplete="off"
+            autoCapitalize="sentences"
+          />
+          {presetRows("modalites")}
+        </div>
+      </div>
+
+      <div className="nouveau-doc__settings-group">
+        <p className="nouveau-doc__settings-group-title">Point de collecte prévu</p>
+        <div className="nouveau-doc__note-card">
+          <textarea
+            className="nouveau-doc__settings-note"
+            style={{ minHeight: 88 }}
+            value={value.collecte}
+            onChange={(e) => onChange({ ...value, collecte: e.target.value })}
+            placeholder="Nom, adresse et type d'installation (déchèterie professionnelle, centre de tri…)"
+            name="devis-dechets-collecte"
+            autoComplete="off"
+            autoCapitalize="sentences"
+            rows={3}
+          />
+        </div>
+      </div>
+
+      <div className="nouveau-doc__settings-group">
+        <p className="nouveau-doc__settings-group-title">Coût estimé</p>
+        <div className="nouveau-doc__card">
+          <input
+            type="text"
+            className="nouveau-doc__settings-field-inset"
+            value={value.cout}
+            onChange={(e) => onChange({ ...value, cout: e.target.value })}
+            placeholder="Ex. Inclus dans le devis, ou 80 € HT"
+            name="devis-dechets-cout"
+            autoComplete="off"
+            autoCapitalize="sentences"
+          />
+          {presetRows("cout")}
+        </div>
+      </div>
+      <p className="nouveau-doc__settings-group-title" style={{ textTransform: "none", letterSpacing: 0 }}>
+        Obligatoire sur les devis de travaux (loi AGEC). Ces informations sont reprises automatiquement sur tes prochains devis.
+      </p>
     </div>
   );
 }
@@ -4608,6 +4733,14 @@ export function NouveauDoc({
   const [billingOptions, setBillingOptions] = useState<DocumentBillingOptions>(
     () => defaultBillingOptions(),
   );
+  /* Devis : début prévu, durée estimée, déchets (pré-remplis avec ceux du dernier devis). Facture : nature de l'opération. */
+  const [travauxDebut, setTravauxDebut] = useState("");
+  const [travauxDuree, setTravauxDuree] = useState("");
+  const [dechets, setDechets] = useState<DevisDechetsInfo>(
+    () => (mode === "create" ? readDechetsDefaults() : null) ?? emptyDechets(),
+  );
+  const [factureNature, setFactureNature] = useState<FactureNature>("services");
+  const [natureOpen, setNatureOpen] = useState(false);
 
   const paymentConditionsText = useMemo(
     () => buildPaymentConditionsText(paymentForm),
@@ -4670,6 +4803,9 @@ export function NouveauDoc({
     setClientNote(seed.clientNote);
     setDocPhotos(seed.docPhotos);
     setBillingOptions(seed.billingOptions ?? defaultBillingOptions());
+    setTravauxDebut(seed.travaux?.debut ?? "");
+    setTravauxDuree(seed.travaux?.duree ?? "");
+    setDechets(seed.travaux?.dechets ?? emptyDechets());
   }, []);
 
   const applyFactureSeed = useCallback((seed: FactureNouveauDocSeed) => {
@@ -4696,6 +4832,7 @@ export function NouveauDoc({
     setClientNote(seed.clientNote);
     setDocPhotos(seed.docPhotos);
     setBillingOptions(seed.billingOptions ?? defaultBillingOptions());
+    setFactureNature(seed.nature ?? "services");
     factureSourceDevisRef.current = {
       id: seed.sourceDevisId,
       number: seed.sourceDevisNumber,
@@ -5077,6 +5214,9 @@ export function NouveauDoc({
         } else {
           setPenaltiesForm(pushScreen.penalties);
         }
+      } else if (pushScreen.field === "dechets") {
+        setDechets(pushScreen.dechets);
+        writeDechetsDefaults(pushScreen.dechets);
       } else {
         setClientNote(pushScreen.note);
       }
@@ -5220,7 +5360,9 @@ export function NouveauDoc({
         } as unknown as DevisDraftMentions,
         editorSnapshot: buildDevisEditorSnapshot(),
         billingOptions,
+        travaux: { debut: travauxDebut || undefined, duree: travauxDuree, dechets },
       };
+      writeDechetsDefaults(dechets);
       if (mode === "edit" && sourceId) {
         const persisted = await updateDevisDraftPersisted(sourceId, base);
         if (!persisted.ok) {
@@ -5267,6 +5409,7 @@ export function NouveauDoc({
         sourceDevisId: factureSourceDevisRef.current.id,
         sourceDevisNumber: factureSourceDevisRef.current.number,
         billingOptions,
+        nature: factureNature,
       };
       if (mode === "edit" && sourceId) {
         if (updateFactureFromDraft(sourceId, base)) {
@@ -5551,6 +5694,46 @@ export function NouveauDoc({
                   </span>
                   <ChevronRight size={20} className="nouveau-doc__row-chevron" />
                 </button>
+                <div className="nouveau-doc__sep" />
+                <label className="nouveau-doc__row" style={{ position: "relative" }}>
+                  <span className="nouveau-doc__row-label">Début des travaux</span>
+                  <span
+                    className={`nouveau-doc__row-value${travauxDebut ? " nouveau-doc__row-value--set" : ""}`}
+                  >
+                    {travauxDebut ? formatDebutTravaux(travauxDebut) : "Optionnel"}
+                  </span>
+                  <input
+                    type="date"
+                    value={travauxDebut}
+                    aria-label="Date de début prévue des travaux"
+                    onChange={(e) => setTravauxDebut(e.target.value)}
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      width: "100%",
+                      height: "100%",
+                      margin: 0,
+                      padding: 0,
+                      border: "none",
+                      opacity: 0,
+                    }}
+                  />
+                </label>
+                <div className="nouveau-doc__sep" />
+                <label className="nouveau-doc__row">
+                  <span className="nouveau-doc__row-label">Durée estimée</span>
+                  <input
+                    type="text"
+                    className="nouveau-doc__field-input"
+                    value={travauxDuree}
+                    onChange={(e) => setTravauxDuree(e.target.value)}
+                    placeholder="Ex. 3 jours"
+                    name="devis-duree-travaux"
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    enterKeyHint="done"
+                  />
+                </label>
               </>
             ) : (
               <>
@@ -5579,6 +5762,21 @@ export function NouveauDoc({
                     onChange={(e) => setDueIso(e.target.value)}
                   />
                 </label>
+                <div className="nouveau-doc__sep" />
+                <button
+                  type="button"
+                  className="nouveau-doc__row"
+                  onClick={() => {
+                    blurActiveElement();
+                    setNatureOpen(true);
+                  }}
+                >
+                  <span className="nouveau-doc__row-label">Nature</span>
+                  <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
+                    {factureNatureShortLabel(factureNature)}
+                  </span>
+                  <ChevronRight size={20} className="nouveau-doc__row-chevron" />
+                </button>
               </>
             )}
           </div>
@@ -5872,6 +6070,37 @@ export function NouveauDoc({
               <ChevronRight size={20} className="nouveau-doc__row-chevron" />
             </button>
             <div className="nouveau-doc__sep" />
+            {type === "devis" ? (
+              <>
+                <button
+                  type="button"
+                  className="nouveau-doc__row"
+                  onClick={() =>
+                    setPushScreen({
+                      kind: "mention",
+                      field: "dechets",
+                      title: "Déchets de chantier",
+                      dechets: { ...dechets },
+                    })
+                  }
+                >
+                  <span className="nouveau-doc__row-label nouveau-doc__row-label--single-line">
+                    Déchets de chantier
+                  </span>
+                  <span
+                    className={`nouveau-doc__row-value${isDechetsComplete(dechets) ? " nouveau-doc__row-value--set" : ""}`}
+                  >
+                    {isDechetsComplete(dechets)
+                      ? "Renseignés"
+                      : hasDechetsInfo(dechets)
+                        ? "Incomplets"
+                        : "À compléter"}
+                  </span>
+                  <ChevronRight size={20} className="nouveau-doc__row-chevron" />
+                </button>
+                <div className="nouveau-doc__sep" />
+              </>
+            ) : null}
             <button
               type="button"
               className="nouveau-doc__row"
@@ -6063,6 +6292,12 @@ export function NouveauDoc({
                     />
                   )
                 ) : null}
+                {pushScreen.kind === "mention" && pushScreen.field === "dechets" ? (
+                  <DechetsPushBody
+                    value={pushScreen.dechets}
+                    onChange={(next) => setPushScreen({ ...pushScreen, dechets: next })}
+                  />
+                ) : null}
                 {pushScreen.kind === "mention" && pushScreen.field === "note" ? (
                   <ClientNotePushBody
                     value={pushScreen.note}
@@ -6129,6 +6364,8 @@ export function NouveauDoc({
                     showBonPourAccord={devisMentionsForm.bonPourAccord}
                     photos={docPhotos}
                     billing={billingOptions}
+                    travaux={{ debut: travauxDebut || undefined, duree: travauxDuree, dechets }}
+                    nature={factureNature}
                     onRegisterShare={registerApercuShare}
                   />
                 ) : null}
@@ -6160,6 +6397,21 @@ export function NouveauDoc({
             onPick={(id) => {
               setFactureKind(id);
               setTypeOpen(false);
+            }}
+          />
+        ) : null}
+      </ModalSheet>
+      </NouveauDocBodyPortal>
+
+      <NouveauDocBodyPortal>
+      <ModalSheet open={natureOpen} onClose={() => setNatureOpen(false)} title="Nature de l'opération" headerBackground="#F2F2F7">
+        {natureOpen ? (
+          <OptionList<FactureNature>
+            options={FACTURE_NATURE_OPTIONS.map((o) => ({ id: o.id, label: o.label }))}
+            value={factureNature}
+            onPick={(id) => {
+              setFactureNature(id);
+              setNatureOpen(false);
             }}
           />
         ) : null}

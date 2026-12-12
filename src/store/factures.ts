@@ -4,6 +4,7 @@ import {
 } from "../lib/numerotation";
 import { supabase } from "../lib/supabase";
 import { CO, docSiteAddress, type DDoc } from "../lib/devisDoc";
+import { normalizeFactureNature, type FactureNature } from "../lib/conformite";
 import { api } from "../lib/accountApi";
 import { cleanSiren, clientProProblem } from "../lib/clientPro";
 import { docTotals, remiseLinesFor, r2 } from "../lib/docCalc";
@@ -108,6 +109,8 @@ export type FactureDetail = Facture & {
   fallbackTvaRate?: number;
   /** Adresse du chantier enregistrée sur la facture. */
   adresseChantier?: string | null;
+  /** Nature de l'opération (factures.nature) : prestation de services, livraison de biens ou mixte. */
+  nature?: FactureNature;
   /** ISO 8601 — indicateur « nouveau ». */
   createdAt?: string;
   /** ISO 8601 — première ouverture de fiche. */
@@ -261,6 +264,7 @@ export function getFactureDetail(id: string): FactureDetail | undefined {
     retenueGarantie: extra.retenueGarantie,
     client,
     draftForm: extra.draftForm,
+    nature: extra.draftForm?.nature ?? extra.nature ?? "services",
     totalHt,
     tva,
     createdAt: runtime?.createdAt ?? extra.createdAt,
@@ -450,6 +454,7 @@ export type FactureNouveauDocSeed = {
   sourceDevisId?: string;
   sourceDevisNumber?: string;
   billingOptions?: DocumentBillingOptions;
+  nature?: FactureNature;
 };
 
 export type FactureDraftFormData = {
@@ -465,6 +470,7 @@ export type FactureDraftFormData = {
   penaltiesForm?: FacturePenaltiesFormStored;
   docPhotos?: FactureDocPhotoStored[];
   billingOptions?: DocumentBillingOptions;
+  nature?: FactureNature;
 };
 
 export type AddFactureDraftInput = {
@@ -483,6 +489,7 @@ export type AddFactureDraftInput = {
   sourceDevisId?: string;
   sourceDevisNumber?: string;
   billingOptions?: DocumentBillingOptions;
+  nature?: FactureNature;
 };
 
 function factureTypeFromKind(kind: FactureDocKind): {
@@ -568,6 +575,7 @@ function buildFactureDraftForm(
     penaltiesForm: input.editorSnapshot?.penaltiesForm,
     docPhotos: input.editorSnapshot?.docPhotos,
     billingOptions: input.billingOptions,
+    ...(input.nature ? { nature: input.nature } : {}),
   };
 }
 
@@ -602,10 +610,11 @@ type FactureDbRow = {
   client_siren?: string | null;
   mode_paiement?: string | null;
   payee_le?: string | null;
+  nature?: string | null;
 };
 
 const FACTURE_DB_SELECT =
-  "id, artisan_id, devis_id, numero, type, statut, client_nom, client_email, client_telephone, client_adresse, objet, lignes, total_ht, total_tva, total_ttc, date_emission, date_echeance, delai_paiement_jours, created_at, envoyee_le, payee_le, acompte_deduit, retenue_garantie_pct, autoliquidation, avancement_pct, facture_origine_id, adresse_chantier, client_pro, client_siren, mode_paiement";
+  "id, artisan_id, devis_id, numero, type, statut, client_nom, client_email, client_telephone, client_adresse, objet, lignes, total_ht, total_tva, total_ttc, date_emission, date_echeance, delai_paiement_jours, created_at, envoyee_le, payee_le, acompte_deduit, retenue_garantie_pct, autoliquidation, avancement_pct, facture_origine_id, adresse_chantier, client_pro, client_siren, mode_paiement, nature";
 
 const factureStoreListeners = new Set<() => void>();
 const facturePersistErrorListeners = new Set<(message: string) => void>();
@@ -1218,6 +1227,7 @@ function applyDbRowToLocal(row: FactureDbRow): void {
     })(),
     fallbackTvaRate,
     adresseChantier: row.adresse_chantier ?? null,
+    nature: normalizeFactureNature(row.nature),
     ...(akno.situation ? { situation: akno.situation as FactureSituationData } : {}),
     ...(avoir ? { avoir } : {}),
     ...(retenueRate > 0
@@ -1247,6 +1257,8 @@ function applyDbRowToLocal(row: FactureDbRow): void {
       dueAt: dueIso ?? storedForm?.dueAt,
       editorLines,
       billingOptions,
+      /* La base fait foi (champ figé à l'émission par factures_guard et inclus dans l'empreinte). */
+      nature: normalizeFactureNature(row.nature ?? storedForm?.nature),
     },
   };
 }
@@ -1389,6 +1401,7 @@ function buildSupabasePayload(
     date_echeance: dueIso?.slice(0, 10) ?? null,
     delai_paiement_jours: detail.factureType === "avoir" ? 0 : paymentDelayDays(delayId),
     tva_sur_debits: CO.tvaDebits === true && !CO.tvaNA,
+    nature: input?.nature ?? extra.draftForm?.nature ?? extra.nature ?? "services",
   };
 }
 
@@ -1634,6 +1647,7 @@ export function getFactureNouveauDocSeed(
     docPhotos: Array.isArray(form?.docPhotos) ? [...form.docPhotos] : [],
     sourceDevisId: detail.sourceDevisId,
     billingOptions: form?.billingOptions ?? detail.billingOptions,
+    nature: detail.nature,
   };
 }
 
@@ -2603,6 +2617,7 @@ function addAvoirRecord(
       docKind: "avoir",
       editorLines,
       billingOptions: source.billingOptions,
+      nature: source.nature,
     },
     avoir: {
       sourceFactureId: source.id,

@@ -22,6 +22,7 @@ import {
 } from "./devisDoc"
 import type { DocPhoto } from "../components/Facturation/ApercuDoc"
 import { resolveOnSiteSignForDDoc } from "../store/devis"
+import { factureNatureLabel, travauxPlanningItems } from "./conformite"
 
 function docPhotos(d: DDoc): DocPhoto[] {
   const raw = d.photos
@@ -123,6 +124,15 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
   if (situationTitle) {
     txt(situationTitle, M, y, { sz: 10, b: true })
     y += 5
+  }
+  // 4 bis. devis : début prévu / durée estimée · factures : nature de l'opération
+  const infoLine = [
+    ...(kind === "devis" ? travauxPlanningItems(d.travaux).map(([a, b]) => `${a} : ${b}`) : []),
+    kind !== "devis" ? `Nature de l'opération : ${factureNatureLabel(d.nature)}` : "",
+  ].filter(Boolean).join("   ·   ")
+  if (infoLine) {
+    const il = wrap(infoLine, CW, 8.6); ensure(4 + il.length * lh(8.6))
+    y += txt(il, M, y + 1, { sz: 8.6 }) + 3
   }
 
   // 5. lignes (sections, description en dessous du libellé, en-tête répété à chaque page)

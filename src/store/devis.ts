@@ -2,8 +2,10 @@ import { cleanSiren } from "../lib/clientPro";
 import { docTotals, normPu, normQ, remiseLinesFor } from "../lib/docCalc";
 import {
   allocateNextDocumentNumber,
+  allocateServerDevisNumber,
   seedNumerotationFromExisting,
 } from "../lib/numerotation";
+import { cleanTravauxInfo, type DevisTravauxInfo } from "../lib/conformite";
 import { getAuthUser, supabase } from "../lib/supabase";
 
 const AKNO_USER_CONTACTS_KEY = "akno-user-contacts";
@@ -599,6 +601,7 @@ export type DevisNouveauDocSeed = {
   clientNote: string;
   docPhotos: DevisDocPhotoStored[];
   billingOptions?: DocumentBillingOptions;
+  travaux?: DevisTravauxInfo;
 };
 
 export type DevisDetail = Devis & {
@@ -1216,11 +1219,23 @@ async function upsertDevisRow(
 
   const client = input.client ?? clientSnapshotForName(input.clientName);
   const lignes = buildLignesJsonb(input, merged, extra);
+  let numero =
+    extra?.number ?? findDevisNumberById(id) ?? allocateNextDocumentNumber("devis", new Date().getFullYear());
+  if (mode === "insert") {
+    /* Numéro attribué par la base (compteur atomique, même format D-AAAA-NNN sur tous les appareils et côté serveur) ;
+       le compteur local ne sert qu'en repli si la base ne répond pas. */
+    const serverNumero = await allocateServerDevisNumber();
+    if (serverNumero && serverNumero !== numero) {
+      numero = serverNumero;
+      const idx = USER_DEVIS.findIndex((d) => d.id === id);
+      if (idx >= 0) USER_DEVIS[idx] = { ...USER_DEVIS[idx]!, number: serverNumero };
+    }
+  }
   const totalHt = num(input.totals?.totalHtNet ?? sumLinesHt(merged.storeLines));
   const totalTtc = num(merged.amountTtc);
   const row = {
     artisan_id: artisanId,
-    numero: extra?.number ?? findDevisNumberById(id) ?? allocateNextDocumentNumber("devis", new Date().getFullYear()),
+    numero,
     client_nom: input.clientName.trim() || "Client",
     client_email: client?.email?.trim() || null,
     client_telephone: client?.phone?.trim() || null,
@@ -1489,6 +1504,8 @@ export type DevisDraftFormData = {
   devisMentionsForm?: DevisMentionsFormStored;
   docPhotos?: DevisDocPhotoStored[];
   billingOptions?: DocumentBillingOptions;
+  /** Début prévu, durée estimée et gestion des déchets (loi AGEC) : stockés dans le devis signé (empreinte SHA-256). */
+  travaux?: DevisTravauxInfo;
 };
 
 export type AddDevisDraftInput = {
@@ -1505,6 +1522,7 @@ export type AddDevisDraftInput = {
   mentions?: DevisDraftMentions;
   editorSnapshot?: DevisEditorSnapshot;
   billingOptions?: DocumentBillingOptions;
+  travaux?: DevisTravauxInfo;
 };
 
 function amountTtcFromDraftLines(
@@ -1525,6 +1543,7 @@ function buildDevisDraftForm(input: AddDevisDraftInput, subject: string): DevisD
     clientNote: "",
   };
   const mentions = input.mentions ?? emptyMentions;
+  const travaux = cleanTravauxInfo(input.travaux);
   return {
     subject,
     validityDays: input.validityDays ?? 30,
@@ -1538,6 +1557,7 @@ function buildDevisDraftForm(input: AddDevisDraftInput, subject: string): DevisD
     devisMentionsForm: input.editorSnapshot?.devisMentionsForm,
     docPhotos: input.editorSnapshot?.docPhotos,
     billingOptions: input.billingOptions,
+    ...(travaux ? { travaux } : {}),
   };
 }
 
@@ -1591,6 +1611,7 @@ export function getDevisNouveauDocSeed(id: string): DevisNouveauDocSeed | undefi
     clientNote,
     docPhotos: Array.isArray(form?.docPhotos) ? [...form.docPhotos] : [],
     billingOptions: form?.billingOptions,
+    travaux: cleanTravauxInfo(form?.travaux),
   };
 }
 
@@ -1779,6 +1800,8 @@ export function duplicateDevisDirect(sourceId: string): string | null {
       devisMentions: "",
       clientNote: seed.clientNote,
     },
+    /* Durée et déchets repris ; la date de début est propre à chaque chantier. */
+    travaux: seed.travaux ? { ...seed.travaux, debut: undefined } : undefined,
   });
 }
 

@@ -167,16 +167,19 @@ function parseModelJson(text: string): { objet?: string; lines: Line[] } {
 }
 
 async function nextNumero(supabase: SupabaseClient) {
-  // update44 : compteur atomique en base (plus de doublon si deux devis partent en même temps)
-  const { data, error } = await supabase.rpc("next_numero", { p_kind: "devis" })
-  if (!error && data) return String(data)
-  const { data: rows } = await supabase.from("devis").select("numero").order("created_at", { ascending: false }).limit(40)
-  let max = 9087
+  // AD-78 · numérotation unifiée avec l'app : compteur atomique en base, format D-AAAA-NNN
+  const { data, error } = await supabase.rpc("next_numero", { p_kind: "devis_annuel" })
+  if (!error && typeof data === "string" && /^D-\d{4}-\d+$/.test(data)) return data
+  // Repli (base indisponible) : max des numéros D-AAAA-NNN de l'année + 1
+  const year = Number(new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", year: "numeric" }).format(new Date()))
+  const { data: rows } = await supabase.from("devis").select("numero").like("numero", "D-" + year + "-%").order("created_at", { ascending: false }).limit(200)
+  let max = 0
   for (const r of rows || []) {
-    const n = parseInt(String((r as { numero?: string }).numero || "").replace(/\D/g, ""), 10)
-    if (Number.isFinite(n) && n > max && n < 1e9) max = n
+    const m = /^D-\d{4}-(\d{1,9})$/.exec(String((r as { numero?: string }).numero || ""))
+    const n = m ? parseInt(m[1], 10) : 0
+    if (Number.isFinite(n) && n > max) max = n
   }
-  return String(max + 1)
+  return "D-" + year + "-" + String(max + 1).padStart(3, "0")
 }
 
 const DRAFT_SYSTEM = `Tu es un métreur-devisieur BTP en France. À partir du compte rendu d'un appel, tu prépares un BROUILLON de devis (jamais un devis définitif).

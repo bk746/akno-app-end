@@ -11,6 +11,13 @@ import type { FactureDetail } from "../store/factures";
 import { computeFacture, type FLine } from "../../api/_lib/factureCalc";
 import { cleanSiren, isValidSiren } from "./clientPro";
 import { acompteTotalsFor, r2, remiseLinesFor } from "./docCalc";
+import {
+  DECHETS_MENTION_TITLE,
+  cleanTravauxInfo,
+  dechetsMentionText,
+  type DevisTravauxInfo,
+  type FactureNature,
+} from "./conformite";
 
 /* Données d'entreprise : remplies depuis le profil artisan (table artisans) au chargement.
    update44 : plus aucune donnée de démonstration ; seules les mentions renseignées s'impriment. */
@@ -281,6 +288,10 @@ export type DDoc = {
   billing?: DDocBillingMeta;
   situation?: DDocSituationMeta;
   avoir?: DDocAvoirMeta;
+  /** Devis : début prévu, durée estimée et gestion des déchets de chantier (loi AGEC). */
+  travaux?: DevisTravauxInfo;
+  /** Factures et avoirs : nature de l'opération. */
+  nature?: FactureNature;
 };
 
 export const docNumberLabel = (d: DDoc) =>
@@ -674,6 +685,8 @@ export const MENTIONS = (d: DDoc) => {
       "Médiation de la consommation",
       `En cas de litige, le client particulier peut recourir gratuitement au médiateur : ${CO.mediateur} (art. L612-1 du Code de la consommation).`,
     ]);
+  const dechets = dechetsMentionText(d.travaux?.dechets);
+  if (dechets) out.push([DECHETS_MENTION_TITLE, dechets]);
   return out;
 };
 
@@ -728,6 +741,7 @@ export function devisDetailToDDoc(d: DevisDetail): DDoc {
   ];
 
   const photos = storedPhotosToDDocPhotos(form?.docPhotos);
+  const travaux = cleanTravauxInfo(form?.travaux);
 
   return {
     num,
@@ -744,6 +758,7 @@ export function devisDetailToDDoc(d: DevisDetail): DDoc {
     lines,
     acompte,
     billing,
+    ...(travaux ? { travaux } : {}),
     ...(photos?.length ? { photos } : {}),
   };
 }
@@ -762,6 +777,7 @@ export function factureDetailToDDoc(f: FactureDetail): DDoc {
   const notes = form?.mentions?.clientNote?.trim() || undefined;
   const conditions =
     form?.mentions?.paymentConditions?.trim() || CO.conditions || DEFAULT_COND;
+  const nature = f.nature ?? form?.nature ?? "services";
 
   /* Lignes avec leur vrai taux et leur unité, sections comprises, puis la remise globale par taux. */
   const sectionTitles = new Map((form?.sections ?? []).map((s) => [s.id, s.title?.trim() ?? ""]));
@@ -814,6 +830,7 @@ export function factureDetailToDDoc(f: FactureDetail): DDoc {
       acompte: 0,
       avoir: { sourceFactureNumber: f.avoir?.sourceFactureNumber || "—" },
       billing,
+      nature,
       ...(photos?.length ? { photos } : {}),
     };
   }
@@ -855,6 +872,7 @@ export function factureDetailToDDoc(f: FactureDetail): DDoc {
         situationTtc: sit.situationTtc,
       },
       billing,
+      nature,
       ...(photos?.length ? { photos } : {}),
     };
   }
@@ -874,6 +892,7 @@ export function factureDetailToDDoc(f: FactureDetail): DDoc {
     lines,
     acompte: 0,
     billing,
+    nature,
     ...(photos?.length ? { photos } : {}),
   };
 }

@@ -150,3 +150,19 @@ export async function nextNumbersForSettings(uid: string | null): Promise<{ devi
   }
   return { devis: peekNextDocumentNumber("devis", year, uid), facture: nextFactureNumberFrom(factureNumbers, year) };
 }
+
+/**
+ * Numéro de devis attribué par la base : RPC atomique next_numero('devis_annuel') → « D-AAAA-NNN »
+ * (même compteur pour tous les appareils du compte et pour les devis préparés côté serveur).
+ * Renvoie null hors ligne ou en cas d'erreur : l'appelant garde alors le compteur local.
+ */
+export async function allocateServerDevisNumber(): Promise<string | null> {
+  try {
+    const { data, error } = await supabase.rpc("next_numero", { p_kind: "devis_annuel" });
+    if (error || typeof data !== "string" || !/^D-\d{4}-\d+$/.test(data)) return null;
+    seedNumerotationFromExisting([data]);
+    return data;
+  } catch {
+    return null;
+  }
+}

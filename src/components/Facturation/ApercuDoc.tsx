@@ -21,6 +21,7 @@ import type { DevisClientSnapshot, DocumentBillingOptions } from "../../store/de
 import { getFactureDetail } from "../../store/factures";
 import { PushPage } from "../StablePushPage";
 import { Share } from "lucide-react";
+import { cleanTravauxInfo, type DevisTravauxInfo, type FactureNature } from "../../lib/conformite";
 
 export type ApercuDocType = "devis" | "facture";
 
@@ -87,6 +88,10 @@ export type ApercuDocProps = {
   photos: DocPhoto[];
   /** Autoliquidation / retenue de garantie : mêmes totaux et mentions que le PDF envoyé. */
   billing?: DocumentBillingOptions;
+  /** Devis : début prévu, durée estimée et déchets de chantier (loi AGEC). */
+  travaux?: DevisTravauxInfo;
+  /** Facture : nature de l'opération. */
+  nature?: FactureNature;
   onRegisterShare?: (share: (() => void) | null) => void;
 };
 
@@ -291,6 +296,12 @@ export function buildDDocFromProps(props: ApercuDocProps): DDoc {
   };
   if (props.photos.length > 0) {
     doc.photos = props.photos;
+  }
+  if (props.type === "devis") {
+    const travaux = cleanTravauxInfo(props.travaux);
+    if (travaux) doc.travaux = travaux;
+  } else {
+    doc.nature = props.nature ?? "services";
   }
   const billing = billingFromOptions(props.billing);
   if (billing) {
