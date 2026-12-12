@@ -4,13 +4,14 @@
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
   --cf-progress: 0;
-  --cf-glass-fill: linear-gradient(
-    180deg,
-    rgba(96, 104, 128, 0.58) 0%,
-    rgba(62, 60, 88, 0.72) 52%,
-    rgba(42, 40, 62, 0.78) 100%
-  );
-  --cf-glass-blur: blur(28px) saturate(185%);
+  --cf-stuck: 0;
+  --cf-glass-fill: rgba(21, 22, 32, 0.8);
+  --cf-glass-blur: blur(24px) saturate(180%);
+  --cf-card: rgba(255, 255, 255, 0.07);
+  --cf-card-border: rgba(255, 255, 255, 0.07);
+  --cf-sep: rgba(255, 255, 255, 0.08);
+  --cf-label: rgba(255, 255, 255, 0.5);
+  --cf-link: #0a84ff;
   --cf-nav-top: calc(env(safe-area-inset-top, 0px) + 6px);
   --cf-nav-h: 44px;
   --cf-nav-offset: calc(var(--cf-nav-top) + var(--cf-nav-h));
@@ -22,14 +23,13 @@
   width: 100%;
   color: #fff;
   color-scheme: dark;
-  background:
-    radial-gradient(
-      ellipse 95% 75% at 8% 100%,
-      rgba(120, 90, 200, 0.35),
-      transparent 58%
-    ),
-    linear-gradient(180deg, #8e9aa6 0%, #4b4e63 45%, #1c1a2e 100%);
-  background-attachment: fixed;
+  /* Fond continu dès y = 0 (derrière la Dynamic Island) : ardoise nuit, jamais de ton clair en haut. */
+  background-color: #0b0c10;
+  background-image:
+    radial-gradient(ellipse 120% 55% at 50% 0%, rgba(92, 98, 168, 0.16), transparent 70%),
+    radial-gradient(ellipse 95% 60% at 6% 100%, rgba(88, 76, 170, 0.22), transparent 62%),
+    linear-gradient(180deg, #1d2030 0%, #14151f 48%, #0b0c10 100%);
+  background-repeat: no-repeat;
   -webkit-font-smoothing: antialiased;
   -webkit-user-select: none;
   user-select: none;
@@ -43,20 +43,6 @@
 
 .client-fiche--immersive .cf-scroll {
   padding-top: 0;
-}
-
-/* Zone barre d'état — même teinte que la fiche, sans bande claire au sommet */
-.client-fiche--immersive::before {
-  content: "";
-  position: fixed;
-  top: 0;
-  inset-inline: 0;
-  height: var(--sat);
-  z-index: 85;
-  pointer-events: none;
-  background: rgba(96, 104, 128, 0.42);
-  -webkit-backdrop-filter: var(--cf-glass-blur);
-  backdrop-filter: var(--cf-glass-blur);
 }
 
 .client-fiche button,
@@ -76,10 +62,10 @@
 }
 
 .cf-glass-dark {
-  background: rgba(30, 30, 30, 0.55);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
-  border: 0.5px solid rgba(255, 255, 255, 0.15);
+  background: rgba(120, 120, 128, 0.24);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
 }
 
 /* ---- barre du haut (ligne PushPage) ---- */
@@ -91,21 +77,7 @@
   pointer-events: none;
 }
 
-.cf-head::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  inset-inline: 0;
-  height: var(--cf-nav-offset);
-  background: var(--cf-glass-fill);
-  -webkit-backdrop-filter: var(--cf-glass-blur);
-  backdrop-filter: var(--cf-glass-blur);
-  opacity: calc(0.35 + 0.65 * var(--cf-progress));
-  pointer-events: none;
-  z-index: -1;
-  border-bottom: 0.5px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 0.5px 0 rgba(255, 255, 255, 0.04);
-}
+
 
 .cf-edit {
   position: absolute;
@@ -115,12 +87,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  box-sizing: border-box;
   height: var(--cf-nav-h);
+  min-width: 44px;
   margin: 0;
-  padding: 0 16px;
+  padding: 0 18px;
   border-radius: 22px;
   color: #fff;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   line-height: 1;
   cursor: pointer;
@@ -263,6 +237,7 @@
   padding: 10px 0 14px;
 }
 
+/* Un seul voile glass, de y = 0 jusqu'au bas du segmenté ; invisible tant que la barre n'est pas collée. */
 .cf-sticky-tools-bg {
   position: absolute;
   inset-inline: 0;
@@ -272,21 +247,9 @@
   background: var(--cf-glass-fill);
   -webkit-backdrop-filter: var(--cf-glass-blur);
   backdrop-filter: var(--cf-glass-blur);
-  opacity: calc(0.28 + 0.72 * var(--cf-progress));
+  opacity: var(--cf-stuck);
   pointer-events: none;
-  border-bottom: 0.5px solid rgba(255, 255, 255, 0.1);
-  mask-image: linear-gradient(
-    180deg,
-  rgba(0, 0, 0, 0.92) 0%,
-    rgba(0, 0, 0, 1) 18%,
-    rgba(0, 0, 0, 1) 100%
-  );
-  -webkit-mask-image: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0.92) 0%,
-    rgba(0, 0, 0, 1) 18%,
-    rgba(0, 0, 0, 1) 100%
-  );
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.08);
 }
 
 .cf-acts {
@@ -302,7 +265,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 7px;
   background: none;
   border: none;
   padding: 0;
@@ -312,8 +275,8 @@
 
 .cf-act::after {
   content: attr(aria-label);
-  max-width: 72px;
-  font-size: 12px;
+  max-width: 76px;
+  font-size: 11px;
   font-weight: 500;
   line-height: 1.1;
   text-align: center;
@@ -326,12 +289,20 @@
 
 .cf-act-circle {
   display: flex;
+  box-sizing: border-box;
   width: 48px;
   height: 48px;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
   color: #fff;
+}
+
+.client-fiche .cf-act-circle.cf-glass-dark {
+  background: rgba(255, 255, 255, 0.1);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  border: 0.5px solid rgba(255, 255, 255, 0.1);
 }
 
 /* ---- segmenté ---- */
@@ -348,16 +319,14 @@
   padding: 2px;
   box-sizing: border-box;
   background: rgba(255, 255, 255, 0.08);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  backdrop-filter: blur(20px) saturate(160%);
   border: none;
   box-shadow: none;
 }
 
 .client-fiche .cf-seg.cf-glass-dark {
   background: rgba(255, 255, 255, 0.08);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   border: none;
   box-shadow: none;
 }
@@ -391,6 +360,9 @@
   inset: 0;
   border-radius: 15px;
   background: rgba(255, 255, 255, 0.18);
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.28),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
 }
 
 .cf-seg-label {
@@ -413,9 +385,8 @@
 .cf-dblk {
   margin-top: 12px;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.08);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  backdrop-filter: blur(20px) saturate(160%);
+  background: var(--cf-card);
+  border: 0.5px solid var(--cf-card-border);
   overflow: hidden;
 }
 
@@ -428,9 +399,9 @@
 }
 
 .cf-call-k {
-  font-size: 13px;
-  line-height: 18px;
-  color: rgba(255, 255, 255, 0.6);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--cf-label);
 }
 
 .cf-call-when {
@@ -443,8 +414,8 @@
 
 .cf-call-text {
   margin: 4px 0 0;
-  font-size: 17px;
-  line-height: 22px;
+  font-size: 16px;
+  line-height: 21px;
   color: #fff;
 }
 
@@ -453,16 +424,16 @@
 }
 
 .cf-notes-k {
-  font-size: 13px;
-  line-height: 18px;
-  color: rgba(255, 255, 255, 0.6);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--cf-label);
 }
 
 .cf-notes-v {
   margin: 2px 0 0;
   white-space: pre-line;
-  font-size: 17px;
-  line-height: 22px;
+  font-size: 16px;
+  line-height: 21px;
   color: #fff;
 }
 
@@ -478,8 +449,8 @@
 .cf-transcript-thread {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  margin-top: 8px;
+  gap: 16px;
+  margin-top: 12px;
 }
 
 .cf-transcript-turn {
@@ -489,41 +460,47 @@
 }
 
 .cf-transcript-turn--client .cf-transcript-who {
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(255, 255, 255, 0.55);
 }
 
 .cf-transcript-turn--akno .cf-transcript-who {
-  color: rgba(186, 196, 255, 0.88);
+  color: #a5b0ff;
 }
 
 .cf-transcript-who {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.02em;
 }
 
 .cf-transcript-text {
   margin: 0;
   font-size: 15px;
   font-weight: 400;
-  line-height: 1.45;
-  color: #fff;
+  line-height: 1.47;
+  color: rgba(255, 255, 255, 0.94);
   white-space: pre-wrap;
 }
 
 .cf-transcript-toggle {
-  width: 100%;
-  margin: 14px 0 0;
-  padding: 10px 0 2px;
+  display: block;
+  width: calc(100% + 32px);
+  margin: 14px -16px -14px;
+  padding: 13px 16px;
   border: none;
+  border-top: 0.5px solid var(--cf-sep);
   background: none;
-  color: rgba(186, 196, 255, 0.95);
+  color: var(--cf-link);
   font-size: 15px;
   font-weight: 500;
-  line-height: 1.25;
+  line-height: 20px;
   text-align: center;
   cursor: pointer;
+}
+
+.cf-transcript-toggle:active {
+  opacity: 0.55;
 }
 
 .cf-empty {
@@ -563,7 +540,7 @@
   right: 0;
   top: 0;
   height: 0.5px;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--cf-sep);
 }
 
 .cf-drow-text {
@@ -573,9 +550,9 @@
 
 .cf-drow-label {
   display: block;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 16px;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--cf-label);
 }
 
 .cf-drow-value {
@@ -584,8 +561,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 17px;
-  line-height: 22px;
+  font-size: 16px;
+  line-height: 21px;
   color: #fff;
 }
 
@@ -611,7 +588,7 @@
   right: 0;
   top: 0;
   height: 0.5px;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--cf-sep);
 }
 
 .cf-hist-icon {
@@ -636,8 +613,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 17px;
-  line-height: 22px;
+  font-size: 16px;
+  line-height: 21px;
   color: #fff;
 }
 
@@ -649,4 +626,43 @@
   font-size: 13px;
   line-height: 18px;
   color: rgba(255, 255, 255, 0.6);
+}
+/* ---- enregistrement : état de chargement de même hauteur que le lecteur ---- */
+.cf-rec-skeleton {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 8px;
+  height: 56px;
+}
+
+.cf-rec-skeleton-btn {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.cf-rec-skeleton-line {
+  flex: 1;
+  height: 4px;
+  margin-top: 20px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.cf-rec-skeleton-btn,
+.cf-rec-skeleton-line {
+  animation: cf-rec-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes cf-rec-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
 }

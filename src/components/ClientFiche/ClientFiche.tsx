@@ -937,7 +937,12 @@ export function ClientFiche(props: ClientFicheProps) {
                     <p style={RECORDING_UNAVAILABLE_STYLE}>
                       Enregistrement indisponible
                     </p>
-                  ) : null}
+                  ) : (
+                    <div className="cf-rec-skeleton" aria-busy="true" aria-label="Chargement de l'enregistrement">
+                      <span className="cf-rec-skeleton-btn" />
+                      <span className="cf-rec-skeleton-line" />
+                    </div>
+                  )}
                 </div>
               </DBlk>
             ) : null}

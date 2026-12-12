@@ -10,6 +10,7 @@ export type FAct = { I: LucideIcon; l: string; on?: () => void; dis?: boolean }
 export type Tab = "det" | "hist"
 
 const COLLAPSE_PX = 120
+const STUCK_RAMP_PX = 24
 const PRESS_SPRING = { type: "spring" as const, stiffness: 520, damping: 32, mass: 0.7 }
 const PRESS_TAP = { scale: 0.92, opacity: 0.88 }
 
@@ -35,9 +36,19 @@ function useScrollProgress(
     const root = rootRef.current
     if (!scroll || !root) return
 
+    const tools = scroll.querySelector<HTMLElement>(".cf-sticky-tools")
+
     const update = () => {
       const p = Math.min(1, Math.max(0, scroll.scrollTop / COLLAPSE_PX))
       root.style.setProperty("--cf-progress", String(p))
+      // Voile glass : visible seulement quand la barre d'outils est réellement collée en haut.
+      let stuck = 0
+      if (tools) {
+        const stickTop = parseFloat(getComputedStyle(tools).top) || 0
+        const toolsTop = tools.getBoundingClientRect().top - scroll.getBoundingClientRect().top
+        stuck = Math.min(1, Math.max(0, (stickTop + STUCK_RAMP_PX - toolsTop) / STUCK_RAMP_PX))
+      }
+      root.style.setProperty("--cf-stuck", stuck.toFixed(3))
     }
 
     update()
