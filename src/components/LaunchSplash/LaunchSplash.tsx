@@ -1,13 +1,13 @@
 /* AD-59 · Écran de lancement : fond noir Akno, wordmark blanc centré, spinner fin dans le tiers bas.
-   <App /> se charge dessous pendant ce temps. Sortie en fondu dès que min 950 ms ET session/identité prêtes
-   (plafond strict 1800 ms). Absent des pages publiques. */
+   <App /> se charge dessous pendant ce temps. AD-67 : sortie en fondu dès que min 950 ms ET préchargement
+   complet de toutes les pages terminé (lib/preloadTabs, plafond 5,5 s ; filet de sécurité 6 s).
+   Non connecté ou hors ligne : sortie dès 950 ms. Absent des pages publiques. */
 import { useEffect, useState } from "react";
-import { supabase } from "../../lib/supabase";
-import { refreshArtisanIdentity } from "../../lib/artisanIdentity";
+import { runBootPreload } from "../../lib/preloadTabs";
 import "./LaunchSplash.css";
 
 const MIN_MS = 950;
-const MAX_MS = 1800;
+const MAX_MS = 6000;
 const FADE_MS = 250;
 
 const PUBLIC_PATHS = [/^\/r\//, /^\/reserver\//, /^\/accept\//, /^\/payer\//, /^\/cgv/, /^\/confidentialite/, /^\/mentions-legales/];
@@ -18,12 +18,9 @@ function isPublicPath(): boolean {
   return PUBLIC_PATHS.some((re) => re.test(p));
 }
 
-/** Session locale + identité (déjà lancées par preloadTabs, dédupliquées) : jamais bloquant. */
+/** Préchargement complet (déjà lancé par main.tsx, dédupliqué) : ne rejette jamais, plafonné. */
 function firstLoad(): Promise<unknown> {
-  return supabase.auth
-    .getSession()
-    .then(({ data: { session } }) => (session?.user ? refreshArtisanIdentity() : undefined))
-    .catch(() => undefined);
+  return runBootPreload().catch(() => undefined);
 }
 
 export function LaunchSplash() {

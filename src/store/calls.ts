@@ -9,6 +9,7 @@ import {
   type TranscriptTurn,
 } from "../lib/voice/transcriptClean";
 import { getAuthUser, supabase } from "../lib/supabase";
+import { peekSessionUserId } from "../lib/sessionUser";
 import { parisDateTimeToIso } from "./appointments";
 import { ficheKey } from "./devis";
 
@@ -82,7 +83,64 @@ let callsPrimedUid = "";
  * montage (retour d'onglet) au lieu d'attendre le réseau. null = jamais chargée pour ce compte.
  */
 export function peekCachedCalls(userId: string): CallListRow[] | null {
-  return userId && callsPrimedUid === userId ? cachedCalls : null;
+  if (!userId) return null;
+  if (callsPrimedUid === userId) return cachedCalls;
+  // AD-67 · lancement à froid / réseau lent : dernière liste complète de CE compte (localStorage),
+  // affichée tout de suite puis revalidée par fetchCalls. Jamais de carte « Récents » vide.
+  const persisted = readPersistedCalls(userId);
+  if (!persisted) return null;
+  cachedCalls = persisted;
+  callsPrimedUid = userId;
+  return cachedCalls;
+}
+
+/** AD-67 · date de création par appel (pour recalculer « Hier », « Lun »… à la relecture du cache). */
+const callCreatedAt = new Map<string, string>();
+
+const CALLS_STORAGE_PREFIX = "akno.calls.list.v1:";
+
+type PersistedCalls = { v: 1; items: (CallListRow & { at?: string })[] };
+
+function persistCalls(userId: string, rows: CallListRow[]): void {
+  if (!userId) return;
+  try {
+    const payload: PersistedCalls = {
+      v: 1,
+      items: rows.map((r) => ({ ...r, at: callCreatedAt.get(r.id) })),
+    };
+    globalThis.localStorage?.setItem(
+      CALLS_STORAGE_PREFIX + userId,
+      JSON.stringify(payload),
+    );
+  } catch {
+    /* quota / mode privé */
+  }
+}
+
+function readPersistedCalls(userId: string): CallListRow[] | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(CALLS_STORAGE_PREFIX + userId);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PersistedCalls;
+    if (parsed?.v !== 1 || !Array.isArray(parsed.items)) return null;
+    return parsed.items
+      .filter((r) => r && typeof r.id === "string" && typeof r.name === "string")
+      .map(({ at, ...r }) => {
+        if (typeof at === "string" && at) {
+          callCreatedAt.set(r.id, at);
+          return { ...r, time: formatCallTime(at) };
+        }
+        return r;
+      });
+  } catch {
+    return null;
+  }
+}
+
+/** Met à jour la liste en mémoire et sa copie locale du compte chargé. */
+function setCachedCalls(rows: CallListRow[]): void {
+  cachedCalls = rows;
+  if (callsPrimedUid) persistCalls(callsPrimedUid, rows);
 }
 
 async function ensureMessageAccueilForCalls(): Promise<string> {
@@ -154,7 +212,7 @@ export async function resolveCallIdByListRow(
     return undefined;
   }
   const rows = (data as CallDbRow[] | null)?.map(mapCallRow) ?? [];
-  cachedCalls = rows;
+  setCachedCalls(rows);
   return matchListRowId(rows, name, time, motif);
 }
 
@@ -298,6 +356,7 @@ function isRecallRow(row: Pick<CallDbRow, "statut" | "rappel_souhaite">): boolea
 }
 
 export function mapCallRow(row: CallDbRow): CallListRow {
+  if (row.id && row.created_at) callCreatedAt.set(row.id, row.created_at);
   const { name, hasClientName } = callDisplayName(
     row.nom_client,
     row.telephone_client,
@@ -662,9 +721,8 @@ export async function insertCallFromNote(
   }
 
   const mapped = mapCallRow(data as CallDbRow);
-  cachedCalls = [mapped, ...cachedCalls.filter((c) => c.id !== mapped.id)].slice(
-    0,
-    100,
+  setCachedCalls(
+    [mapped, ...cachedCalls.filter((c) => c.id !== mapped.id)].slice(0, 100),
   );
   return { ok: true, call: mapped };
 }
@@ -704,7 +762,7 @@ export async function updateCallRappelSouhaite(
   }
 
   const mapped = mapCallRow(data as CallDbRow);
-  cachedCalls = cachedCalls.map((c) => (c.id === mapped.id ? mapped : c));
+  setCachedCalls(cachedCalls.map((c) => (c.id === mapped.id ? mapped : c)));
   return { ok: true, recall: mapped.recall };
 }
 
@@ -732,22 +790,53 @@ async function fetchCallsOnce(userId: string): Promise<CallListRow[] | null> {
 }
 
 /**
+ * AD-67 · Compte de la session, sans jamais lever d'exception : getUser (réseau) puis, en repli,
+ * la session locale (le jeton reste valable pour la RLS). null = vraiment déconnecté.
+ */
+async function resolveCallsUserId(): Promise<string | null> {
+  try {
+    const user = await getAuthUser();
+    if (user?.id) return user.id;
+  } catch {
+    /* réseau indisponible : repli sur la session locale */
+  }
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    return session?.user?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Liste des appels. Une erreur ne renvoie jamais une liste vide : on réessaie
- * (1 s, 3 s, 6 s) puis on renvoie null ; les appels déjà en cache ne sont pas effacés.
+ * (1 s, 3 s, 6 s). AD-67 : ne lève jamais d'exception, réessaie aussi quand le compte n'a pas
+ * encore pu être résolu (réseau lent au lancement) et, en dernier recours, renvoie la dernière
+ * liste connue de ce compte plutôt que null (sinon la carte « Récents » restait vide).
  */
 export async function fetchCalls(
   retryDelays: number[] = FETCH_CALLS_RETRY_MS,
 ): Promise<CallListRow[] | null> {
-  const user = await getAuthUser();
-  if (!user) return null;
   for (let attempt = 0; ; attempt++) {
-    const rows = await fetchCallsOnce(user.id);
-    if (rows) {
-      cachedCalls = rows;
-      callsPrimedUid = user.id;
-      return rows;
+    const userId = await resolveCallsUserId();
+    if (userId) {
+      const rows = await fetchCallsOnce(userId);
+      if (rows) {
+        callsPrimedUid = userId;
+        setCachedCalls(rows);
+        return rows;
+      }
+    } else if (attempt === 0) {
+      // Pas de session locale du tout : déconnecté, rien à réessayer.
+      const local = peekSessionUserId();
+      if (!local) return null;
     }
-    if (attempt >= retryDelays.length) return null;
+    if (attempt >= retryDelays.length) {
+      const uid = userId ?? peekSessionUserId();
+      return uid ? peekCachedCalls(uid) : null;
+    }
     await new Promise((r) => setTimeout(r, retryDelays[attempt]));
   }
 }
@@ -816,7 +905,7 @@ export async function updateCallFiche(
       return { ok: false, error: "Enregistrement impossible, réessaie." };
     }
     const detail = mapCallDetailRow(data as CallDbDetailRow);
-    cachedCalls = mergeCallRowInPlace(cachedCalls, mapCallRow(data as CallDbRow));
+    setCachedCalls(mergeCallRowInPlace(cachedCalls, mapCallRow(data as CallDbRow)));
     const cle = ficheKey(name);
     if (cle) {
       const { error: fErr } = await supabase.from("client_fiches").upsert(
@@ -937,9 +1026,8 @@ export async function fetchClientHistory(input: {
 }
 
 function applyCallListRow(mapped: CallListRow): void {
-  cachedCalls = [mapped, ...cachedCalls.filter((c) => c.id !== mapped.id)].slice(
-    0,
-    100,
+  setCachedCalls(
+    [mapped, ...cachedCalls.filter((c) => c.id !== mapped.id)].slice(0, 100),
   );
 }
 
@@ -962,7 +1050,7 @@ export function subscribeCallsInserts(
       if (eventType === "UPDATE") {
         const index = cachedCalls.findIndex((c) => c.id === mapped.id);
         if (index >= 0) {
-          cachedCalls = mergeCallRowInPlace(cachedCalls, mapped);
+          setCachedCalls(mergeCallRowInPlace(cachedCalls, mapped));
           if (onUpdate) onUpdate(mapped);
           else if (index === 0) onInsert(mapped);
           return;

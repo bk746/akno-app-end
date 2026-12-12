@@ -1946,6 +1946,85 @@ function writeStorage(items: Chantier[]): boolean {
 /** AD-56 · compte déjà synchronisé une fois : au retour sur l'onglet, pas d'attente avant l'état vide. */
 let chantiersLoadedUid = "";
 
+type ChantiersRemoteBundle = {
+  uid: string;
+  remote: Chantier[];
+  equipeOk: boolean;
+  media: Awaited<ReturnType<typeof fetchChantierMedia>>;
+  pointagesMap: Awaited<ReturnType<typeof fetchChantierPointagesMap>>;
+  checklistMap: Awaited<ReturnType<typeof fetchChantierChecklistMap>>;
+  documentsMap: Awaited<ReturnType<typeof fetchChantierDocumentsMap>>;
+};
+
+/** Lecture complète des chantiers (liste, médias, pointages, checklists, documents). null = échec. */
+async function loadChantiersRemoteBundle(): Promise<ChantiersRemoteBundle | null> {
+  const localSnapshot = readStorage();
+  const fetched = await fetchChantiersFromSupabase();
+  if (!fetched.ok) return null;
+  const remote = fetched.list;
+  const user = await getAuthUser();
+  if (!user) return null;
+  const remoteIds = new Set(remote.map((c) => c.id));
+  await migrateLocalMediaToSupabase(user.id, localSnapshot, remoteIds);
+  const ids = remote.map((c) => c.id);
+  const [media, pointagesMap, checklistMap, documentsMap] = await Promise.all([
+    fetchChantierMedia(user.id, ids),
+    fetchChantierPointagesMap(user.id, ids),
+    fetchChantierChecklistMap(user.id, ids),
+    fetchChantierDocumentsMap(user.id, remote),
+  ]);
+  return {
+    uid: user.id,
+    remote,
+    equipeOk: fetched.equipeOk,
+    media,
+    pointagesMap,
+    checklistMap,
+    documentsMap,
+  };
+}
+
+function reconcileWithBundle(b: ChantiersRemoteBundle, prev: Chantier[]): Chantier[] {
+  return reconcileChantiersWithRemote(
+    b.remote,
+    prev,
+    b.media,
+    b.pointagesMap,
+    b.checklistMap,
+    { equipeOk: b.equipeOk, documents: b.documentsMap },
+  );
+}
+
+/** AD-67 · résultat du préchargement de lancement, consommé une seule fois (60 s max). */
+let bootChantiersBundle: { at: number; bundle: ChantiersRemoteBundle } | null = null;
+/** Le provider a déjà lancé sa propre synchro : le préchargement ne doit plus rien écrire. */
+let chantiersProviderSynced = false;
+
+function takeBootChantiersBundle(): ChantiersRemoteBundle | null {
+  const b = bootChantiersBundle;
+  bootChantiersBundle = null;
+  if (!b || Date.now() - b.at > 60_000) return null;
+  if (b.bundle.uid !== peekSessionUserId()) return null;
+  return b.bundle;
+}
+
+/**
+ * AD-67 · Préchargement pendant l'écran de lancement : chantiers à jour écrits dans le cache local,
+ * l'onglet Chantier s'ouvre déjà rempli. Ne lève jamais d'exception.
+ */
+export async function prefetchChantiers(): Promise<void> {
+  try {
+    if (chantiersProviderSynced) return;
+    const bundle = await loadChantiersRemoteBundle();
+    if (!bundle || chantiersProviderSynced) return;
+    writeStorage(dedupeChantiersById(reconcileWithBundle(bundle, readStorage())));
+    bootChantiersBundle = { at: Date.now(), bundle };
+    chantiersLoadedUid = bundle.uid;
+  } catch (err) {
+    console.warn("[chantiers] prefetch", err);
+  }
+}
+
 function useChantiersState(): ChantiersContextValue {
   const [rawChantiers, setChantiers] = useState<Chantier[]>(() =>
     readStorage(),
@@ -1964,34 +2043,14 @@ function useChantiersState(): ChantiersContextValue {
 
   const refreshChantiersFromSupabase = useCallback(async () => {
     try {
-      const localSnapshot = readStorage();
-      const fetched = await fetchChantiersFromSupabase();
+      // AD-67 · 1er passage : on réutilise le chargement fait pendant l'écran de lancement.
+      chantiersProviderSynced = true;
+      const bundle =
+        takeBootChantiersBundle() ?? (await loadChantiersRemoteBundle());
       // Erreur réseau / Supabase ou session absente : on ne touche ni à la
       // liste affichée ni au cache localStorage.
-      if (!fetched.ok) return;
-      const remote = fetched.list;
-      const user = await getAuthUser();
-      if (!user) return;
-      const remoteIds = new Set(remote.map((c) => c.id));
-      await migrateLocalMediaToSupabase(user.id, localSnapshot, remoteIds);
-      const ids = remote.map((c) => c.id);
-      const [media, pointagesMap, checklistMap, documentsMap] =
-        await Promise.all([
-          fetchChantierMedia(user.id, ids),
-          fetchChantierPointagesMap(user.id, ids),
-          fetchChantierChecklistMap(user.id, ids),
-          fetchChantierDocumentsMap(user.id, remote),
-        ]);
-      setChantiers((prev) =>
-        reconcileChantiersWithRemote(
-          remote,
-          prev,
-          media,
-          pointagesMap,
-          checklistMap,
-          { equipeOk: fetched.equipeOk, documents: documentsMap },
-        ),
-      );
+      if (!bundle) return;
+      setChantiers((prev) => reconcileWithBundle(bundle, prev));
     } catch (err) {
       console.warn("[chantiers] refresh", err);
     } finally {

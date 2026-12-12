@@ -1,41 +1,117 @@
-/* AD-56 · Préchargement au démarrage (temps libre du navigateur) : identité, appels, RDV, chunks
-   Chantier/Facturation et leurs données. Au premier passage sur chaque onglet, tout est déjà en cache
-   mémoire → affichage immédiat, puis revalidation silencieuse. Lecture seule (SELECT), aucune écriture. */
+/* AD-56 / AD-67 · Préchargement complet pendant l'écran de lancement (LaunchSplash).
+   Toutes les données des onglets (appels, compteur, RDV, chantiers, devis, factures, relances, contacts,
+   réglages Réceptionniste / Agenda / Prix / Entreprise, identité) et les écrans chargés à la demande
+   sont lancés EN PARALLÈLE dès le démarrage. L'écran de lancement attend la fin (plafond BOOT_PRELOAD_MAX_MS)
+   → au premier passage sur chaque onglet tout est déjà en cache : affichage immédiat, revalidation silencieuse.
+   Lecture seule côté base (SELECT) ; seuls les caches locaux sont mis à jour. Jamais bloquant hors ligne. */
 import { supabase } from "./supabase";
 
-let started = false;
+/** Plafond strict d'attente de l'écran de lancement (réseau lent / hors ligne). */
+export const BOOT_PRELOAD_MAX_MS = 5500;
 
-function whenIdle(fn: () => void, timeout = 1500): void {
-  const w = window as Window & {
-    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-  };
-  if (typeof w.requestIdleCallback === "function") w.requestIdleCallback(fn, { timeout });
-  else setTimeout(fn, 300);
+let bootPromise: Promise<void> | null = null;
+let authHooked = false;
+
+/** Une tâche de préchargement : ne rejette jamais (une erreur ne bloque pas les autres). */
+function task(run: () => Promise<unknown> | unknown): Promise<void> {
+  return Promise.resolve()
+    .then(run)
+    .then(
+      () => undefined,
+      (err: unknown) => {
+        console.warn("[preload]", err);
+      },
+    );
 }
 
-export function startTabPreload(): void {
-  if (started || typeof window === "undefined") return;
-  started = true;
-  void supabase.auth.getSession().then(({ data: { session } }) => {
-    if (!session?.user) {
-      started = false;
-      return;
-    }
-    // Identité (Compte + avatar de la barre d'onglets) : tout de suite.
-    void import("./artisanIdentity").then((m) => m.refreshArtisanIdentity());
-    whenIdle(() => {
-      void import("../store/calls").then((m) => m.fetchCalls([]));
-      void import("../store/agenda").then((m) => m.reloadAgendaAppointments());
-      void import("../pages/ChantierPage");
-      void import("../pages/FacturationPage");
-      void import("../store/factures").then((m) => m.ensureFacturesLoaded());
-      void import("../store/relances").then((m) => m.fetchRelancesForArtisan());
-      // AD-58 · réglages Réceptionniste + Entreprise : lecture seule, gardés en cache pour une ouverture sans saut.
-      void import("../store/reception").then((m) => m.loadReception());
-      void import("../store/facturationSettings").then(async (m) => {
+function allTasks(): Promise<void>[] {
+  return [
+    // Écrans chargés à la demande (sinon écran noir au premier passage).
+    task(() => import("../pages/ChantierPage")),
+    task(() => import("../pages/FacturationPage")),
+    task(() => import("../components/ChantierMap/AppleMap")),
+    task(() => import("../components/ChantierFiche/ChantierFiche")),
+    task(() => import("../components/Facturation/DevisFiche")),
+    task(() => import("../components/Facturation/FactureFiche")),
+    // Identité (Compte + avatar de la barre d'onglets).
+    task(() => import("./artisanIdentity").then((m) => m.refreshArtisanIdentity())),
+    // Réception : liste des appels + compteur de la semaine + réglages.
+    task(() => import("../store/calls").then((m) => m.fetchCalls([1000]))),
+    task(() => import("../store/calls").then((m) => m.countCallsThisWeek())),
+    task(() => import("../store/reception").then((m) => m.loadReception())),
+    // Agenda : rendez-vous + réglages.
+    task(() => import("../store/agenda").then((m) => m.reloadAgendaAppointments())),
+    task(() =>
+      import("../store/agendaReglages").then((m) => m.loadAgendaReglagesFromArtisans()),
+    ),
+    // Chantier : liste complète (médias, pointages, checklists, documents) écrite dans le cache local.
+    task(() => import("../store/chantiers").then((m) => m.prefetchChantiers())),
+    // Devis / Factures / Relances / Clients.
+    task(() => import("../store/devis").then((m) => m.loadDevisFromSupabase())),
+    task(() => import("../store/devis").then((m) => m.refreshContactRowsFromSupabase())),
+    task(() => import("../store/factures").then((m) => m.ensureFacturesLoaded())),
+    task(() => import("../store/relances").then((m) => m.fetchRelancesForArtisan())),
+    // Réglages Entreprise + catalogue de prix (caches locaux).
+    task(() =>
+      import("../store/facturationSettings").then(async (m) => {
         const loaded = await m.loadEntrepriseSettingsFromArtisans();
-        if (loaded) m.applyFacturationSettings({ ...m.readFacturationSettingsFromStorage(), entreprise: loaded });
-      });
+        if (loaded)
+          m.applyFacturationSettings({
+            ...m.readFacturationSettingsFromStorage(),
+            entreprise: loaded,
+          });
+      }),
+    ),
+    task(() => import("../store/prix").then((m) => m.loadPrixCatalogFromArtisans())),
+  ];
+}
+
+function withCap(p: Promise<void>, ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, ms);
+    void p.finally(() => {
+      clearTimeout(t);
+      resolve();
     });
+  });
+}
+
+/**
+ * Lance (une seule fois par session) le préchargement complet et renvoie une promesse qui se résout
+ * quand tout est chargé OU au plafond. Sans session locale (écran de connexion) : résolue tout de suite.
+ */
+export function runBootPreload(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (bootPromise) return bootPromise;
+  const p = supabase.auth
+    .getSession()
+    .then(({ data: { session } }) => {
+      if (!session?.user) {
+        bootPromise = null;
+        return;
+      }
+      const all = Promise.all(allTasks()).then(() => undefined);
+      // Hors ligne : on ne fait pas patienter l'écran de lancement, les caches locaux s'affichent.
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      return withCap(all, BOOT_PRELOAD_MAX_MS);
+    })
+    .catch(() => {
+      bootPromise = null;
+    });
+  bootPromise = withCap(p, BOOT_PRELOAD_MAX_MS);
+  return bootPromise;
+}
+
+/** Démarrage (main.tsx) : préchargement immédiat, puis à nouveau à la connexion. */
+export function startTabPreload(): void {
+  if (typeof window === "undefined") return;
+  void runBootPreload();
+  if (authHooked) return;
+  authHooked = true;
+  supabase.auth.onAuthStateChange((event) => {
+    if (event === "SIGNED_IN" && !bootPromise) {
+      // Connexion depuis l'écran d'accueil : on remplit les caches sans attendre (hors du callback auth).
+      setTimeout(() => void runBootPreload(), 0);
+    }
   });
 }
