@@ -22,15 +22,8 @@ export function MapsChooser({
 }) {
   if (!open || !address.trim() || typeof document === "undefined") return null
   const links = mapsLinks(address)
-  const linkBtnStyle = {
-    color: "#007aff",
-    textDecoration: "none",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-  } as const
   return createPortal(
-    <div className="appt-fiche-sheet-root" role="presentation" onClick={onClose}>
+    <div className="appt-fiche-sheet-root appt-fiche-sheet-root--dark" role="presentation" onClick={onClose}>
       <div
         className="appt-fiche-sheet"
         role="dialog"
@@ -45,7 +38,6 @@ export function MapsChooser({
           target="_blank"
           rel="noopener noreferrer"
           className="appt-fiche-sheet__btn"
-          style={linkBtnStyle}
           onClick={onClose}
         >
           Plans
@@ -55,7 +47,6 @@ export function MapsChooser({
           target="_blank"
           rel="noopener noreferrer"
           className="appt-fiche-sheet__btn"
-          style={linkBtnStyle}
           onClick={onClose}
         >
           Waze
@@ -65,7 +56,6 @@ export function MapsChooser({
           target="_blank"
           rel="noopener noreferrer"
           className="appt-fiche-sheet__btn"
-          style={linkBtnStyle}
           onClick={onClose}
         >
           Google Maps
