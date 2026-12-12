@@ -12,6 +12,30 @@
         background: #000;
         color-scheme: dark;
       }
+      /* AD-74 · splash statique affiché dès réception du HTML ; relayé à l'identique par LaunchSplash au montage React. */
+      .boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        background: #000;
+        color: #fff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+      .boot-splash__logo {
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+        font-size: 56px;
+        line-height: 1;
+        font-weight: 700;
+        letter-spacing: -0.04em;
+        color: #fff;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: geometricPrecision;
+      }
     </style>
     <meta
       name="viewport"
@@ -36,16 +60,17 @@
     <link rel="apple-touch-startup-image" media="screen and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/splash/splash-828x1792.png" />
     <link rel="apple-touch-startup-image" media="screen and (device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/splash/splash-750x1334.png" />
     <link rel="preconnect" href="https://cdn.apple-mapkit.com" crossorigin />
-    <link
-      rel="preload"
-      as="script"
-      href="https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.js"
-      crossorigin
-    />
     <title>akno</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="boot-splash" class="boot-splash" aria-hidden="true"><div class="boot-splash__logo">akno</div></div></div>
+    <script>
+      // Pages publiques (client de l'artisan, mentions légales) : pas de logo Akno au chargement.
+      if (/^\/(r|reserver|accept|payer)\/|^\/(cgv|confidentialite|mentions-legales)/.test(location.pathname)) {
+        var bootSplash = document.getElementById("boot-splash");
+        if (bootSplash) bootSplash.remove();
+      }
+    </script>
     <div
       id="landscape-block"
       class="landscape-block"

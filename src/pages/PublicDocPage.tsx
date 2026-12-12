@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { DevisPaper } from "../components/Facturation/DevisPaper";
 import { CO, devisDetailToDDoc, e2, setCO, type DDoc } from "../lib/devisDoc";
-import { makePdf, type SignProof } from "../lib/devisPdf";
+import type { SignProof } from "../lib/devisPdf";
+import { loadDevisPdf, loadMakePdf } from "../lib/loadDevisPdf";
 import { devisDetailFromPublicRow } from "../store/devis";
 import "./PublicDocPage.css";
 
@@ -288,12 +289,18 @@ export function PublicDevisPage({ token }: { token: string }) {
     void post({ action: "sign", nom: nom.trim(), consent: true, signature: png, doc_hash: data?.document_hash, certif_tva: reduced ? certif : undefined });
   };
 
-  const download = () => {
+  // AD-74 · jsPDF chargé dès l'ouverture de la page (hors bundle de démarrage de l'app).
+  useEffect(() => {
+    void loadDevisPdf().catch(() => undefined);
+  }, []);
+
+  const download = async () => {
     if (!doc || !data) return;
     const s = data.signed;
     const proof: SignProof | undefined = s
       ? { nom: s.nom, at: s.at, png: s.png, hash: s.hash || data.document_hash || "", certifTva: s.certif_tva, events: data.events }
       : undefined;
+    const makePdf = await loadMakePdf();
     const blob = makePdf(doc, proof).output("blob");
     void sharePdf(blob, `Devis-${String(data.numero ?? "").replace(/\s+/g, "")}${proof ? "-signe" : ""}.pdf`);
   };
@@ -357,7 +364,7 @@ export function PublicDevisPage({ token }: { token: string }) {
           <DevisPaper d={doc} sig={sig} forClient />
         </div>
 
-        <button type="button" className="pdoc-btn pdoc-btn--plain" onClick={download}>
+        <button type="button" className="pdoc-btn pdoc-btn--plain" onClick={() => void download()}>
           {signed ? "Télécharger le devis signé (PDF)" : "Télécharger le devis (PDF)"}
         </button>
 

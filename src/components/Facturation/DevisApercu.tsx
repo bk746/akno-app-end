@@ -3,7 +3,7 @@ import { Share } from "lucide-react";
 import { PushPage } from "../PushPage/PushPage";
 import { DevisPaper } from "./DevisPaper";
 import { devisDetailToDDoc } from "../../lib/devisDoc";
-import { makePdf } from "../../lib/devisPdf";
+import { loadMakePdf } from "../../lib/loadDevisPdf";
 import { getDevisDetail } from "../../store/devis";
 
 const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
@@ -26,6 +26,7 @@ export function DevisApercu({ devisId, open, onClose }: DevisApercuProps) {
 
   const sharePdf = async () => {
     if (!doc) return;
+    const makePdf = await loadMakePdf();
     const pdf = makePdf(doc);
     const blob = pdf.output("blob");
     const file = new File([blob], fileName, { type: "application/pdf" });

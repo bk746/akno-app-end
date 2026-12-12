@@ -70,10 +70,8 @@ import {
 } from "../../store/chantierReglages";
 import { supabase } from "../../lib/supabase";
 import { api } from "../../lib/accountApi";
-import {
-  makeChantierRapportPdf,
-  rapportPdfBase64,
-} from "../../lib/chantierRapportPdf";
+// AD-74 · rapport PDF (jsPDF) chargé à la demande : hors bundle de démarrage.
+const loadRapportPdf = () => import("../../lib/chantierRapportPdf");
 import {
   formatPointageDayShort,
   formatPointageDuration,
@@ -3457,6 +3455,7 @@ export function RapportSheet({
             );
       byPerson.set(name, (byPerson.get(name) ?? 0) + row.minutes);
     }
+    const { makeChantierRapportPdf } = await loadRapportPdf();
     return makeChantierRapportPdf({
       title: chantier.title,
       client: chantier.client,
@@ -3504,6 +3503,7 @@ export function RapportSheet({
     setSending(true);
     try {
       const pdf = await buildPdf();
+      const { rapportPdfBase64 } = await loadRapportPdf();
       const res = await api("/api/account", {
         action: "chantier_rapport",
         chantier_id: chantier.id,

@@ -1,4 +1,8 @@
-/* AD-56 / AD-67 · Préchargement complet pendant l'écran de lancement (LaunchSplash).
+/* AD-74 · Démarrage rapide : seul le strict nécessaire de Réception (identité, appels, compteur, réglages)
+   part tout de suite ; le reste (autres onglets, chantiers complets, devis, factures, relances, prix,
+   jsPDF) est différé de DEFERRED_DELAY_MS puis lancé au repos, pour ne saturer ni le réseau ni le
+   rafraîchissement du jeton au lancement. L'écran de lancement n'attend plus que la partie Réception.
+   Historique — AD-56 / AD-67 · Préchargement complet pendant l'écran de lancement (LaunchSplash).
    Toutes les données des onglets (appels, compteur, RDV, chantiers, devis, factures, relances, contacts,
    réglages Réceptionniste / Agenda / Prix / Entreprise, identité) et les écrans chargés à la demande
    sont lancés EN PARALLÈLE dès le démarrage. L'écran de lancement attend la fin (plafond BOOT_PRELOAD_MAX_MS)
@@ -7,10 +11,14 @@
 import { supabase } from "./supabase";
 
 /** Plafond strict d'attente de l'écran de lancement (réseau lent / hors ligne). */
-export const BOOT_PRELOAD_MAX_MS = 5500;
+export const BOOT_PRELOAD_MAX_MS = 1200;
+/** Délai avant le préchargement différé (après le premier rendu), puis attente du repos. */
+export const DEFERRED_DELAY_MS = 1500;
+const DEFERRED_IDLE_TIMEOUT_MS = 3000;
 
 let bootPromise: Promise<void> | null = null;
 let authHooked = false;
+let deferredScheduled = false;
 
 /** Une tâche de préchargement : ne rejette jamais (une erreur ne bloque pas les autres). */
 function task(run: () => Promise<unknown> | unknown): Promise<void> {
@@ -24,7 +32,20 @@ function task(run: () => Promise<unknown> | unknown): Promise<void> {
     );
 }
 
-function allTasks(): Promise<void>[] {
+/** Strict nécessaire de l'onglet Réception (affiché au lancement). */
+function essentialTasks(): Promise<void>[] {
+  return [
+    // Identité (Compte + avatar de la barre d'onglets).
+    task(() => import("./artisanIdentity").then((m) => m.refreshArtisanIdentity())),
+    // Réception : liste des appels + compteur de la semaine + réglages.
+    task(() => import("../store/calls").then((m) => m.fetchCalls([1000]))),
+    task(() => import("../store/calls").then((m) => m.countCallsThisWeek())),
+    task(() => import("../store/reception").then((m) => m.loadReception())),
+  ];
+}
+
+/** Tout le reste : lancé après le premier rendu, au repos. */
+function deferredTasks(): Promise<void>[] {
   return [
     // Écrans chargés à la demande (sinon écran noir au premier passage).
     task(() => import("../pages/ChantierPage")),
@@ -33,12 +54,8 @@ function allTasks(): Promise<void>[] {
     task(() => import("../components/ChantierFiche/ChantierFiche")),
     task(() => import("../components/Facturation/DevisFiche")),
     task(() => import("../components/Facturation/FactureFiche")),
-    // Identité (Compte + avatar de la barre d'onglets).
-    task(() => import("./artisanIdentity").then((m) => m.refreshArtisanIdentity())),
-    // Réception : liste des appels + compteur de la semaine + réglages.
-    task(() => import("../store/calls").then((m) => m.fetchCalls([1000]))),
-    task(() => import("../store/calls").then((m) => m.countCallsThisWeek())),
-    task(() => import("../store/reception").then((m) => m.loadReception())),
+    // jsPDF (sorti du bundle de démarrage) : prêt avant le premier « PDF » / partage.
+    task(() => import("./loadDevisPdf").then((m) => m.loadDevisPdf())),
     // Agenda : rendez-vous + réglages.
     task(() => import("../store/agenda").then((m) => m.reloadAgendaAppointments())),
     task(() =>
@@ -90,7 +107,8 @@ export function runBootPreload(): Promise<void> {
         bootPromise = null;
         return;
       }
-      const all = Promise.all(allTasks()).then(() => undefined);
+      const all = Promise.all(essentialTasks()).then(() => undefined);
+      scheduleDeferredPreload();
       // Hors ligne : on ne fait pas patienter l'écran de lancement, les caches locaux s'affichent.
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       return withCap(all, BOOT_PRELOAD_MAX_MS);
@@ -100,6 +118,24 @@ export function runBootPreload(): Promise<void> {
     });
   bootPromise = withCap(p, BOOT_PRELOAD_MAX_MS);
   return bootPromise;
+}
+
+/** Une fois par session de page : DEFERRED_DELAY_MS après le démarrage, puis au repos du navigateur. */
+function scheduleDeferredPreload(): void {
+  if (deferredScheduled) return;
+  deferredScheduled = true;
+  const run = () => {
+    void Promise.all(deferredTasks());
+  };
+  const idle = (
+    window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    }
+  ).requestIdleCallback;
+  window.setTimeout(() => {
+    if (idle) idle(run, { timeout: DEFERRED_IDLE_TIMEOUT_MS });
+    else run();
+  }, DEFERRED_DELAY_MS);
 }
 
 /** Démarrage (main.tsx) : préchargement immédiat, puis à nouveau à la connexion. */

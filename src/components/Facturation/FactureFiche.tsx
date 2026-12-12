@@ -29,7 +29,7 @@ import {
   formatClientSnapshotAddress,
 } from "../../store/devis";
 import { factureDetailToDDoc } from "../../lib/devisDoc";
-import { makePdf } from "../../lib/devisPdf";
+import { loadMakePdf } from "../../lib/loadDevisPdf";
 import {
   bootstrapEntrepriseDocumentCoOnAuth,
   ensureDocumentCoFromArtisans,
@@ -2198,6 +2198,7 @@ export function FactureFiche({
             if (!detail) return null;
             await ensureDocumentCoFromArtisans();
             const doc = factureDetailToDDoc(detail);
+            const makePdf = await loadMakePdf();
             const pdf = makePdf(doc);
             const dataUri = pdf.output("datauristring");
             const pdfBase64 = dataUri.replace(

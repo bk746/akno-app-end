@@ -53,7 +53,7 @@ import {
   type DevisStatus,
 } from "../../store/devis";
 import { devisDetailToDDoc } from "../../lib/devisDoc";
-import { makePdf } from "../../lib/devisPdf";
+import { loadMakePdf } from "../../lib/loadDevisPdf";
 import {
   bootstrapEntrepriseDocumentCoOnAuth,
   ensureDocumentCoFromArtisans,
@@ -110,6 +110,7 @@ async function buildDevisPdfForEmail(detail: DevisDetail): Promise<{
 } | null> {
   await ensureDocumentCoFromArtisans();
   const doc = devisDetailToDDoc(detail);
+  const makePdf = await loadMakePdf();
   const pdf = makePdf(doc);
   const buffer = pdf.output("arraybuffer") as ArrayBuffer;
   if (buffer.byteLength < MIN_PDF_BYTES) return null;

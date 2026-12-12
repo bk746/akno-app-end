@@ -20,6 +20,7 @@ import {
   type TabId,
 } from "./components/TabBar/TabBar";
 import { setTopColor } from "./lib/statusBarColor";
+import { peekStoredSession } from "./lib/sessionUser";
 import { supabase } from "./lib/supabase";
 import { OnboardingApp } from "./onboarding/OnboardingApp";
 import { isOnboardingPending } from "./onboarding/onboardingPending";
@@ -76,7 +77,12 @@ export function App() {
   const [tab, setTab] = useState<TabId>("reception");
   const appleMapPreloadRef = useRef<HTMLDivElement>(null);
   const [mapPreloadReady, setMapPreloadReady] = useState(false);
-  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  // AD-74 · session déjà stockée sur l'appareil : l'app s'affiche tout de suite (plus d'écran noir
+  // pendant le rafraîchissement du jeton). getSession / onAuthStateChange confirment ensuite, et
+  // basculent sur l'écran de connexion si la session est refusée. Sans session locale : on attend.
+  const [session, setSession] = useState<Session | null | undefined>(
+    () => peekStoredSession<Session>() ?? undefined,
+  );
   const [onboardingOverlay, setOnboardingOverlay] = useState(false);
   const reduceMotion = useReducedMotion() ?? false;
   const handledRdvRef = useRef<{ id: string; at: number } | null>(null);

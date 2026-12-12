@@ -10,7 +10,7 @@ import {
   type DDoc,
   type DLine,
 } from "../../lib/devisDoc";
-import { makePdf } from "../../lib/devisPdf";
+import { loadMakePdf } from "../../lib/loadDevisPdf";
 import { remiseLinesFor } from "../../lib/docCalc";
 import {
   ensureDocumentCoFromArtisans,
@@ -321,6 +321,7 @@ export function ApercuDoc(props: ApercuDocProps) {
   }, [props.type]);
 
   const sharePdf = useCallback(async () => {
+    const makePdf = await loadMakePdf();
     const pdf = makePdf(doc);
     const blob = pdf.output("blob");
     const file = new File([blob], fileName, { type: "application/pdf" });
@@ -399,6 +400,7 @@ export function FactureApercuFromDetail({
 
   const sharePdf = async () => {
     if (!doc) return;
+    const makePdf = await loadMakePdf();
     const pdf = makePdf(doc);
     const blob = pdf.output("blob");
     const file = new File([blob], fileName, { type: "application/pdf" });

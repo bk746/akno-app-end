@@ -1,9 +1,17 @@
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import Legal from "./components/Legal";
-import { PublicBookingPage } from "./pages/PublicBookingPage";
-import { PublicDevisPage, PublicFacturePage } from "./pages/PublicDocPage";
+// AD-74 · pages publiques (client de l'artisan) chargées à la demande : hors bundle de démarrage de l'app.
+const Legal = lazy(() => import("./components/Legal"));
+const PublicBookingPage = lazy(() =>
+  import("./pages/PublicBookingPage").then((m) => ({ default: m.PublicBookingPage })),
+);
+const PublicDevisPage = lazy(() =>
+  import("./pages/PublicDocPage").then((m) => ({ default: m.PublicDevisPage })),
+);
+const PublicFacturePage = lazy(() =>
+  import("./pages/PublicDocPage").then((m) => ({ default: m.PublicFacturePage })),
+);
 import { PremiersPasProvider } from "./components/onboarding/PremiersPas";
 import { GuidedMissionHost, GuidedTourHost } from "./components/tour/GuidedTour";
 import { LEGAL_DOC_BY_PATH } from "./lib/legal";
@@ -52,15 +60,29 @@ function publicDocFromPathname(
 function Root() {
   const publicDoc = publicDocFromPathname(window.location.pathname);
   if (publicDoc)
-    return publicDoc.kind === "devis" ? (
-      <PublicDevisPage token={publicDoc.token} />
-    ) : (
-      <PublicFacturePage token={publicDoc.token} />
+    return (
+      <Suspense fallback={null}>
+        {publicDoc.kind === "devis" ? (
+          <PublicDevisPage token={publicDoc.token} />
+        ) : (
+          <PublicFacturePage token={publicDoc.token} />
+        )}
+      </Suspense>
     );
   const publicBooking = publicBookingFromPathname(window.location.pathname);
-  if (publicBooking) return <PublicBookingPage {...publicBooking} />;
+  if (publicBooking)
+    return (
+      <Suspense fallback={null}>
+        <PublicBookingPage {...publicBooking} />
+      </Suspense>
+    );
   const doc = legalDocFromPathname(window.location.pathname);
-  if (doc) return <Legal doc={doc} />;
+  if (doc)
+    return (
+      <Suspense fallback={null}>
+        <Legal doc={doc} />
+      </Suspense>
+    );
   return (
     <LockGate>
       <PremiersPasProvider>
@@ -125,29 +147,3 @@ createRoot(document.getElementById("root")!).render(
     <Root />
   </StrictMode>,
 );
-/**
- * Précharge le module de l'onglet Chantier quand l'app est au repos, pour que
- * sa première ouverture n'affiche pas d'écran noir pendant le chargement.
- */
-function preloadChantierTab() {
-  const path = window.location.pathname;
-  if (
-    publicBookingFromPathname(path) ||
-    publicDocFromPathname(path) ||
-    legalDocFromPathname(path)
-  )
-    return;
-  const run = () => {
-    void import("./pages/ChantierPage").catch(() => undefined);
-  };
-  const idle = (
-    window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-    }
-  ).requestIdleCallback;
-  window.setTimeout(() => {
-    if (idle) idle(run, { timeout: 3000 });
-    else run();
-  }, 1500);
-}
-preloadChantierTab();

@@ -1,4 +1,7 @@
-/* AD-59 · Écran de lancement : fond noir Akno, wordmark blanc centré, spinner fin dans le tiers bas.
+/* AD-74 · Lancement rapide : le splash statique de index.html (même logo, même position) est relayé
+   par celui-ci sans saut ; sortie dès MIN_MS si la partie Réception est prête, sinon au plus tard MAX_MS.
+   L'app (rendue tout de suite avec la session locale) est déjà affichée dessous.
+   Historique — AD-59 · Écran de lancement : fond noir Akno, wordmark blanc centré, spinner fin dans le tiers bas.
    <App /> se charge dessous pendant ce temps. AD-67 : sortie en fondu dès que min 950 ms ET préchargement
    complet de toutes les pages terminé (lib/preloadTabs, plafond 5,5 s ; filet de sécurité 6 s).
    Non connecté ou hors ligne : sortie dès 950 ms. Absent des pages publiques. */
@@ -6,8 +9,8 @@ import { useEffect, useState } from "react";
 import { runBootPreload } from "../../lib/preloadTabs";
 import "./LaunchSplash.css";
 
-const MIN_MS = 950;
-const MAX_MS = 6000;
+const MIN_MS = 500;
+const MAX_MS = 1200;
 const FADE_MS = 250;
 
 const PUBLIC_PATHS = [/^\/r\//, /^\/reserver\//, /^\/accept\//, /^\/payer\//, /^\/cgv/, /^\/confidentialite/, /^\/mentions-legales/];
@@ -18,7 +21,7 @@ function isPublicPath(): boolean {
   return PUBLIC_PATHS.some((re) => re.test(p));
 }
 
-/** Préchargement complet (déjà lancé par main.tsx, dédupliqué) : ne rejette jamais, plafonné. */
+/** Préchargement Réception (déjà lancé par main.tsx, dédupliqué) : ne rejette jamais, plafonné. */
 function firstLoad(): Promise<unknown> {
   return runBootPreload().catch(() => undefined);
 }
