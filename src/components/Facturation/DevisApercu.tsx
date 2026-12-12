@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Share } from "lucide-react";
-import { PushPage } from "../PushPage/PushPage";
+import { PushPage } from "../StablePushPage";
 import { DevisPaper } from "./DevisPaper";
 import { devisDetailToDDoc } from "../../lib/devisDoc";
 import { loadMakePdf } from "../../lib/loadDevisPdf";

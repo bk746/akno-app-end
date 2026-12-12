@@ -17,7 +17,7 @@ import { FicheShell, DBlk, DRow, DarkAvatar, type FAct, type Tab } from "./Fiche
 import { formatPhonePairs } from "./phone"
 import { clientFromRow, emptyClientFiche } from "./demo"
 import type { ClientFicheModel, HistItem } from "./types"
-import { PushPage } from "../PushPage/PushPage"
+import { PushPage } from "../StablePushPage"
 import { ModalSheet } from "../ModalSheet/ModalSheet"
 import { DevisFiche } from "../Facturation/DevisFiche"
 import { FactureFiche } from "../Facturation/FactureFiche"

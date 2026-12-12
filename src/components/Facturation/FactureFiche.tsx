@@ -42,7 +42,7 @@ import {
 import { postManualRelance } from "../../lib/relancesApi";
 import { FactureApercuFromDetail } from "./ApercuDoc";
 import { ClientFicheScreen } from "./ClientFiche";
-import { PushPage } from "../PushPage/PushPage";
+import { PushPage } from "../StablePushPage";
 import { EnvoiSheet } from "../EnvoiSheet";
 import {
   FACTURE_AVOIR_STATUS_COLOR,

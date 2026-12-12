@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, Plus } from "lucide-react";
-import { PushPage } from "../PushPage/PushPage";
+import { PushPage } from "../StablePushPage";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { EmployeeFiche } from "../EmployeeFiche/EmployeeFiche";
 import { NewEmployee } from "../NewEmployee/NewEmployee";

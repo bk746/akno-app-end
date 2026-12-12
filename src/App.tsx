@@ -67,6 +67,16 @@ async function openChantierDeepLinkFromUrl(sourceUrl?: string): Promise<boolean>
   return true;
 }
 
+function sameSession(a: Session | null | undefined, b: Session | null): boolean {
+  if (!a || !b) return a === b;
+  if (a.user.id !== b.user.id) return false;
+  try {
+    return JSON.stringify(a.user.user_metadata ?? {}) === JSON.stringify(b.user.user_metadata ?? {});
+  } catch {
+    return false;
+  }
+}
+
 export function App() {
   const topBarRef = useRef<HTMLDivElement>(null);
   const agendaTopBarRef = useRef<HTMLDivElement>(null);
@@ -92,10 +102,14 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    void supabase.auth.getSession().then(({ data: { session: s } }) => setSession(s));
+    // AD-74b · même compte, mêmes métadonnées : on garde l'objet session actuel. Sinon chaque
+    // confirmation (session locale → getSession, INITIAL_SESSION, TOKEN_REFRESHED) re-rendait toute
+    // l'app et rejouait l'arrivée des pages ouvertes (PushPage).
+    const apply = (s: Session | null) => setSession((prev) => (sameSession(prev, s) ? prev : s));
+    void supabase.auth.getSession().then(({ data: { session: s } }) => apply(s));
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+    } = supabase.auth.onAuthStateChange((_event, s) => apply(s));
     return () => subscription.unsubscribe();
   }, []);
 

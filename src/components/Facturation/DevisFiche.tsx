@@ -34,7 +34,7 @@ import { MorphMenu } from "../MorphMenu/MorphMenu";
 import { DevisApercu } from "./DevisApercu";
 import { ClientFicheScreen } from "./ClientFiche";
 import { SignatureSheet } from "./SignatureSheet";
-import { PushPage } from "../PushPage/PushPage";
+import { PushPage } from "../StablePushPage";
 import {
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,

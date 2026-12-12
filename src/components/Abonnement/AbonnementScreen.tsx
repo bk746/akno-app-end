@@ -6,7 +6,7 @@ import { Check, ChevronRight } from "lucide-react";
 import { api, reloadAccount, useAccountState, type AccountStatus, type AknoPlan, type BillingStatut } from "../../lib/accountApi";
 import { PLAN_ANNUAL_PRICING, PLAN_LIMITS, type PlanPeriode } from "../../onboarding/plans";
 import { supabase } from "../../lib/supabase";
-import { PushPage } from "../PushPage/PushPage";
+import { PushPage } from "../StablePushPage";
 import "../TabBar/AccountPage.css";
 import "./AbonnementPlans.css";
 

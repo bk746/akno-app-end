@@ -11,7 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { ChevronRight, Navigation, Pencil, Phone, Receipt } from "lucide-react";
 import { motion } from "motion/react";
-import { PushPage } from "../PushPage/PushPage";
+import { PushPage } from "../StablePushPage";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { NewAppointment } from "../NewAppointment/NewAppointment";
 import { EmployeeFiche } from "../EmployeeFiche/EmployeeFiche";

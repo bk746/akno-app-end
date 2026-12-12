@@ -19,7 +19,7 @@ import {
 import { UNIT_LABEL, type ArticleUnite } from "../../store/prix";
 import type { DevisClientSnapshot, DocumentBillingOptions } from "../../store/devis";
 import { getFactureDetail } from "../../store/factures";
-import { PushPage } from "../PushPage/PushPage";
+import { PushPage } from "../StablePushPage";
 import { Share } from "lucide-react";
 
 export type ApercuDocType = "devis" | "facture";

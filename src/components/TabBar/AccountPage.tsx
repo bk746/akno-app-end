@@ -22,7 +22,7 @@ import {
 } from "../Facturation/FacturationSheetEmpty";
 import { ReglagesEntreprise } from "../Facturation/ReglagesEntreprise";
 import { ReglagesInternalNavHost } from "../Facturation/ReglagesInternalNav";
-import { PushPage } from "../PushPage/PushPage";
+import { PushPage } from "../StablePushPage";
 import { AccountSecurityScreen } from "./AccountSecurityScreen";
 import "./AccountPage.css";
 

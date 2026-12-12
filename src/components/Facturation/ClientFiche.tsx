@@ -13,7 +13,7 @@ import {
   MOTION_TAP_OPACITY,
 } from "../../lib/motion";
 import { Mail, MessageCircle, Phone } from "lucide-react";
-import { PushPage } from "../PushPage/PushPage";
+import { PushPage } from "../StablePushPage";
 import LegacyClientFiche from "../ClientFiche/ClientFiche";
 import { clientFromRow } from "../ClientFiche/demo";
 import { formatPhonePairs } from "../ClientFiche/phone";

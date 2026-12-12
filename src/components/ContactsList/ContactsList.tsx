@@ -9,7 +9,7 @@ import { Plus, Search, X } from "lucide-react";
 import { ClientFicheScreen } from "../Facturation/ClientFiche";
 import { hapticTap } from "../ClientFiche/haptics";
 import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
-import { PushPage } from "../PushPage/PushPage";
+import { PushPage } from "../StablePushPage";
 import {
   FacturationSheetEmpty,
   sheetEmptyPresets,

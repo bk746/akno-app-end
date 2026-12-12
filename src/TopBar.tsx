@@ -4,7 +4,7 @@ import { forwardRef, useState } from "react";
 import { ModalSheet } from "./components/ModalSheet/ModalSheet";
 import { ContactsList } from "./components/ContactsList/ContactsList";
 import { NewNote } from "./components/NewNote/NewNote";
-import { PushPage } from "./components/PushPage/PushPage";
+import { PushPage } from "./components/StablePushPage";
 import EllipsisIcon from "./assets/icons/ellipsis.svg?react";
 import Person2Icon from "./assets/icons/person.2.svg?react";
 import PlusIcon from "./assets/icons/plus.svg?react";

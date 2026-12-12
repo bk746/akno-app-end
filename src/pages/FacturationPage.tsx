@@ -73,7 +73,7 @@ import {
 import { RelancesList } from "../components/Facturation/RelancesList";
 import { RelanceFiche } from "../components/Facturation/RelanceFiche";
 import { FacturationReglages } from "../components/Facturation/FacturationReglages";
-import { PushPage } from "../components/PushPage/PushPage";
+import { PushPage } from "../components/StablePushPage";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
 import {
   NouveauDoc,
