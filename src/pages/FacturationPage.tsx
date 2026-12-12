@@ -34,7 +34,26 @@ import {
   shouldCompleteNavPop,
 } from "../lib/motion";
 import ChevronLeftIcon from "../components/PushPage/chevron.left.svg?react";
-import { Bell, File, FileText, History } from "lucide-react";
+import {
+  Bell,
+  BellRing,
+  Copy,
+  File,
+  FileText,
+  History,
+  Pause,
+  Pencil,
+  Send,
+  Trash2,
+} from "lucide-react";
+import {
+  IosDeleteConfirm,
+  LongPressMenuArea,
+  type IosContextMenuItem,
+  type LongPressMenuConfig,
+} from "../components/ui/IosContextMenu";
+import { showToast } from "../components/AppToast";
+import { postManualRelance, postPauseRelance } from "../lib/relancesApi";
 import { MorphMenu } from "../components/MorphMenu/MorphMenu";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import { AnimatedNumber } from "../components/Facturation/AnimatedNumber";
@@ -78,6 +97,8 @@ import {
 import { peekSessionUserId } from "../lib/sessionUser";
 import {
   createFactureFromDevis,
+  deleteFacture,
+  factureDeletionBlockedReason,
   FACTURE_AVOIR_STATUS_COLOR,
   FACTURE_AVOIR_STATUS_LABEL,
   FACTURE_STATUS_COLOR,
@@ -667,6 +688,7 @@ const FacturationFactureListRow = memo(function FacturationFactureListRow({
   return (
     <button
       type="button"
+      data-ctx-id={item.id}
       className={item.rowClassName}
       style={FACTURATION_FACTURE_ROW}
       aria-label={item.ariaLabel}
@@ -811,6 +833,7 @@ const DevisHomeListRow = memo(function DevisHomeListRow({
     >
       <button
         type="button"
+        data-ctx-id={item.id}
         className={item.rowClassName}
         style={{
           position: "relative",
@@ -2359,6 +2382,217 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
     ],
   );
 
+  /* ---------- Menu contextuel (appui long) des cartes Devis / Factures / Relances ---------- */
+  const [ctxDelete, setCtxDelete] = useState<{
+    doc: "devis" | "facture";
+    id: string;
+  } | null>(null);
+
+  const relanceFromMenu = (
+    body: { devis_id?: string; facture_id?: string },
+    kind: "send" | "stop",
+  ) => {
+    void (kind === "send" ? postManualRelance(body) : postPauseRelance(body)).then(
+      (res) => {
+        if (res.ok) refreshLists();
+        showToast(
+          res.ok
+            ? kind === "send"
+              ? "Relance envoyée"
+              : "Relances arrêtées"
+            : res.error || "Action impossible. Réessaie.",
+          res.ok ? "ok" : "error",
+        );
+      },
+    );
+  };
+
+  const getDocMenu = (id: string): LongPressMenuConfig | null => {
+    if (segment === 0) {
+      const devis = getDevisDetail(id);
+      if (!devis) return null;
+      /* Devis signé ou facturé : ni modification ni suppression (preuve). */
+      const locked = devis.status === "signe" || devis.status === "facture";
+      const items: IosContextMenuItem[] = [];
+      if (!locked) {
+        items.push({
+          key: "edit",
+          label: "Modifier",
+          icon: <Pencil size={20} strokeWidth={2} aria-hidden />,
+          onSelect: () =>
+            openNouveauDoc({ type: "devis", mode: "edit", sourceId: id }),
+        });
+      }
+      items.push({
+        key: "duplicate",
+        label: "Dupliquer",
+        icon: <Copy size={20} strokeWidth={2} aria-hidden />,
+        onSelect: () => {
+          const newId = duplicateDevisDirect(id);
+          if (!newId) {
+            showToast("Duplication impossible. Réessaie.", "error");
+            return;
+          }
+          refreshLists();
+          revealHud("Devis dupliqué", getDevisDetail(newId)?.number ?? "", 0);
+        },
+      });
+      if (devis.status === "en_attente" || devis.status === "expire") {
+        items.push({
+          key: "relance",
+          label: "Relancer",
+          icon: <BellRing size={20} strokeWidth={2} aria-hidden />,
+          onSelect: () => relanceFromMenu({ devis_id: id }, "send"),
+        });
+      }
+      items.push({
+        key: "delete",
+        label: "Supprimer",
+        destructive: true,
+        icon: <Trash2 size={20} strokeWidth={2} aria-hidden />,
+        onSelect: () => {
+          if (locked) {
+            showToast(
+              "Un devis signé est conservé comme preuve : il ne peut pas être supprimé.",
+              "error",
+            );
+            return;
+          }
+          setCtxDelete({ doc: "devis", id });
+        },
+      });
+      return {
+        cardLabel: `Ouvrir le devis de ${devis.clientName}`,
+        menuLabel: "Actions devis",
+        onOpenCard: () => openDevisFiche(id),
+        items,
+      };
+    }
+
+    if (segment === 1) {
+      const facture = getFactureDetail(id);
+      if (!facture) return null;
+      const isAvoir = facture.factureType === "avoir";
+      /* Seul un brouillon (non numéroté) se modifie ou se supprime ; une facture émise s'annule par avoir. */
+      const brouillon = facture.statusHeader === "Brouillon";
+      const items: IosContextMenuItem[] = [];
+      if (brouillon && !isAvoir) {
+        items.push({
+          key: "edit",
+          label: "Modifier",
+          icon: <Pencil size={20} strokeWidth={2} aria-hidden />,
+          onSelect: () =>
+            openNouveauDoc({ type: "facture", mode: "edit", sourceId: id }),
+        });
+      }
+      if (!isAvoir && !brouillon && facture.status !== "payee") {
+        items.push({
+          key: "relance",
+          label: "Relancer",
+          icon: <BellRing size={20} strokeWidth={2} aria-hidden />,
+          onSelect: () => relanceFromMenu({ facture_id: id }, "send"),
+        });
+      }
+      items.push({
+        key: "duplicate",
+        label: "Dupliquer",
+        icon: <Copy size={20} strokeWidth={2} aria-hidden />,
+        onSelect: () =>
+          openNouveauDoc({ type: "facture", mode: "duplicate", sourceId: id }),
+      });
+      items.push({
+        key: "delete",
+        label: "Supprimer",
+        destructive: true,
+        icon: <Trash2 size={20} strokeWidth={2} aria-hidden />,
+        onSelect: () => {
+          const blocked = factureDeletionBlockedReason(id);
+          if (blocked) {
+            showToast(blocked, "error");
+            return;
+          }
+          setCtxDelete({ doc: "facture", id });
+        },
+      });
+      return {
+        cardLabel: `Ouvrir la facture de ${facture.clientName}`,
+        menuLabel: isAvoir ? "Actions avoir" : "Actions facture",
+        onOpenCard: () => openFactureFiche(id),
+        items,
+      };
+    }
+
+    const relance = getRelanceDetail(id);
+    if (!relance) return null;
+    const ref = relance.devisId
+      ? { devis_id: relance.devisId }
+      : relance.factureId
+        ? { facture_id: relance.factureId }
+        : null;
+    const items: IosContextMenuItem[] = [];
+    if (ref) {
+      items.push({
+        key: "send",
+        label: "Envoyer maintenant",
+        icon: <Send size={20} strokeWidth={2} aria-hidden />,
+        onSelect: () => relanceFromMenu(ref, "send"),
+      });
+    }
+    const devisId = relance.devisId;
+    const factureId = relance.factureId;
+    if (devisId && getDevisDetail(devisId)) {
+      items.push({
+        key: "doc",
+        label: "Voir le devis",
+        icon: <File size={20} strokeWidth={2} aria-hidden />,
+        onSelect: () => openDevisFiche(devisId),
+      });
+    } else if (factureId && getFactureDetail(factureId)) {
+      items.push({
+        key: "doc",
+        label: "Voir la facture",
+        icon: <FileText size={20} strokeWidth={2} aria-hidden />,
+        onSelect: () => openFactureFiche(factureId),
+      });
+    }
+    if (ref) {
+      items.push({
+        key: "stop",
+        label: "Arrêter les relances",
+        destructive: true,
+        icon: <Pause size={20} strokeWidth={2} aria-hidden />,
+        onSelect: () => relanceFromMenu(ref, "stop"),
+      });
+    }
+    return {
+      cardLabel: `Ouvrir la relance de ${relance.clientName}`,
+      menuLabel: "Actions relance",
+      onOpenCard: () => openRelanceFiche(id),
+      items,
+    };
+  };
+
+  const confirmCtxDelete = () => {
+    const target = ctxDelete;
+    setCtxDelete(null);
+    if (!target) return;
+    if (target.doc === "devis") {
+      /* Même sortie animée que la suppression depuis la fiche. */
+      setExitingDevisId(target.id);
+      refreshLists();
+      window.setTimeout(() => {
+        deleteDevis(target.id);
+        setExitingDevisId(null);
+        refreshLists();
+      }, 280);
+      return;
+    }
+    void deleteFacture(target.id).then((ok) => {
+      refreshLists();
+      if (!ok) showToast("Suppression impossible. Réessaie.", "error");
+    });
+  };
+
   const renderFactureFiche = useCallback(
     (factureId: string) => (
       <FactureFiche
@@ -2391,6 +2625,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
           <AppleSheet title={sheetTitle} headerRef={headerRef}>
             <SheetTitleProvider value={setHoistedSheetTitle}>
             <div className="facturation-sheet-list">
+              <LongPressMenuArea getMenu={getDocMenu}>
               {segment === 0 ? (
                 <FacturationDevisList
                   listTick={listTick}
@@ -2413,6 +2648,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
                   onOpenRelance={openRelanceFiche}
                 />
               )}
+              </LongPressMenuArea>
             </div>
             </SheetTitleProvider>
           </AppleSheet>
@@ -2521,6 +2757,16 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
             dataTour: "mission-relance-nouveau",
           },
         ]}
+      />
+      <IosDeleteConfirm
+        open={ctxDelete != null}
+        title={
+          ctxDelete?.doc === "facture"
+            ? "Supprimer cette facture ?"
+            : "Supprimer ce devis ?"
+        }
+        onCancel={() => setCtxDelete(null)}
+        onConfirm={confirmCtxDelete}
       />
       <SetupGate page="facturation" />
     </>

@@ -1,0 +1,12 @@
+/* Zone d'appui long : aucune boîte, ne change pas la mise en page. */
+.ios-ctx-area {
+  display: contents;
+}
+
+/* Cartes à menu contextuel : pas de sélection de texte ni de loupe iOS à l'appui long. */
+.ios-ctx-area [data-ctx-id],
+.ios-ctx-area [data-ctx-id] * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}

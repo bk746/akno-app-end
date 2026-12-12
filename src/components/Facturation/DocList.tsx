@@ -225,6 +225,7 @@ function DocListRow({
     <li style={ROW_WRAPPER}>
       <button
         type="button"
+        data-ctx-id={item.id}
         className={item.rowClassName}
         style={ROW}
         aria-label={item.ariaLabel}

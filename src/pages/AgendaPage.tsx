@@ -10,7 +10,7 @@ import {
 } from "react";
 import { motion, useSpring } from "motion/react";
 import { createPortal } from "react-dom";
-import { Search } from "lucide-react";
+import { Navigation, Pencil, Phone, Search, Trash2 } from "lucide-react";
 import { PushPage } from "../components/PushPage/PushPage";
 import { ReglagesAgenda } from "../ReglagesAgenda";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
@@ -29,9 +29,16 @@ import { AgendaSearch } from "../components/AgendaSearch/AgendaSearch";
 import { AgendaProvider, useAgenda } from "../store/agenda";
 import {
   AppointmentFicheProvider,
+  openMaps,
+  useAppointmentActions,
   useOpenAppointmentFiche,
 } from "../components/AppointmentFiche/AppointmentFiche";
 import { SetupGate } from "../components/setup/SetupGate";
+import {
+  LongPressMenuArea,
+  type IosContextMenuItem,
+  type LongPressMenuConfig,
+} from "../components/ui/IosContextMenu";
 import "./AgendaPage.css";
 
 const SEGMENTS = ["Jour", "Mois", "Équipe"] as const;
@@ -358,6 +365,59 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
     [segment, appointments, today, selectedDate],
   );
 
+  const appointmentActions = useAppointmentActions();
+  const getRdvMenu = useCallback(
+    (id: string): LongPressMenuConfig | null => {
+      const rdv = appointments.find((a) => a.id === id);
+      if (!rdv) return null;
+      const phone = (rdv.clientPhone ?? "").trim();
+      const address = rdv.address.trim();
+      const items: IosContextMenuItem[] = [
+        {
+          key: "edit",
+          label: "Modifier",
+          icon: <Pencil size={20} strokeWidth={2} aria-hidden />,
+          onSelect: () => appointmentActions.edit(id),
+        },
+      ];
+      if (phone) {
+        items.push({
+          key: "call",
+          label: "Appeler",
+          icon: <Phone size={20} strokeWidth={2} aria-hidden />,
+          onSelect: () => {
+            window.location.href = `tel:${phone.replace(/\s/g, "")}`;
+          },
+        });
+      }
+      if (address) {
+        items.push({
+          key: "maps",
+          label: "Itinéraire",
+          icon: <Navigation size={20} strokeWidth={2} aria-hidden />,
+          onSelect: () => openMaps(address),
+        });
+      }
+      items.push({
+        key: "delete",
+        label: "Supprimer",
+        destructive: true,
+        icon: <Trash2 size={20} strokeWidth={2} aria-hidden />,
+        onSelect: () => appointmentActions.requestDelete(id),
+      });
+      return {
+        cardLabel: `Ouvrir le rendez-vous ${rdv.client}`,
+        menuLabel: "Actions rendez-vous",
+        onOpenCard: () => openAppointmentFiche(id),
+        restRadius: 16,
+        liftedRadius: 16,
+        cardBackground: "transparent",
+        items,
+      };
+    },
+    [appointmentActions, appointments, openAppointmentFiche],
+  );
+
   const openSearchAppointment = (id: string) => {
     openAppointmentFiche(id);
     setSearchOpen(false);
@@ -408,6 +468,7 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
       <AgendaSegmented active={segment} onChange={setSegment} />
       <AppleSheet title="Aujourd'hui" headerRef={headerRef}>
         <div ref={sheetBodyRef} className="agenda-sheet-body">
+          <LongPressMenuArea getMenu={getRdvMenu}>
           {segment === 0 && (
             <AgendaDay
               selected={selectedDate}
@@ -418,6 +479,7 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
           )}
           {segment === 1 && <AgendaMonth onPickDay={goToDay} />}
           {segment === 2 && <AgendaTeam />}
+          </LongPressMenuArea>
         </div>
       </AppleSheet>
       <ModalSheet

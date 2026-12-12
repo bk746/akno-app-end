@@ -47,6 +47,7 @@ export function MonthAppointmentCard({
 
   return (
     <li
+      data-ctx-id={rdv.id}
       className={`agenda-day__card${inProgress ? " agenda-day__card--live" : ""}`}
       style={
         inProgress ? ({ "--rdv-accent": color } as React.CSSProperties) : undefined

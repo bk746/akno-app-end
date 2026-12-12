@@ -55,7 +55,7 @@ function formatAppointmentDate(iso: string) {
   });
 }
 
-function openMaps(address: string) {
+export function openMaps(address: string) {
   const q = encodeURIComponent(address.trim());
   if (!q) return;
   window.open(`https://maps.apple.com/?q=${q}`, "_blank", "noopener,noreferrer");
@@ -332,6 +332,21 @@ function EmptyFieldRow({
 
 const OpenAppointmentContext = createContext<(id: string) => void>(() => {});
 
+/** Actions RDV sans ouvrir la fiche (menu contextuel appui long de l'agenda). */
+export type AppointmentActions = {
+  edit: (id: string) => void;
+  requestDelete: (id: string) => void;
+};
+
+const AppointmentActionsContext = createContext<AppointmentActions>({
+  edit: () => {},
+  requestDelete: () => {},
+});
+
+export function useAppointmentActions() {
+  return useContext(AppointmentActionsContext);
+}
+
 let pendingDeepLinkId: string | null = null;
 let pendingDeepLinkReloaded = false;
 
@@ -375,6 +390,8 @@ export function AppointmentFicheProvider({ children }: { children: ReactNode }) 
   const [deleteSheet, setDeleteSheet] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [quickEditId, setQuickEditId] = useState<string | null>(null);
+  const [quickDeleteId, setQuickDeleteId] = useState<string | null>(null);
   const lastAppointmentRef = useRef<AgendaAppointment | null>(null);
   const [employee, setEmployee] = useState<TeamMember | null>(null);
 
@@ -431,10 +448,11 @@ export function AppointmentFicheProvider({ children }: { children: ReactNode }) 
   }, []);
 
   const confirmDelete = useCallback(async () => {
-    if (!selectedId || deleting) return;
+    const targetId = quickDeleteId ?? selectedId;
+    if (!targetId || deleting) return;
     setDeleting(true);
     setDeleteError(null);
-    const res = await removeAppointment(selectedId);
+    const res = await removeAppointment(targetId);
     setDeleting(false);
     if (!res.ok) {
       setDeleteError(
@@ -442,16 +460,49 @@ export function AppointmentFicheProvider({ children }: { children: ReactNode }) 
       );
       return;
     }
+    if (quickDeleteId) {
+      setQuickDeleteId(null);
+      if (selectedId !== targetId) return;
+    }
     setDeleteSheet(false);
     setSelectedId(null);
     setEditOpen(false);
-  }, [deleting, removeAppointment, selectedId]);
+  }, [deleting, quickDeleteId, removeAppointment, selectedId]);
 
   const cancelDelete = useCallback(() => {
     if (deleting) return;
     setDeleteSheet(false);
+    setQuickDeleteId(null);
     setDeleteError(null);
   }, [deleting]);
+
+  const quickEditAppointment = useMemo(
+    () =>
+      quickEditId
+        ? appointments.find((a) => a.id === quickEditId) ?? null
+        : null,
+    [appointments, quickEditId],
+  );
+  const editTarget =
+    editOpen && appointment ? appointment : quickEditAppointment;
+  const closeEdit = useCallback(() => {
+    setEditOpen(false);
+    setQuickEditId(null);
+  }, []);
+
+  const actions = useMemo(
+    (): AppointmentActions => ({
+      edit: (id: string) => {
+        if (appointments.some((a) => a.id === id)) setQuickEditId(id);
+      },
+      requestDelete: (id: string) => {
+        if (!appointments.some((a) => a.id === id)) return;
+        setDeleteError(null);
+        setQuickDeleteId(id);
+      },
+    }),
+    [appointments],
+  );
 
   const employeeMember = employee
     ? members.find((m) => m.id === employee.id) ?? employee
@@ -459,6 +510,7 @@ export function AppointmentFicheProvider({ children }: { children: ReactNode }) 
 
   return (
     <OpenAppointmentContext.Provider value={open}>
+    <AppointmentActionsContext.Provider value={actions}>
       {children}
       <PushPage
         open={!!shownAppointment}
@@ -476,15 +528,16 @@ export function AppointmentFicheProvider({ children }: { children: ReactNode }) 
         ) : null}
       </PushPage>
       <ModalSheet
-        open={editOpen && !!appointment}
-        onClose={() => setEditOpen(false)}
+        open={!!editTarget}
+        onClose={closeEdit}
         title=""
         headerBackground="#F2F2F7"
       >
-        {editOpen && appointment ? (
+        {editTarget ? (
           <NewAppointment
-            appointmentId={appointment.id}
-            onClose={() => setEditOpen(false)}
+            key={editTarget.id}
+            appointmentId={editTarget.id}
+            onClose={closeEdit}
           />
         ) : null}
       </ModalSheet>
@@ -502,12 +555,13 @@ export function AppointmentFicheProvider({ children }: { children: ReactNode }) 
         ) : null}
       </PushPage>
       <DeleteActionSheet
-        open={deleteSheet}
+        open={deleteSheet || quickDeleteId != null}
         busy={deleting}
         error={deleteError}
         onCancel={cancelDelete}
         onConfirm={() => void confirmDelete()}
       />
+    </AppointmentActionsContext.Provider>
     </OpenAppointmentContext.Provider>
   );
 }

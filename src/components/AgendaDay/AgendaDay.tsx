@@ -284,6 +284,7 @@ export function AgendaDay({
               return (
                 <li
                   key={rdv.id}
+                  data-ctx-id={rdv.id}
                   className={`agenda-day__card${inProgress ? " agenda-day__card--live" : ""}`}
                   style={
                     inProgress
