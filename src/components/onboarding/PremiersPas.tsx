@@ -319,14 +319,43 @@ export function PremiersPasProvider({ children }: PremiersPasProviderProps) {
     });
   }, [refresh]);
 
+  /* Perf · sondage toutes les 8 s seulement app au premier plan et tant que les premiers pas ne sont pas
+     terminés ; rafraîchissement immédiat au retour au premier plan. */
+  const pollDoneRef = useRef(false);
   useEffect(() => {
     if (!userId) return;
-    const id = window.setInterval(() => void refresh(userId), 8000);
+    let id: number | undefined;
+    const stop = () => {
+      if (id !== undefined) window.clearInterval(id);
+      id = undefined;
+    };
+    const start = () => {
+      if (id !== undefined || pollDoneRef.current) return;
+      id = window.setInterval(() => {
+        if (pollDoneRef.current) {
+          stop();
+          return;
+        }
+        void refresh(userId);
+      }, 8000);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        if (pollDoneRef.current) return;
+        void refresh(userId);
+        start();
+      } else {
+        stop();
+      }
+    };
+    if (document.visibilityState === "visible") start();
+    document.addEventListener("visibilitychange", onVisibility);
     const onRefresh = () => void refresh(userId);
     window.addEventListener("akno-account-refresh", onRefresh);
     window.addEventListener("akno-refresh", onRefresh);
     return () => {
-      clearInterval(id);
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("akno-account-refresh", onRefresh);
       window.removeEventListener("akno-refresh", onRefresh);
     };
@@ -393,6 +422,8 @@ export function PremiersPasProvider({ children }: PremiersPasProviderProps) {
   const done = flags ? countDone(flags, steps) : 0;
   const total = steps.length;
   const allDone = done >= total;
+  // Toutes les étapes faites : plus besoin de sonder le serveur (les événements akno-refresh restent écoutés).
+  pollDoneRef.current = allDone || completed;
 
   const showReceptionRow =
     !!userId &&
