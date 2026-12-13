@@ -622,6 +622,8 @@ function ChantierPageContent({
     optimistic: boolean;
     /** id affiché (provisoire puis réel). */
     currentId: string | null;
+    /** AD-100 · la fiche attend la fermeture de la feuille (validation « Chantier créé » affichée) : appeler pour la lancer. */
+    releaseFiche?: () => void;
   } | null>(null);
   const [liteUpgradeSheet, setLiteUpgradeSheet] =
     useState<LiteUpgradeSheetKind | null>(null);
@@ -896,7 +898,11 @@ function ChantierPageContent({
         setCreateListHold(false);
       };
       if (flow.optimistic && !flow.modalClosed) {
-        window.setTimeout(open, FICHE_AFTER_FORM_DELAY_MS);
+        // AD-100 : la feuille affiche « Chantier créé » ~1,2 s ; la fiche monte quand elle commence à descendre.
+        flow.releaseFiche = () => {
+          flow.releaseFiche = undefined;
+          window.setTimeout(open, FICHE_AFTER_FORM_DELAY_MS);
+        };
       } else {
         open();
       }
@@ -1014,7 +1020,14 @@ function ChantierPageContent({
             setSelectedChantierId(null);
           }
           if (createFlowRef.current === flow) {
-            revealCreatedChantierRef.current();
+            if (!flow.modalClosed && !liteLimitHitRef.current) {
+              // AD-100 : le formulaire est encore ouvert et affiche l'erreur lui-même (rien à rouvrir).
+              flow.releaseFiche = undefined;
+              createFlowRef.current = null;
+              setCreateListHold(false);
+            } else {
+              revealCreatedChantierRef.current();
+            }
           }
           throw error;
         }
@@ -1055,7 +1068,13 @@ function ChantierPageContent({
         if (error instanceof Error && error.message === "limite_chantiers") liteLimitHitRef.current = true;
         if (createFlowRef.current === flow) {
           flow.failed = true;
-          revealCreatedChantierRef.current();
+          if (!flow.modalClosed && !liteLimitHitRef.current) {
+            // AD-100 : le formulaire est encore ouvert et affiche l'erreur lui-même (rien à rouvrir).
+            createFlowRef.current = null;
+            setCreateListHold(false);
+          } else {
+            revealCreatedChantierRef.current();
+          }
         } else {
           setCreateListHold(false);
         }
@@ -1100,7 +1119,14 @@ function ChantierPageContent({
     }
     if (flow.modalClosed) return;
     flow.modalClosed = true;
+    // Sécurité : si la feuille se ferme autrement que par la validation, la fiche monte quand même.
+    flow.releaseFiche?.();
     revealCreatedChantierRef.current();
+  }, []);
+
+  /** AD-100 · « Chantier créé » a été vu : la fiche monte pendant que la feuille descend. */
+  const handleNewChantierDismissStart = useCallback(() => {
+    createFlowRef.current?.releaseFiche?.();
   }, []);
 
   const listVisible = selectedChantierId === null;
@@ -1154,7 +1180,7 @@ function ChantierPageContent({
         </div>
         <div className="chantier-page__map-gradient" aria-hidden />
       </div>
-      <AppleSheet title="Chantiers en cours" headerRef={headerRef}>
+      <AppleSheet title="Chantiers" headerRef={headerRef}>
         <ChantierList
           onSelect={handleOpenChantierFiche}
           listVisible={listVisible}
@@ -1186,7 +1212,7 @@ function ChantierPageContent({
           <NewChantier
             onClose={handleNewChantierModalClose}
             onSave={handleCreateChantier}
-            optimisticCreate
+            onDismissStart={handleNewChantierDismissStart}
             seed={newSeed}
             errorMessage={newError}
           />
