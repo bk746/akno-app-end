@@ -20,7 +20,10 @@ export type TeamMember = {
 
 export type TeamMemberDraft = Omit<TeamMember, "id">;
 
-const ACCESS_ROLE_DEFAULT = "employe";
+/* access_role = niveau d'accès à l'app (ouvrier / chef / admin, contrainte
+   employes_access_role_check), pas le poste. Le poste va dans la colonne role.
+   On n'écrit jamais access_role ici : NULL à la création, et une modification
+   de fiche ne doit pas écraser un accès déjà accordé. */
 
 function mapEmployeRow(row: Record<string, unknown>): TeamMember {
   const first = String(row.first_name ?? "").trim();
@@ -50,7 +53,6 @@ function employePayload(draft: TeamMemberDraft) {
     role: poste || null,
     phone: draft.phone.trim() || null,
     email: draft.email.trim() || null,
-    access_role: poste || ACCESS_ROLE_DEFAULT,
     hired_on: draft.hireDate.trim() || null,
   };
 }
