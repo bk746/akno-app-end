@@ -49,32 +49,66 @@ function useKeyboardHeight(rootRef: MutableRefObject<HTMLDivElement | null>): nu
     const vv = window.visualViewport;
     if (!vv) return;
     let last = -1;
+    let current = 0;
+    let timer: number | undefined;
+
+    /** Fait défiler UNIQUEMENT la zone du formulaire (jamais la page ni la feuille parente) pour garder le champ actif visible. */
+    const revealActive = () => {
+      const root = rootRef.current;
+      const active = document.activeElement;
+      if (
+        !root ||
+        !(active instanceof HTMLElement) ||
+        !root.contains(active) ||
+        !(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
+      ) {
+        return;
+      }
+      const scroller = root.querySelector<HTMLElement>(".new-client__scroll");
+      if (!scroller) return;
+      const s = scroller.getBoundingClientRect();
+      const f = active.getBoundingClientRect();
+      const gap = 12;
+      let delta = 0;
+      if (f.bottom > s.bottom - gap) delta = f.bottom - (s.bottom - gap);
+      else if (f.top < s.top + gap) delta = f.top - (s.top + gap);
+      if (Math.abs(delta) < 1) return;
+      const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      const top = Math.max(0, Math.min(max, scroller.scrollTop + delta));
+      if (prefersReducedMotion()) scroller.scrollTop = top;
+      else scroller.scrollTo({ top, behavior: "smooth" });
+    };
+    const scheduleReveal = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        revealActive();
+        pinWindowScroll();
+      }, 60);
+    };
+
     const sync = () => {
       pinWindowScroll();
       const h = measureKeyboardHeight();
       if (Math.abs(h - last) < 2) return;
       const opening = h > last;
       last = h;
+      current = h;
       setHeight(h);
-      if (!opening || h === 0) return;
-      // Le clavier vient d'apparaître : garde le champ actif visible dans la zone qui défile.
-      const active = document.activeElement;
-      if (
-        active instanceof HTMLElement &&
-        rootRef.current?.contains(active) &&
-        (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
-      ) {
-        window.setTimeout(() => {
-          active.scrollIntoView({ block: "nearest", behavior: "smooth" });
-          pinWindowScroll();
-        }, 60);
-      }
+      if (opening && h > 0) scheduleReveal();
     };
+    // Passage d'un champ à l'autre clavier déjà ouvert : pas d'événement de redimensionnement.
+    const onFocusIn = () => {
+      if (current > 0) scheduleReveal();
+    };
+    const root = rootRef.current;
     sync();
+    root?.addEventListener("focusin", onFocusIn);
     vv.addEventListener("resize", sync);
     vv.addEventListener("scroll", sync);
     window.addEventListener("scroll", pinWindowScroll, { passive: true });
     return () => {
+      window.clearTimeout(timer);
+      root?.removeEventListener("focusin", onFocusIn);
       vv.removeEventListener("resize", sync);
       vv.removeEventListener("scroll", sync);
       window.removeEventListener("scroll", pinWindowScroll);
@@ -363,45 +397,44 @@ export function NewClient({
             rows={4}
           />
         </div>
+        {embedded ? null : (
+          <div className="new-client__footer">
+            <button
+              type="button"
+              className={`new-client__save${
+                saveState === "saved" ? " new-client__save--saved" : ""
+              }`}
+              disabled={!canSave || saveState === "saved"}
+              onClick={handleSave}
+            >
+              {saveState === "saved" ? (
+                <>
+                  <svg
+                    className="new-client__save-check"
+                    viewBox="0 0 24 24"
+                    width={22}
+                    height={22}
+                    aria-hidden
+                  >
+                    <path
+                      className="new-client__save-check-path"
+                      d="M5 13l4 4L19 7"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  Enregistré
+                </>
+              ) : (
+                "Enregistrer"
+              )}
+            </button>
+          </div>
+        )}
       </div>
-
-      {embedded ? null : (
-        <div className="new-client__footer">
-          <button
-            type="button"
-            className={`new-client__save${
-              saveState === "saved" ? " new-client__save--saved" : ""
-            }`}
-            disabled={!canSave || saveState === "saved"}
-            onClick={handleSave}
-          >
-            {saveState === "saved" ? (
-              <>
-                <svg
-                  className="new-client__save-check"
-                  viewBox="0 0 24 24"
-                  width={22}
-                  height={22}
-                  aria-hidden
-                >
-                  <path
-                    className="new-client__save-check-path"
-                    d="M5 13l4 4L19 7"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-                Enregistré
-              </>
-            ) : (
-              "Enregistrer"
-            )}
-          </button>
-        </div>
-      )}
     </div>
   );
 }

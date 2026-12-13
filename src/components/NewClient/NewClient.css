@@ -31,12 +31,20 @@
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  padding: 0 16px 16px;
+  display: flex;
+  flex-direction: column;
+  padding: 0 16px;
 }
 
-/* Clavier ouvert : la zone qui défile s'arrête au-dessus du clavier (padding-bottom posé en JS),
-   le pied de page n'a plus besoin de l'inset de sécurité du bas. */
+.new-client__scroll > * {
+  flex: none;
+}
+
+/* Clavier ouvert : la zone qui défile s'arrête au-dessus du clavier (padding-bottom du formulaire posé en JS).
+   Le bouton Enregistrer reste dans le flux, à la fin du formulaire, et défile avec lui : il ne flotte jamais
+   au-dessus des champs ni du clavier. */
 .new-client--keyboard .new-client__footer {
+  position: static;
   padding-bottom: 12px;
 }
 
@@ -81,7 +89,10 @@
 
 .new-client__footer {
   flex: none;
-  margin-top: auto;
+  margin: auto -16px 0;
+  /* Clavier fermé : bouton fixé en bas de l'écran (comme avant). Clavier ouvert : dans le flux (voir plus haut). */
+  position: sticky;
+  bottom: 0;
   padding: 12px 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
   background: #f2f2f7;
   box-sizing: border-box;
