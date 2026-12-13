@@ -1381,7 +1381,7 @@ function buildSupabasePayload(
     type: dbTypeFromLocal(detail.factureType, listItem.typeLabel, docKind),
     statut: "brouillon",
     client_nom: client.name || detail.clientName,
-    client_email: client.email?.trim() || null,
+    client_email: (client.email ?? "").trim() || null,
     client_telephone: client.phone?.trim() || null,
     client_adresse: formatClientSnapshotAddress(client) || null,
     client_pro: client.pro === true,

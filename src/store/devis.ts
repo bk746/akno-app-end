@@ -1237,7 +1237,9 @@ async function upsertDevisRow(
     artisan_id: artisanId,
     numero,
     client_nom: input.clientName.trim() || "Client",
-    client_email: client?.email?.trim() || null,
+    /* devis.client_email est NOT NULL en base (défaut '') : un null explicite fait échouer l'insert
+       pour un client sans e-mail. On écrit toujours une chaîne ('' = pas d'e-mail). */
+    client_email: (client?.email ?? "").trim(),
     client_telephone: client?.phone?.trim() || null,
     client_adresse: formatClientSnapshotAddress(client) || null,
     objet: merged.subject,
