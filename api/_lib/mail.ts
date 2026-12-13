@@ -103,20 +103,129 @@ export function emailButton(url: string, label: string, accent?: string) {
 </p>`
 }
 
-/** Enveloppe commune des e-mails client : police système, largeur lisible, fond blanc. */
-export function emailShell(inner: string) {
-  return `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55;color:#1c1c1e;max-width:560px">
-${inner}
-</div>`
+const MAIL_FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+
+/** Carte e-mail premium (tables + styles inline, compatible Gmail iOS / Apple Mail / Outlook). */
+function premiumLayout(o: { accent?: string; company?: string; badge?: string; preheader?: string; body: string; footer?: boolean; artisanFooter?: string }) {
+  const accent = emailAccent(o.accent)
+  const company = (o.company || "").trim()
+  const badge = (o.badge || "").trim()
+  const head = company || badge ? `<tr>
+<td style="padding:24px 28px 0">
+${company ? `<div style="font-family:${MAIL_FONT};font-size:17px;line-height:22px;font-weight:600;color:#1D1D1F;letter-spacing:-0.2px">${escapeHtml(company)}</div>` : ""}
+${badge ? `<div style="margin-top:${company ? "8px" : "0"}"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background:#F2F2F7;border:1px solid #E5E5EA;font-family:${MAIL_FONT};font-size:12px;line-height:16px;font-weight:600;color:#3A3A3C">${escapeHtml(badge)}</span></div>` : ""}
+</td>
+</tr>` : ""
+  const foot = o.footer === false
+    ? (o.artisanFooter ? `<tr><td align="center" style="padding:18px 16px 0;font-family:${MAIL_FONT};font-size:12px;line-height:18px;color:#8E8E93">${o.artisanFooter}</td></tr>` : "")
+    : `<tr><td align="center" style="padding:20px 16px 0;font-family:${MAIL_FONT};font-size:13px;line-height:19px;color:#86868B">Pour toute question, répondez directement à cet e-mail.${company ? `<br/><span style="color:#6E6E73;font-weight:500">${escapeHtml(company)}</span>` : ""}</td></tr>`
+  return `<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<meta name="color-scheme" content="light"/>
+<meta name="supported-color-schemes" content="light"/>
+<title>${escapeHtml(o.badge || company || "Akno")}</title>
+</head>
+<body style="margin:0;padding:0;background:#F5F5F7;-webkit-text-size-adjust:100%">
+${o.preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${escapeHtml(o.preheader)}</div>` : ""}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F5F5F7" style="width:100%;background:#F5F5F7">
+<tr>
+<td align="center" style="padding:32px 16px 36px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="width:100%;max-width:520px;background:#FFFFFF;border:1px solid #E5E5EA;border-radius:16px;border-collapse:separate;overflow:hidden">
+<tr><td height="4" bgcolor="${accent}" style="height:4px;line-height:4px;font-size:0;background:${accent};border-radius:15px 15px 0 0">&nbsp;</td></tr>
+${head}
+<tr>
+<td style="padding:${head ? "20px" : "26px"} 28px 30px;font-family:${MAIL_FONT};font-size:16px;line-height:1.55;color:#1D1D1F">
+${o.body}
+</td>
+</tr>
+</table>
+${foot ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:520px">${foot}</table>` : ""}
+</td>
+</tr>
+</table>
+</body>
+</html>`
 }
 
-function ctaBlock(acceptUrl: string, company: string, accent?: string, attached = true) {
-  if (!acceptUrl) {
-    return `<p>${attached ? "Le devis PDF est joint à cet e-mail. " : ""}Pour toute question, il vous suffit de répondre à ce message.</p>`
-  }
-  return `${emailButton(acceptUrl, "Consulter et signer le devis", accent)}
-<p style="color:#555;font-size:14px">La signature se fait en ligne en quelques secondes, depuis votre téléphone ou votre ordinateur. Vous pouvez aussi refuser le devis en ligne, ou répondre à cet e-mail pour échanger avec ${escapeHtml(company)}.</p>`
+function mailHello(client?: string | null) {
+  const name = (client || "").trim()
+  return `<p style="margin:0 0 12px;font-family:${MAIL_FONT};font-size:16px;line-height:24px;color:#1D1D1F">Bonjour${name ? ` ${escapeHtml(name)}` : ""},</p>`
 }
+
+function mailText(html: string, margin = "0 0 20px") {
+  return `<p style="margin:${margin};font-family:${MAIL_FONT};font-size:16px;line-height:24px;color:#1D1D1F">${html}</p>`
+}
+
+function mailNote(html: string) {
+  return `<p style="margin:12px 0 0;font-family:${MAIL_FONT};font-size:13px;line-height:18px;color:#86868B;text-align:center">${html}</p>`
+}
+
+/** Bouton principal pleine largeur dans la couleur de l'artisan (texte blanc ou noir selon le contraste). */
+function mailButton(url: string, label: string, accent?: string) {
+  const bg = emailAccent(accent)
+  const fg = onAccent(bg)
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:24px 0 0">
+<tr><td align="center" bgcolor="${bg}" style="background:${bg};border-radius:12px">
+<a href="${escapeHtml(url)}" target="_blank" style="display:block;padding:14px 20px;border-radius:12px;font-family:${MAIL_FONT};font-size:16px;line-height:22px;font-weight:600;color:${fg};text-decoration:none;text-align:center">${escapeHtml(label)}</a>
+</td></tr>
+</table>`
+}
+
+type MailRow = [label: string, value: string | null | undefined, mono?: boolean]
+
+/** Encadré récapitulatif : montant mis en valeur + lignes Référence / Objet / date. */
+function mailSummary(o: { amountLabel?: string; amount?: number | null; rows?: MailRow[] }) {
+  const hasAmount = typeof o.amount === "number" && Number.isFinite(o.amount) && o.amount > 0
+  const rows = (o.rows || []).filter(([, v]) => !!(v && String(v).trim()))
+  if (!hasAmount && !rows.length) return ""
+  const amountBlock = hasAmount ? `<tr><td style="padding:18px 18px ${rows.length ? "14px" : "18px"}${rows.length ? ";border-bottom:1px solid #ECECEF" : ""}">
+<div style="font-family:${MAIL_FONT};font-size:12px;line-height:16px;font-weight:600;color:#86868B;text-transform:uppercase;letter-spacing:0.4px">${escapeHtml(o.amountLabel || "Montant TTC")}</div>
+<div style="margin-top:4px;font-family:${MAIL_FONT};font-size:30px;line-height:36px;font-weight:700;color:#1D1D1F;letter-spacing:-0.6px;font-variant-numeric:tabular-nums">${escapeHtml(euro(o.amount as number))}<span style="font-size:15px;font-weight:600;color:#6E6E73;letter-spacing:0">&nbsp;TTC</span></div>
+</td></tr>` : ""
+  const rowsBlock = rows.length ? `<tr><td style="padding:${hasAmount ? "6px" : "8px"} 18px 8px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%">${rows.map(([a, b, mono], i) => `<tr>
+<td valign="top" style="padding:7px 12px 7px 0;font-family:${MAIL_FONT};font-size:14px;line-height:20px;color:#6E6E73;white-space:nowrap${i ? ";border-top:1px solid #F0F0F3" : ""}">${escapeHtml(a)}</td>
+<td valign="top" align="right" style="padding:7px 0;font-family:${mono ? "'SF Mono',Menlo,Consolas,'Courier New',monospace" : MAIL_FONT};font-size:14px;line-height:20px;font-weight:600;color:#1D1D1F;font-variant-numeric:tabular-nums${i ? ";border-top:1px solid #F0F0F3" : ""}">${escapeHtml(String(b).trim()).replace(/\n/g, "<br/>")}</td>
+</tr>`).join("")}</table>
+</td></tr>` : ""
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F9F9FB" style="width:100%;background:#F9F9FB;border:1px solid #ECECEF;border-radius:12px;border-collapse:separate">
+${amountBlock}${rowsBlock}
+</table>`
+}
+
+/** IBAN lisible par groupes de 4 (espaces retirés puis regroupés). */
+function prettyIban(raw: string) {
+  const compact = raw.replace(/\s+/g, "").toUpperCase()
+  return /^[A-Z0-9]{10,34}$/.test(compact) ? compact.replace(/(.{4})/g, "$1 ").trim() : raw.trim()
+}
+
+function mailBank(o: { iban?: string | null; bic?: string | null; ref: string }) {
+  if (!o.iban || !o.iban.trim()) return ""
+  const mono = "'SF Mono',Menlo,Consolas,'Courier New',monospace"
+  const line = (label: string, value: string, m = true) => `<tr>
+<td valign="top" style="padding:5px 12px 5px 0;font-family:${MAIL_FONT};font-size:14px;line-height:20px;color:#6E6E73;white-space:nowrap">${escapeHtml(label)}</td>
+<td valign="top" style="padding:5px 0;font-family:${m ? mono : MAIL_FONT};font-size:14px;line-height:20px;font-weight:600;color:#1D1D1F;letter-spacing:${m ? "0.3px" : "0"}">${escapeHtml(value)}</td>
+</tr>`
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F9F9FB" style="width:100%;margin:12px 0 0;background:#F9F9FB;border:1px solid #ECECEF;border-radius:12px;border-collapse:separate">
+<tr><td style="padding:14px 18px 14px">
+<div style="font-family:${MAIL_FONT};font-size:12px;line-height:16px;font-weight:600;color:#86868B;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:6px">Règlement par virement</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%">
+${line("IBAN", prettyIban(o.iban))}
+${o.bic && o.bic.trim() ? line("BIC", o.bic.trim().toUpperCase()) : ""}
+${line("Référence", o.ref, false)}
+</table>
+</td></tr>
+</table>`
+}
+
+/** Enveloppe commune des e-mails : carte premium. `accent` facultatif (couleur des documents de l'artisan). */
+export function emailShell(inner: string, accent?: string) {
+  return premiumLayout({ accent, body: inner, footer: false })
+}
+
 
 /** Fin de validité d'un devis : même calcul que l'aperçu (date de création + meta.validite, 30 j par défaut). */
 export function devisValidUntil(devis: { lignes?: unknown; created_at?: string | null }): string | null {
@@ -128,57 +237,82 @@ export function devisValidUntil(devis: { lignes?: unknown; created_at?: string |
   return d.toISOString()
 }
 
-function devisSummary(input: { montant?: number; validUntil?: string | null }) {
-  const parts: string[] = []
-  if (typeof input.montant === "number" && input.montant > 0) parts.push(`Montant : <strong>${euro(input.montant)} TTC</strong>`)
-  if (input.validUntil) parts.push(`Valable jusqu'au <strong>${escapeHtml(frDate(input.validUntil))}</strong>`)
-  return parts.length ? `<p>${parts.join("<br/>")}</p>` : ""
-}
 
 export function chantierRapportEmailHtml(input: {
   client?: string
   title?: string
   company: string
 }) {
-  const who = input.client ? ` ${escapeHtml(input.client)}` : ""
-  const about = input.title ? ` « ${escapeHtml(input.title)} »` : ""
-  return `<p>Bonjour${who},</p>
-<p>Veuillez trouver ci-joint le rapport de fin de chantier${about}.</p>
-<p>Nous restons à votre disposition pour toute question : il vous suffit de répondre à cet e-mail.</p>
-<p>Cordialement,<br/>${escapeHtml(input.company)}</p>`
+  const title = (input.title || "").trim()
+  const about = title ? ` « ${escapeHtml(title)} »` : ""
+  return premiumLayout({
+    company: input.company,
+    badge: "Rapport de fin de chantier",
+    preheader: `Votre rapport de fin de chantier${title ? ` « ${title} »` : ""} est disponible.`,
+    body: `${mailHello(input.client)}
+${mailText(`Votre rapport de fin de chantier${about} est disponible. Vous le trouverez en pièce jointe de cet e-mail.`)}
+${mailNote("Le rapport PDF est joint à cet e-mail.")}`,
+  })
 }
 
 export function devisEmailHtml(input: { client?: string; numero: string; objet?: string; company: string; acceptUrl: string; accent?: string; montant?: number; validUntil?: string | null }) {
-  const who = input.client ? ` ${escapeHtml(input.client)}` : ""
-  return emailShell(`<p>Bonjour${who},</p>
-<p>Veuillez trouver ci-joint le devis n° ${escapeHtml(String(input.numero))}${input.objet ? ` concernant « ${escapeHtml(input.objet)} »` : ""}.</p>
-${devisSummary(input)}
-${ctaBlock(input.acceptUrl, input.company, input.accent)}
-<p>Cordialement,<br/>${escapeHtml(input.company)}</p>`)
+  const objet = (input.objet || "").trim()
+  const numero = String(input.numero)
+  const lead = objet
+    ? `Votre devis pour <strong>${escapeHtml(objet)}</strong> est prêt.`
+    : `Votre devis n° ${escapeHtml(numero)} est prêt.`
+  const cta = input.acceptUrl
+    ? `${mailButton(input.acceptUrl, "Consulter et signer le devis", input.accent)}
+${mailNote("Signature en ligne sécurisée · Le PDF est joint à cet e-mail.")}`
+    : mailNote("Le devis PDF est joint à cet e-mail.")
+  return premiumLayout({
+    accent: input.accent,
+    company: input.company,
+    badge: `Devis n° ${numero}`,
+    preheader: objet ? `Votre devis pour ${objet} est prêt.` : `Votre devis n° ${numero} est prêt.`,
+    body: `${mailHello(input.client)}
+${mailText(lead)}
+${mailSummary({ amountLabel: "Montant du devis", amount: input.montant, rows: [["Référence", `n° ${numero}`], ["Objet", objet], ["Valable jusqu'au", input.validUntil ? frDate(input.validUntil) : ""]] })}
+${cta}`,
+  })
 }
 
 export function reminderEmailHtml(input: { client?: string; numero: string; objet?: string; company: string; acceptUrl: string; wave?: number; last?: boolean; accent?: string; montant?: number; validUntil?: string | null }) {
-  const who = input.client ? ` ${escapeHtml(input.client)}` : ""
+  const objet = (input.objet || "").trim()
+  const numero = String(input.numero)
+  const about = objet ? ` pour <strong>${escapeHtml(objet)}</strong>` : ""
   const intro = !input.last
-    ? `Nous nous permettons de revenir vers vous au sujet du devis n° ${escapeHtml(String(input.numero))}${input.objet ? ` concernant « ${escapeHtml(input.objet)} »` : ""}. Avez-vous pu le consulter ?`
-    : `Nous vous envoyons un dernier rappel au sujet du devis n° ${escapeHtml(String(input.numero))}${input.objet ? ` (« ${escapeHtml(input.objet)} »)` : ""}. Il reste à votre disposition si vous souhaitez l'accepter ou l'ajuster.`
-  return emailShell(`<p>Bonjour${who},</p>
-<p>${intro}</p>
-${devisSummary(input)}
-${ctaBlock(input.acceptUrl, input.company, input.accent, false)}
-<p>Si vous avez déjà répondu, merci de ne pas tenir compte de ce message.</p>
-<p>Cordialement,<br/>${escapeHtml(input.company)}</p>`)
+    ? `Nous revenons vers vous au sujet de votre devis${about}. Avez-vous pu le consulter ?`
+    : `Nous vous adressons un dernier rappel au sujet de votre devis${about}. Il reste à votre disposition si vous souhaitez l'accepter ou l'ajuster.`
+  const cta = input.acceptUrl
+    ? `${mailButton(input.acceptUrl, "Consulter et signer le devis", input.accent)}
+${mailNote("Signature en ligne sécurisée, depuis votre téléphone ou votre ordinateur.")}`
+    : ""
+  return premiumLayout({
+    accent: input.accent,
+    company: input.company,
+    badge: `Devis n° ${numero}`,
+    preheader: `Rappel au sujet de votre devis n° ${numero}`,
+    body: `${mailHello(input.client)}
+${mailText(intro)}
+${mailSummary({ amountLabel: "Montant du devis", amount: input.montant, rows: [["Référence", `n° ${numero}`], ["Objet", objet], ["Valable jusqu'au", input.validUntil ? frDate(input.validUntil) : ""]] })}
+${cta}
+${mailNote("Si vous avez déjà répondu, merci de ne pas tenir compte de ce message.")}`,
+  })
 }
 
 export function reviewEmailHtml(input: { client?: string; company: string; reviewUrl: string; title?: string }) {
-  const who = input.client ? ` ${escapeHtml(input.client)}` : ""
-  const about = input.title ? ` concernant « ${escapeHtml(input.title)} »` : ""
-  return `<p>Bonjour${who},</p>
-<p>Merci pour votre confiance${about}. Si l'intervention vous a convenu, votre avis aide d'autres clients à nous trouver.</p>
-<p style="margin:28px 0 12px">
-  <a href="${escapeHtml(input.reviewUrl)}" style="display:inline-block;background:#0E8F8F;color:#ffffff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:600;font-size:15px">Laisser un avis</a>
-</p>
-<p>Merci encore,<br/>${escapeHtml(input.company)}</p>`
+  const title = (input.title || "").trim()
+  const about = title ? ` concernant <strong>${escapeHtml(title)}</strong>` : ""
+  return premiumLayout({
+    company: input.company,
+    badge: "Votre avis",
+    preheader: "Merci pour votre confiance.",
+    body: `${mailHello(input.client)}
+${mailText(`Merci pour votre confiance${about}. Si l'intervention vous a convenu, votre avis aide d'autres clients à nous trouver.`)}
+${mailButton(input.reviewUrl, "Laisser un avis", "#0E8F8F")}
+${mailNote("Cela ne prend qu'une minute. Merci encore.")}`,
+  })
 }
 
 /** Date/heure RDV en Europe/Paris : « lundi 14 décembre à 9 h » */
@@ -218,30 +352,17 @@ export function publicBookingConfirmEmailHtml(input: {
    *  (Twilio configuré, artisan hors Lite avec SMS agenda actifs, client sur un mobile). */
   smsReminder?: boolean
 }): string {
-  const who = input.clientName?.trim() ? ` ${escapeHtml(input.clientName.trim())}` : ""
-  const details: string[] = [
-    `<p style="margin:0 0 8px"><strong>Date et heure :</strong> ${escapeHtml(input.whenLabel)}</p>`,
-  ]
-  if (input.durationLabel) {
-    details.push(`<p style="margin:0 0 8px"><strong>Durée :</strong> ${escapeHtml(input.durationLabel)}</p>`)
-  }
-  details.push(`<p style="margin:0 0 8px"><strong>Adresse :</strong> ${escapeHtml(input.adresse)}</p>`)
-  if (input.motif) {
-    details.push(`<p style="margin:0 0 8px"><strong>Motif :</strong> ${escapeHtml(input.motif)}</p>`)
-  }
-  if (input.companyPhone?.trim()) {
-    details.push(
-      `<p style="margin:0 0 8px"><strong>Contact :</strong> ${escapeHtml(input.company)} – ${escapeHtml(input.companyPhone.trim())}</p>`,
-    )
-  }
-  return `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:16px;line-height:1.55;color:#1c1c1e;max-width:520px">
-<h1 style="font-size:22px;font-weight:700;margin:0 0 16px">Votre rendez-vous est confirmé</h1>
-<p>Bonjour${who},</p>
-<p>Votre rendez-vous avec <strong>${escapeHtml(input.company)}</strong> est bien enregistré.</p>
-${details.join("\n")}
-<p style="margin:16px 0 0">En cas d'empêchement, merci de prévenir au moins 24&nbsp;h à l'avance.</p>
-${input.smsReminder ? `<p style="margin:8px 0 0">Vous recevrez un SMS de rappel la veille.</p>\n` : ""}<p style="margin:24px 0 0">Cordialement,<br/>${escapeHtml(input.company)}</p>
-</div>`
+  const contact = input.companyPhone?.trim() ? `${input.company} – ${input.companyPhone.trim()}` : ""
+  return premiumLayout({
+    company: input.company,
+    badge: "Rendez-vous confirmé",
+    preheader: `Votre rendez-vous du ${input.whenLabel} est confirmé.`,
+    body: `${mailHello(input.clientName)}
+${mailText(`Votre rendez-vous avec <strong>${escapeHtml(input.company)}</strong> est bien enregistré.`)}
+${mailSummary({ rows: [["Date et heure", input.whenLabel], ["Durée", input.durationLabel], ["Adresse", input.adresse], ["Motif", input.motif], ["Contact", contact]] })}
+${mailText("En cas d'empêchement, merci de prévenir au moins 24&nbsp;h à l'avance.", "20px 0 0")}
+${input.smsReminder ? mailText("Vous recevrez un SMS de rappel la veille.", "8px 0 0") + "\n" : ""}`,
+  })
 }
 
 function parisParts(d: Date) {
@@ -413,16 +534,37 @@ export const formatEuro = euro
 export const frDate = (iso?: string | null) => iso ? new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso).toLocaleDateString("fr-FR", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric" }) : ""
 
 export function factureEmailHtml(input: { client?: string; numero: string; objet?: string; company: string; ttc: number; echeance?: string | null; iban?: string | null; bic?: string | null; avoir?: boolean; payUrl?: string; accent?: string; acompte?: boolean }) {
-  const who = input.client ? ` ${escapeHtml(input.client)}` : ""
-  const what = input.avoir ? "l'avoir" : input.acompte ? "la facture d'acompte" : "la facture"
-  const amountLabel = input.avoir ? "d'un montant de" : "d'un montant à régler de"
-  return emailShell(`<p>Bonjour${who},</p>
-<p>Veuillez trouver ci-joint ${what} n° ${escapeHtml(input.numero)}${input.objet ? ` concernant « ${escapeHtml(input.objet)} »` : ""}, ${amountLabel} <strong>${euro(input.ttc)} TTC</strong>.</p>
-${!input.avoir && input.echeance ? `<p>Date d'échéance : <strong>${escapeHtml(frDate(input.echeance))}</strong>.</p>` : ""}
-${!input.avoir && input.payUrl ? emailButton(input.payUrl, "Voir et régler la facture", input.accent) : ""}
-${!input.avoir && input.iban ? `<p>Règlement par virement :<br/>IBAN <strong>${escapeHtml(input.iban)}</strong>${input.bic ? `<br/>BIC <strong>${escapeHtml(input.bic)}</strong>` : ""}<br/>Référence à indiquer : <strong>${escapeHtml(input.numero)}</strong></p>` : ""}
-${input.avoir ? "<p>Cet avoir annule ou réduit le montant de la facture concernée.</p>" : ""}
-<p>Cordialement,<br/>${escapeHtml(input.company)}</p>`)
+  const objet = (input.objet || "").trim()
+  const numero = String(input.numero)
+  const kind = input.avoir ? "Avoir" : input.acompte ? "Facture d'acompte" : "Facture"
+  const noun = input.avoir ? "avoir" : input.acompte ? "facture d'acompte" : "facture"
+  const about = objet ? ` pour <strong>${escapeHtml(objet)}</strong>` : ""
+  const lead = input.avoir
+    ? `Votre avoir${about} est disponible. Vous le trouverez en pièce jointe de cet e-mail.`
+    : `Votre ${noun}${about} est disponible.`
+  const parts = [mailHello(input.client), mailText(lead),
+    mailSummary({
+      amountLabel: input.avoir ? "Montant de l'avoir" : "Montant à régler",
+      amount: input.ttc,
+      rows: [["Référence", `n° ${numero}`], ["Objet", objet], ["Échéance", !input.avoir && input.echeance ? frDate(input.echeance) : ""]],
+    })]
+  if (!input.avoir) parts.push(mailBank({ iban: input.iban, bic: input.bic, ref: numero }))
+  if (!input.avoir && input.payUrl) {
+    parts.push(mailButton(input.payUrl, "Voir et régler la facture", input.accent))
+    parts.push(mailNote(`${input.iban ? "Paiement en ligne sécurisé" : "Consultation en ligne sécurisée"} · Le PDF est joint à cet e-mail.`))
+  } else if (input.avoir) {
+    parts.push(mailText("Cet avoir annule ou réduit le montant de la facture concernée.", "16px 0 0"))
+    parts.push(mailNote("L'avoir PDF est joint à cet e-mail."))
+  } else {
+    parts.push(mailNote("Le PDF est joint à cet e-mail."))
+  }
+  return premiumLayout({
+    accent: input.accent,
+    company: input.company,
+    badge: `${kind} n° ${numero}`,
+    preheader: `Votre ${noun} n° ${numero} est disponible.`,
+    body: parts.join("\n"),
+  })
 }
 
 /** Modèles de relance d'impayé. Niveau 1 : rappel courtois · 2 : relance · 3 : relance ferme · 4 : mise en demeure. */
@@ -454,7 +596,8 @@ export function impayeTemplate(input: { niveau: number; client?: string; numero:
 }
 
 export function textToHtml(text: string) {
-  return text.split(/\n{2,}/).map(p => `<p>${escapeHtml(p).replace(/\n/g, "<br/>")}</p>`).join("\n")
+  const blocks = text.split(/\n{2,}/)
+  return blocks.map((p, i) => `<p style="margin:0 0 ${i === blocks.length - 1 ? "0" : "16px"};font-family:${MAIL_FONT};font-size:16px;line-height:24px;color:#1D1D1F">${escapeHtml(p).replace(/\n/g, "<br/>")}</p>`).join("\n")
 }
 
 export function garantieReminderEmailHtml(input: { sentence: string; url: string }) {

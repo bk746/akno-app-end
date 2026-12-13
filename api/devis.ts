@@ -1,7 +1,7 @@
 import { avoirsTtcOf, dueOf, payUrl } from "./_lib/chain.js"
 import { sendSmsMetered, smsConfigured, toE164 } from "./_lib/sms.js"
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { adminClient, devisAcceptUrl, devisEmailHtml, devisValidUntil, env, factureEmailHtml, looksLikeEmail, reminderDelays, replyToFor, scheduleDevisReminders, sendResend, textToHtml } from "./_lib/mail.js"
+import { adminClient, devisAcceptUrl, devisEmailHtml, devisValidUntil, emailShell, env, factureEmailHtml, looksLikeEmail, reminderDelays, replyToFor, scheduleDevisReminders, sendResend, textToHtml } from "./_lib/mail.js"
 import { notifyArtisan } from "./_lib/push.js"
 import { authed as authSession, isResult, nativeCors } from "./_lib/http.js"
 import { can, loadEntitlements, upgradeError, type Entitlements } from "./_lib/plans.js"
@@ -893,7 +893,7 @@ async function factureRelanceSend(supabase: SupabaseClient, userId: string, body
   const mailed = await sendResend({
     to: email,
     subject: sujet,
-    html: textToHtml(corps),
+    html: emailShell(textToHtml(corps)),
     replyTo: artisan?.entreprise_email || artisan?.email || undefined,
     company,
     ...(pdf.length > 80 ? { attachments: [{ filename: `Facture-${f.numero}.pdf`, content: pdf }] } : {}),
