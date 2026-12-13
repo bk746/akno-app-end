@@ -22,7 +22,7 @@ type EmptyPreset = {
 const BY_SEGMENT: EmptyPreset[] = [
   {
     title: "Aucun devis",
-    help: "Crée un devis avec le bouton + en haut de la feuille.",
+    help: "Crée ton premier devis avec le bouton + en haut de l'écran.",
     icon: FileText,
   },
   {

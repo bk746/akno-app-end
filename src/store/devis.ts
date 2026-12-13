@@ -7,6 +7,7 @@ import {
 } from "../lib/numerotation";
 import { cleanTravauxInfo, type DevisTravauxInfo } from "../lib/conformite";
 import { getAuthUser, supabase } from "../lib/supabase";
+import { peekSessionUserId } from "../lib/sessionUser";
 import { fmtDate, fmtTime } from "../lib/intlCache";
 
 const AKNO_USER_CONTACTS_KEY = "akno-user-contacts";
@@ -925,9 +926,25 @@ function mapAppStatutToDb(status: DevisStatus): string {
   }
 }
 
+/* AD-91 · Identifiant du compte lu dans la session locale (comme les factures), sans appel réseau.
+   Avant : getAuthUser() → /auth/v1/user ; au retour d'arrière-plan sur iPhone, cette requête échoue souvent
+   (réseau pas encore revenu, réponse perdue) et renvoie user = null → la liste des devis était vidée. */
 async function resolveArtisanId(): Promise<string | null> {
-  const user = await getAuthUser();
-  return user?.id ?? null;
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (session?.user?.id) return session.user.id;
+  } catch {
+    /* on tente l'appel réseau ci-dessous */
+  }
+  try {
+    const user = await getAuthUser();
+    if (user?.id) return user.id;
+  } catch {
+    /* réseau indisponible */
+  }
+  return null;
 }
 
 function num(v: unknown): number {
@@ -1074,7 +1091,19 @@ function hydrateDevisFromRow(row: DevisDbRow): void {
   const amountTtc = num(row.total_ttc);
   const created = row.created_at ? new Date(row.created_at) : new Date();
   const status = mapDbStatutToApp(row.statut);
-  const patch = DEVIS_RUNTIME[row.id];
+  let patch = DEVIS_RUNTIME[row.id];
+  /* AD-91 · Signé / refusé côté client (page publique) : la base fait foi sur le statut local
+     « en attente » posé à l'envoi, sinon le devis restait « En attente » jusqu'au relancement de l'app. */
+  if (
+    patch?.status &&
+    (patch.status === "en_attente" || patch.status === "brouillon") &&
+    status !== "en_attente" &&
+    status !== "brouillon"
+  ) {
+    const { status: _stale, ...rest } = patch;
+    DEVIS_RUNTIME[row.id] = rest;
+    patch = rest;
+  }
   const clientName = row.client_nom?.trim() || "Client";
   const parsedAddr = parseFrenchAddress(row.client_adresse ?? "");
   const named = clientSnapshotForName(clientName);
@@ -1342,10 +1371,29 @@ export async function updateDevisDraftPersisted(
   return ensureDevisPersisted(id);
 }
 
+let devisLoadGen = 0;
+let devisRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleDevisRetry(): void {
+  if (typeof window === "undefined" || devisRetryTimer) return;
+  devisRetryTimer = setTimeout(() => {
+    devisRetryTimer = null;
+    void loadDevisFromSupabase(true);
+  }, 2500);
+}
+
 export async function loadDevisFromSupabase(force = false): Promise<void> {
   if (devisRemoteLoaded && !force) return;
+  const gen = ++devisLoadGen;
   const artisanId = await resolveArtisanId();
+  if (gen !== devisLoadGen) return;
   if (!artisanId) {
+    /* AD-91 · Session encore présente sur l'appareil : échec passager (retour d'arrière-plan, réseau).
+       On garde la liste affichée et on réessaie, au lieu d'afficher « Aucun devis ». */
+    if (peekSessionUserId()) {
+      scheduleDevisRetry();
+      return;
+    }
     USER_DEVIS.length = 0;
     for (const k of Object.keys(USER_DEVIS_EXTRA)) delete USER_DEVIS_EXTRA[k];
     devisRemoteLoaded = true;
@@ -1359,8 +1407,11 @@ export async function loadDevisFromSupabase(force = false): Promise<void> {
     )
     .eq("artisan_id", artisanId)
     .order("created_at", { ascending: false });
+  if (gen !== devisLoadGen) return;
 
   if (error) {
+    /* Liste conservée telle quelle ; nouvel essai si rien n'a encore pu être chargé. */
+    if (USER_DEVIS.length === 0) scheduleDevisRetry();
     devisRemoteLoaded = true;
     notifyDevisStoreListeners();
     return;
@@ -1371,7 +1422,13 @@ export async function loadDevisFromSupabase(force = false): Promise<void> {
   for (const k of Object.keys(USER_DEVIS_EXTRA)) {
     if (!DEVIS_RUNTIME[k]) delete USER_DEVIS_EXTRA[k];
   }
-  for (const row of rows) hydrateDevisFromRow(row);
+  for (const row of rows) {
+    try {
+      hydrateDevisFromRow(row);
+    } catch (err) {
+      console.error("[devis] ligne ignorée", row.id, err);
+    }
+  }
   seedNumerotationFromExisting(rows.map((r) => r.numero));
   devisRemoteLoaded = true;
   notifyDevisStoreListeners();
@@ -1935,8 +1992,10 @@ export function listDevisNumbers(): string[] {
 
 if (typeof window !== "undefined") {
   void loadDevisFromSupabase();
-  supabase.auth.onAuthStateChange(() => {
-    devisRemoteLoaded = false;
-    void loadDevisFromSupabase(true);
+  /* AD-91 · On recharge sans repasser par « non chargé » (sinon la feuille clignote ou reste vide) ;
+     appel différé hors du callback auth (recommandation supabase-js). */
+  supabase.auth.onAuthStateChange((event) => {
+    if (event === "INITIAL_SESSION") return;
+    setTimeout(() => void loadDevisFromSupabase(true), 0);
   });
 }

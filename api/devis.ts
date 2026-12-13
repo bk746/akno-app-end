@@ -522,12 +522,16 @@ async function handleDraft(supabase: SupabaseClient, userId: string, body: Json,
 }
 
 async function handleSend(supabase: SupabaseClient, userId: string, body: Json): Promise<ApiResult> {
-  const plan = await aknoPlanFromSession(supabase, userId)
-  const blocked = await assertLiteEnvoisAllowed(userId, plan)
-  if (blocked) return blocked
   const devisId = String(body.devis_id || "").trim()
   if (!devisId) return { status: 400, body: { error: "devis_id manquant." } }
-  const { data: devis, error } = await supabase.from("devis").select("id, numero, client_nom, client_email, objet, statut, token, total_ttc, lignes, created_at").eq("id", devisId).maybeSingle()
+  // AD-91 · lectures indépendantes en parallèle (avant : 5 allers-retours Supabase à la suite)
+  const [blocked, devisRes, artisanRes] = await Promise.all([
+    aknoPlanFromSession(supabase, userId).then(plan => assertLiteEnvoisAllowed(userId, plan)),
+    supabase.from("devis").select("id, numero, client_nom, client_email, objet, statut, token, total_ttc, lignes, created_at").eq("id", devisId).maybeSingle(),
+    supabase.from("artisans").select("nom_entreprise, prenom, entreprise_email, email, relance_delais, devis_couleur").eq("id", userId).maybeSingle(),
+  ])
+  if (blocked) return blocked
+  const { data: devis, error } = devisRes
   if (error || !devis) return { status: 404, body: { error: "Devis introuvable." } }
   // Un devis déjà envoyé peut être renvoyé (client qui ne le retrouve pas, nouvelle adresse) ; les relances ne sont pas doublées.
   const stNow = normStatut(devis.statut)
@@ -558,7 +562,7 @@ async function handleSend(supabase: SupabaseClient, userId: string, body: Json):
   )
   if ("error" in pdfParsed) return { status: 400, body: { error: pdfParsed.error } }
 
-  const { data: artisan } = await supabase.from("artisans").select("nom_entreprise, prenom, entreprise_email, email, relance_delais, devis_couleur").eq("id", userId).maybeSingle()
+  const artisan = artisanRes.data
   const company = artisanDisplayName(artisan)
   const token = String(devis.token || "")
   const acceptUrl = token ? devisAcceptUrl(token) : ""
@@ -588,10 +592,13 @@ async function handleSend(supabase: SupabaseClient, userId: string, body: Json):
     client_email: email,
   }).eq("id", devisId))
   if (uErr) return { status: 500, body: { error: "E-mail envoyé, mais le statut n'a pas pu être mis à jour." } }
-  if (stNow !== "env") try { await scheduleDevisReminders(supabase, { artisanId: userId, devisId, client: devis.client_nom, envoyeLe: sentAt, delays: reminderDelays(artisan?.relance_delais) }) } catch { /* le devis est déjà parti */ }
-  // update61 : journal de preuve de la signature électronique (envoi du devis)
-  try { const { data: full } = await supabase.from("devis").select("*").eq("id", devisId).maybeSingle(); if (full) await logEvent(adminClient(), { artisan_id: userId, devis_id: devisId, event: "envoi", signataire: email, document_hash: await devisHash(full), at: sentAt }) } catch { /* journal facultatif */ }
-  await recordEnvoisSuccess(userId)
+  // AD-91 · suites indépendantes de l'envoi en parallèle (relances, journal de preuve, compteur d'envois)
+  await Promise.allSettled([
+    stNow !== "env" ? scheduleDevisReminders(supabase, { artisanId: userId, devisId, client: devis.client_nom, envoyeLe: sentAt, delays: reminderDelays(artisan?.relance_delais) }) : Promise.resolve(),
+    // update61 : journal de preuve de la signature électronique (envoi du devis)
+    (async () => { const { data: full } = await supabase.from("devis").select("*").eq("id", devisId).maybeSingle(); if (full) await logEvent(adminClient(), { artisan_id: userId, devis_id: devisId, event: "envoi", signataire: email, document_hash: await devisHash(full), at: sentAt }) })(),
+    recordEnvoisSuccess(userId),
+  ])
   return { status: 200, body: { ok: true, sent_at: sentAt, email } }
 }
 

@@ -120,18 +120,28 @@ export async function handleDevisPublic(method?: string, url?: string, body?: un
 
   const verb = (method || "GET").toUpperCase()
   if (verb === "GET") {
-    // Journal : ouverture du devis (au plus une entrée par heure et par adresse IP)
-    try {
-      const since = new Date(Date.now() - 3600e3).toISOString()
-      const { data: recent } = await sb.from("signature_events").select("id").eq("devis_id", devis.id).eq("event", "ouverture").eq("ip", ip.slice(0, 64) || "").gte("at", since).limit(1)
-      if (!recent?.length) await logEvent(sb, { artisan_id: devis.artisan_id, devis_id: devis.id, event: "ouverture", ip, ua, document_hash: docHash })
+    // AD-91 · journal d'ouverture, logo signé et preuves lus en parallèle (avant : à la suite, page client lente)
+    const journal = (async () => {
+      // Journal : ouverture du devis (au plus une entrée par heure et par adresse IP)
+      try {
+        const since = new Date(Date.now() - 3600e3).toISOString()
+        const { data: recent } = await sb.from("signature_events").select("id").eq("devis_id", devis.id).eq("event", "ouverture").eq("ip", ip.slice(0, 64) || "").gte("at", since).limit(1)
+        if (!recent?.length) await logEvent(sb, { artisan_id: devis.artisan_id, devis_id: devis.id, event: "ouverture", ip, ua, document_hash: docHash })
+      } catch { /* journal facultatif avant migration */ }
+    })()
+    const opened = (async () => {
       // update71 : l'artisan voit « Ouvert » (colonne facultative, migration 20261122_14)
-      if (!devis.ouvert_le && devis.statut === "env") await sb.from("devis").update({ ouvert_le: new Date().toISOString() }).eq("id", devis.id).is("ouvert_le", null)
-    } catch { /* journal facultatif avant migration */ }
-    let logo_url = ""
-    if (artisan?.logo_path) { try { const { data } = await sb.storage.from("logos").createSignedUrl(String(artisan.logo_path), 3600); logo_url = data?.signedUrl || "" } catch { /* logo facultatif */ } }
-    let events: unknown[] = []
-    if (devis.signe_le) { const { data } = await sb.from("signature_events").select("event, at, ip, ua, event_hash, prev_hash, document_hash").eq("devis_id", devis.id).order("id"); events = data || [] }
+      try { if (!devis.ouvert_le && devis.statut === "env") await sb.from("devis").update({ ouvert_le: new Date().toISOString() }).eq("id", devis.id).is("ouvert_le", null) } catch { /* colonne facultative */ }
+    })()
+    const logo = (async () => {
+      if (!artisan?.logo_path) return ""
+      try { const { data } = await sb.storage.from("logos").createSignedUrl(String(artisan.logo_path), 3600); return data?.signedUrl || "" } catch { return "" /* logo facultatif */ }
+    })()
+    const proofs = (async (): Promise<unknown[]> => {
+      if (!devis.signe_le) return []
+      try { const { data } = await sb.from("signature_events").select("event, at, ip, ua, event_hash, prev_hash, document_hash").eq("devis_id", devis.id).order("id"); return data || [] } catch { return [] }
+    })()
+    const [, , logo_url, events] = await Promise.all([journal, opened, logo, proofs])
     return { status: 200, body: { ...summary, document_hash: docHash, artisan: publicArtisan(artisan), logo_url, events } }
   }
 
