@@ -2757,6 +2757,8 @@ export function getAllFactures(): Facture[] {
 
 function isFactureEmiseNonPayeeForEncaissement(facture: Facture): boolean {
   if (facture.status === "payee") return false;
+  /* Un avoir ne s'encaisse pas. */
+  if (facture.factureType === "avoir") return false;
   if (!String(facture.number ?? "").trim()) return false;
   const header = USER_FACTURE_EXTRA[facture.id]?.statusHeader;
   if (header === "Brouillon" || header === "Annulée") return false;
@@ -2819,13 +2821,18 @@ export function listFacturesForClientContact(
 
 export function sumClientUnpaidTtc(contactId: string): number {
   const needle = contactId.trim();
+  /* AD-95 · même règle que le bandeau « À encaisser » : ni brouillons, ni factures annulées, ni avoirs. */
   return getAllFactures()
-    .filter((f) => f.status !== "payee")
+    .filter(isFactureEmiseNonPayeeForEncaissement)
     .filter((f) => {
       const detail = getFactureDetail(f.id);
       return detail && resolveFactureClientContactId(detail) === needle;
     })
-    .reduce((acc, f) => acc + f.amountTtc, 0);
+    .reduce(
+      (acc, f) =>
+        roundMoney(acc + (USER_FACTURE_EXTRA[f.id]?.remainingToPay ?? f.amountTtc)),
+      0,
+    );
 }
 
 function formatFactureHistoryStamp(d: Date): string {

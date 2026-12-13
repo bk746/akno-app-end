@@ -99,18 +99,12 @@ import {
   createFactureFromDevis,
   deleteFacture,
   factureDeletionBlockedReason,
-  FACTURE_AVOIR_STATUS_COLOR,
-  FACTURE_AVOIR_STATUS_LABEL,
   FACTURE_STATUS_COLOR,
-  FACTURE_STATUS_LABEL,
   ensureFacturesLoaded,
   isFacturesRemoteLoaded,
-  factureEmissionShortLabel,
   formatFactureAmountTtc,
-  formatFactureDisplayNumber,
   getAllFactures,
   getFactureDetail,
-  getRecentFacturesAndAvoirs,
   subscribeUserFactures,
   sumFacturesEmisesNonPayeesTtc,
   type Facture,
@@ -1070,25 +1064,50 @@ const FacturationDevisList = memo(function FacturationDevisList({
     void listTick;
     void exitingDevisId;
     const all = getAllDevis();
-    const aValider = sortDevisNewestFirst(
-      all.filter((d) => d.status === "en_attente" || d.status === "brouillon"),
+    // AD-95 · rangement par étape du parcours : brouillons, en attente de signature, signés,
+    // puis refusés/expirés (et tout autre statut, pour ne jamais perdre un devis).
+    const brouillons = sortDevisNewestFirst(
+      all.filter((d) => d.status === "brouillon"),
     );
-    const autres = sortDevisNewestFirst(
+    const enAttente = sortDevisNewestFirst(
+      all.filter((d) => d.status === "en_attente"),
+    );
+    // « facture » = devis signé puis facturé : il reste dans Signés.
+    const signes = sortDevisNewestFirst(
+      all.filter((d) => d.status === "signe" || d.status === "facture"),
+    );
+    const refusesExpires = sortDevisNewestFirst(
       all.filter(
-        (d) => d.status !== "en_attente" && d.status !== "brouillon",
+        (d) =>
+          d.status !== "brouillon" &&
+          d.status !== "en_attente" &&
+          d.status !== "signe" &&
+          d.status !== "facture",
       ),
     );
     const out: DocListSection[] = [];
-    if (aValider.length > 0) {
+    if (brouillons.length > 0) {
       out.push({
-        title: `À valider (${aValider.length})`,
-        items: aValider.map((d) => devisToListItem(d, exitingDevisId)),
+        title: `Brouillons (${brouillons.length})`,
+        items: brouillons.map((d) => devisToListItem(d, exitingDevisId)),
       });
     }
-    if (autres.length > 0) {
+    if (enAttente.length > 0) {
       out.push({
-        title: "Récents",
-        items: autres.map((d) => devisToListItem(d, exitingDevisId)),
+        title: `En attente de signature (${enAttente.length})`,
+        items: enAttente.map((d) => devisToListItem(d, exitingDevisId)),
+      });
+    }
+    if (signes.length > 0) {
+      out.push({
+        title: "Signés",
+        items: signes.map((d) => devisToListItem(d, exitingDevisId)),
+      });
+    }
+    if (refusesExpires.length > 0) {
+      out.push({
+        title: "Refusés et expirés",
+        items: refusesExpires.map((d) => devisToListItem(d, exitingDevisId)),
       });
     }
     return out;
@@ -1219,131 +1238,6 @@ function factureToListItem(facture: Facture): DocListItem {
   };
 }
 
-function factureToRecentHomeItem(facture: Facture): DevisHomeListItem {
-  const isAvoir = facture.factureType === "avoir";
-  const emission = factureEmissionShortLabel(facture.id);
-  const subtitle = `${formatFactureDisplayNumber(facture.number)} · ${emission || "—"}`;
-  const statusLabel = isAvoir
-    ? FACTURE_AVOIR_STATUS_LABEL
-    : FACTURE_STATUS_LABEL[facture.status];
-  const statusColor = isAvoir
-    ? FACTURE_AVOIR_STATUS_COLOR
-    : FACTURE_STATUS_COLOR[facture.status];
-  const amount = formatFactureAmountTtc(facture.amountTtc);
-  return {
-    id: facture.id,
-    rowClassName: "facturation-facture-row",
-    avatarBackground: statusColor,
-    initials: facture.initials,
-    name: facture.clientName,
-    amount,
-    subtitle,
-    rightText: statusLabel,
-    rightAccentColor: statusColor,
-    ariaLabel: `${facture.clientName}, ${amount}, ${subtitle}, ${statusLabel}`,
-    showUnreadDot: false,
-  };
-}
-
-function factureRecentToListItem(facture: Facture): DocListItem {
-  const home = factureToRecentHomeItem(facture);
-  return {
-    id: home.id,
-    rowClassName: home.rowClassName,
-    avatarBackground: home.avatarBackground,
-    initials: home.initials,
-    name: home.name,
-    amount: home.amount,
-    subtitle: home.subtitle,
-    rightText: home.rightText,
-    rightAccentColor: home.rightAccentColor,
-    ariaLabel: home.ariaLabel,
-  };
-}
-
-const FactureRecentesSection = memo(function FactureRecentesSection({
-  items,
-  enteringFactureId,
-  hasStatusAbove,
-  hoisted,
-  onOpenFacture,
-  onSeeAll,
-  onEnteringAnimationDone,
-}: {
-  items: readonly Facture[];
-  enteringFactureId: string | null;
-  hasStatusAbove: boolean;
-  /** Titre « Récentes » affiché dans l'en-tête de la feuille : « Tout voir » passe sous la liste. */
-  hoisted: boolean;
-  onOpenFacture: (id: string) => void;
-  onSeeAll: () => void;
-  onEnteringAnimationDone: () => void;
-}) {
-  const reduceMotion = useReducedMotion() ?? false;
-  const listItems = items.map(factureRecentToListItem);
-
-  return (
-    <section>
-      {hoisted ? null : (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "baseline",
-            justifyContent: "space-between",
-            gap: 12,
-            marginTop: hasStatusAbove ? FACTURATION_LIST_SECTION_GAP : 0,
-            padding: "0 20px 8px",
-          }}
-        >
-          <h3 style={{ ...FACTURATION_SECTION_TITLE, padding: 0 }}>Récentes</h3>
-          <button
-            type="button"
-            className="facturation-section-see-all"
-            onClick={onSeeAll}
-          >
-            Tout voir
-          </button>
-        </div>
-      )}
-      <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
-        {listItems.map((item) =>
-          item.id === enteringFactureId ? (
-            <RecentFactureEnteringRow
-              key={item.id}
-              item={item}
-              onOpen={onOpenFacture}
-              onEnteringDone={onEnteringAnimationDone}
-              reduceMotion={reduceMotion}
-            />
-          ) : (
-            <li
-              key={item.id}
-              style={{ margin: 0, padding: 0, listStyle: "none", contain: "content" }}
-            >
-              <FacturationFactureListRow
-                item={item}
-                onOpen={onOpenFacture}
-              />
-            </li>
-          ),
-        )}
-      </ul>
-      {hoisted ? (
-        <div style={{ padding: "4px 20px 0" }}>
-          <button
-            type="button"
-            className="facturation-section-see-all"
-            style={{ minHeight: 44 }}
-            onClick={onSeeAll}
-          >
-            Tout voir
-          </button>
-        </div>
-      ) : null}
-    </section>
-  );
-});
-
 const RecentFactureEnteringRow = memo(function RecentFactureEnteringRow({
   item,
   onOpen,
@@ -1377,23 +1271,25 @@ const RecentFactureEnteringRow = memo(function RecentFactureEnteringRow({
 
 const FacturesHomeCombinedList = memo(function FacturesHomeCombinedList({
   sections,
-  recent,
+  hasHiddenOnly,
   enteringFactureId,
   onOpenFacture,
   onSeeAll,
   onEnteringAnimationDone,
 }: {
   sections: DocListSection[];
-  recent: readonly Facture[];
+  /** Aucune facture à afficher dans les sections (ex. seulement des annulées/avoirs) : le titre « Factures » est remonté. */
+  hasHiddenOnly: boolean;
   enteringFactureId: string | null;
   onOpenFacture: (id: string) => void;
   onSeeAll: () => void;
   onEnteringAnimationDone: () => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion() ?? false;
   const visible = sections.filter((s) => s.items.length > 0);
   const hoisted = useHoistedSheetTitle(
-    visible[0]?.title ?? (recent.length > 0 ? "Récentes" : null),
+    visible[0]?.title ?? (hasHiddenOnly ? "Factures" : null),
   );
 
   useLayoutEffect(() => {
@@ -1434,36 +1330,51 @@ const FacturesHomeCombinedList = memo(function FacturesHomeCombinedList({
               </h3>
             )}
             <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
-              {section.items.map((item) => (
-                <li
-                  key={item.id}
-                  style={{
-                    margin: 0,
-                    padding: 0,
-                    listStyle: "none",
-                    contain: "content",
-                  }}
-                >
-                  <FacturationFactureListRow
+              {section.items.map((item) =>
+                item.id === enteringFactureId ? (
+                  <RecentFactureEnteringRow
+                    key={item.id}
                     item={item}
                     onOpen={onOpenFacture}
+                    onEnteringDone={onEnteringAnimationDone}
+                    reduceMotion={reduceMotion}
                   />
-                </li>
-              ))}
+                ) : (
+                  <li
+                    key={item.id}
+                    style={{
+                      margin: 0,
+                      padding: 0,
+                      listStyle: "none",
+                      contain: "content",
+                    }}
+                  >
+                    <FacturationFactureListRow
+                      item={item}
+                      onOpen={onOpenFacture}
+                    />
+                  </li>
+                ),
+              )}
             </ul>
           </section>
         ))}
-        {recent.length > 0 ? (
-          <FactureRecentesSection
-            items={recent}
-            enteringFactureId={enteringFactureId}
-            hasStatusAbove={visible.length > 0}
-            hoisted={hoisted && visible.length === 0}
-            onOpenFacture={onOpenFacture}
-            onSeeAll={onSeeAll}
-            onEnteringAnimationDone={onEnteringAnimationDone}
-          />
-        ) : null}
+        {/* AD-95 · accès discret à l'historique (factures annulées et avoirs inclus) */}
+        <div
+          style={{
+            padding: "4px 20px 0",
+            marginTop: visible.length > 0 ? 8 : 0,
+          }}
+        >
+          <button
+            type="button"
+            className="facturation-section-see-all"
+            style={{ minHeight: 44 }}
+            onClick={onSeeAll}
+          >
+            Voir l’historique
+          </button>
+        </div>
       </LayoutGroup>
     </div>
   );
@@ -1482,18 +1393,36 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
   onOpenFacture: (id: string) => void;
   onSeeAllHistorique: () => void;
 }) {
-  const sections = useMemo((): DocListSection[] => {
+  const { sections, hasAny } = useMemo((): {
+    sections: DocListSection[];
+    hasAny: boolean;
+  } => {
     void listTick;
     const all = getAllFactures();
-    const enRetard = sortFacturesNewestFirst(
-      all.filter((f) => f.status === "en_retard"),
-    );
-    const aEncaisser = sortFacturesNewestFirst(
-      all.filter((f) => f.status === "a_encaisser"),
-    );
-    const payees = sortFacturesNewestFirst(
-      all.filter((f) => f.status === "payee"),
-    );
+    // AD-95 · rangement à l'affichage (le statut stocké ne change pas) :
+    // - annulées par un avoir et avoirs : hors des sections (visibles dans l'historique) ;
+    // - brouillons : section dédiée, jamais dans « À encaisser » ;
+    // - À encaisser : seulement émises/envoyées, non payées, non annulées.
+    const enRetardRaw: Facture[] = [];
+    const aEncaisserRaw: Facture[] = [];
+    const brouillonsRaw: Facture[] = [];
+    const payeesRaw: Facture[] = [];
+    for (const f of all) {
+      const header = getFactureDetail(f.id)?.statusHeader;
+      const isAvoir = f.factureType === "avoir";
+      if (header === "Brouillon" && f.status !== "payee") {
+        brouillonsRaw.push(f);
+        continue;
+      }
+      if (isAvoir || header === "Annulée") continue;
+      if (f.status === "payee") payeesRaw.push(f);
+      else if (f.status === "en_retard") enRetardRaw.push(f);
+      else aEncaisserRaw.push(f);
+    }
+    const enRetard = sortFacturesNewestFirst(enRetardRaw);
+    const aEncaisser = sortFacturesNewestFirst(aEncaisserRaw);
+    const brouillons = sortFacturesNewestFirst(brouillonsRaw);
+    const payees = sortFacturesNewestFirst(payeesRaw);
     const out: DocListSection[] = [];
     if (enRetard.length > 0) {
       out.push({
@@ -1509,6 +1438,13 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
         items: aEncaisser.map(factureToListItem),
       });
     }
+    if (brouillons.length > 0) {
+      out.push({
+        title: "Brouillons",
+        titleColor: "#8E8E93",
+        items: brouillons.map(factureToListItem),
+      });
+    }
     if (payees.length > 0) {
       out.push({
         title: "Payées",
@@ -1516,12 +1452,7 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
         items: payees.map(factureToListItem),
       });
     }
-    return out;
-  }, [listTick]);
-
-  const recent = useMemo(() => {
-    void listTick;
-    return getRecentFacturesAndAvoirs(5);
+    return { sections: out, hasAny: all.length > 0 };
   }, [listTick]);
 
   const handleOpen = useCallback(
@@ -1531,9 +1462,7 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
     [onOpenFacture],
   );
 
-  const showRecent = recent.length > 0;
-  const isListEmpty =
-    sections.every((s) => s.items.length === 0) && recent.length === 0;
+  const isListEmpty = !hasAny;
 
   // AD-56 · pas de « Aucune facture » pendant le tout premier chargement.
   const facturesLoaded = isFacturesRemoteLoaded(peekSessionUserId());
@@ -1543,15 +1472,11 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
     return facturesLoaded ? <FacturationSheetEmpty segment={1} /> : null;
   }
 
-  if (!showRecent) {
-    return <DocList sections={sections} onOpenItem={handleOpen} />;
-  }
-
   return (
     <div className="facturation-factures-composite">
       <FacturesHomeCombinedList
         sections={sections}
-        recent={recent}
+        hasHiddenOnly={sections.length === 0}
         enteringFactureId={enteringFactureId}
         onOpenFacture={handleOpen}
         onSeeAll={onSeeAllHistorique}

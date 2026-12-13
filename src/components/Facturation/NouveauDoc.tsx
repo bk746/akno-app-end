@@ -14,16 +14,9 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   MOTION_APPEAR_OFFSET_Y,
-  MOTION_CHECK_DRAW,
-  MOTION_FADE,
-  MOTION_HUD_DEVIS_FADE_MS,
-  MOTION_HUD_DEVIS_VISIBLE_MS,
   MOTION_SPRING_SOFT,
   MOTION_SPRING_STANDARD,
   motionAppearEntering,
-  motionHudEnter,
-  motionHudExit,
-  motionHudVisible,
   motionPopoverPhase,
   motionPushPanelPhase,
   motionPushUnderTarget,
@@ -47,6 +40,7 @@ import { hapticTap } from "../ClientFiche/haptics";
 import { formatPhonePairs } from "../ClientFiche/phone";
 import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
 import { SuccessHud } from "../SuccessHud";
+import { EnvoiSuccessView } from "../EnvoiSheet";
 import { ApercuDoc, type ApercuPaymentForm, type DocPhoto } from "./ApercuDoc";
 import {
   addDevisDraftPersisted,
@@ -4431,6 +4425,9 @@ function restorePageChrome(
   meta?.remove();
 }
 
+/** Durée de la validation « Devis créé » (même ordre de grandeur que « Devis envoyé »). */
+const DEVIS_CREATED_VISIBLE_MS = 1100;
+
 function DevisCreatedSheetHud({
   subtitle,
   onDismissComplete,
@@ -4438,98 +4435,30 @@ function DevisCreatedSheetHud({
   subtitle: string;
   onDismissComplete: () => void;
 }) {
-  const reduceMotion = useReducedMotion() ?? false;
   const [visible, setVisible] = useState(true);
 
   useEffect(() => {
     const hide = window.setTimeout(
       () => setVisible(false),
-      MOTION_HUD_DEVIS_VISIBLE_MS,
+      DEVIS_CREATED_VISIBLE_MS,
     );
     return () => window.clearTimeout(hide);
   }, []);
 
-  const exitTransition = reduceMotion
-    ? MOTION_FADE
-    : {
-        duration: MOTION_HUD_DEVIS_FADE_MS / 1000,
-        ease: [0.25, 0.1, 0.25, 1] as const,
-      };
-
+  /* AD-95 · même validation que l'envoi d'un devis : pastille verte, coche dessinée, titre + numéro. */
   return (
-    <AnimatePresence onExitComplete={onDismissComplete}>
-      {visible ? (
-        <motion.div
-          className="nouveau-doc__create-hud"
-          role="status"
-          aria-live="polite"
-          initial={motionHudEnter(reduceMotion)}
-          animate={motionHudVisible(reduceMotion)}
-          exit={motionHudExit(reduceMotion)}
-          transition={exitTransition}
-          style={{ position: "absolute" }}
-        >
-          <div
-            style={{
-              width: 150,
-              minHeight: 150,
-              padding: "20px 16px",
-              boxSizing: "border-box",
-              borderRadius: 16,
-              background: "rgba(38, 38, 40, 0.92)",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 8,
-              textAlign: "center",
-            }}
-          >
-            <svg width={44} height={44} viewBox="0 0 44 44" fill="none" aria-hidden>
-              <motion.path
-                d="M12 22.5 L19.5 30 L32 14"
-                stroke="#fff"
-                strokeWidth={3}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                initial={{ pathLength: 0, opacity: 0.6 }}
-                animate={{ pathLength: 1, opacity: 1 }}
-                transition={{
-                  pathLength: reduceMotion
-                    ? { duration: 0.15 }
-                    : MOTION_CHECK_DRAW,
-                  opacity: { duration: 0.2 },
-                }}
-              />
-            </svg>
-            <p
-              style={{
-                margin: 0,
-                color: "#fff",
-                fontSize: 15,
-                fontWeight: 600,
-                lineHeight: 1.2,
-              }}
-            >
-              Devis créé
-            </p>
-            {subtitle ? (
-              <p
-                style={{
-                  margin: 0,
-                  color: "rgba(255, 255, 255, 0.85)",
-                  fontSize: 13,
-                  fontWeight: 400,
-                  lineHeight: 1.2,
-                }}
-              >
-                {subtitle}
-              </p>
-            ) : null}
-          </div>
-        </motion.div>
-      ) : null}
-    </AnimatePresence>
+    <div className="nouveau-doc__create-hud" role="status" aria-live="polite">
+      <AnimatePresence onExitComplete={onDismissComplete}>
+        {visible ? (
+          <EnvoiSuccessView
+            key="devis-created"
+            kind="devis"
+            title="Devis créé"
+            subtitle={subtitle}
+          />
+        ) : null}
+      </AnimatePresence>
+    </div>
   );
 }
 

@@ -199,14 +199,19 @@ function successHaptic() {
 }
 
 /** Validation iOS dans la feuille : pastille verte, coche dessinée, « Devis envoyé ». */
-function EnvoiSuccessView({
+export function EnvoiSuccessView({
   kind,
   channel,
   destination,
+  title,
+  subtitle,
 }: {
   kind: "devis" | "facture";
-  channel: SendChannel;
-  destination: string;
+  channel?: SendChannel;
+  destination?: string;
+  /** AD-95 · libellés personnalisés (ex. « Devis créé » + numéro) ; sans eux, rendu d'envoi inchangé. */
+  title?: string;
+  subtitle?: string;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
   return (
@@ -248,7 +253,7 @@ function EnvoiSuccessView({
         animate={{ opacity: 1, y: 0 }}
         transition={{ ...MOTION_FADE, delay: reduceMotion ? 0 : 0.15 }}
       >
-        {kind === "devis" ? "Devis envoyé" : "Facture envoyée"}
+        {title ?? (kind === "devis" ? "Devis envoyé" : "Facture envoyée")}
       </motion.p>
       <motion.p
         className="envoi-sheet__success-subtitle"
@@ -256,8 +261,8 @@ function EnvoiSuccessView({
         animate={{ opacity: 1 }}
         transition={{ ...MOTION_FADE, delay: reduceMotion ? 0 : 0.22 }}
       >
-        {channel === "email" ? "Par e-mail à " : "Par SMS au "}
-        {destination}
+        {subtitle ??
+          `${channel === "email" ? "Par e-mail à " : "Par SMS au "}${destination ?? ""}`}
       </motion.p>
     </motion.div>
   );
