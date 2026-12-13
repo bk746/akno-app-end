@@ -1,5 +1,6 @@
 import { formatFactureAmountTtc } from "./factures";
 import { getAuthUser, supabase } from "../lib/supabase";
+import { fmtDate } from "../lib/intlCache";
 
 export type RelanceBucket = "aujourdhui" | "programmee" | "envoyee";
 
@@ -111,7 +112,7 @@ export function ensureNewRelanceDraft(): RelanceDetail {
 }
 
 function parisYmd(d = new Date()): string {
-  return d.toLocaleDateString("en-CA", { timeZone: "Europe/Paris" });
+  return fmtDate(d, "en-CA", { timeZone: "Europe/Paris" });
 }
 
 function initialsFromName(name: string): string {
@@ -128,7 +129,7 @@ function shortFrDate(iso: string): string {
   const today = parisYmd();
   const day = parisYmd(d);
   if (day === today) return "Auj.";
-  return d.toLocaleDateString("fr-FR", {
+  return fmtDate(d, "fr-FR", {
     day: "numeric",
     month: "short",
     timeZone: "Europe/Paris",

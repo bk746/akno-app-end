@@ -1,6 +1,7 @@
 import { setCO } from "../lib/devisDoc";
 import { getAuthUser, supabase } from "../lib/supabase";
 import { showToast } from "../components/AppToast";
+import { numberFormatter } from "../lib/intlCache";
 
 export type ArticleCategorie = "main_oeuvre" | "materiaux" | "ouvrages";
 
@@ -145,7 +146,7 @@ export function syncOuvragesInCatalog(catalog: PrixCatalog): PrixCatalog {
 }
 
 export function formatPrixHt(amount: number): string {
-  return new Intl.NumberFormat("fr-FR", {
+  return numberFormatter("fr-FR", {
     style: "currency",
     currency: "EUR",
     minimumFractionDigits: amount % 1 === 0 ? 0 : 2,

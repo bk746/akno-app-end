@@ -7,6 +7,7 @@ import {
 } from "../lib/numerotation";
 import { cleanTravauxInfo, type DevisTravauxInfo } from "../lib/conformite";
 import { getAuthUser, supabase } from "../lib/supabase";
+import { fmtDate, fmtTime } from "../lib/intlCache";
 
 const AKNO_USER_CONTACTS_KEY = "akno-user-contacts";
 const AKNO_CLIENT_PROFILES_KEY = "akno.client.profiles.v1";
@@ -645,12 +646,12 @@ function sumLinesHt(lines: readonly DevisLine[]): number {
 }
 
 function formatDevisHistoryStamp(d: Date): string {
-  const date = d.toLocaleDateString("fr-FR", {
+  const date = fmtDate(d, "fr-FR", {
     day: "numeric",
     month: "short",
     year: "numeric",
   });
-  const time = d.toLocaleTimeString("fr-FR", {
+  const time = fmtTime(d, "fr-FR", {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -1398,14 +1399,12 @@ function initialsFromName(name: string): string {
 }
 
 function formatDocDateShort(d: Date): string {
-  return d
-    .toLocaleDateString("fr-FR", { day: "numeric", month: "short" })
+  return fmtDate(d, "fr-FR", { day: "numeric", month: "short" })
     .replace(/\.$/, "");
 }
 
 function formatDocDateLong(d: Date): string {
-  return d
-    .toLocaleDateString("fr-FR", {
+  return fmtDate(d, "fr-FR", {
       day: "numeric",
       month: "short",
       year: "numeric",

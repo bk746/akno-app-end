@@ -87,6 +87,7 @@ import {
   useTeam,
   type TeamMember,
 } from "../../store/team";
+import { fmtDate, fmtTime, fmtNumber } from "../../lib/intlCache";
 
 function progressBarColor(status: ReturnType<typeof getStatus>): string {
   if (status === "En retard") return "#FF3B30";
@@ -96,7 +97,7 @@ function progressBarColor(status: ReturnType<typeof getStatus>): string {
 
 function formatRange(start: string, end: string) {
   const fmt = (iso: string) =>
-    new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", {
+    fmtDate(new Date(`${iso}T12:00:00`), "fr-FR", {
       day: "numeric",
       month: "long",
       year: "numeric",
@@ -106,7 +107,7 @@ function formatRange(start: string, end: string) {
 
 function formatRangeShort(start: string, end: string) {
   const fmt = (iso: string) =>
-    new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", {
+    fmtDate(new Date(`${iso}T12:00:00`), "fr-FR", {
       day: "numeric",
       month: "short",
     });
@@ -1757,7 +1758,7 @@ export function ChantierFiche({
             style={{ ...pillBtn, marginTop: 10 }}
           >
             {c.rapportEnvoyeAt
-              ? `Renvoyer le rapport · envoyé le ${new Date(c.rapportEnvoyeAt).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}`
+              ? `Renvoyer le rapport · envoyé le ${fmtDate(new Date(c.rapportEnvoyeAt), "fr-FR", { day: "numeric", month: "short" })}`
               : "Envoyer le rapport"}
           </button>
         ) : null}
@@ -1969,7 +1970,7 @@ export function ChantierFiche({
                   style={{ padding: "6px 0", minHeight: 44, boxSizing: "border-box" }}
                 >
                   <p style={{ margin: 0, fontSize: 13, color: "#6E6E73" }}>
-                    {new Date(e.date).toLocaleDateString("fr-FR", {
+                    {fmtDate(new Date(e.date), "fr-FR", {
                       day: "numeric",
                       month: "short",
                     })}
@@ -1994,7 +1995,7 @@ export function ChantierFiche({
                     <Row
                       key={e.id}
                       value={e.text}
-                      label={new Date(e.date).toLocaleDateString("fr-FR", {
+                      label={fmtDate(new Date(e.date), "fr-FR", {
                         day: "numeric",
                         month: "short",
                       })}
@@ -3275,7 +3276,7 @@ function addCalendar(iso: string, years: number) {
 
 function garantieDateLabel(iso: string) {
   return iso
-    ? new Date(iso).toLocaleDateString("fr-FR", {
+    ? fmtDate(new Date(iso), "fr-FR", {
         day: "numeric",
         month: "long",
         year: "numeric",
@@ -3584,8 +3585,8 @@ export function RapportSheet({
 
 function formatJournalDate(iso: string) {
   const d = new Date(iso);
-  const day = d.toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
-  const time = d.toLocaleTimeString("fr-FR", {
+  const day = fmtDate(d, "fr-FR", { day: "numeric", month: "long" });
+  const time = fmtTime(d, "fr-FR", {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -3716,6 +3717,8 @@ function JournalRow({
         </div>
         {entry.photo ? (
           <img
+            decoding="async"
+            loading="lazy"
             src={entry.photo}
             alt=""
             draggable={false}
@@ -4126,6 +4129,8 @@ function PhotoGridCell({
 
   return (
     <img
+      decoding="async"
+      loading="lazy"
       src={photo.dataUrl}
       alt={`Photo ${index + 1}`}
       draggable={false}
@@ -4330,7 +4335,7 @@ const DOC_ROW_INSET_PX = 16;
 const DOC_ICON_GAP_PX = 12;
 
 function formatAmount(amount: number) {
-  return amount.toLocaleString("fr-FR", {
+  return fmtNumber(amount, "fr-FR", {
     style: "currency",
     currency: "EUR",
     minimumFractionDigits: 0,
@@ -4339,7 +4344,7 @@ function formatAmount(amount: number) {
 }
 
 function formatDocDate(iso: string) {
-  return new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", {
+  return fmtDate(new Date(`${iso}T12:00:00`), "fr-FR", {
     day: "numeric",
     month: "short",
     year: "numeric",

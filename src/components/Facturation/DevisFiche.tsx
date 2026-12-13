@@ -67,6 +67,7 @@ import {
   motionPushUnderTarget,
   motionTransitionStandard,
 } from "../../lib/motion";
+import { fmtDate, fmtTime } from "../../lib/intlCache";
 
 const RELANCE_TOAST_STYLE: CSSProperties = {
   position: "fixed",
@@ -260,12 +261,12 @@ const GLASS_MORE_BTN: CSSProperties = {
 };
 
 function formatEnvoiHistoryStamp(d = new Date()): string {
-  const date = d.toLocaleDateString("fr-FR", {
+  const date = fmtDate(d, "fr-FR", {
     day: "numeric",
     month: "short",
     year: "numeric",
   });
-  const time = d.toLocaleTimeString("fr-FR", {
+  const time = fmtTime(d, "fr-FR", {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -1743,6 +1744,8 @@ export function DevisFiche({
                     }}
                   >
                     <img
+                      decoding="async"
+                      loading="lazy"
                       src={ph.dataUrl}
                       alt={ph.caption.trim() || "Photo"}
                       style={{

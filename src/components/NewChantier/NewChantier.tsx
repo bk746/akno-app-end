@@ -56,6 +56,7 @@ import { InlineCalendar } from "./InlineCalendar";
 import "../ui/PrimaryButton.css";
 import "./AddressAutocomplete.css";
 import "./InlineCalendar.css";
+import { fmtDate } from "../../lib/intlCache";
 
 function readPostalFromGeocodeData(data: unknown): string | null {
   const r = (data as { results?: Record<string, unknown>[] })?.results?.[0];
@@ -373,7 +374,7 @@ type OpenCalendarTarget = "start" | "end" | null;
 function formatChantierDateValue(iso: string): string {
   try {
     const d = new Date(`${iso}T12:00:00`);
-    return d.toLocaleDateString("fr-FR", {
+    return fmtDate(d, "fr-FR", {
       day: "numeric",
       month: "short",
       year: "numeric",

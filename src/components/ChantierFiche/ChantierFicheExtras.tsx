@@ -28,6 +28,7 @@ import {
   openItinerary,
   type ItineraryTarget,
 } from "./chantierLinks";
+import { fmtNumber } from "../../lib/intlCache";
 
 const DevisFicheLazy = lazy(() =>
   import("../Facturation/DevisFiche").then((m) => ({ default: m.DevisFiche })),
@@ -190,7 +191,7 @@ export function useItinerarySheet(target: ItineraryTarget) {
 }
 
 function formatEuro(n: number): string {
-  return `${n.toLocaleString("fr-FR", {
+  return `${fmtNumber(n, "fr-FR", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })} €`;

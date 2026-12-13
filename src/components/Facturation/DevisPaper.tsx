@@ -21,6 +21,7 @@ import type { DocPhoto } from "./ApercuDoc";
 import { resolveOnSiteSignForDDoc } from "../../store/devis";
 import { formatSiren } from "../../lib/clientPro";
 import { factureNatureLabel, travauxPlanningItems } from "../../lib/conformite";
+import { fmtDateTime } from "../../lib/intlCache";
 
 function docPhotos(d: DDoc): DocPhoto[] {
   const raw = d.photos;
@@ -549,7 +550,7 @@ export function DevisPaper({ d, sig, forClient }: DevisPaperProps) {
                     </div>
                     <div className="devis-paper-mut">
                       le{" "}
-                      {new Date(sigResolved.at).toLocaleString("fr-FR", {
+                      {fmtDateTime(new Date(sigResolved.at), "fr-FR", {
                         timeZone: "Europe/Paris",
                       })}
                     </div>
@@ -600,6 +601,7 @@ export function DevisPaper({ d, sig, forClient }: DevisPaperProps) {
                   {photos.map((ph, i) => (
                     <figure key={ph.id} className="devis-paper-annex-item">
                       <img
+                        decoding="async"
                         src={ph.dataUrl}
                         alt={ph.caption.trim() || `Photo ${i + 1}`}
                         className="devis-paper-annex-img"

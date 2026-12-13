@@ -1,3 +1,4 @@
+import { numberFormatter } from "../lib/intlCache";
 // AD-51 · aligné sur les CGV (prix HT + TVA) : l'ancienne mention de franchise de TVA les contredisait.
 export const FORFAITS_LEGAL_NOTICE = "Prix HT, TVA en sus. Sans engagement.";
 
@@ -121,7 +122,7 @@ export const PLAN_ANNUAL_PRICING: Partial<Record<PlanId, PlanAnnualPricing>> = {
 };
 
 function formatEuroAmount(amount: number): string {
-  const formatted = new Intl.NumberFormat("fr-FR", {
+  const formatted = numberFormatter("fr-FR", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(amount);

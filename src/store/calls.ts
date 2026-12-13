@@ -12,6 +12,7 @@ import { getAuthUser, supabase } from "../lib/supabase";
 import { peekSessionUserId } from "../lib/sessionUser";
 import { parisDateTimeToIso } from "./appointments";
 import { ficheKey } from "./devis";
+import { fmtDate, fmtTime, fmtDateTime, fmtNumber, dateFormatter } from "../lib/intlCache";
 
 export type CallListRow = {
   id: string;
@@ -273,14 +274,14 @@ function formatCallTime(createdAt: string): string {
     (startOfToday.getTime() - startOfDay.getTime()) / 86_400_000,
   );
   if (diffDays === 0) {
-    return d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    return fmtTime(d, "fr-FR", { hour: "2-digit", minute: "2-digit" });
   }
   if (diffDays === 1) return "Hier";
   if (diffDays < 7) {
-    const wd = d.toLocaleDateString("fr-FR", { weekday: "short" });
+    const wd = fmtDate(d, "fr-FR", { weekday: "short" });
     return wd.charAt(0).toUpperCase() + wd.slice(1);
   }
-  const short = d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  const short = fmtDate(d, "fr-FR", { day: "numeric", month: "short" });
   return short.replace(/\.$/, "");
 }
 
@@ -295,11 +296,11 @@ function formatCallWhen(createdAt: string, duration: number | null): string {
   );
   let datePart: string;
   if (diffDays === 0) {
-    datePart = `Aujourd'hui, ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
+    datePart = `Aujourd'hui, ${fmtTime(d, "fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
   } else if (diffDays === 1) {
-    datePart = `Hier, ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
+    datePart = `Hier, ${fmtTime(d, "fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
   } else {
-    datePart = d.toLocaleString("fr-FR", {
+    datePart = fmtDateTime(d, "fr-FR", {
       day: "numeric",
       month: "short",
       hour: "2-digit",
@@ -331,12 +332,12 @@ function formatRdvLabel(
   if (!iso) return creneau;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return creneau || iso;
-  const date = d.toLocaleDateString("fr-FR", {
+  const date = fmtDate(d, "fr-FR", {
     weekday: "long",
     day: "numeric",
     month: "long",
   });
-  const time = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const time = fmtTime(d, "fr-FR", { hour: "2-digit", minute: "2-digit" });
   const base = `${date} à ${time}`;
   return creneau ? `${base} · ${creneau}` : base;
 }
@@ -489,7 +490,7 @@ export async function fetchCallsForClientName(
 }
 
 function parisYmd(d = new Date()): string {
-  return d.toLocaleDateString("en-CA", { timeZone: "Europe/Paris" });
+  return fmtDate(d, "en-CA", { timeZone: "Europe/Paris" });
 }
 
 function addDaysYmd(ymd: string, delta: number): string {
@@ -501,7 +502,7 @@ function addDaysYmd(ymd: string, delta: number): string {
 /** Lundi (date Paris) de la semaine courante. */
 function mondayParisYmd(): string {
   const today = parisYmd();
-  const wd = new Intl.DateTimeFormat("en-US", {
+  const wd = dateFormatter("en-US", {
     timeZone: "Europe/Paris",
     weekday: "short",
   }).format(new Date());
@@ -944,7 +945,7 @@ function digits(v: unknown): string {
 function shortDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("fr-FR", {
+  return fmtDate(d, "fr-FR", {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -955,7 +956,7 @@ function shortDate(iso: string): string {
 function euros(v: unknown): string {
   const n = Number(v);
   return Number.isFinite(n)
-    ? `${n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
+    ? `${fmtNumber(n, "fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
     : "";
 }
 

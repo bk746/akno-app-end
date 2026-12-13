@@ -23,6 +23,7 @@ import {
   markDevisInvoiced,
   recordDevisFactureCreated,
 } from "./devis";
+import { fmtDate, fmtTime } from "../lib/intlCache";
 
 export type FactureStatus = "en_retard" | "a_encaisser" | "payee";
 
@@ -527,14 +528,12 @@ function factureAmountTtc(lines: FactureDraftLineInput[]): number {
 }
 
 function formatFactureDateShort(d: Date): string {
-  return d
-    .toLocaleDateString("fr-FR", { day: "numeric", month: "short" })
+  return fmtDate(d, "fr-FR", { day: "numeric", month: "short" })
     .replace(/\.$/, "");
 }
 
 function formatFactureDateLong(d: Date): string {
-  return d
-    .toLocaleDateString("fr-FR", {
+  return fmtDate(d, "fr-FR", {
       day: "numeric",
       month: "short",
       year: "numeric",
@@ -2830,12 +2829,12 @@ export function sumClientUnpaidTtc(contactId: string): number {
 }
 
 function formatFactureHistoryStamp(d: Date): string {
-  const date = d.toLocaleDateString("fr-FR", {
+  const date = fmtDate(d, "fr-FR", {
     day: "numeric",
     month: "short",
     year: "numeric",
   });
-  const time = d.toLocaleTimeString("fr-FR", {
+  const time = fmtTime(d, "fr-FR", {
     hour: "2-digit",
     minute: "2-digit",
   });

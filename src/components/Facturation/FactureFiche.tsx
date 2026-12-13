@@ -75,6 +75,7 @@ import {
   motionPushUnderTarget,
   motionTransitionStandard,
 } from "../../lib/motion";
+import { fmtDate, fmtTime } from "../../lib/intlCache";
 
 const BG = "#f2f2f7";
 const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
@@ -202,12 +203,12 @@ const RELANCE_TOAST_STYLE: CSSProperties = {
 };
 
 function formatEnvoiHistoryStamp(d = new Date()): string {
-  const date = d.toLocaleDateString("fr-FR", {
+  const date = fmtDate(d, "fr-FR", {
     day: "numeric",
     month: "short",
     year: "numeric",
   });
-  const time = d.toLocaleTimeString("fr-FR", {
+  const time = fmtTime(d, "fr-FR", {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -1872,6 +1873,8 @@ export function FactureFiche({
                     }}
                   >
                     <img
+                      decoding="async"
+                      loading="lazy"
                       src={ph.dataUrl}
                       alt={ph.caption.trim() || "Photo"}
                       style={{

@@ -41,6 +41,7 @@ import {
   type PointageSaveInput,
 } from "./pointages";
 import { peekSessionUserId } from "../lib/sessionUser";
+import { fmtDate } from "../lib/intlCache";
 
 export type { ChantierChecklistItem } from "./checklist";
 export type { ChantierPointage, PointageSaveInput } from "./pointages";
@@ -354,7 +355,7 @@ function toIsoDay(ms: number): string {
 }
 
 function formatShortDay(iso: string): string {
-  return new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", {
+  return fmtDate(new Date(`${iso}T12:00:00`), "fr-FR", {
     day: "numeric",
     month: "short",
   });

@@ -1,3 +1,4 @@
+import { fmtDate } from "./intlCache";
 /* Conformité des devis et factures BTP (déc. 2026).
    - Devis : début prévu et durée estimée des travaux, gestion des déchets de chantier
      (art. L541-21-2-3 et D541-45-1 du Code de l'environnement, loi AGEC).
@@ -95,7 +96,7 @@ export function formatDebutTravaux(iso: string | undefined): string {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "";
   const d = new Date(iso + "T12:00:00");
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+  return fmtDate(d, "fr-FR", { day: "numeric", month: "long", year: "numeric" });
 }
 
 /** Lignes « Début prévu / Durée estimée » affichées sous l'objet du devis. */

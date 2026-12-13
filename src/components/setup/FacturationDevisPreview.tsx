@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { formatSiretDisplay } from "../../onboarding/siretUtils";
 import "./FacturationDevisPreview.css";
+import { fmtDate } from "../../lib/intlCache";
 
 const PAGE_W = 595;
 const PAGE_H = 842;
@@ -53,7 +54,7 @@ function onColor(hex: string): string {
 }
 
 function frDate(d: Date): string {
-  return d.toLocaleDateString("fr-FR", {
+  return fmtDate(d, "fr-FR", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",

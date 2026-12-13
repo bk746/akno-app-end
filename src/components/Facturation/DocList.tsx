@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { memo, useCallback, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { useHoistedSheetTitle } from "./sheetTitle";
 
 export type DocListItem = {
@@ -210,13 +210,35 @@ const ROW_WRAPPER: CSSProperties = {
   contain: "content",
 };
 
-function DocListRow({
-  item,
-  onOpen,
-}: {
+type DocListRowProps = {
   item: DocListItem;
   onOpen: (id: string) => void;
-}) {
+};
+
+/** Les items sont recréés à chaque tick du store : on compare leurs champs (tous primitifs). */
+function sameDocListRow(prev: DocListRowProps, next: DocListRowProps): boolean {
+  if (prev.onOpen !== next.onOpen) return false;
+  const a = prev.item;
+  const b = next.item;
+  if (a === b) return true;
+  return (
+    a.id === b.id &&
+    a.rowClassName === b.rowClassName &&
+    a.avatarBackground === b.avatarBackground &&
+    a.initials === b.initials &&
+    a.name === b.name &&
+    a.amount === b.amount &&
+    a.subtitle === b.subtitle &&
+    a.rightText === b.rightText &&
+    a.rightAccentColor === b.rightAccentColor &&
+    a.ariaLabel === b.ariaLabel
+  );
+}
+
+const DocListRow = memo(function DocListRow({
+  item,
+  onOpen,
+}: DocListRowProps) {
   const rightStyle: CSSProperties = item.rightAccentColor
     ? { ...DATE, color: item.rightAccentColor }
     : DATE;
@@ -251,7 +273,7 @@ function DocListRow({
       </button>
     </li>
   );
-}
+}, sameDocListRow);
 
 function DocListSectionBlock({
   section,
@@ -286,6 +308,10 @@ export function DocList({
   const rootRef = useRef<HTMLDivElement>(null);
   const visible = sections.filter((s) => s.items.length > 0);
   const hoisted = useHoistedSheetTitle(visible[0]?.title ?? null);
+  /** Callback stable : les lignes mémoïsées ne se re-rendent pas quand le parent re-rend. */
+  const onOpenRef = useRef(onOpenItem);
+  onOpenRef.current = onOpenItem;
+  const openItem = useCallback((id: string) => onOpenRef.current(id), []);
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -309,7 +335,7 @@ export function DocList({
           section={section}
           first={index === 0}
           hoisted={hoisted}
-          onOpen={onOpenItem}
+          onOpen={openItem}
         />
       ))}
     </div>

@@ -9,6 +9,7 @@ import { supabase } from "../../lib/supabase";
 import { PushPage } from "../StablePushPage";
 import "../TabBar/AccountPage.css";
 import "./AbonnementPlans.css";
+import { fmtDate, numberFormatter } from "../../lib/intlCache";
 
 export const PLAN_NAME: Record<AknoPlan, string> = { lite: "Lite", standard: "Standard", pro: "Pro" };
 
@@ -21,7 +22,7 @@ const STATUT_LABEL: Record<BillingStatut, string> = {
 };
 
 const euro = (n: number) =>
-  `${new Intl.NumberFormat("fr-FR", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n).replace(/\u202f/g, " ")} €`;
+  `${numberFormatter("fr-FR", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n).replace(/\u202f/g, " ")} €`;
 
 export function priceLabel(plan: "standard" | "pro", periode: PlanPeriode): string {
   if (periode === "annuel") {
@@ -40,7 +41,7 @@ export function usageLabel(used: number, limit: number | null, unit = ""): strin
 function shortDate(iso: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Paris" });
+  return Number.isNaN(d.getTime()) ? "" : fmtDate(d, "fr-FR", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Paris" });
 }
 
 function InfoRow({ label, detail }: { label: string; detail: string }) {

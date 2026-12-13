@@ -39,6 +39,7 @@ import {
 } from "../../store/team";
 import "../ClientFiche/ClientFiche.css";
 import "./AppointmentFiche.css";
+import { fmtDate } from "../../lib/intlCache";
 
 const TYPE_COLOR: Record<AppointmentType, string> = {
   devis: "#007AFF",
@@ -48,7 +49,7 @@ const TYPE_COLOR: Record<AppointmentType, string> = {
 
 function formatAppointmentDate(iso: string) {
   const d = new Date(`${iso}T12:00:00`);
-  return d.toLocaleDateString("fr-FR", {
+  return fmtDate(d, "fr-FR", {
     weekday: "long",
     day: "numeric",
     month: "long",

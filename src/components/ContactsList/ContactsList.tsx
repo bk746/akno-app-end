@@ -1,4 +1,6 @@
 import {
+  memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -21,6 +23,7 @@ import {
   registerUserClientProfile,
   saveClientPro,
 } from "../../store/devis";
+import { collator } from "../../lib/intlCache";
 import "./ContactsList.css";
 
 
@@ -69,6 +72,9 @@ const NO_RESULTS_STYLE: CSSProperties = {
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
+/** Tri FR insensible à la casse/accents : un seul Collator au lieu d'un par comparaison. */
+const FR_BASE_COMPARE = collator("fr", { sensitivity: "base" }).compare;
+
 function stripAccents(s: string): string {
   return s.normalize("NFD").replace(/\p{M}/gu, "");
 }
@@ -101,7 +107,7 @@ function groupByLetter(
   contacts: { id: string; name: string }[],
 ): { letter: string; items: { id: string; name: string }[] }[] {
   const sorted = [...contacts].sort((a, b) =>
-    a.name.localeCompare(b.name, "fr", { sensitivity: "base" }),
+    FR_BASE_COMPARE(a.name, b.name),
   );
   const map = new Map<string, { id: string; name: string }[]>();
   for (const c of sorted) {
@@ -111,7 +117,7 @@ function groupByLetter(
     map.set(letter, list);
   }
   const letters = [...map.keys()].sort((a, b) =>
-    a.localeCompare(b, "fr", { sensitivity: "base" }),
+    FR_BASE_COMPARE(a, b),
   );
   return letters.map((letter) => ({ letter, items: map.get(letter)! }));
 }
@@ -132,6 +138,32 @@ function measureModalSheetHeader(scrollEl: HTMLElement): number {
   }
   return 88;
 }
+
+type ContactRowItem = { id: string; name: string };
+
+/** Ligne mémoïsée : ouvrir une fiche ou taper dans la recherche ne re-rend plus toutes les lignes. */
+const ContactRow = memo(function ContactRow({
+  contact,
+  onOpen,
+}: {
+  contact: ContactRowItem;
+  onOpen: (contact: ContactRowItem) => void;
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        className="contacts-list__row"
+        onClick={() => onOpen(contact)}
+      >
+        <span className="contacts-list__avatar" aria-hidden>
+          {initials(contact.name)}
+        </span>
+        <span className="contacts-list__name">{contact.name}</span>
+      </button>
+    </li>
+  );
+});
 
 export function ContactsList() {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -250,10 +282,10 @@ export function ContactsList() {
     indexLetterRef.current = null;
   };
 
-  const openClient = (contact: { id: string; name: string }) => {
+  const openClient = useCallback((contact: { id: string; name: string }) => {
     setSelectedContactId(contact.id);
     setClientOpen(true);
-  };
+  }, []);
 
   const handleSaveNewClient = (draft: NewClientDraft) => {
     const name = `${draft.firstName} ${draft.lastName}`.trim();
@@ -315,20 +347,11 @@ export function ContactsList() {
                 <h3 className="contacts-list__section-title">{letter}</h3>
                 <ul className="contacts-list__rows">
                   {items.map((contact) => (
-                    <li key={contact.id}>
-                      <button
-                        type="button"
-                        className="contacts-list__row"
-                        onClick={() => openClient(contact)}
-                      >
-                        <span className="contacts-list__avatar" aria-hidden>
-                          {initials(contact.name)}
-                        </span>
-                        <span className="contacts-list__name">
-                          {contact.name}
-                        </span>
-                      </button>
-                    </li>
+                    <ContactRow
+                      key={contact.id}
+                      contact={contact}
+                      onOpen={openClient}
+                    />
                   ))}
                 </ul>
               </section>

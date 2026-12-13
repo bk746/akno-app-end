@@ -5,6 +5,7 @@ import type { SignProof } from "../lib/devisPdf";
 import { loadDevisPdf, loadMakePdf } from "../lib/loadDevisPdf";
 import { devisDetailFromPublicRow } from "../store/devis";
 import "./PublicDocPage.css";
+import { fmtDate, fmtDateTime } from "../lib/intlCache";
 
 /* Pages publiques vues par le CLIENT de l'artisan (vouvoiement) :
    - /accept/:token : lecture, signature électronique ou refus du devis (API /api/devis-public) ;
@@ -56,7 +57,7 @@ async function toDataUrl(url: string): Promise<string> {
 const TZ = "Europe/Paris";
 
 function frDateTime(iso: string): string {
-  return new Date(iso).toLocaleString("fr-FR", {
+  return fmtDateTime(new Date(iso), "fr-FR", {
     timeZone: TZ,
     day: "numeric",
     month: "long",
@@ -69,7 +70,7 @@ function frDateTime(iso: string): string {
 function frDate(iso?: string | null): string {
   if (!iso) return "";
   const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("fr-FR", { timeZone: TZ, day: "numeric", month: "long", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? "" : fmtDate(d, "fr-FR", { timeZone: TZ, day: "numeric", month: "long", year: "numeric" });
 }
 
 function docFromPublic(p: DevisPublic): DDoc {

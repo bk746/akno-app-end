@@ -22,6 +22,7 @@ import { getFactureDetail } from "../../store/factures";
 import { PushPage } from "../StablePushPage";
 import { Share } from "lucide-react";
 import { cleanTravauxInfo, type DevisTravauxInfo, type FactureNature } from "../../lib/conformite";
+import { fmtDate } from "../../lib/intlCache";
 
 export type ApercuDocType = "devis" | "facture";
 
@@ -107,7 +108,7 @@ const DELAY_PHRASE: Record<ApercuPaymentForm["delayId"], string> = {
 };
 
 function frDate(d: Date): string {
-  return d.toLocaleDateString("fr-FR", {
+  return fmtDate(d, "fr-FR", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",

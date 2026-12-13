@@ -9,6 +9,7 @@ import {
 } from "../../store/team";
 import "../NewNote/NewNote.css";
 import "../ContactsList/ContactsList.css";
+import { fmtDate } from "../../lib/intlCache";
 
 type ChantierHistoryProps = {
   chantiers: Chantier[];
@@ -33,7 +34,7 @@ function monthKey(iso: string) {
 function monthLabel(key: string) {
   const d = new Date(`${key}-01T12:00:00`);
   if (Number.isNaN(d.getTime())) return "Sans date";
-  const label = d.toLocaleDateString("fr-FR", {
+  const label = fmtDate(d, "fr-FR", {
     month: "long",
     year: "numeric",
   });
@@ -42,7 +43,7 @@ function monthLabel(key: string) {
 
 function formatDates(start: string, end: string) {
   const fmt = (iso: string) =>
-    new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", {
+    fmtDate(new Date(`${iso}T12:00:00`), "fr-FR", {
       day: "numeric",
       month: "short",
     });

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import "./InlineCalendar.css";
+import { fmtDate } from "../../lib/intlCache";
 
 const WEEKDAYS = ["LUN", "MAR", "MER", "JEU", "VEN", "SAM", "DIM"] as const;
 
@@ -30,7 +31,7 @@ function addMonths(d: Date, delta: number): Date {
 }
 
 function monthLabel(d: Date): string {
-  const raw = d.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+  const raw = fmtDate(d, "fr-FR", { month: "long", year: "numeric" });
   return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 
@@ -41,7 +42,7 @@ function isoToday(): string {
 export function formatCalendarPill(iso: string): string {
   try {
     const d = parseIsoDay(iso);
-    return d.toLocaleDateString("fr-FR", {
+    return fmtDate(d, "fr-FR", {
       weekday: "short",
       day: "numeric",
       month: "short",

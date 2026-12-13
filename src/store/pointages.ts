@@ -1,5 +1,6 @@
 import { getAuthUser, supabase } from "../lib/supabase";
 import { readChantierReglages } from "./chantierReglages";
+import { fmtDate, fmtNumber } from "../lib/intlCache";
 
 export type ChantierPointage = {
   id: string;
@@ -30,7 +31,7 @@ export function formatPointageDuration(totalMinutes: number): string {
 }
 
 export function formatPointageDayShort(iso: string): string {
-  return new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", {
+  return fmtDate(new Date(`${iso}T12:00:00`), "fr-FR", {
     day: "numeric",
     month: "short",
   });
@@ -84,7 +85,7 @@ export function summarizeChantierPointages(
 
   const costLabel =
     anyRate && pointages.length > 0
-      ? cost.toLocaleString("fr-FR", {
+      ? fmtNumber(cost, "fr-FR", {
           style: "currency",
           currency: "EUR",
           minimumFractionDigits: 2,

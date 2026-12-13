@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useMemo,
   useRef,
@@ -141,7 +142,12 @@ export function ChantierListCardBody({
   );
 }
 
-function ChantierListRow({
+/**
+ * Ligne mémoïsée : ouvrir/fermer une fiche (listVisible) ne re-rend plus toutes
+ * les lignes pendant l'animation. Les réglages de statut restent à jour via le
+ * hook useChantierReglages du corps de ligne.
+ */
+const ChantierListRow = memo(function ChantierListRow({
   chantier,
   onSelect,
   onLongPress,
@@ -244,7 +250,7 @@ function ChantierListRow({
       </button>
     </li>
   );
-}
+});
 
 export type ChantierListProps = {
   onSelect?: (chantier: Chantier) => void;
@@ -266,6 +272,12 @@ export function ChantierList({
     toggleChantierFavorite,
   } = useChantiers();
   const suppressClickRef = useRef(false);
+  /** Callback stable pour les lignes mémoïsées (le parent peut passer une nouvelle fonction à chaque rendu). */
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  const selectRow = useCallback((c: Chantier) => {
+    onSelectRef.current?.(c);
+  }, []);
   const [menuAnchor, setMenuAnchor] = useState<ChantierContextMenuAnchor | null>(
     null,
   );
@@ -377,7 +389,7 @@ export function ChantierList({
           <ChantierListRow
             key={c.id}
             chantier={c}
-            onSelect={onSelect ?? (() => {})}
+            onSelect={selectRow}
             onLongPress={openLongPressMenu}
             menuOpen={menuChantierId === c.id}
             suppressClickRef={suppressClickRef}

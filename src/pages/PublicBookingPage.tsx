@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Calendar } from "lucide-react";
 import { setupHapticLight } from "../components/setup/SetupFlowShell";
 import "./PublicBookingPage.css";
+import { fmtDate, dateFormatter } from "../lib/intlCache";
 
 type BookingSlot = {
   start: string;
@@ -45,7 +46,7 @@ const TZ = "Europe/Paris";
 const DAY_COUNT = 14;
 
 function todayParisYmd(): string {
-  return new Date().toLocaleDateString("en-CA", { timeZone: TZ });
+  return fmtDate(new Date(), "en-CA", { timeZone: TZ });
 }
 
 function addDaysYmd(ymd: string, days: number): string {
@@ -82,8 +83,7 @@ function companyInitials(name: string): string {
 function formatDayPillParts(dateYmd: string): { weekday: string; day: string } {
   const [y, m, d] = dateYmd.split("-").map(Number);
   const probe = new Date(Date.UTC(y, m - 1, d, 12, 0));
-  const weekday = probe
-    .toLocaleDateString("fr-FR", { weekday: "short", timeZone: TZ })
+  const weekday = fmtDate(probe, "fr-FR", { weekday: "short", timeZone: TZ })
     .replace(".", "")
     .slice(0, 3)
     .toLowerCase();
@@ -99,7 +99,7 @@ function formatSlotTimeFr(heure: string): string {
 }
 
 function parisHmFromIso(iso: string): { h: number; min: number } {
-  const fmt = new Intl.DateTimeFormat("en-GB", {
+  const fmt = dateFormatter("en-GB", {
     timeZone: TZ,
     hour: "2-digit",
     minute: "2-digit",
@@ -120,7 +120,7 @@ function heureFromIso(iso: string): string {
 }
 
 function formatConfirmationWhen(startIso: string): string {
-  const raw = new Date(startIso).toLocaleDateString("fr-FR", {
+  const raw = fmtDate(new Date(startIso), "fr-FR", {
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -140,7 +140,7 @@ function slotTimeRange(slot: BookingSlot): string {
 function formatRecapDate(dateYmd: string): string {
   const [y, m, d] = dateYmd.split("-").map(Number);
   const probe = new Date(Date.UTC(y, m - 1, d, 12, 0));
-  const raw = probe.toLocaleDateString("fr-FR", {
+  const raw = fmtDate(probe, "fr-FR", {
     weekday: "long",
     day: "numeric",
     month: "long",

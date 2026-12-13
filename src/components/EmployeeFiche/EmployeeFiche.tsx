@@ -6,6 +6,7 @@ import {
 } from "../../store/team";
 import { EmployeeSchedule } from "./EmployeeSchedule";
 import "./EmployeeFiche.css";
+import { fmtDate } from "../../lib/intlCache";
 
 export type EmployeeFicheProps = {
   member: TeamMember;
@@ -18,7 +19,7 @@ function formatHireDate(iso: string): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString("fr-FR", {
+  return fmtDate(d, "fr-FR", {
     day: "numeric",
     month: "long",
     year: "numeric",

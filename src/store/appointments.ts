@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabase";
+import { dateFormatter } from "../lib/intlCache";
 
 export type AppointmentType = "devis" | "chantier" | "depannage";
 
@@ -204,7 +205,7 @@ function mapClientName(client: string | null | undefined): string {
 }
 
 function parisParts(d: Date) {
-  const fmt = new Intl.DateTimeFormat("en-GB", {
+  const fmt = dateFormatter("en-GB", {
     timeZone: TZ,
     year: "numeric",
     month: "2-digit",

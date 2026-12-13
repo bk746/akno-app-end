@@ -2,12 +2,13 @@
 import { useState } from "react";
 import { api } from "../../lib/accountApi";
 import { signOutAndCleanup } from "../../lib/sessionCleanup";
+import { fmtDate } from "../../lib/intlCache";
 
 export const DELETE_WORD = "SUPPRIMER";
 export const deleteWordOk = (typed: string) => typed.trim().toUpperCase() === DELETE_WORD;
 
 export function exportFileName(now = new Date()): string {
-  const d = now.toLocaleDateString("fr-CA", { timeZone: "Europe/Paris" }); // AAAA-MM-JJ
+  const d = fmtDate(now, "fr-CA", { timeZone: "Europe/Paris" }); // AAAA-MM-JJ
   return `akno-mes-donnees-${d}.json`;
 }
 

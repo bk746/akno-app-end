@@ -47,6 +47,7 @@ import {
   useReglagesEditDraft,
   useReglagesScroll,
 } from "./ReglageChamp";
+import { numberFormatter } from "../../lib/intlCache";
 
 const TVA_OPTIONS: ArticleTva[] = [20, 10, 5.5];
 
@@ -60,14 +61,14 @@ function parseNum(raw: string): number {
 }
 
 function formatDecimalFr(n: number, decimals = 2): string {
-  return new Intl.NumberFormat("fr-FR", {
+  return numberFormatter("fr-FR", {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   }).format(n);
 }
 
 function formatCoefFr(n: number): string {
-  return new Intl.NumberFormat("fr-FR", {
+  return numberFormatter("fr-FR", {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   }).format(n);
@@ -87,7 +88,7 @@ function articleSubtitle(article: ArticlePrix): string {
 }
 
 function formatQty(q: number): string {
-  return new Intl.NumberFormat("fr-FR", {
+  return numberFormatter("fr-FR", {
     maximumFractionDigits: 2,
   }).format(q);
 }

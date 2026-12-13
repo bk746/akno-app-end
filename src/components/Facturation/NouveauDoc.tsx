@@ -130,6 +130,7 @@ import {
   type ArticleTva,
   type ArticleUnite,
 } from "../../store/prix";
+import { collator, numberFormatter } from "../../lib/intlCache";
 
 const CHANTIER_STORAGE = "akno-chantiers";
 const DEFAULT_SECTION_ID = "sec-default";
@@ -217,7 +218,7 @@ function storedLinesToLocal(
 }
 
 function formatMontantFr(amount: number): string {
-  return new Intl.NumberFormat("fr-FR", {
+  return numberFormatter("fr-FR", {
     style: "currency",
     currency: "EUR",
     minimumFractionDigits: 2,
@@ -2433,13 +2434,16 @@ function clientPickerSearchHaystack(
   return [snap.name, snap.phone ?? "", snap.email ?? ""].filter(Boolean).join(" ");
 }
 
+/** Tri FR insensible à la casse/accents : un seul Collator au lieu d'un par comparaison. */
+const FR_BASE_COMPARE = collator("fr", { sensitivity: "base" }).compare;
+
 const CLIENT_PICKER_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
 function groupClientPickerRows(
   rows: { id: string; name: string }[],
 ): { letter: string; items: { id: string; name: string }[] }[] {
   const sorted = [...rows].sort((a, b) =>
-    a.name.localeCompare(b.name, "fr", { sensitivity: "base" }),
+    FR_BASE_COMPARE(a.name, b.name),
   );
   const map = new Map<string, { id: string; name: string }[]>();
   for (const row of sorted) {
@@ -2449,7 +2453,7 @@ function groupClientPickerRows(
     map.set(letter, list);
   }
   return [...map.keys()]
-    .sort((a, b) => a.localeCompare(b, "fr", { sensitivity: "base" }))
+    .sort((a, b) => FR_BASE_COMPARE(a, b))
     .map((letter) => ({ letter, items: map.get(letter)! }));
 }
 
@@ -3352,7 +3356,7 @@ const SwipeableLine = memo(function SwipeableLine({
           <div className="nouveau-doc__line-main">
             <span className="nouveau-doc__line-name">{line.designation}</span>
             <span className="nouveau-doc__line-meta">
-              {new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(
+              {numberFormatter("fr-FR", { maximumFractionDigits: 2 }).format(
                 line.quantity,
               )}{" "}
               × {formatPrixHt(line.unitPriceHt)} HT

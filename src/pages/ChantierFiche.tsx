@@ -73,6 +73,7 @@ import {
 import { syncChantierMapAfterFicheSheetSettled } from "./ChantierMapMarkers";
 import "../components/ui/PrimaryButton.css";
 import "./ChantierFiche.css";
+import { fmtDate } from "../lib/intlCache";
 
 type PendingPhotoThumb = { id: string; objectUrl: string };
 
@@ -214,7 +215,7 @@ function formatChantierDay(iso: string | undefined): string {
   if (!iso?.trim()) return "—";
   const t = new Date(`${iso}T12:00:00`).getTime();
   if (Number.isNaN(t)) return "—";
-  return new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", {
+  return fmtDate(new Date(`${iso}T12:00:00`), "fr-FR", {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -1510,6 +1511,8 @@ function ChantierFicheSurface({
                             onClick={() => setFullscreenPhotoSrc(src)}
                           >
                             <img
+                              decoding="async"
+                              loading="lazy"
                               className="chantier-fiche__photo-thumb"
                               src={src}
                               alt=""
@@ -1535,6 +1538,8 @@ function ChantierFicheSurface({
                           }
                         >
                           <img
+                            decoding="async"
+                            loading="lazy"
                             className="chantier-fiche__photo-thumb"
                             src={pending.objectUrl}
                             alt=""
@@ -1624,9 +1629,9 @@ function ChantierFicheSurface({
                   >
                     <span className="chantier-fiche__action-label">
                       {liveChantier.rapportEnvoyeAt
-                        ? `Renvoyer le rapport · envoyé le ${new Date(
+                        ? `Renvoyer le rapport · envoyé le ${fmtDate(new Date(
                             liveChantier.rapportEnvoyeAt,
-                          ).toLocaleDateString("fr-FR", {
+                          ), "fr-FR", {
                             day: "numeric",
                             month: "short",
                           })}`
