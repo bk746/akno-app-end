@@ -13,7 +13,7 @@ import {
   AnimatePresence,
   animate,
   motion,
-  useIsPresent,
+  usePresence,
   useReducedMotion,
 } from "motion/react";
 import { MessageCircle, Navigation, Plus, X } from "lucide-react";
@@ -527,8 +527,14 @@ function ChantierFicheSurface({
   openTranslateY,
   onClose,
 }: ChantierFicheSurfaceProps) {
-  const isPresent = useIsPresent();
+  const [isPresent, safeToRemove] = usePresence();
+  /** safeToRemove change d'identité à chaque rendu : on le lit via une ref. */
+  const safeToRemoveRef = useRef(safeToRemove);
+  safeToRemoveRef.current = safeToRemove;
   const reduceMotion = useReducedMotion();
+  /** Entrée de la fiche : décalage visuel (propriété CSS `translate`) qui revient à 0. */
+  const entryAnimRef = useRef<ReturnType<typeof animate> | null>(null);
+  const entryOffsetRef = useRef(0);
   const sheetRef = useRef<HTMLDivElement>(null);
   const userDismissedRef = useRef(false);
   const userTouchedRef = useRef(false);
@@ -996,6 +1002,32 @@ function ChantierFicheSurface({
     prevChantierIdRef.current = displayKey;
   }, [displayKey]);
 
+  /**
+   * Fige l'entrée en cours à sa position visuelle actuelle (le décalage
+   * `translate` est reporté dans `transform`), sans aucun saut.
+   */
+  const freezeEntry = useCallback(() => {
+    entryAnimRef.current?.stop();
+    entryAnimRef.current = null;
+    const sheet = sheetRef.current;
+    if (sheet && sheet.style.translate) {
+      const base =
+        readTranslateYFromTransform(getComputedStyle(sheet).transform) ?? 0;
+      setSheetTranslate(sheet, base + entryOffsetRef.current);
+      sheet.style.translate = "";
+    }
+    entryOffsetRef.current = 0;
+  }, []);
+
+  /** Un doigt posé pendant l'entrée reprend la main depuis la position visible. */
+  useEffect(() => {
+    if (!isPresent) return undefined;
+    const layer = sheetRef.current?.parentElement;
+    if (!layer) return undefined;
+    layer.addEventListener("pointerdown", freezeEntry, true);
+    return () => layer.removeEventListener("pointerdown", freezeEntry, true);
+  }, [isPresent, freezeEntry]);
+
   const openedRef = useRef(false);
 
   useLayoutEffect(() => {
@@ -1016,12 +1048,35 @@ function ChantierFicheSurface({
 
     if (!openedRef.current) {
       openedRef.current = true;
-      setSheetTranslate(sheet, closedY);
-      runSheetSpring(closedY, targetY, () => {
+      // La feuille est posée tout de suite sur son cran final (transform) : le
+      // geste de feuille, qui repeint ce cran juste après le montage, ne peut
+      // plus la faire clignoter. L'entrée est un décalage `translate` animé
+      // du bas de l'écran vers 0 (un seul mouvement continu, sans flash).
+      setSheetTranslate(sheet, targetY);
+      const offset = closedY - targetY;
+      const done = () => {
+        entryAnimRef.current = null;
+        entryOffsetRef.current = 0;
+        sheet.style.translate = "";
         finishSheetMotion();
         parkOpenIfStuckClosed();
-      });
+      };
+      if (reduceMotion || offset <= 0) {
+        done();
+      } else {
+        entryOffsetRef.current = offset;
+        sheet.style.translate = `0 ${offset}px`;
+        entryAnimRef.current = animate(offset, 0, {
+          ...FICHE_SHEET_SPRING,
+          onUpdate: (v) => {
+            entryOffsetRef.current = v;
+            sheet.style.translate = `0 ${v}px`;
+          },
+          onComplete: done,
+        });
+      }
     } else {
+      freezeEntry();
       const currentY = readSheetTranslateY(sheet);
       if (Math.abs(currentY - targetY) > 2) {
         springAnimRef.current?.stop();
@@ -1035,13 +1090,16 @@ function ChantierFicheSurface({
     return () => {
       springAnimRef.current?.stop();
       springAnimRef.current = null;
+      freezeEntry();
       if (isPresent && !userDismissedRef.current) parkOpenIfStuckClosed();
     };
   }, [
     isPresent,
     openTranslateY,
     finishSheetMotion,
+    freezeEntry,
     readSheetTranslateY,
+    reduceMotion,
     runSheetSpring,
   ]);
 
@@ -1071,17 +1129,29 @@ function ChantierFicheSurface({
     if (isPresent) return undefined;
 
     const sheet = sheetRef.current;
-    if (!sheet) return undefined;
+    if (!sheet) {
+      safeToRemoveRef.current?.();
+      return undefined;
+    }
 
+    // Sortie : la feuille redescend en spring, et n'est retirée qu'une fois
+    // arrivée en bas (AnimatePresence l'attend via safeToRemove). La liste est
+    // déjà révélée dessous, donc on la voit apparaître pendant la descente.
+    freezeEntry();
     const { closedY } = readSheetMotionOffsets(sheet);
     const currentY = readSheetTranslateY(sheet);
-    runSheetSpring(currentY, closedY);
+    const fallback = window.setTimeout(() => safeToRemoveRef.current?.(), 900);
+    runSheetSpring(currentY, closedY, () => {
+      window.clearTimeout(fallback);
+      safeToRemoveRef.current?.();
+    });
 
     return () => {
+      window.clearTimeout(fallback);
       springAnimRef.current?.stop();
       springAnimRef.current = null;
     };
-  }, [isPresent, readSheetTranslateY, runSheetSpring]);
+  }, [freezeEntry, isPresent, readSheetTranslateY, runSheetSpring]);
 
   const requestDismiss = () => {
     userDismissedRef.current = true;

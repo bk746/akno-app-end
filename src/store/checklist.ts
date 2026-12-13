@@ -35,6 +35,22 @@ export function checklistProgress(items: ChantierChecklistItem[]): {
   return { done, total };
 }
 
+/**
+ * Avancement affiché partout (liste, fiche, historique) : même chiffre dans
+ * toutes les vues. Checklist si elle existe, sinon progression par les dates.
+ */
+export function chantierAvancementPercent(chantier: {
+  checklist?: ChantierChecklistItem[] | null;
+  progress: number;
+  status: string;
+}): number {
+  if (chantier.status === "Terminé") return 100;
+  const { done, total } = checklistProgress(chantier.checklist ?? []);
+  if (total > 0) return Math.round((done / total) * 100);
+  const p = Number(chantier.progress);
+  return Math.min(100, Math.max(0, Number.isFinite(p) ? p : 0));
+}
+
 export function uncheckedChecklistCount(items: ChantierChecklistItem[]): number {
   return items.filter((i) => !i.fait).length;
 }

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { ChevronRight, Search, X } from "lucide-react";
 import { CHANTIER_STATUS_COLOR, type Chantier } from "../../store/chantiers";
+import { chantierAvancementPercent } from "../../store/checklist";
 import {
   memberFullName,
   useTeam,
@@ -348,7 +349,7 @@ export function ChantierHistory({
                         fontVariantNumeric: "tabular-nums",
                       }}
                     >
-                      {c.progress} %
+                      {chantierAvancementPercent(c)} %
                     </span>
                     <ChevronRight
                       size={18}

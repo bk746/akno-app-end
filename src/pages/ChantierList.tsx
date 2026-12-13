@@ -26,6 +26,7 @@ import {
   type ChantierContextMenuAnchor,
 } from "./ChantierContextMenu";
 import { clientCityLine } from "./ChantierFiche";
+import { chantierAvancementPercent } from "../store/checklist";
 import "./ChantierList.css";
 
 const LONG_PRESS_MS = 500;
@@ -91,7 +92,8 @@ export function ChantierListCardBody({
   void reglages;
   const shown = resolveChantierStatus(chantier);
   const color = shown.color;
-  const pct = Math.min(100, Math.max(0, chantier.progress));
+  /** Même chiffre que la fiche (checklist sinon dates) : pas de 3 % → 0 % à l'ouverture. */
+  const pct = chantierAvancementPercent(chantier);
 
   return (
     <div className="chantier-list__row-body">

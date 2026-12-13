@@ -63,7 +63,11 @@ import {
   type PointageSaveInput,
   type ChantierChecklistItem,
 } from "../../store/chantiers";
-import { checklistProgress, uncheckedChecklistCount } from "../../store/checklist";
+import {
+  chantierAvancementPercent,
+  checklistProgress,
+  uncheckedChecklistCount,
+} from "../../store/checklist";
 import {
   readChantierReglages,
   useChantierReglages,
@@ -1072,10 +1076,7 @@ export type ChantierFicheProps = {
 export function ficheAvancementPercent(
   chantier: Pick<Chantier, "checklist" | "progress" | "status">,
 ): number {
-  if (chantier.status === "Terminé") return 100;
-  const { done, total } = checklistProgress(chantier.checklist ?? []);
-  if (total > 0) return Math.round((done / total) * 100);
-  return Math.min(100, Math.max(0, chantier.progress));
+  return chantierAvancementPercent(chantier);
 }
 
 export function ChantierFiche({

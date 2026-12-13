@@ -1,4 +1,5 @@
 import { getStatus, type Chantier, type ChantierStatus } from "../store/chantiers";
+import { chantierAvancementPercent } from "../store/checklist";
 import "./ChantierCard.css";
 
 const SHEET_STATUS_RANK: Record<ChantierStatus, number> = {
@@ -46,7 +47,7 @@ function ChantierSheetRow({ chantier }: ChantierSheetRowProps) {
     status in STATUS_BAR_COLOR
       ? STATUS_BAR_COLOR[status as SheetStatus]
       : STATUS_BAR_COLOR["À venir"];
-  const pct = Math.min(100, Math.max(0, chantier.progress));
+  const pct = chantierAvancementPercent(chantier);
 
   return (
     <li className="chantier-sheet-row">

@@ -482,6 +482,8 @@ export type MapEdgePadding = {
 };
 
 const FICHE_FOCUS_SPAN_DEG = 0.025;
+/** Cadrage de la fiche : calé sur la montée de la feuille (≈ 0,45 s), pas sur le vol long entre chantiers. */
+const FICHE_FOCUS_DURATION_MS = 700;
 
 export type AppleMapApi = MapApi & {
   /** Demande la position, affiche le point bleu et centre la carte (vol doux). */
@@ -691,7 +693,7 @@ function runFocusChantierForFiche(
   const lngSpan = Math.min(from.lngSpan, FICHE_FOCUS_SPAN_DEG);
   const to: MapRegionState = { lat, lng, latSpan, lngSpan };
 
-  const durationMs = FLY_DURATION_BASE_MS;
+  const durationMs = FICHE_FOCUS_DURATION_MS;
   chantierFlyTarget = { lat, lng };
   const t0 = performance.now();
 
