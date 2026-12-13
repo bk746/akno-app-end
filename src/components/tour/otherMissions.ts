@@ -114,8 +114,8 @@ export const CREER_RDV_STEPS: MissionStepDef[] = [
   {
     target: { type: "data-tour", value: "mission-rdv-client" },
     title: "Client",
-    body: "Saisis le nom du client pour ce créneau.",
-    advance: { kind: "field" },
+    body: "Choisis le client de ce rendez-vous, ou crée-le avec Nouveau client.",
+    advance: { kind: "click" },
     waitMs: W,
   },
   {

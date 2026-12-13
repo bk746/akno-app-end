@@ -332,3 +332,85 @@
 .new-appointment__note--warn {
   color: #c93400;
 }
+
+/* ── AD-96 · Bloc Client identique à Nouveau devis (sélecteur + formulaire Nouveau client) ── */
+.new-appointment .nouveau-doc__section-label {
+  margin-top: 0;
+}
+
+.new-appointment__push.nouveau-doc__push-panel {
+  z-index: 4;
+  padding-top: 0;
+}
+
+.new-appointment__push.nouveau-doc__push-panel--new-client .new-client {
+  padding-top: 12px;
+}
+
+/* Écran poussé : la croix de la feuille laisse la place à la flèche retour (comme Nouveau devis). */
+.modal-sheet:has(.new-appointment--push) .modal-sheet-close {
+  display: none !important;
+  pointer-events: none;
+}
+
+.modal-sheet:has(.new-appointment--push-clients),
+.modal-sheet:has(.new-appointment--push-clients) .modal-sheet-grabber,
+.modal-sheet:has(.new-appointment--push-clients) .modal-sheet-header {
+  background: #fff !important;
+}
+
+.modal-sheet:has(.new-appointment__hud) .modal-sheet-grabber,
+.modal-sheet:has(.new-appointment__hud) .modal-sheet-header {
+  background: #fff !important;
+}
+
+.modal-sheet:has(.new-appointment__hud) .modal-sheet-close {
+  visibility: hidden;
+}
+
+/* Validation « RDV pris » : même pastille verte que l'envoi d'un devis, par-dessus toute la feuille. */
+.new-appointment__hud {
+  position: absolute;
+  top: -44px;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+}
+
+.new-appointment__spinner {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  border: 2.5px solid rgba(255, 255, 255, 0.45);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: new-appointment-spin 0.8s linear infinite;
+  vertical-align: middle;
+}
+
+.new-appointment__save[aria-busy="true"]:disabled {
+  background: #007aff;
+  opacity: 0.85;
+}
+
+@keyframes new-appointment-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Autoremplissage Safari : pas de fond jaune pâle sur les champs. */
+.new-appointment__field:-webkit-autofill,
+.new-appointment__field:-webkit-autofill:hover,
+.new-appointment__field:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #fff inset;
+  box-shadow: 0 0 0 1000px #fff inset;
+  -webkit-text-fill-color: #000;
+  caret-color: #000;
+  transition: background-color 9999s ease-out 0s;
+}

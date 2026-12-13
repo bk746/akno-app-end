@@ -193,6 +193,39 @@ function parseFrenchAddress(full: string): {
   return { address: t };
 }
 
+/**
+ * AD-96 · Enregistre dans les contacts un client saisi dans le formulaire « Nouveau client »
+ * (même enregistrement que Contacts, Nouveau devis et Nouveau chantier) et renvoie sa fiche.
+ */
+export function saveNewClientContact(draft: {
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email: string;
+  address: string;
+  pro: boolean;
+  siren: string;
+}): DevisClientSnapshot {
+  const name = `${draft.firstName} ${draft.lastName}`.trim();
+  const id = `contact-${Date.now()}`;
+  appendUserContactRow({ id, name });
+  const parsed = parseFrenchAddress(draft.address);
+  const snapshot: DevisClientSnapshot = {
+    contactId: id,
+    name,
+    phone: draft.phone.trim() || undefined,
+    email: draft.email.trim() || undefined,
+    address: parsed.address,
+    postalCode: parsed.postalCode,
+    city: parsed.city,
+    ...(draft.pro ? { pro: true } : {}),
+    ...(draft.pro && draft.siren ? { siren: draft.siren } : {}),
+  };
+  registerUserClientProfile(snapshot);
+  if (draft.pro) void saveClientPro(id, { pro: true, siren: draft.siren });
+  return snapshot;
+}
+
 export function resolveContactIdByName(name: string): string | undefined {
   const needle = name.trim();
   if (!needle) return undefined;

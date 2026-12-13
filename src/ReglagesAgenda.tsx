@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -463,6 +464,19 @@ function ZoneSegmented({
   );
 }
 
+/* AD-96 · chaque modification d'un sous-écran est enregistrée tout de suite (comme Réglages iOS),
+   pas seulement au tap sur « OK » : fermer l'app ou revenir en arrière ne perd plus rien. */
+function useCommitOnChange(value: unknown, commit: () => void): void {
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    commit();
+  }, [value]);
+}
+
 function ReglagesHorairesScreen({
   settings,
   onChange,
@@ -482,13 +496,20 @@ function ReglagesHorairesScreen({
     hour: boolean;
   } | null>(null);
 
-  const save = () => {
+  /* AD-96 · comme dans Réglages iOS, revenir en arrière garde les modifications (avant : seul « OK »
+     enregistrait, la flèche retour ou la flèche ronde de la page les jetaient sans prévenir). */
+  const commit = useCallback(() => {
+    const latest = readAgendaReglages();
     onChange(
       applyAgendaReglages({
-        ...settings,
-        horaires: { ...settings.horaires, days: draft },
+        ...latest,
+        horaires: { ...latest.horaires, days: draft },
       }),
     );
+  }, [draft, onChange]);
+  useCommitOnChange(draft, commit);
+  const save = () => {
+    commit();
     nav.pop();
   };
 
@@ -513,7 +534,7 @@ function ReglagesHorairesScreen({
 
   return (
     <div style={SHELL}>
-      <ReglagesPushNav title="Horaires d'ouverture" onBack={() => nav.pop()} onOk={save} />
+      <ReglagesPushNav title="Horaires d'ouverture" onBack={save} onOk={save} />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
         {WEEKDAY_ORDER.map((dayId, index) => {
           const d = draft[dayId];
@@ -637,19 +658,24 @@ function ReglagesCongesScreen({
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
 
-  const save = () => {
+  const commit = useCallback(() => {
+    const latest = readAgendaReglages();
     onChange(
       applyAgendaReglages({
-        ...settings,
-        horaires: { ...settings.horaires, closedPeriods: periods },
+        ...latest,
+        horaires: { ...latest.horaires, closedPeriods: periods },
       }),
     );
+  }, [periods, onChange]);
+  useCommitOnChange(periods, commit);
+  const save = () => {
+    commit();
     nav.pop();
   };
 
   return (
     <div style={SHELL}>
-      <ReglagesPushNav title="Congés et jours fermés" onBack={() => nav.pop()} onOk={save} />
+      <ReglagesPushNav title="Congés et jours fermés" onBack={save} onOk={save} />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
         <section style={CARD}>
           {periods.length === 0 ? (
@@ -760,14 +786,18 @@ function ReglagesZoneScreen({
   }));
   const [newCity, setNewCity] = useState("");
 
+  const commit = useCallback(() => {
+    onChange(applyAgendaReglages({ ...readAgendaReglages(), zone }));
+  }, [zone, onChange]);
+  useCommitOnChange(zone, commit);
   const save = () => {
-    onChange(applyAgendaReglages({ ...settings, zone }));
+    commit();
     nav.pop();
   };
 
   return (
     <div style={SHELL}>
-      <ReglagesPushNav title="Zone d'intervention" onBack={() => nav.pop()} onOk={save} />
+      <ReglagesPushNav title="Zone d'intervention" onBack={save} onOk={save} />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
         <section style={CARD}>
           <p style={{ margin: "8px 16px 0", fontSize: 17, color: "#000" }}>Mode</p>

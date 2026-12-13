@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { getAuthUser, supabase } from "../lib/supabase";
+import { peekSessionUserId } from "../lib/sessionUser";
 
 export type ContractType = "CDI" | "CDD" | "Apprenti" | "Intérim";
 
@@ -63,8 +64,13 @@ async function artisanId(): Promise<string | null> {
 }
 
 export async function fetchTeamFromSupabase(): Promise<TeamMember[]> {
+  return (await fetchTeamRows()) ?? [];
+}
+
+/** null = lecture impossible (réseau, session) : on garde alors la liste déjà connue. */
+async function fetchTeamRows(): Promise<TeamMember[] | null> {
   const aid = await artisanId();
-  if (!aid) return [];
+  if (!aid) return null;
   const { data, error } = await supabase
     .from("employes")
     .select(
@@ -74,7 +80,7 @@ export async function fetchTeamFromSupabase(): Promise<TeamMember[]> {
     .order("first_name", { ascending: true });
   if (error) {
     console.warn("[team] fetch", error.message);
-    return [];
+    return null;
   }
   return (data ?? []).map((r) => mapEmployeRow(r as Record<string, unknown>));
 }
@@ -140,31 +146,128 @@ export async function deleteEmploye(id: string): Promise<{ ok: boolean; error?: 
   return { ok: true };
 }
 
-export function useTeam() {
-  const [members, setMembers] = useState<TeamMember[]>([]);
-  const [ready, setReady] = useState(false);
+/* ── AD-96 · Équipe partagée en cache ──
+   Avant : chaque useTeam() (vue Équipe, chaque carte de RDV du mois/semaine, formulaires…) relançait sa
+   propre lecture Supabase et partait d'une liste vide : en passant sur Équipe, on voyait « Aucun membre
+   d'équipe » ~2 s puis la carte apparaissait d'un coup. Maintenant : une seule liste en mémoire (et en
+   localStorage par compte) affichée tout de suite, une seule lecture réseau à la fois, rafraîchie au plus
+   toutes les 30 s, et « ready » ne passe à vrai qu'une fois la liste réellement connue. */
+type TeamState = { uid: string; members: TeamMember[]; ready: boolean };
 
-  const reloadMembers = useCallback(async () => {
-    const remote = await fetchTeamFromSupabase();
-    setMembers(remote);
-    setReady(true);
-    return remote;
-  }, []);
+const TEAM_CACHE_PREFIX = "akno.team.cache.v1:";
+const TEAM_REFRESH_MS = 30_000;
+const EMPTY_STATE: TeamState = { uid: "", members: [], ready: false };
+
+let teamState: TeamState = EMPTY_STATE;
+let teamFetchedAt = 0;
+let teamInflight: Promise<TeamMember[] | null> | null = null;
+const teamListeners = new Set<() => void>();
+
+function sortMembers(list: TeamMember[]): TeamMember[] {
+  return [...list].sort((a, b) =>
+    memberFullName(a).localeCompare(memberFullName(b), "fr", {
+      sensitivity: "base",
+    }),
+  );
+}
+
+function readTeamCache(uid: string): TeamMember[] | null {
+  if (!uid) return null;
+  try {
+    const raw = localStorage.getItem(TEAM_CACHE_PREFIX + uid);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as TeamMember[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeTeamCache(uid: string, members: TeamMember[]): void {
+  if (!uid) return;
+  try {
+    localStorage.setItem(TEAM_CACHE_PREFIX + uid, JSON.stringify(members));
+  } catch {
+    /* quota */
+  }
+}
+
+function setTeamState(next: TeamState): void {
+  teamState = next;
+  if (next.ready) writeTeamCache(next.uid, next.members);
+  for (const l of teamListeners) l();
+}
+
+/** État courant pour le compte connecté (hydraté depuis le cache local au premier appel). */
+function getTeamState(): TeamState {
+  const uid = peekSessionUserId();
+  if (teamState.uid !== uid) {
+    const cached = readTeamCache(uid);
+    teamState = cached
+      ? { uid, members: cached, ready: true }
+      : { uid, members: [], ready: false };
+    teamFetchedAt = 0;
+  }
+  return teamState;
+}
+
+function subscribeTeam(listener: () => void): () => void {
+  teamListeners.add(listener);
+  return () => {
+    teamListeners.delete(listener);
+  };
+}
+
+/** Recharge l'équipe (une seule requête à la fois). force = ignorer le délai de 30 s. */
+export function refreshTeam(force = false): Promise<TeamMember[] | null> {
+  const state = getTeamState();
+  if (teamInflight) return teamInflight;
+  if (!force && state.ready && Date.now() - teamFetchedAt < TEAM_REFRESH_MS) {
+    return Promise.resolve(state.members);
+  }
+  const uid = state.uid;
+  teamInflight = fetchTeamRows()
+    .then((remote) => {
+      if (remote && getTeamState().uid === uid) {
+        teamFetchedAt = Date.now();
+        setTeamState({ uid, members: sortMembers(remote), ready: true });
+      }
+      return remote;
+    })
+    .finally(() => {
+      teamInflight = null;
+    });
+  return teamInflight;
+}
+
+/** À appeler à l'ouverture de l'Agenda : la vue Équipe s'affiche ensuite sans attente. */
+export function prefetchTeam(): void {
+  void refreshTeam();
+}
+
+export function useTeam() {
+  const state = useSyncExternalStore(subscribeTeam, getTeamState, getTeamState);
+  const members = state.members;
+  const ready = state.ready;
 
   useEffect(() => {
-    void reloadMembers();
-  }, [reloadMembers]);
+    void refreshTeam();
+  }, []);
+
+  const reloadMembers = useCallback(async () => {
+    const remote = await refreshTeam(true);
+    return remote ?? getTeamState().members;
+  }, []);
 
   const createMember = useCallback(async (draft: TeamMemberDraft) => {
     const r = await createEmploye(draft);
     if (r.ok) {
-      setMembers((prev) =>
-        [...prev, r.member].sort((a, b) =>
-          memberFullName(a).localeCompare(memberFullName(b), "fr", {
-            sensitivity: "base",
-          }),
-        ),
-      );
+      const cur = getTeamState();
+      setTeamState({
+        uid: cur.uid,
+        members: sortMembers([...cur.members.filter((m) => m.id !== r.member.id), r.member]),
+        ready: true,
+      });
     }
     return r;
   }, []);
@@ -172,22 +275,26 @@ export function useTeam() {
   const updateMember = useCallback(async (id: string, draft: TeamMemberDraft) => {
     const r = await updateEmploye(id, draft);
     if (r.ok) {
-      setMembers((prev) =>
-        prev
-          .map((m) => (m.id === id ? r.member : m))
-          .sort((a, b) =>
-            memberFullName(a).localeCompare(memberFullName(b), "fr", {
-              sensitivity: "base",
-            }),
-          ),
-      );
+      const cur = getTeamState();
+      setTeamState({
+        uid: cur.uid,
+        members: sortMembers(cur.members.map((m) => (m.id === id ? r.member : m))),
+        ready: true,
+      });
     }
     return r;
   }, []);
 
   const removeMember = useCallback(async (id: string) => {
     const r = await deleteEmploye(id);
-    if (r.ok) setMembers((prev) => prev.filter((m) => m.id !== id));
+    if (r.ok) {
+      const cur = getTeamState();
+      setTeamState({
+        uid: cur.uid,
+        members: cur.members.filter((m) => m.id !== id),
+        ready: true,
+      });
+    }
     return r;
   }, []);
 

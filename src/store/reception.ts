@@ -318,10 +318,15 @@ export async function saveReception(
     ui: merged.ui,
   };
 
+  /* AD-96 · horaires ne sont réécrits que si l'appelant les fournit vraiment (assistant de configuration).
+     Avant, chaque enregistrement des réglages Réceptionniste renvoyait la copie d'horaires chargée
+     à l'ouverture et écrasait les horaires modifiés entre-temps dans Réglages › Agenda. */
+  const writeHoraires =
+    patch.horaires !== undefined && patch.horaires !== base.horaires;
   const update: Record<string, unknown> = {
     reception_config,
     message_accueil: messageColumn(merged.messageAccueil),
-    horaires: merged.horaires,
+    ...(writeHoraires ? { horaires: merged.horaires } : {}),
     telephone_urgence: phoneColumn(merged.telephoneUrgence),
     conservation_enregistrements_jours:
       merged.conservationEnregistrementsJours,

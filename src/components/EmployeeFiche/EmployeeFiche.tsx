@@ -151,23 +151,27 @@ export function EmployeeFiche({
 
         <EmployeeSchedule employeeId={member.id} />
 
-        {onRequestEdit ? (
-          <button
-            type="button"
-            className="employee-fiche__schedule-summary"
-            onClick={onRequestEdit}
-          >
-            Modifier le salarié
-          </button>
-        ) : null}
-        {onRequestDelete ? (
-          <button
-            type="button"
-            className="employee-fiche__schedule-summary"
-            onClick={onRequestDelete}
-          >
-            Supprimer le salarié
-          </button>
+        {onRequestEdit || onRequestDelete ? (
+          <div className="employee-fiche__actions">
+            {onRequestEdit ? (
+              <button
+                type="button"
+                className="employee-fiche__action"
+                onClick={onRequestEdit}
+              >
+                Modifier le salarié
+              </button>
+            ) : null}
+            {onRequestDelete ? (
+              <button
+                type="button"
+                className="employee-fiche__action employee-fiche__action--danger"
+                onClick={onRequestDelete}
+              >
+                Supprimer le salarié
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
     </div>

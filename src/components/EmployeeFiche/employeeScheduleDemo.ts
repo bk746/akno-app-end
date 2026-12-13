@@ -11,6 +11,8 @@ export type ScheduleAppointment = {
   client: string;
   address: string;
   type: ScheduleAppointmentType;
+  /** Objet du RDV (affiché en premier dans l'emploi du temps). */
+  subject?: string;
 };
 
 const TYPE_COLOR: Record<ScheduleAppointmentType, string> = {

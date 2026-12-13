@@ -1,15 +1,7 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { MapPin } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   TYPE_COLOR,
-  TYPE_LABEL,
   appointmentDurationHours,
   dateKey,
   parseMinutes,
@@ -18,37 +10,17 @@ import {
 } from "./employeeScheduleDemo";
 import { useAgenda } from "../../store/agenda";
 import { useOpenAppointmentFiche } from "../AppointmentFiche/AppointmentFiche";
+import { fmtDate } from "../../lib/intlCache";
 
-const DOW_LETTERS = ["L", "M", "M", "J", "V", "S", "D"] as const;
-const WEEKS_AROUND = 4;
-const WEEK_OFFSETS = Array.from(
-  { length: WEEKS_AROUND * 2 + 1 },
-  (_, i) => i - WEEKS_AROUND,
-);
+/* AD-96 · Vraie vue semaine lisible : 7 jours empilés avec leurs RDV (heure + objet), navigation
+   semaine précédente / suivante, jour courant mis en évidence et total d'heures dans l'en-tête.
+   Remplace la petite bande L–D blanche où il fallait toucher chaque jour pour voir son planning. */
 
-function startOfWeekMonday(anchor: Date, weekOffset: number): Date {
-  const d = new Date(anchor);
-  d.setDate(d.getDate() + weekOffset * 7);
-  const w = d.getDay();
-  const delta = w === 0 ? -6 : 1 - w;
-  d.setDate(d.getDate() + delta);
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
+const DOW_SHORT = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"] as const;
 
-function addDays(date: Date, days: number): Date {
-  const d = new Date(date);
-  d.setDate(d.getDate() + days);
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
-function isSameDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
+function keyToDate(key: string): Date {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1);
 }
 
 function formatWeekHours(total: number): string {
@@ -60,30 +32,47 @@ function formatWeekHours(total: number): string {
   return `${rounded.toFixed(1).replace(".", ",")} h`;
 }
 
+function formatWeekRange(keys: string[]): string {
+  const first = keyToDate(keys[0]!);
+  const last = keyToDate(keys[keys.length - 1]!);
+  const sameMonth = first.getMonth() === last.getMonth();
+  const a = sameMonth
+    ? String(first.getDate())
+    : fmtDate(first, "fr-FR", { day: "numeric", month: "short" });
+  const b = fmtDate(last, "fr-FR", { day: "numeric", month: "short" });
+  return `${a} – ${b}`;
+}
+
+function weekTitle(offset: number): string {
+  if (offset === 0) return "Cette semaine";
+  if (offset === 1) return "Semaine prochaine";
+  if (offset === -1) return "Semaine dernière";
+  return offset > 0 ? `Dans ${offset} semaines` : `Il y a ${-offset} semaines`;
+}
+
 type EmployeeScheduleProps = {
   employeeId: string;
 };
 
 export function EmployeeSchedule({ employeeId }: EmployeeScheduleProps) {
-  const stripRef = useRef<HTMLDivElement>(null);
-  const scrollSyncRef = useRef(false);
-
   const today = useMemo(() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
     return d;
   }, []);
+  const todayKey = dateKey(today);
 
   const [weekOffset, setWeekOffset] = useState(0);
-  const [selected, setSelected] = useState(() => new Date(today));
   const { appointments: storedAppointments, tasks: storedTasks } = useAgenda();
   const openAppointmentFiche = useOpenAppointmentFiche();
 
+  const keys = useMemo(() => weekDayKeys(today, weekOffset), [today, weekOffset]);
+
   const weekAppointments = useMemo(() => {
-    const weekKeys = new Set(weekDayKeys(today, weekOffset));
-    const fromStore: ScheduleAppointment[] = storedAppointments
+    const weekKeys = new Set(keys);
+    return storedAppointments
       .filter((a) => a.employeeId === employeeId && weekKeys.has(a.date))
-      .map((a) => ({
+      .map<ScheduleAppointment>((a) => ({
         id: a.id,
         employeeId: a.employeeId!,
         date: a.date,
@@ -92,25 +81,10 @@ export function EmployeeSchedule({ employeeId }: EmployeeScheduleProps) {
         client: a.client,
         address: a.address,
         type: a.type,
-      }));
-    return fromStore;
-  }, [today, weekOffset, employeeId, storedAppointments]);
-
-  const dayAppointments = useMemo(
-    () =>
-      weekAppointments
-        .filter((a) => a.date === dateKey(selected))
-        .sort((a, b) => parseMinutes(a.start) - parseMinutes(b.start)),
-    [weekAppointments, selected],
-  );
-
-  const dayTasks = useMemo(
-    () =>
-      storedTasks.filter(
-        (t) => t.employeeId === employeeId && t.dueDate === dateKey(selected),
-      ),
-    [storedTasks, employeeId, selected],
-  );
+        subject: a.subject,
+      }))
+      .sort((a, b) => parseMinutes(a.start) - parseMinutes(b.start));
+  }, [keys, employeeId, storedAppointments]);
 
   const weekHours = useMemo(
     () =>
@@ -121,47 +95,19 @@ export function EmployeeSchedule({ employeeId }: EmployeeScheduleProps) {
     [weekAppointments],
   );
 
-  const scrollStripToOffset = useCallback((offset: number) => {
-    const el = stripRef.current;
-    if (!el || el.clientWidth === 0) return;
-    scrollSyncRef.current = true;
-    el.scrollLeft = (offset + WEEKS_AROUND) * el.clientWidth;
-    window.setTimeout(() => {
-      scrollSyncRef.current = false;
-    }, 0);
-  }, []);
-
-  useLayoutEffect(() => {
-    if (scrollSyncRef.current) return;
-    scrollStripToOffset(weekOffset);
-  }, [weekOffset, scrollStripToOffset]);
-
-  const syncWeekFromScroll = useCallback(() => {
-    if (scrollSyncRef.current) return;
-    const el = stripRef.current;
-    if (!el || el.clientWidth === 0) return;
-    const idx = Math.round(el.scrollLeft / el.clientWidth);
-    const next = idx - WEEKS_AROUND;
-    if (next !== weekOffset) setWeekOffset(next);
-  }, [weekOffset]);
-
-  useEffect(() => {
-    const el = stripRef.current;
-    if (!el) return;
-    let settleTimer: ReturnType<typeof setTimeout> | undefined;
-    const onSettled = () => syncWeekFromScroll();
-    const onScroll = () => {
-      if (settleTimer) clearTimeout(settleTimer);
-      settleTimer = setTimeout(onSettled, 100);
-    };
-    el.addEventListener("scrollend", onSettled);
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      if (settleTimer) clearTimeout(settleTimer);
-      el.removeEventListener("scrollend", onSettled);
-      el.removeEventListener("scroll", onScroll);
-    };
-  }, [syncWeekFromScroll]);
+  const days = useMemo(
+    () =>
+      keys.map((key, index) => ({
+        key,
+        index,
+        date: keyToDate(key),
+        rdvs: weekAppointments.filter((a) => a.date === key),
+        tasks: storedTasks.filter(
+          (t) => t.employeeId === employeeId && t.dueDate === key,
+        ),
+      })),
+    [keys, weekAppointments, storedTasks, employeeId],
+  );
 
   return (
     <section className="employee-fiche__schedule" aria-labelledby="ef-schedule">
@@ -169,123 +115,95 @@ export function EmployeeSchedule({ employeeId }: EmployeeScheduleProps) {
         Emploi du temps
       </h2>
 
-      <div className="employee-fiche__schedule-panel">
-        <div ref={stripRef} className="employee-fiche__day-strip">
-          {WEEK_OFFSETS.map((offset) => {
-            const weekStart = startOfWeekMonday(today, offset);
-            const days = Array.from({ length: 7 }, (_, i) =>
-              addDays(weekStart, i),
-            );
-            return (
-              <div key={offset} className="employee-fiche__day-week">
-                {days.map((date, index) => {
-                  const isToday = isSameDay(date, today);
-                  const isSelected = isSameDay(date, selected);
-                  const isWeekend = index >= 5;
-                  return (
-                    <button
-                      key={date.toISOString()}
-                      type="button"
-                      className="employee-fiche__day-btn"
-                      onClick={() => setSelected(date)}
-                    >
-                      <span
-                        className={`employee-fiche__day-letter${isWeekend ? " employee-fiche__day-letter--weekend" : ""}`}
-                      >
-                        {DOW_LETTERS[index]}
-                      </span>
-                      <span
-                        className={[
-                          "employee-fiche__day-num",
-                          isWeekend && !isSelected && !isToday
-                            ? "employee-fiche__day-num--weekend"
-                            : "",
-                          isSelected ? "employee-fiche__day-num--selected" : "",
-                          isToday && !isSelected
-                            ? "employee-fiche__day-num--today"
-                            : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" ")}
-                      >
-                        {date.getDate()}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            );
-          })}
+      <div className="employee-fiche__week">
+        <div className="employee-fiche__week-nav">
+          <button
+            type="button"
+            className="employee-fiche__week-arrow"
+            aria-label="Semaine précédente"
+            onClick={() => setWeekOffset((w) => w - 1)}
+          >
+            <ChevronLeft size={22} strokeWidth={2.2} aria-hidden />
+          </button>
+          <button
+            type="button"
+            className="employee-fiche__week-heading"
+            onClick={() => setWeekOffset(0)}
+            aria-label={weekOffset === 0 ? undefined : "Revenir à cette semaine"}
+          >
+            <span className="employee-fiche__week-title">{weekTitle(weekOffset)}</span>
+            <span className="employee-fiche__week-sub">
+              {formatWeekRange(keys)} · {formatWeekHours(weekHours)} prévue
+              {weekHours > 1 ? "s" : ""}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="employee-fiche__week-arrow"
+            aria-label="Semaine suivante"
+            onClick={() => setWeekOffset((w) => w + 1)}
+          >
+            <ChevronRight size={22} strokeWidth={2.2} aria-hidden />
+          </button>
         </div>
 
-        {dayAppointments.length === 0 ? (
-          <p className="employee-fiche__schedule-empty">Rien de prévu</p>
-        ) : (
-          <ul className="employee-fiche__rdv-cards">
-            {dayAppointments.map((rdv) => (
-              <ScheduleCard
-                key={rdv.id}
-                rdv={rdv}
-                onOpen={() => openAppointmentFiche(rdv.id)}
-              />
-            ))}
-          </ul>
-        )}
-        {dayTasks.length > 0 ? (
-          <ul className="employee-fiche__task-list" aria-label="Tâches du jour">
-            {dayTasks.map((task) => (
+        <ul className="employee-fiche__week-days">
+          {days.map(({ key, index, date, rdvs, tasks }) => {
+            const isToday = key === todayKey;
+            const isWeekend = index >= 5;
+            const empty = rdvs.length === 0 && tasks.length === 0;
+            return (
               <li
-                key={task.id}
-                className={`employee-fiche__task-item${task.done ? " employee-fiche__task-item--done" : ""}${task.urgent ? " employee-fiche__task-item--urgent" : ""}`}
+                key={key}
+                className={`employee-fiche__wday${isToday ? " employee-fiche__wday--today" : ""}${isWeekend ? " employee-fiche__wday--weekend" : ""}`}
               >
-                {task.title}
+                <div className="employee-fiche__wday-date" aria-label={fmtDate(date, "fr-FR", { weekday: "long", day: "numeric", month: "long" })}>
+                  <span className="employee-fiche__wday-dow">{DOW_SHORT[index]}</span>
+                  <span className="employee-fiche__wday-num">{date.getDate()}</span>
+                </div>
+                <div className="employee-fiche__wday-body">
+                  {empty ? (
+                    <p className="employee-fiche__wday-empty">Rien de prévu</p>
+                  ) : null}
+                  {rdvs.map((rdv) => (
+                    <button
+                      key={rdv.id}
+                      type="button"
+                      className="employee-fiche__wrdv"
+                      onClick={() => openAppointmentFiche(rdv.id)}
+                    >
+                      <span
+                        className="employee-fiche__wrdv-bar"
+                        style={{ background: TYPE_COLOR[rdv.type] }}
+                        aria-hidden
+                      />
+                      <span className="employee-fiche__wrdv-text">
+                        <span className="employee-fiche__wrdv-time">
+                          {rdv.start} – {rdv.end}
+                        </span>
+                        <span className="employee-fiche__wrdv-title">
+                          {rdv.subject?.trim() || rdv.client}
+                        </span>
+                        {rdv.subject?.trim() && rdv.client ? (
+                          <span className="employee-fiche__wrdv-client">{rdv.client}</span>
+                        ) : null}
+                      </span>
+                    </button>
+                  ))}
+                  {tasks.map((task) => (
+                    <p
+                      key={task.id}
+                      className={`employee-fiche__wtask${task.done ? " employee-fiche__wtask--done" : ""}${task.urgent ? " employee-fiche__wtask--urgent" : ""}`}
+                    >
+                      {task.title}
+                    </p>
+                  ))}
+                </div>
               </li>
-            ))}
-          </ul>
-        ) : null}
+            );
+          })}
+        </ul>
       </div>
-
-      <p className="employee-fiche__schedule-summary">
-        {formatWeekHours(weekHours)} prévues cette semaine
-      </p>
     </section>
-  );
-}
-
-function ScheduleCard({
-  rdv,
-  onOpen,
-}: {
-  rdv: ScheduleAppointment;
-  onOpen?: () => void;
-}) {
-  const color = TYPE_COLOR[rdv.type];
-  return (
-    <li className="employee-fiche__rdv-card" onClick={onOpen}>
-      <span
-        className="employee-fiche__rdv-bar"
-        style={{ background: color }}
-        aria-hidden
-      />
-      <div className="employee-fiche__rdv-body">
-        <p className="employee-fiche__rdv-time">
-          {rdv.start} – {rdv.end}
-        </p>
-        <p className="employee-fiche__rdv-client">{rdv.client}</p>
-        <p className="employee-fiche__rdv-address">
-          <MapPin size={14} strokeWidth={2} aria-hidden />
-          {rdv.address}
-        </p>
-        <span
-          className="employee-fiche__rdv-pill"
-          style={{
-            color,
-            background: `color-mix(in srgb, ${color} 14%, transparent)`,
-          }}
-        >
-          {TYPE_LABEL[rdv.type]}
-        </span>
-      </div>
-    </li>
   );
 }

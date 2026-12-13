@@ -180,3 +180,14 @@
 .new-client__error {
   color: #ff3b30;
 }
+
+/* AD-96 · Autoremplissage Safari : pas de fond jaune pâle sur les champs (carte blanche). */
+.new-client__field:-webkit-autofill,
+.new-client__field:-webkit-autofill:hover,
+.new-client__field:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #fff inset;
+  box-shadow: 0 0 0 1000px #fff inset;
+  -webkit-text-fill-color: #000;
+  caret-color: #000;
+  transition: background-color 9999s ease-out 0s;
+}

@@ -175,227 +175,301 @@
   color: rgba(255, 255, 255, 0.45);
 }
 
-/* ---- Emploi du temps (bandeau type AgendaDay) ---- */
+/* ---- AD-96 · Emploi du temps : vue semaine complète, dans la DA sombre de la fiche ---- */
 .employee-fiche__schedule {
   margin-top: 28px;
 }
 
 .employee-fiche__schedule-title {
-  margin: 0 0 12px;
-  padding: 0 4px;
+  margin: 0 0 8px;
+  padding: 0 16px;
   font-size: 13px;
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #8e8e93;
+  color: rgba(255, 255, 255, 0.55);
 }
 
-.employee-fiche__schedule-panel {
+.employee-fiche__week {
+  overflow: hidden;
   border-radius: 16px;
-  padding: 4px 0 16px;
-  background: #fff;
-  color: #000;
+  background: rgba(30, 30, 30, 0.45);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
 }
 
-.employee-fiche__day-strip {
+.employee-fiche__week-nav {
   display: flex;
-  flex-direction: row;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x mandatory;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-  touch-action: pan-x;
-}
-
-.employee-fiche__day-strip::-webkit-scrollbar {
-  display: none;
-}
-
-.employee-fiche__day-week {
-  display: flex;
-  flex: 0 0 100%;
-  width: 100%;
-  box-sizing: border-box;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 4px;
-  margin: 0;
-  padding: 8px 12px 12px;
-  scroll-snap-align: start;
-  scroll-snap-stop: always;
-}
-
-.employee-fiche__day-btn {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
+  gap: 4px;
+  padding: 6px 4px;
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.12);
+}
+
+.employee-fiche__week-arrow {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
   margin: 0;
   padding: 0;
   border: none;
+  border-radius: 50%;
   background: transparent;
+  color: #0a84ff;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
-.employee-fiche__day-letter {
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 1;
-  color: #8e8e93;
+.employee-fiche__week-arrow:active {
+  background: rgba(255, 255, 255, 0.1);
 }
 
-.employee-fiche__day-num {
+.employee-fiche__week-heading {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 4px 0;
+  border: none;
+  background: transparent;
+  color: #fff;
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.employee-fiche__week-title {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.employee-fiche__week-sub {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+.employee-fiche__week-days {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.employee-fiche__wday {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 16px 10px 12px;
+  box-sizing: border-box;
+}
+
+.employee-fiche__wday + .employee-fiche__wday {
+  border-top: 0.5px solid rgba(255, 255, 255, 0.1);
+}
+
+.employee-fiche__wday-date {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 44px;
+}
+
+.employee-fiche__wday-dow {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.employee-fiche__wday-num {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  font-size: 20px;
-  font-weight: 400;
-  line-height: 1;
-  color: #000;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
-  transition:
-    background 0.2s ease,
-    color 0.2s ease;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
 }
 
-.employee-fiche__day-letter--weekend,
-.employee-fiche__day-num--weekend {
-  color: #8e8e93;
+.employee-fiche__wday--weekend .employee-fiche__wday-dow,
+.employee-fiche__wday--weekend .employee-fiche__wday-num {
+  color: rgba(255, 255, 255, 0.45);
 }
 
-.employee-fiche__day-num--selected {
-  background: #ff3b30;
+.employee-fiche__wday--today .employee-fiche__wday-dow {
+  color: #ff453a;
+}
+
+.employee-fiche__wday--today .employee-fiche__wday-num {
+  background: #ff453a;
   color: #fff;
   font-weight: 600;
 }
 
-.employee-fiche__day-num--today {
-  background: rgba(255, 59, 48, 0.18);
-  color: #ff3b30;
-  font-weight: 600;
-}
-
-.employee-fiche__schedule-empty {
-  margin: 0;
-  padding: 8px 16px 4px;
-  font-size: 14px;
-  font-weight: 400;
-  line-height: 1.35;
-  text-align: center;
-  color: #8e8e93;
-}
-
-.employee-fiche__task-list {
-  margin: 12px 0 0;
-  padding: 0 16px 8px;
-  list-style: none;
-}
-
-.employee-fiche__task-item {
-  margin: 0 0 8px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: #f2f2f7;
-  font-size: 15px;
-  line-height: 1.35;
-  color: #000;
-}
-
-.employee-fiche__task-item--done {
-  text-decoration: line-through;
-  color: #8e8e93;
-}
-
-.employee-fiche__task-item--urgent {
-  border-left: 3px solid #ff3b30;
-}
-
-.employee-fiche__schedule-summary {
-  margin: 12px 4px 0;
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 1.3;
-  color: rgba(255, 255, 255, 0.85);
-}
-
-.employee-fiche__rdv-cards {
-  margin: 0;
-  padding: 0 12px;
-  list-style: none;
-}
-
-.employee-fiche__rdv-card {
+.employee-fiche__wday-body {
   display: flex;
-  flex-direction: row;
-  align-items: stretch;
-  overflow: hidden;
-  border-radius: 16px;
-  background: #f2f2f7;
-}
-
-.employee-fiche__rdv-card + .employee-fiche__rdv-card {
-  margin-top: 8px;
-}
-
-.employee-fiche__rdv-bar {
-  flex: none;
-  width: 4px;
-}
-
-.employee-fiche__rdv-body {
   flex: 1;
   min-width: 0;
-  padding: 14px;
-  box-sizing: border-box;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
 }
 
-.employee-fiche__rdv-time {
+.employee-fiche__wday-empty {
   margin: 0;
+  padding-top: 12px;
   font-size: 15px;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.employee-fiche__wrdv {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px 8px 0;
+  border: none;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.employee-fiche__wrdv:active {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.employee-fiche__wrdv-bar {
+  flex: none;
+  width: 4px;
+  border-radius: 0 2px 2px 0;
+}
+
+.employee-fiche__wrdv-text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.employee-fiche__wrdv-time {
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.25;
-  color: #000;
+  color: rgba(255, 255, 255, 0.7);
   font-variant-numeric: tabular-nums;
 }
 
-.employee-fiche__rdv-client {
-  margin: 8px 0 0;
-  font-size: 17px;
+.employee-fiche__wrdv-title {
+  overflow: hidden;
+  font-size: 16px;
   font-weight: 600;
-  line-height: 1.25;
-  color: #000;
+  line-height: 1.3;
+  color: #fff;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.employee-fiche__rdv-address {
-  display: flex;
-  flex-direction: row;
-  align-items: flex-start;
-  gap: 4px;
-  margin: 6px 0 0;
+.employee-fiche__wrdv-client {
+  overflow: hidden;
   font-size: 14px;
-  font-weight: 400;
-  line-height: 1.35;
-  color: #8e8e93;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.6);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.employee-fiche__rdv-address svg {
-  flex: none;
-  margin-top: 2px;
-}
-
-.employee-fiche__rdv-pill {
-  display: inline-block;
-  margin-top: 10px;
-  padding: 3px 10px;
+.employee-fiche__wtask {
+  margin: 0;
+  padding: 8px 10px;
   border-radius: 10px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.2;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 15px;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.employee-fiche__wtask--done {
+  text-decoration: line-through;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.employee-fiche__wtask--urgent {
+  box-shadow: inset 3px 0 0 #ff453a;
+}
+
+/* ---- AD-96 · Actions de la fiche : groupe arrondi façon iOS (Modifier en bleu, Supprimer en rouge) ---- */
+.employee-fiche__actions {
+  margin-top: 28px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: rgba(30, 30, 30, 0.45);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+}
+
+.employee-fiche__action {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 50px;
+  margin: 0;
+  padding: 0 16px;
+  border: none;
+  background: transparent;
+  color: #0a84ff;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.employee-fiche__action + .employee-fiche__action::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 16px;
+  height: 0.5px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.employee-fiche__action:active {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.employee-fiche__action--danger {
+  color: #ff453a;
 }

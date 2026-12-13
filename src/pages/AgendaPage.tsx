@@ -27,6 +27,7 @@ import { NewAppointment } from "../components/NewAppointment/NewAppointment";
 import { NewTask } from "../components/NewTask/NewTask";
 import { AgendaSearch } from "../components/AgendaSearch/AgendaSearch";
 import { AgendaProvider, useAgenda } from "../store/agenda";
+import { prefetchTeam } from "../store/team";
 import {
   AppointmentFicheProvider,
   openMaps,
@@ -530,6 +531,10 @@ function AgendaPageContent({ headerRef }: AgendaPageProps) {
 }
 
 export function AgendaPage({ headerRef }: AgendaPageProps) {
+  /* AD-96 · équipe chargée dès l'ouverture de l'Agenda : la vue Équipe s'affiche sans attente. */
+  useEffect(() => {
+    prefetchTeam();
+  }, []);
   return (
     <AgendaProvider>
       <AppointmentFicheProvider>

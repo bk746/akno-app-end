@@ -4,21 +4,56 @@
 }
 
 .inline-time-wheel__columns {
+  position: relative;
   display: flex;
+  align-items: stretch;
   justify-content: center;
-  gap: 24px;
-  max-height: 180px;
+  gap: 8px;
+  height: 180px;
+}
+
+/* Bande de sélection iOS : la ligne au centre est la valeur retenue. */
+.inline-time-wheel__band {
+  position: absolute;
+  top: 72px;
+  right: 16px;
+  left: 16px;
+  height: 36px;
+  border-radius: 8px;
+  background: rgba(118, 118, 128, 0.12);
+  pointer-events: none;
+}
+
+.inline-time-wheel__colon {
+  position: relative;
+  align-self: center;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 36px;
+  color: #000;
+  pointer-events: none;
 }
 
 .inline-time-wheel__column {
+  position: relative;
   flex: 1;
   max-width: 96px;
-  max-height: 180px;
+  height: 180px;
+  box-sizing: border-box;
+  padding: 72px 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   scroll-snap-type: y mandatory;
   overscroll-behavior: contain;
+  scrollbar-width: none;
   mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 28%,
+    #000 72%,
+    transparent
+  );
+  -webkit-mask-image: linear-gradient(
     to bottom,
     transparent,
     #000 28%,
@@ -27,21 +62,28 @@
   );
 }
 
+.inline-time-wheel__column::-webkit-scrollbar {
+  display: none;
+}
+
 .inline-time-wheel__item {
   display: block;
   width: 100%;
-  min-height: 36px;
+  height: 36px;
   margin: 0;
   padding: 0;
   border: none;
   background: transparent;
   scroll-snap-align: center;
+  scroll-snap-stop: normal;
   font-size: 22px;
   font-variant-numeric: tabular-nums;
   font-family: inherit;
+  line-height: 36px;
   color: rgba(60, 60, 67, 0.45);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition: color 0.12s ease;
 }
 
 .inline-time-wheel__item--sel {

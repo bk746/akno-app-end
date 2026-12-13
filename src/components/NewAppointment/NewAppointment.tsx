@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { ChevronRight, Plus } from "lucide-react";
 import { useAgenda, type AppointmentType } from "../../store/agenda";
 import {
   findOverlappingAppointments,
@@ -6,12 +8,26 @@ import {
   validateAppointmentRange,
 } from "../../store/appointments";
 import {
-  ficheKey,
+  formatClientSnapshotAddress,
   getClientSnapshotByContactId,
-  listAllContactRows,
-  refreshContactRowsFromSupabase,
+  resolveContactIdByName,
+  saveNewClientContact,
   type DevisClientSnapshot,
 } from "../../store/devis";
+import {
+  ClientsPickerPushBody,
+  NouveauDocPickerStyles,
+} from "../Facturation/NouveauDoc";
+import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
+import { EnvoiSuccessView } from "../EnvoiSheet";
+import { formatPhonePairs } from "../ClientFiche/phone";
+import ChevronLeftIcon from "../PushPage/chevron.left.svg?react";
+import { fmtDate } from "../../lib/intlCache";
+import {
+  motionPushPanelPhase,
+  motionTransitionStandard,
+  MOTION_SPRING_SOFT,
+} from "../../lib/motion";
 import { memberFullName, memberInitials, useTeam } from "../../store/team";
 import {
   formatCalendarPill,
@@ -31,21 +47,31 @@ function isoToday(): string {
   return parisDateKey(new Date().toISOString());
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 function hmLabel(hm: string): string {
   return hm.replace(":", "h");
 }
 
-/** Fiche client connue pour ce nom (casse et accents ignorés). */
-function findKnownClient(name: string): DevisClientSnapshot | undefined {
-  const key = ficheKey(name);
-  if (!key) return undefined;
-  const row = listAllContactRows().find(
-    (c) => c.name.trim() === name.trim() || ficheKey(c.name) === key,
-  );
-  return row ? getClientSnapshotByContactId(row.id) : undefined;
+function clientInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0]!.charAt(0)}${parts[parts.length - 1]!.charAt(0)}`.toUpperCase();
+  }
+  return name.trim().slice(0, 2).toUpperCase();
 }
+
+/** « dim. 13 déc. · 21:30 » pour la validation « RDV pris ». */
+function rdvWhenLabel(dateIso: string, start: string): string {
+  const d = new Date(`${dateIso}T12:00:00`);
+  const day = Number.isNaN(d.getTime())
+    ? dateIso
+    : fmtDate(d, "fr-FR", { weekday: "short", day: "numeric", month: "short" });
+  return `${day} · ${formatAppointmentTimeLabel(start)}`;
+}
+
+/** Durée d'affichage de la validation (même valeur que « Devis créé »). */
+const RDV_SAVED_VISIBLE_MS = 1100;
+
+type PushScreen = "clients" | "newClient" | null;
 
 type OpenPicker = "date" | "start" | "end" | null;
 
@@ -73,22 +99,27 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
     : undefined;
   const isEdit = !!existing;
   const { members } = useTeam();
-  const clientRef = useRef<HTMLInputElement>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion() ?? false;
 
   const defaultStart = nextHalfHourTime();
   const [client, setClient] = useState(existing?.client ?? "");
+  /* AD-96 · même bloc Client que Nouveau devis : fiche du contact choisi ou créé. */
+  const [contactId, setContactId] = useState<string | null>(() =>
+    existing?.client ? (resolveContactIdByName(existing.client) ?? null) : null,
+  );
+  const [clientSnapshot, setClientSnapshot] = useState<DevisClientSnapshot | null>(
+    () => (contactId ? (getClientSnapshotByContactId(contactId) ?? null) : null),
+  );
   const [address, setAddress] = useState(existing?.address ?? "");
   const [phone, setPhone] = useState(existing?.clientPhone ?? "");
   const [email, setEmail] = useState(existing?.clientEmail ?? "");
-  const [contactNames, setContactNames] = useState<string[]>(() =>
-    listAllContactRows().map((c) => c.name),
-  );
-  /** Valeurs remplies automatiquement : on ne réécrit jamais une saisie de l'artisan. */
-  const autoFilled = useRef<{ phone: string; email: string }>({
-    phone: "",
-    email: "",
-  });
+  /** Adresse remplie depuis la fiche client : on ne réécrit jamais une adresse tapée par l'artisan. */
+  const autoAddress = useRef("");
+  const addressRef = useRef(address);
+  addressRef.current = address;
+  const [push, setPush] = useState<PushScreen>(null);
   const [subject, setSubject] = useState(existing?.subject ?? "");
   const [date, setDate] = useState(existing?.date ?? isoToday());
   const [start, setStart] = useState(existing?.start ?? defaultStart);
@@ -101,10 +132,12 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
     existing?.employeeId ?? null,
   );
   const [notes, setNotes] = useState(existing?.notes ?? "");
+  const [saving, setSaving] = useState(false);
+  const saveLockRef = useRef(false);
+  const [savedHud, setSavedHud] = useState<{ title: string; subtitle: string } | null>(null);
+  const [hudVisible, setHudVisible] = useState(false);
 
   const rangeError = validateAppointmentRange(start || "09:00", end || "10:00");
-  const emailError =
-    email.trim() && !EMAIL_RE.test(email.trim()) ? "Adresse e-mail invalide." : null;
   const overlaps = useMemo(
     () =>
       rangeError
@@ -126,48 +159,83 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
     client.trim().length > 0 &&
     date.trim().length > 0 &&
     !rangeError &&
-    !emailError;
+    !saving &&
+    !savedHud;
 
   useEffect(() => {
     clearPersistError();
-    let alive = true;
-    void refreshContactRowsFromSupabase()
-      .then((rows) => {
-        if (alive) setContactNames(rows.map((c) => c.name));
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
   }, [clearPersistError]);
 
-  const applyKnownClient = useCallback((name: string) => {
-    const snap = findKnownClient(name);
-    if (!snap) return;
-    const af = autoFilled.current;
-    if (snap.phone) {
-      setPhone((cur) => {
-        if (cur.trim() && cur !== af.phone) return cur;
-        af.phone = snap.phone ?? "";
-        return af.phone;
-      });
-    }
-    if (snap.email) {
-      setEmail((cur) => {
-        if (cur.trim() && cur !== af.email) return cur;
-        af.email = snap.email ?? "";
-        return af.email;
-      });
+  const applyClientSnapshot = useCallback((snap: DevisClientSnapshot) => {
+    setContactId(snap.contactId);
+    setClientSnapshot(snap);
+    setClient(snap.name);
+    setPhone(snap.phone?.trim() ?? "");
+    setEmail(snap.email?.trim() ?? "");
+    const formatted = formatClientSnapshotAddress(snap);
+    const cur = addressRef.current;
+    if (!cur.trim() || cur === autoAddress.current) {
+      autoAddress.current = formatted;
+      setAddress(formatted);
     }
   }, []);
+
+  const blurActive = () => {
+    const el = document.activeElement;
+    if (el instanceof HTMLElement) el.blur();
+  };
+
+  const openClients = useCallback(() => {
+    blurActive();
+    setOpenPicker(null);
+    setPush("clients");
+  }, []);
+
+  const openNewClient = useCallback(() => {
+    blurActive();
+    setOpenPicker(null);
+    setPush("newClient");
+  }, []);
+
+  const popPush = useCallback(() => {
+    blurActive();
+    requestAnimationFrame(() => setPush(null));
+  }, []);
+
+  const selectClientFromPicker = useCallback(
+    (id: string) => {
+      const snap = getClientSnapshotByContactId(id);
+      if (snap) applyClientSnapshot(snap);
+      requestAnimationFrame(() => setPush(null));
+    },
+    [applyClientSnapshot],
+  );
+
+  /** Même enregistrement que Contacts / Nouveau devis : le client rejoint la liste des contacts. */
+  const handleNewClientSave = useCallback(
+    (draft: NewClientDraft) => {
+      applyClientSnapshot(saveNewClientContact(draft));
+    },
+    [applyClientSnapshot],
+  );
+
+  const closeNewClientPush = useCallback(() => {
+    requestAnimationFrame(() => setPush(null));
+  }, []);
+
+  const selectedDisplay = useMemo(() => {
+    if (!client.trim()) return null;
+    const phoneRaw = (clientSnapshot?.phone ?? phone).trim();
+    return {
+      name: client.trim(),
+      initials: clientInitials(client),
+      phone: phoneRaw ? formatPhonePairs(phoneRaw) || phoneRaw : "",
+      email: (clientSnapshot?.email ?? email).trim(),
+    };
+  }, [client, clientSnapshot, email, phone]);
 
   const togglePicker = useCallback((target: Exclude<OpenPicker, null>) => {
     setOpenPicker((cur) => (cur === target ? null : target));
-  }, []);
-
-  useEffect(() => {
-    const id = requestAnimationFrame(() => clientRef.current?.focus());
-    return () => cancelAnimationFrame(id);
   }, []);
 
   const growNotes = () => {
@@ -177,8 +245,30 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
     el.style.height = `${el.scrollHeight}px`;
   };
 
+  /** Fermeture avec l'animation de la feuille (même chemin que la croix), jamais d'un coup. */
+  const closeAnimated = useCallback(() => {
+    const closeBtn = rootRef.current
+      ?.closest(".modal-sheet")
+      ?.querySelector<HTMLButtonElement>(".modal-sheet-close");
+    if (closeBtn) {
+      closeBtn.click();
+      return;
+    }
+    onClose();
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!savedHud) return;
+    const t = window.setTimeout(() => setHudVisible(false), RDV_SAVED_VISIBLE_MS);
+    return () => window.clearTimeout(t);
+  }, [savedHud]);
+
   const handleSave = async () => {
-    if (!canSave) return;
+    if (!canSave || saveLockRef.current) return;
+    saveLockRef.current = true;
+    setSaving(true);
+    blurActive();
+    setOpenPicker(null);
     const draft = {
       client: client.trim(),
       clientPhone: phone.trim() || null,
@@ -196,89 +286,174 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
       isEdit && appointmentId
         ? await updateAppointment(appointmentId, draft)
         : await addAppointment(draft);
-    if (!result.ok) return;
-    onClose();
+    if (!result.ok) {
+      saveLockRef.current = false;
+      setSaving(false);
+      return;
+    }
+    setSaving(false);
+    setSavedHud({
+      title: isEdit ? "RDV modifié" : "RDV pris",
+      subtitle: rdvWhenLabel(date, start || "09:00"),
+    });
+    setHudVisible(true);
   };
 
-  return (
-    <div className="new-appointment">
-      <h1 className="new-appointment__title">
-        {isEdit ? "Modifier le rendez-vous" : "Nouveau rendez-vous"}
-      </h1>
+  const pushTransition = motionTransitionStandard(reduceMotion);
 
-      <div className="new-appointment__scroll">
+  return (
+    <div
+      ref={rootRef}
+      className={`new-appointment${push ? " new-appointment--push" : ""}${
+        push === "clients" ? " new-appointment--push-clients" : ""
+      }`}
+    >
+      <NouveauDocPickerStyles />
+      {savedHud ? (
+        <div className="new-appointment__hud" role="status" aria-live="polite">
+          <AnimatePresence onExitComplete={closeAnimated}>
+            {hudVisible ? (
+              <EnvoiSuccessView
+                key="rdv-saved"
+                kind="devis"
+                title={savedHud.title}
+                subtitle={savedHud.subtitle}
+              />
+            ) : null}
+          </AnimatePresence>
+        </div>
+      ) : null}
+      {push ? (
+        <header
+          className={`nouveau-doc__nav nouveau-doc__nav--push${
+            push === "clients" ? " nouveau-doc__nav--push-clients" : ""
+          }`}
+          aria-label={push === "clients" ? "Clients" : "Nouveau client"}
+        >
+          <div className="nouveau-doc__nav-slot--leading">
+            <button
+              type="button"
+              className="nouveau-doc__nav-back"
+              aria-label="Retour"
+              onClick={popPush}
+            >
+              <ChevronLeftIcon className="nouveau-doc__nav-back__icon" aria-hidden />
+            </button>
+          </div>
+          <h1 className="nouveau-doc__nav-title">{push === "clients" ? "Clients" : ""}</h1>
+          {push === "clients" ? (
+            <div
+              style={{
+                flex: "none",
+                display: "flex",
+                justifyContent: "flex-end",
+                minWidth: 76,
+                pointerEvents: "auto",
+              }}
+            >
+              <button
+                type="button"
+                className="nouveau-doc__clients-add"
+                aria-label="Nouveau client"
+                onClick={openNewClient}
+              >
+                <Plus size={22} strokeWidth={2.4} aria-hidden />
+              </button>
+            </div>
+          ) : (
+            <div style={{ flex: "none", minWidth: 52 }} aria-hidden />
+          )}
+        </header>
+      ) : (
+        <h1 className="new-appointment__title">
+          {isEdit ? "Modifier le rendez-vous" : "Nouveau rendez-vous"}
+        </h1>
+      )}
+
+      <div className="new-appointment__scroll" aria-hidden={push ? true : undefined}>
+        <p className="nouveau-doc__section-label">Client</p>
+        {selectedDisplay ? (
+          <motion.div
+            key={contactId ?? selectedDisplay.name}
+            className="nouveau-doc__client-selected"
+            initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={MOTION_SPRING_SOFT}
+          >
+            <div className="nouveau-doc__card">
+              <button
+                type="button"
+                className="nouveau-doc__client-card"
+                onClick={openClients}
+              >
+                <span className="nouveau-doc__client-avatar" aria-hidden>
+                  {selectedDisplay.initials}
+                </span>
+                <span className="nouveau-doc__client-body">
+                  <span className="nouveau-doc__client-name">{selectedDisplay.name}</span>
+                  {selectedDisplay.phone ? (
+                    <span className="nouveau-doc__client-meta">{selectedDisplay.phone}</span>
+                  ) : null}
+                  {selectedDisplay.email ? (
+                    <span className="nouveau-doc__client-meta">{selectedDisplay.email}</span>
+                  ) : null}
+                </span>
+                <ChevronRight size={20} strokeWidth={2.2} className="nouveau-doc__row-chevron" />
+              </button>
+              <div className="nouveau-doc__sep" />
+              <button
+                type="button"
+                className="nouveau-doc__client-change"
+                onClick={openClients}
+              >
+                Changer de client
+              </button>
+            </div>
+          </motion.div>
+        ) : (
+          <div className="nouveau-doc__card">
+            <button
+              type="button"
+              className="nouveau-doc__row"
+              data-tour="mission-rdv-client"
+              onClick={openClients}
+            >
+              <span className="nouveau-doc__row-label">Choisir un client</span>
+              <ChevronRight size={20} strokeWidth={2.2} className="nouveau-doc__row-chevron" />
+            </button>
+            <div className="nouveau-doc__sep" />
+            <button
+              type="button"
+              className="nouveau-doc__link nouveau-doc__link--client"
+              onClick={openNewClient}
+            >
+              Nouveau client
+            </button>
+          </div>
+        )}
+
+        <p className="nouveau-doc__section-label">Rendez-vous</p>
         <div className="new-appointment__card">
           <input
-            ref={clientRef}
             type="text"
             className="new-appointment__field new-appointment__field--strong"
-            data-tour="mission-rdv-client"
-            value={client}
-            onChange={(e) => {
-              setClient(e.target.value);
-              applyKnownClient(e.target.value);
-            }}
-            onBlur={(e) => applyKnownClient(e.target.value)}
-            placeholder="Client"
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            placeholder="Objet"
             autoComplete="off"
-            list="new-appointment-clients"
+            enterKeyHint="next"
           />
-          <datalist id="new-appointment-clients">
-            {contactNames.map((n) => (
-              <option key={n} value={n} />
-            ))}
-          </datalist>
           <div className="new-appointment__sep" />
           <input
             type="text"
             className="new-appointment__field"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
-            placeholder="Adresse"
+            placeholder="Adresse du rendez-vous"
             autoComplete="off"
-          />
-          <div className="new-appointment__sep" />
-          <input
-            type="tel"
-            inputMode="tel"
-            className="new-appointment__field"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="Téléphone"
-            autoComplete="tel"
-          />
-          <div className="new-appointment__sep" />
-          <input
-            type="email"
-            inputMode="email"
-            className="new-appointment__field"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="E-mail"
-            autoComplete="email"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            aria-invalid={emailError ? true : undefined}
-          />
-          <div className="new-appointment__sep" />
-          <input
-            type="text"
-            className="new-appointment__field"
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            placeholder="Objet"
-            autoComplete="off"
+            enterKeyHint="done"
           />
         </div>
-
-        {emailError ? (
-          <div className="new-appointment__notes" aria-live="polite">
-            <p className="new-appointment__note new-appointment__note--error" role="alert">
-              {emailError}
-            </p>
-          </div>
-        ) : null}
 
         <div className="new-appointment__card new-appointment__card--pickers">
           <button
@@ -474,7 +649,7 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
         </div>
       </div>
 
-      <footer className="new-appointment__footer">
+      <footer className="new-appointment__footer" aria-hidden={push ? true : undefined}>
         {persistError ? (
           <p role="alert" style={{ margin: "0 0 8px", color: "#ff3b30", fontSize: 15, textAlign: "center" }}>
             {persistError}
@@ -485,11 +660,44 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
           className="new-appointment__save"
           data-tour="mission-rdv-save"
           disabled={!canSave}
+          aria-busy={saving || undefined}
           onClick={() => void handleSave()}
         >
-          Enregistrer
+          {saving ? (
+            <span className="new-appointment__spinner" role="status" aria-label="Enregistrement…" />
+          ) : (
+            "Enregistrer"
+          )}
         </button>
       </footer>
+
+      <AnimatePresence>
+        {push ? (
+          <motion.div
+            key={push}
+            className={`nouveau-doc__push-panel new-appointment__push${
+              push === "clients"
+                ? " nouveau-doc__push-panel--clients"
+                : " nouveau-doc__push-panel--new-client"
+            }`}
+            initial={motionPushPanelPhase(reduceMotion, "initial")}
+            animate={motionPushPanelPhase(reduceMotion, "animate")}
+            exit={motionPushPanelPhase(reduceMotion, "exit")}
+            transition={pushTransition}
+            style={{ willChange: "transform, opacity" }}
+          >
+            {push === "clients" ? (
+              <ClientsPickerPushBody
+                selectedContactId={contactId}
+                onSelect={selectClientFromPicker}
+                onCreate={openNewClient}
+              />
+            ) : (
+              <NewClient onClose={closeNewClientPush} onSave={handleNewClientSave} />
+            )}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

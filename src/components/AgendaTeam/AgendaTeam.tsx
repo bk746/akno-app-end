@@ -65,7 +65,7 @@ function DeleteEmployeSheet({
 }
 
 export function AgendaTeam() {
-  const { members, createMember, updateMember, removeMember } = useTeam();
+  const { members, ready, createMember, updateMember, removeMember } = useTeam();
   const [newOpen, setNewOpen] = useState(false);
   const [selected, setSelected] = useState<TeamMember | null>(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -132,7 +132,10 @@ export function AgendaTeam() {
       ) : null}
 
       {sorted.length === 0 ? (
-        <FacturationSheetEmpty {...sheetEmptyPresets.team} />
+        /* AD-96 · pas d'« Aucun membre » tant que la liste n'est pas connue (cache vide + 1er chargement). */
+        ready ? (
+          <FacturationSheetEmpty {...sheetEmptyPresets.team} compact />
+        ) : null
       ) : (
         <ul className="agenda-team__group">
           {sorted.map((m) => (

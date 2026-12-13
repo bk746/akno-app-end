@@ -1,4 +1,10 @@
-import { useMemo, useRef, useEffect } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import "./InlineTimeWheel.css";
 
 const MINUTES = [0, 15, 30, 45] as const;
@@ -56,60 +62,173 @@ type InlineTimeWheelProps = {
   onChange: (next: string) => void;
 };
 
-export function InlineTimeWheel({ value, onChange }: InlineTimeWheelProps) {
-  const { hour, minute } = parseTime(value);
-  const hours = useMemo(() => Array.from({ length: 24 }, (_, i) => i), []);
-  const hourRef = useRef<HTMLDivElement>(null);
-  const minuteRef = useRef<HTMLDivElement>(null);
+/* AD-96 · Roue façon iOS : la valeur choisie est TOUJOURS la ligne au centre de la bande grise.
+   Avant : la position de défilement était décalée de deux lignes (pas de marge haut/bas, donc la ligne
+   « sélectionnée » était en haut, à moitié masquée) et faire défiler ne changeait rien à la valeur :
+   seul un tap comptait, et un tap pendant l'élan prenait la ligne passée sous le doigt. Toucher la
+   colonne des minutes recalait alors la colonne des heures sur l'ancienne valeur (19 → 18).
+   Maintenant chaque colonne est indépendante : fin de défilement = valeur de la ligne centrée,
+   tap = la colonne glisse sur la ligne touchée, et l'autre colonne n'est jamais repositionnée. */
+const ITEM_HEIGHT = 36;
+const SETTLE_MS = 120;
+
+type WheelColumnProps = {
+  labels: string[];
+  selectedIndex: number;
+  onSelect: (index: number) => void;
+  ariaLabel: string;
+};
+
+function WheelColumn({ labels, selectedIndex, onSelect, ariaLabel }: WheelColumnProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [liveIndex, setLiveIndex] = useState(selectedIndex);
+  const selectedRef = useRef(selectedIndex);
+  selectedRef.current = selectedIndex;
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touching = useRef(false);
+  /** Ligne visée par un tap pendant que la colonne glisse dessus (on ne coupe pas l'animation). */
+  const targetRef = useRef<number | null>(null);
+  const count = labels.length;
+
+  const indexFromScroll = useCallback(() => {
+    const el = ref.current;
+    if (!el) return selectedRef.current;
+    return Math.min(count - 1, Math.max(0, Math.round(el.scrollTop / ITEM_HEIGHT)));
+  }, [count]);
+
+  /* Position initiale et changement venu de l'extérieur (ex. Début qui repousse Fin). */
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || touching.current) return;
+    if (targetRef.current === selectedIndex) {
+      setLiveIndex(selectedIndex);
+      return;
+    }
+    if (indexFromScroll() !== selectedIndex || el.scrollTop % ITEM_HEIGHT !== 0) {
+      el.scrollTop = selectedIndex * ITEM_HEIGHT;
+    }
+    setLiveIndex(selectedIndex);
+  }, [selectedIndex, indexFromScroll]);
+
+  const commit = useCallback(() => {
+    if (settleTimer.current) {
+      clearTimeout(settleTimer.current);
+      settleTimer.current = null;
+    }
+    if (touching.current) return;
+    targetRef.current = null;
+    const idx = indexFromScroll();
+    setLiveIndex(idx);
+    if (idx !== selectedRef.current) onSelectRef.current(idx);
+  }, [indexFromScroll]);
 
   useEffect(() => {
-    const scrollToSelected = (
-      el: HTMLDivElement | null,
-      index: number,
-      itemHeight: number,
-    ) => {
-      if (!el) return;
-      el.scrollTop = index * itemHeight;
+    const el = ref.current;
+    if (!el) return;
+    const onScroll = () => {
+      setLiveIndex(indexFromScroll());
+      if (settleTimer.current) clearTimeout(settleTimer.current);
+      settleTimer.current = setTimeout(commit, SETTLE_MS);
     };
-    scrollToSelected(hourRef.current, hour, 36);
-    const mi = MINUTES.indexOf(minute as (typeof MINUTES)[number]);
-    scrollToSelected(minuteRef.current, mi >= 0 ? mi : 0, 36);
-  }, [hour, minute]);
+    const onTouchStart = () => {
+      touching.current = true;
+    };
+    const onTouchEnd = () => {
+      touching.current = false;
+      if (settleTimer.current) clearTimeout(settleTimer.current);
+      settleTimer.current = setTimeout(commit, SETTLE_MS);
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    el.addEventListener("scrollend", commit);
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    return () => {
+      if (settleTimer.current) clearTimeout(settleTimer.current);
+      el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("scrollend", commit);
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [commit, indexFromScroll]);
 
-  const pickHour = (h: number) => onChange(formatTime(h, minute));
-  const pickMinute = (m: number) => onChange(formatTime(hour, m));
+  const pick = (i: number) => {
+    const el = ref.current;
+    targetRef.current = i;
+    setLiveIndex(i);
+    if (i !== selectedRef.current) onSelectRef.current(i);
+    el?.scrollTo({ top: i * ITEM_HEIGHT, behavior: "smooth" });
+  };
+
+  return (
+    <div
+      ref={ref}
+      className="inline-time-wheel__column"
+      role="listbox"
+      aria-label={ariaLabel}
+      tabIndex={-1}
+    >
+      {labels.map((label, i) => (
+        <button
+          key={label}
+          type="button"
+          role="option"
+          aria-selected={i === selectedIndex}
+          className={`inline-time-wheel__item${i === liveIndex ? " inline-time-wheel__item--sel" : ""}`}
+          onClick={() => pick(i)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const HOUR_LABELS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
+const MINUTE_LABELS = MINUTES.map((m) => String(m).padStart(2, "0"));
+
+export function InlineTimeWheel({ value, onChange }: InlineTimeWheelProps) {
+  const { hour, minute } = parseTime(value);
+  /* Valeur la plus récente : une colonne qui se fixe après son élan ne réécrit jamais l'autre avec une valeur périmée. */
+  const latest = useRef({ hour, minute });
+  latest.current = { hour, minute };
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const minuteIndex = Math.max(0, MINUTES.indexOf(minute as (typeof MINUTES)[number]));
+
+  const pickHour = useCallback((i: number) => {
+    latest.current = { ...latest.current, hour: i };
+    onChangeRef.current(formatTime(i, latest.current.minute));
+  }, []);
+  const pickMinute = useCallback((i: number) => {
+    const m = MINUTES[i] ?? 0;
+    latest.current = { ...latest.current, minute: m };
+    onChangeRef.current(formatTime(latest.current.hour, m));
+  }, []);
 
   return (
     <div className="inline-time-wheel" role="group" aria-label="Heure">
       <div className="inline-time-wheel__columns">
-        <div ref={hourRef} className="inline-time-wheel__column" tabIndex={-1}>
-          {hours.map((h) => (
-            <button
-              key={h}
-              type="button"
-              className={`inline-time-wheel__item${h === hour ? " inline-time-wheel__item--sel" : ""}`}
-              onClick={() => pickHour(h)}
-            >
-              {String(h).padStart(2, "0")}
-            </button>
-          ))}
-        </div>
-        <div
-          ref={minuteRef}
-          className="inline-time-wheel__column"
-          tabIndex={-1}
-        >
-          {MINUTES.map((m) => (
-            <button
-              key={m}
-              type="button"
-              className={`inline-time-wheel__item${m === minute ? " inline-time-wheel__item--sel" : ""}`}
-              onClick={() => pickMinute(m)}
-            >
-              {String(m).padStart(2, "0")}
-            </button>
-          ))}
-        </div>
+        <span className="inline-time-wheel__band" aria-hidden />
+        <WheelColumn
+          labels={HOUR_LABELS}
+          selectedIndex={hour}
+          onSelect={pickHour}
+          ariaLabel="Heures"
+        />
+        <span className="inline-time-wheel__colon" aria-hidden>
+          :
+        </span>
+        <WheelColumn
+          labels={MINUTE_LABELS}
+          selectedIndex={minuteIndex}
+          onSelect={pickMinute}
+          ariaLabel="Minutes"
+        />
       </div>
     </div>
   );

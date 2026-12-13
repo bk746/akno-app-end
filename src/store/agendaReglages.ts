@@ -396,16 +396,36 @@ export function agendaReglagesFromArtisanRow(row: Json, base: AgendaReglages): A
 
 let agendaSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let agendaSavePending: AgendaReglages | null = null;
+/** Enregistrements en base en cours : une relecture ne doit pas écraser une modification pas encore écrite. */
+let agendaSavesInFlight = 0;
+
+function flushAgendaServerSave(): void {
+  if (agendaSaveTimer) {
+    clearTimeout(agendaSaveTimer);
+    agendaSaveTimer = null;
+  }
+  const pending = agendaSavePending;
+  agendaSavePending = null;
+  if (!pending) return;
+  agendaSavesInFlight += 1;
+  void saveAgendaReglagesToArtisans(pending).finally(() => {
+    agendaSavesInFlight = Math.max(0, agendaSavesInFlight - 1);
+  });
+}
 
 function scheduleAgendaServerSave(r: AgendaReglages) {
   agendaSavePending = r;
   if (agendaSaveTimer) clearTimeout(agendaSaveTimer);
-  agendaSaveTimer = setTimeout(() => {
-    agendaSaveTimer = null;
-    const pending = agendaSavePending;
-    agendaSavePending = null;
-    if (pending) void saveAgendaReglagesToArtisans(pending);
-  }, 500);
+  agendaSaveTimer = setTimeout(flushAgendaServerSave, 500);
+}
+
+/* AD-96 · App fermée ou mise en arrière-plan juste après un réglage : on écrit tout de suite
+   au lieu de perdre l'enregistrement différé de 500 ms. */
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", flushAgendaServerSave);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushAgendaServerSave();
+  });
 }
 
 /** Enregistre en base (lecture-fusion-écriture de reception_config). Renvoie un message d'erreur ou null. */
@@ -433,6 +453,8 @@ export async function loadAgendaReglagesFromArtisans(): Promise<AgendaReglages |
     .eq("id", user.id)
     .maybeSingle();
   if (error || !data) return null;
+  /* AD-96 · une modification attend encore d'être écrite : la base n'est pas à jour, on garde l'écran tel quel. */
+  if (agendaSavePending || agendaSaveTimer || agendaSavesInFlight > 0) return null;
   const next = agendaReglagesFromArtisanRow(data as Json, readAgendaReglages());
   saveAgendaReglages(next);
   return next;
