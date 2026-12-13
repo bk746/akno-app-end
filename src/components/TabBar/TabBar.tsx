@@ -2,11 +2,17 @@ import {
   useCallback,
   useLayoutEffect,
   useRef,
+  useState,
   type ComponentType,
 } from "react";
 import { useArtisanIdentity } from "../../lib/artisanIdentity";
 import { motion, useReducedMotion, useSpring } from "motion/react";
-import { Calendar, FileText, HardHat, Phone } from "lucide-react";
+import { Calendar, FileText, HardHat, Lock, Phone } from "lucide-react";
+import { useReceptionLocked } from "../../lib/receptionLock";
+import {
+  ReceptionLockSheet,
+  ReceptionLockedOverlay,
+} from "../Abonnement/ReceptionLock";
 import { hapticTap } from "../ClientFiche/haptics";
 import "./TabBar.css";
 
@@ -65,6 +71,17 @@ export function TabBar({ active, onChange }: TabBarProps) {
     ? artisanInitials(identity.prenom, identity.entreprise)
     : "";
   const reduceMotion = useReducedMotion();
+
+  // Forfait Lite : réceptionniste IA verrouillée (onglet grisé + cadenas, page voilée, carte de déblocage).
+  const accountLite = useReceptionLocked();
+  const navRef = useRef<HTMLElement>(null);
+  const [inOnboarding, setInOnboarding] = useState(false);
+  useLayoutEffect(() => {
+    // Pendant l'onboarding, la page Réception n'est qu'un décor : on ne la verrouille pas.
+    setInOnboarding(Boolean(navRef.current?.closest(".app-onboarding-exit")));
+  }, []);
+  const receptionLocked = accountLite && !inOnboarding;
+  const [lockSheetOpen, setLockSheetOpen] = useState(false);
 
   const trackRef = useRef<HTMLDivElement>(null);
   const segmentRef = useRef(0);
@@ -125,6 +142,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
     } else if (haptic) {
       void hapticTap("light");
     }
+    if (next === "reception" && receptionLocked) setLockSheetOpen(true);
   };
 
   const onTrackPointerDown = (e: React.PointerEvent) => {
@@ -194,7 +212,11 @@ export function TabBar({ active, onChange }: TabBarProps) {
   const seg = segmentRef.current;
 
   return (
-    <nav className="tab-bar" aria-label="Navigation principale">
+    <>
+    {receptionLocked && active === "reception" ? (
+      <ReceptionLockedOverlay onOpen={() => setLockSheetOpen(true)} />
+    ) : null}
+    <nav ref={navRef} className="tab-bar" aria-label="Navigation principale">
       <div
         ref={trackRef}
         className="tab-bar__track"
@@ -213,6 +235,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
         {TABS.map((tab) => {
           const isActive = tab.id === active;
           const Icon = tab.Icon;
+          const locked = tab.id === "reception" && receptionLocked;
           return (
             <button
               key={tab.id}
@@ -227,14 +250,20 @@ export function TabBar({ active, onChange }: TabBarProps) {
                   ? tab.id
                   : undefined
               }
-              className={`tab-bar__btn${isActive ? " tab-bar__btn--active" : ""}${tab.accountAvatar ? " tab-bar__btn--account" : ""}`}
+              className={`tab-bar__btn${isActive ? " tab-bar__btn--active" : ""}${tab.accountAvatar ? " tab-bar__btn--account" : ""}${locked ? " tab-bar__btn--locked" : ""}`}
               aria-current={isActive ? "page" : undefined}
+              aria-label={locked ? "Réception, verrouillée (forfait Standard ou Pro)" : undefined}
             >
               <span className="tab-bar__icon" aria-hidden>
                 {tab.accountAvatar ? (
                   <span className="tab-bar__avatar">{avatarInitials}</span>
                 ) : Icon ? (
                   <Icon size={21} strokeWidth={2} />
+                ) : null}
+                {locked ? (
+                  <span className="tab-bar__lock" aria-hidden>
+                    <Lock size={8} strokeWidth={3} />
+                  </span>
                 ) : null}
               </span>
               <span className="tab-bar__label">{tab.label}</span>
@@ -243,6 +272,11 @@ export function TabBar({ active, onChange }: TabBarProps) {
         })}
       </div>
     </nav>
+    <ReceptionLockSheet
+      open={lockSheetOpen && receptionLocked}
+      onClose={() => setLockSheetOpen(false)}
+    />
+    </>
   );
 }
 

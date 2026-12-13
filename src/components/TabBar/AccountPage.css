@@ -162,6 +162,16 @@
   background: #c6c6c8;
 }
 
+/* Forfait Lite : ligne verrouillée (grisée, cadenas à la place du chevron). */
+.account-page__row--locked .account-page__row-label {
+  color: #8e8e93;
+}
+
+.account-page__lock {
+  flex: none;
+  color: #8e8e93;
+}
+
 .account-page__row-label {
   flex: 1;
   min-width: 0;

@@ -150,6 +150,33 @@
   font-weight: 600;
 }
 
+/* Forfait Lite : onglet Réception grisé + petit cadenas (réceptionniste IA verrouillée). */
+.tab-bar__btn--locked,
+.tab-bar__btn--locked .tab-bar__label,
+.tab-bar__btn--locked.tab-bar__btn--active,
+.tab-bar__btn--locked.tab-bar__btn--active .tab-bar__label {
+  color: #8e8e93;
+}
+
+.tab-bar__icon {
+  position: relative;
+}
+
+.tab-bar__lock {
+  position: absolute;
+  top: -4px;
+  right: -7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #8e8e93;
+  color: #fff;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tab-bar__btn,
   .tab-bar__icon,

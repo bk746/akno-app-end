@@ -1,5 +1,5 @@
-import { forwardRef, useCallback, useEffect, useLayoutEffect, useState, type RefObject } from "react";
-import { ChevronRight } from "lucide-react";
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { ChevronRight, Lock } from "lucide-react";
 import pkg from "../../../package.json";
 import { ReglagesReceptionniste } from "../../ReglagesReceptionniste";
 import { requestGuidedTour, TOUR_ENABLED } from "../tour/GuidedTour";
@@ -9,6 +9,8 @@ import { LEGAL_PATH_BY_DOC, supportEmail } from "../../lib/legal";
 import { signOutAndCleanup } from "../../lib/sessionCleanup";
 import { useArtisanIdentity } from "../../lib/artisanIdentity";
 import { AbonnementScreen, PLAN_NAME } from "../Abonnement/AbonnementScreen";
+import { ReceptionLockSheet } from "../Abonnement/ReceptionLock";
+import { isLitePlan } from "../../lib/receptionLock";
 import { DeleteAccountScreen, exportMyData } from "./AccountDataScreens";
 import {
   applyFacturationSettings,
@@ -99,19 +101,36 @@ export function subscriptionDetail(a: AccountStatus | null): string {
 function SettingsRow({
   label,
   onClick,
+  locked = false,
 }: {
   label: string;
   onClick?: () => void;
+  /** Forfait Lite : ligne grisée + cadenas à la place du chevron. */
+  locked?: boolean;
 }) {
   return (
-    <button type="button" className="account-page__row" onClick={onClick}>
+    <button
+      type="button"
+      className={`account-page__row${locked ? " account-page__row--locked" : ""}`}
+      onClick={onClick}
+      aria-label={locked ? `${label}, verrouillée (forfait Standard ou Pro)` : undefined}
+    >
       <span className="account-page__row-label">{label}</span>
-      <ChevronRight
-        className="account-page__chevron"
-        size={14}
-        strokeWidth={2.4}
-        aria-hidden
-      />
+      {locked ? (
+        <Lock
+          className="account-page__lock"
+          size={15}
+          strokeWidth={2.2}
+          aria-hidden
+        />
+      ) : (
+        <ChevronRight
+          className="account-page__chevron"
+          size={14}
+          strokeWidth={2.4}
+          aria-hidden
+        />
+      )}
     </button>
   );
 }
@@ -167,6 +186,11 @@ export const AccountTopBar = forwardRef<HTMLDivElement>(
 export function AccountPage(_props: AccountPageProps) {
   const account = useAccount();
   const subscription = subscriptionDetail(account);
+  // Forfait Lite (compte chargé) : réceptionniste IA verrouillée. Jamais verrouillé pendant le chargement.
+  const receptionLocked = isLitePlan(account);
+  const receptionLockedRef = useRef(receptionLocked);
+  receptionLockedRef.current = receptionLocked;
+  const [lockSheetOpen, setLockSheetOpen] = useState(false);
   const [dataMsg, setDataMsg] = useState<{ text: string; error?: boolean } | null>(null);
   const [exporting, setExporting] = useState(false);
   const [sheet, setSheet] = useState<AccountSheet>(null);
@@ -203,8 +227,10 @@ export function AccountPage(_props: AccountPageProps) {
 
   const organisationAction = useCallback((label: (typeof ORGANISATION_ROWS)[number]) => {
     if (label === "Entreprise") setSheet("entreprise");
-    else if (label === "Réceptionniste") setSheet("receptionniste");
-    else if (label === "Équipe") setSheet("equipe");
+    else if (label === "Réceptionniste") {
+      if (receptionLockedRef.current) setLockSheetOpen(true);
+      else setSheet("receptionniste");
+    } else if (label === "Équipe") setSheet("equipe");
     else if (label === "Notifications") setSheet("notifications");
   }, []);
 
@@ -222,7 +248,10 @@ export function AccountPage(_props: AccountPageProps) {
     const onPremiersPasNav = (e: Event) => {
       const step = (e as CustomEvent<{ step?: string }>).detail?.step;
       if (step === "entreprise") setSheet("entreprise");
-      else if (step === "receptionniste") setSheet("receptionniste");
+      else if (step === "receptionniste") {
+        if (receptionLockedRef.current) setLockSheetOpen(true);
+        else setSheet("receptionniste");
+      }
     };
     window.addEventListener("akno-premiers-pas-nav", onPremiersPasNav);
     return () =>
@@ -297,6 +326,7 @@ export function AccountPage(_props: AccountPageProps) {
                   <SettingsRow
                     key={label}
                     label={label}
+                    locked={label === "Réceptionniste" && receptionLocked}
                     onClick={() => organisationAction(label)}
                   />
                 ))}
@@ -422,6 +452,10 @@ export function AccountPage(_props: AccountPageProps) {
           <AccountSecurityScreen userId={authUserId} email={authEmail} />
         ) : null}
       </PushPage>
+      <ReceptionLockSheet
+        open={lockSheetOpen && receptionLocked}
+        onClose={() => setLockSheetOpen(false)}
+      />
       <PushPage
         open={sheet === "abonnement"}
         onClose={() => setSheet(null)}
