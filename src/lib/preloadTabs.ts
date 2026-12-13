@@ -15,6 +15,9 @@ export const BOOT_PRELOAD_MAX_MS = 1200;
 /** Délai avant le préchargement différé (après le premier rendu), puis attente du repos. */
 export const DEFERRED_DELAY_MS = 1500;
 const DEFERRED_IDLE_TIMEOUT_MS = 3000;
+/** Code des pages Chantier / Facturation : préchargé très tôt (léger, pas de réseau Supabase) pour que le
+    premier passage sur l'onglet bascule tout de suite (voir TabBar : transition). */
+const PAGE_CHUNKS_DELAY_MS = 400;
 
 let bootPromise: Promise<void> | null = null;
 let authHooked = false;
@@ -127,6 +130,10 @@ function scheduleDeferredPreload(): void {
   const run = () => {
     void Promise.all(deferredTasks());
   };
+  window.setTimeout(() => {
+    void task(() => import("../pages/ChantierPage"));
+    void task(() => import("../pages/FacturationPage"));
+  }, PAGE_CHUNKS_DELAY_MS);
   const idle = (
     window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;

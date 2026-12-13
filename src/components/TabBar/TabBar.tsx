@@ -1,4 +1,5 @@
 import {
+  startTransition,
   useCallback,
   useLayoutEffect,
   useRef,
@@ -59,6 +60,8 @@ function artisanInitials(
   if (b) return b.toUpperCase();
   return "";
 }
+
+const LAZY_TABS: ReadonlySet<TabId> = new Set<TabId>(["chantier", "devis"]);
 
 function indexOfTab(id: TabId): number {
   return TABS.findIndex((t) => t.id === id);
@@ -137,7 +140,15 @@ export function TabBar({ active, onChange }: TabBarProps) {
     const next = TABS[clamped]!.id;
     goToX(targetX(clamped), false);
     if (next !== active) {
-      onChange(next);
+      if (LAZY_TABS.has(next)) {
+        /* Chantier / Facturation sont chargés à la demande (React.lazy + Suspense fallback null dans App).
+           Hors transition, React affiche le fallback (écran noir) puis retient la page ~300 ms
+           (FALLBACK_THROTTLE_MS) même si le code est déjà en cache. En transition : l'ancienne page reste
+           affichée jusqu'à ce que la nouvelle soit prête, puis bascule d'un coup, sans écran noir. */
+        startTransition(() => onChange(next));
+      } else {
+        onChange(next);
+      }
       if (haptic) void hapticTap("select");
     } else if (haptic) {
       void hapticTap("light");
