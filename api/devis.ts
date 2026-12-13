@@ -768,11 +768,14 @@ function cleanPdf(raw: unknown) {
 }
 
 async function factureSend(supabase: SupabaseClient, userId: string, body: Json): Promise<ApiResult> {
-  const plan = await aknoPlanFromSession(supabase, userId)
-  const blocked = await assertLiteEnvoisAllowed(userId, plan)
-  if (blocked) return blocked
   const id = String(body.facture_id || "").trim()
-  const { data: f } = await supabase.from("factures").select("*").eq("id", id).maybeSingle()
+  // Perf · quota, facture et artisan lus en parallèle (une seule attente réseau au lieu de quatre).
+  const [blocked, { data: f }, { data: artisan }] = await Promise.all([
+    aknoPlanFromSession(supabase, userId).then(plan => assertLiteEnvoisAllowed(userId, plan)),
+    supabase.from("factures").select("*").eq("id", id).maybeSingle(),
+    supabase.from("artisans").select("nom_entreprise, prenom, entreprise_email, email, iban, bic, devis_couleur").eq("id", userId).maybeSingle(),
+  ])
+  if (blocked) return blocked
   if (!f) return { status: 404, body: { error: "Facture introuvable." } }
   if (!f.numero) return { status: 409, body: { error: "Émets la facture avant de l'envoyer." } }
   if (f.statut === "annulee") return { status: 409, body: { error: "Cette facture est annulée par un avoir : envoie plutôt l'avoir." } }
@@ -783,7 +786,6 @@ async function factureSend(supabase: SupabaseClient, userId: string, body: Json)
   if (!env("RESEND_API_KEY")) {
     return { status: 503, body: { ok: false, download: true, error: "L'envoi d'e-mail n'est pas encore activé. Télécharge le PDF et envoie-le toi-même." } }
   }
-  const { data: artisan } = await supabase.from("artisans").select("nom_entreprise, prenom, entreprise_email, email, iban, bic, devis_couleur").eq("id", userId).maybeSingle()
   const company = artisanDisplayName(artisan)
   const avoir = f.type === "avoir"
   const acompte = f.type === "acompte"
@@ -798,25 +800,29 @@ async function factureSend(supabase: SupabaseClient, userId: string, body: Json)
   })
   if (!mailed.ok) return { status: mailed.missingKey ? 503 : 502, body: { error: "L'e-mail n'a pas pu partir. Vérifie l'adresse, puis réessaie ou télécharge le PDF.", download: true } }
   const now = new Date().toISOString()
-  await supabase.from("factures").update({ envoyee_le: now, client_email: email, ...(f.statut === "emise" ? { statut: "envoyee" } : {}) }).eq("id", id)
-  await recordEnvoisSuccess(userId)
+  await Promise.all([
+    supabase.from("factures").update({ envoyee_le: now, client_email: email, ...(f.statut === "emise" ? { statut: "envoyee" } : {}) }).eq("id", id),
+    recordEnvoisSuccess(userId),
+  ])
   return { status: 200, body: { ok: true, sent_at: now, email } }
 }
 
 /** update71 · Envoi du lien de signature par SMS (en plus ou à la place de l'e-mail). Un brouillon passe « Envoyé » et les relances J+3/J+7 sont programmées. */
 async function handleSendSms(supabase: SupabaseClient, userId: string, body: Json, ent: Entitlements): Promise<ApiResult> {
-  const plan = await aknoPlanFromSession(supabase, userId)
-  const blocked = await assertLiteEnvoisAllowed(userId, plan)
-  if (blocked) return blocked
   const devisId = String(body.devis_id || "").trim()
-  const { data: devis } = await supabase.from("devis").select("id, numero, client_nom, client_telephone, statut, token").eq("id", devisId).maybeSingle()
+  // Perf · quota, devis et artisan lus en parallèle.
+  const [blocked, { data: devis }, { data: artisan }] = await Promise.all([
+    aknoPlanFromSession(supabase, userId).then(plan => assertLiteEnvoisAllowed(userId, plan)),
+    supabase.from("devis").select("id, numero, client_nom, client_telephone, statut, token").eq("id", devisId).maybeSingle(),
+    supabase.from("artisans").select("nom_entreprise, prenom, sms_sender, relance_delais").eq("id", userId).maybeSingle(),
+  ])
+  if (blocked) return blocked
   if (!devis) return { status: 404, body: { error: "Devis introuvable." } }
   const st = normStatut(devis.statut)
   if (st === "val" || st === "ref") return { status: 409, body: { error: "Ce devis a déjà reçu une réponse." } }
   const phone = String(body.phone || devis.client_telephone || "").trim()
   if (!toE164(phone)) return { status: 400, body: { error: "Indique le numéro de portable du client." } }
   if (!smsConfigured()) return { status: 503, body: { error: "L'envoi de SMS n'est pas encore activé. Envoie le devis par e-mail ou copie le lien.", copy: true } }
-  const { data: artisan } = await supabase.from("artisans").select("nom_entreprise, prenom, sms_sender, relance_delais").eq("id", userId).maybeSingle()
   const company = artisanDisplayName(artisan)
   const link = devis.token ? devisAcceptUrl(String(devis.token)) : ""
   if (!link) return { status: 409, body: { error: "Lien de signature indisponible." } }
@@ -835,11 +841,14 @@ async function handleSendSms(supabase: SupabaseClient, userId: string, body: Jso
 
 /** update71 · Facture émise envoyée par SMS : lien vers la page de paiement (virement, et CB/SEPA si activé). */
 async function factureSendSms(supabase: SupabaseClient, userId: string, body: Json, ent: Entitlements): Promise<ApiResult> {
-  const plan = await aknoPlanFromSession(supabase, userId)
-  const blocked = await assertLiteEnvoisAllowed(userId, plan)
-  if (blocked) return blocked
   const id = String(body.facture_id || "").trim()
-  const { data: f } = await supabase.from("factures").select("*").eq("id", id).maybeSingle()
+  // Perf · quota, facture et artisan lus en parallèle.
+  const [blocked, { data: f }, { data: artisan }] = await Promise.all([
+    aknoPlanFromSession(supabase, userId).then(plan => assertLiteEnvoisAllowed(userId, plan)),
+    supabase.from("factures").select("*").eq("id", id).maybeSingle(),
+    supabase.from("artisans").select("nom_entreprise, prenom, sms_sender").eq("id", userId).maybeSingle(),
+  ])
+  if (blocked) return blocked
   if (!f) return { status: 404, body: { error: "Facture introuvable." } }
   if (!f.numero) return { status: 409, body: { error: "Émets la facture avant de l'envoyer." } }
   if (f.statut === "annulee") return { status: 409, body: { error: "Cette facture est annulée par un avoir : envoie plutôt l'avoir." } }
@@ -849,7 +858,6 @@ async function factureSendSms(supabase: SupabaseClient, userId: string, body: Js
   if (!smsConfigured()) return { status: 503, body: { error: "L'envoi de SMS n'est pas encore activé. Envoie la facture par e-mail.", copy: true } }
   const link = !avoir && f.token ? payUrl(String(f.token)) : ""
   if (!link && !avoir) return { status: 409, body: { error: "Lien de paiement indisponible." } }
-  const { data: artisan } = await supabase.from("artisans").select("nom_entreprise, prenom, sms_sender").eq("id", userId).maybeSingle()
   const company = artisanDisplayName(artisan)
   const what = f.type === "acompte" ? "la facture d'acompte" : "la facture"
   const euros = (n: number) => `${n.toFixed(2).replace(".", ",")} €`
