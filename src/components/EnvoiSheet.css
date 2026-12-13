@@ -52,6 +52,11 @@ body[data-akno-facturation-envoi-sheet]
   padding: 0 20px calc(env(safe-area-inset-bottom, 0px) + 16px);
 }
 
+/* Clavier ouvert : la feuille est remontée au-dessus du clavier (JS), plus besoin de l'inset du bas. */
+.envoi-sheet--keyboard {
+  padding-bottom: 12px;
+}
+
 /* Validation « Devis envoyé » : recouvre le formulaire sans changer la hauteur de la feuille. */
 .envoi-sheet__success {
   position: absolute;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ModalSheet } from "./ModalSheet/ModalSheet";
 import { supabase } from "../lib/supabase";
+import { useKeyboardInset } from "../hooks/useKeyboardInset";
 import { openAbonnement } from "../lib/accountApi";
 import { checkFactureClientPro, flushFacturePersist, refreshFactureFromSupabase } from "../store/factures";
 import { ensureDocumentCoFromArtisans } from "../store/facturationSettings";
@@ -63,6 +64,51 @@ function useEnvoiSheetBodyFlag(active: boolean) {
       delete document.body.dataset.aknoFacturationEnvoiSheet;
     };
   }, [active]);
+}
+
+/**
+ * Clavier iOS (PWA) : le clavier se superpose à la page sans la redimensionner et iOS fait « monter »
+ * le document pour montrer le champ, ce qui découvrait le fond noir de html sous la feuille et cachait le
+ * bouton « Envoyer ». On verrouille donc le document (comme Nouveau devis / facture : défilement épinglé à 0),
+ * on mesure le clavier via visualViewport et on remonte la feuille de cette hauteur : fond blanc jusqu'au bord
+ * du clavier, bouton toujours visible. Le décalage passe par la propriété `translate` (indépendante du
+ * `transform` géré par ModalSheet) animée en Web Animations pour rester fluide.
+ */
+function useEnvoiKeyboardLift(
+  active: boolean,
+  rootRef: { current: HTMLDivElement | null },
+): number {
+  const keyboardHeight = useKeyboardInset(active);
+  const appliedRef = useRef(0);
+
+  useEffect(() => {
+    const sheet = rootRef.current?.closest<HTMLElement>(".modal-sheet");
+    if (!sheet) return;
+    const from = appliedRef.current;
+    const to = active ? keyboardHeight : 0;
+    if (from === to) return;
+    appliedRef.current = to;
+    sheet.style.translate = to > 0 ? `0 ${-to}px` : "";
+    try {
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        sheet.animate(
+          [{ translate: `0 ${-from}px` }, { translate: `0 ${-to}px` }],
+          { duration: 260, easing: KEYBOARD_LIFT_EASING },
+        );
+      }
+    } catch {
+      /* animation non supportée : le décalage est déjà appliqué */
+    }
+  }, [active, keyboardHeight, rootRef]);
+
+  useEffect(
+    () => () => {
+      appliedRef.current = 0;
+    },
+    [],
+  );
+
+  return active ? keyboardHeight : 0;
 }
 
 /** AD-51 · Ouvre Compte › Abonnement (choix Standard / Pro) sans renvoyer l'artisan dans l'onboarding. */
@@ -135,7 +181,12 @@ type ApiSendResult = {
 const MIN_PDF_BYTES = 1024;
 
 /** Durée d'affichage de la validation « Devis envoyé » avant fermeture de la feuille. */
-const SUCCESS_VISIBLE_MS = 1100;
+const SUCCESS_VISIBLE_MS = 1200;
+
+/** Filet de sécurité : si la fermeture animée de ModalSheet ne se termine pas, on ferme quand même. */
+const CLOSE_FALLBACK_MS = 700;
+
+const KEYBOARD_LIFT_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 
 function successHaptic() {
   try {
@@ -478,19 +529,53 @@ export function EnvoiSheet({
   const [sentTo, setSentTo] = useState<{ channel: SendChannel; destination: string } | null>(null);
   const sendingRef = useRef(false);
   const closeTimerRef = useRef<number | null>(null);
+  const fallbackTimerRef = useRef<number | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  useEffect(
-    () => () => {
-      if (closeTimerRef.current != null) window.clearTimeout(closeTimerRef.current);
-    },
-    [],
-  );
+  /* onClose STABLE pour ModalSheet : ses effets (animation d'ouverture, geste, fond) dépendent de cette
+     fonction. Avec la fonction inline des fiches, chaque re-rendu de la fiche (ex. après l'envoi, quand
+     le statut passe à « Envoyé ») relançait l'animation d'ouverture de la feuille en plein envoi. */
+  const handleModalClose = useCallback(() => onCloseRef.current(), []);
+  const handleLimitClose = useCallback(() => setLimitSheetOpen(false), []);
+
+  const clearCloseTimers = useCallback(() => {
+    if (closeTimerRef.current != null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    if (fallbackTimerRef.current != null) {
+      window.clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearCloseTimers, [clearCloseTimers]);
+
+  /* Fermeture après la validation : on déclenche la fermeture animée de ModalSheet (même chemin que la croix),
+     puis un filet de sécurité ferme quand même si l'animation ne se termine pas. */
+  const dismissAfterSuccess = useCallback(() => {
+    const closeBtn = rootRef.current
+      ?.closest(".modal-sheet")
+      ?.querySelector<HTMLButtonElement>(".modal-sheet-close");
+    if (!closeBtn) {
+      onCloseRef.current();
+      return;
+    }
+    closeBtn.click();
+    fallbackTimerRef.current = window.setTimeout(() => {
+      fallbackTimerRef.current = null;
+      if (openRef.current) onCloseRef.current();
+    }, CLOSE_FALLBACK_MS);
+  }, []);
 
   const sheetRaised = open || limitSheetOpen;
   useClearRootAfterModalSheet(sheetRaised);
   useEnvoiSheetBodyFlag(sheetRaised);
+  const keyboardHeight = useEnvoiKeyboardLift(open, rootRef);
 
   const refreshQuota = useCallback(async () => {
     const q = await fetchEnvoisQuota();
@@ -505,10 +590,7 @@ export function EnvoiSheet({
     const justOpened = open && !wasOpenRef.current;
     wasOpenRef.current = open;
     if (!justOpened) return;
-    if (closeTimerRef.current != null) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
+    clearCloseTimers();
     setChannel("email");
     setEmail(defaultEmail);
     setPhone(defaultPhone);
@@ -518,7 +600,7 @@ export function EnvoiSheet({
     sendingRef.current = false;
     setLimitSheetOpen(false);
     void refreshQuota();
-  }, [open, defaultEmail, defaultPhone, refreshQuota]);
+  }, [open, defaultEmail, defaultPhone, refreshQuota, clearCloseTimers]);
 
   const showLimitSheet = (limit: number | null) => {
     setLimitForSheet(limit);
@@ -645,15 +727,21 @@ export function EnvoiSheet({
         await refreshFactureFromSupabase(documentId);
       }
       const destination = channel === "email" ? email.trim() : phone.trim();
-      onSendSuccess(channel, destination);
+      /* La validation passe AVANT la mise à jour de la fiche : sending -> success d'un seul rendu (jamais
+         « Envoyer » entre le spinner et la coche), et une erreur dans la fiche ne peut plus annuler la validation. */
       setSentTo({ channel, destination });
       setSendPhase("success");
       successHaptic();
-      if (closeTimerRef.current != null) window.clearTimeout(closeTimerRef.current);
+      clearCloseTimers();
       closeTimerRef.current = window.setTimeout(() => {
         closeTimerRef.current = null;
-        onCloseRef.current();
+        dismissAfterSuccess();
       }, SUCCESS_VISIBLE_MS);
+      try {
+        onSendSuccess(channel, destination);
+      } catch {
+        /* le courrier est parti : la validation reste affichée */
+      }
     } catch {
       setError("Connexion impossible.");
       setSendPhase("idle");
@@ -680,9 +768,10 @@ export function EnvoiSheet({
 
   return (
     <>
-      <ModalSheet open={open} onClose={onClose} title={title}>
+      <ModalSheet open={open} onClose={handleModalClose} title={title}>
         <div
-          className={`envoi-sheet${sendPhase === "success" ? " envoi-sheet--sent" : ""}`}
+          ref={rootRef}
+          className={`envoi-sheet${sendPhase === "success" ? " envoi-sheet--sent" : ""}${keyboardHeight > 0 ? " envoi-sheet--keyboard" : ""}`}
         >
           <AnimatePresence>
             {sendPhase === "success" && sentTo ? (
@@ -752,7 +841,7 @@ export function EnvoiSheet({
       </ModalSheet>
       <LiteEnvoisLimitSheet
         open={limitSheetOpen}
-        onClose={() => setLimitSheetOpen(false)}
+        onClose={handleLimitClose}
         limit={limitForSheet}
       />
     </>
