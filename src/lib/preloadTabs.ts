@@ -43,7 +43,14 @@ function essentialTasks(): Promise<void>[] {
     // Réception : liste des appels + compteur de la semaine + réglages.
     task(() => import("../store/calls").then((m) => m.fetchCalls([1000]))),
     task(() => import("../store/calls").then((m) => m.countCallsThisWeek())),
-    task(() => import("../store/reception").then((m) => m.loadReception())),
+    task(() =>
+      import("../store/reception")
+        .then((m) => m.loadReception())
+        /* AD-97 · reprise des réglages Réceptionniste restés non écrits (app fermée, hors ligne). */
+        .then(() => import("../store/receptionSave"))
+        .then((m) => m.resumeReceptionBackups())
+        .then(() => undefined),
+    ),
   ];
 }
 
@@ -75,7 +82,8 @@ function deferredTasks(): Promise<void>[] {
     task(() =>
       import("../store/facturationSettings").then(async (m) => {
         const loaded = await m.loadEntrepriseSettingsFromArtisans();
-        if (loaded)
+        /* AD-97 · pas d'écrasement d'une modification de l'entreprise pas encore écrite. */
+        if (loaded && !m.facturationSavesBusy("entreprise"))
           m.applyFacturationSettings({
             ...m.readFacturationSettingsFromStorage(),
             entreprise: loaded,

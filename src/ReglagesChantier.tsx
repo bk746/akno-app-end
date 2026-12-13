@@ -28,7 +28,9 @@ import {
   MEMBER_ROLE_LABEL,
   newChecklistItemId,
   newStatutId,
+  persistChantierReglages,
   PHOTO_QUALITY_LABEL,
+  readChantierReglages,
   STATUS_COLOR_PRESETS,
   useChantierReglages,
   type ChantierMemberRole,
@@ -69,11 +71,25 @@ import {
 type PickAnchor = { top: number; left: number; width: number };
 
 const SWIPE_DELETE_W = 76;
-const SAVE_ERROR = "Enregistrement impossible, réessaie.";
 
-type ConfirmChantierReglagesSave = (
-  next: ChantierReglages,
-) => Promise<boolean>;
+/* AD-97 · comme Réglages iOS et Réglages › Agenda : chaque modification est enregistrée tout de suite.
+   La flèche retour, le retour par glissement ou la fermeture de la page ne jettent plus rien
+   (avant, seul « OK » enregistrait). */
+type ConfirmChantierReglagesSave = (next: ChantierReglages) => void;
+
+function useCommitOnChange(value: unknown, commit: () => void): void {
+  const first = useRef(true);
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    commitRef.current();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+}
 
 function ReglagesValuePickMenu({
   anchor,
@@ -403,36 +419,32 @@ function ReglagesStatutsScreen({
   const [statuts, setStatuts] = useState<ChantierStatusItem[]>(() =>
     settings.suivi.statuts.map((s) => ({ ...s })),
   );
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [colorPick, setColorPick] = useState<{
     anchor: PickAnchor;
     id: string;
   } | null>(null);
 
+  const commit = () => {
+    const latest = readChantierReglages();
+    const filtered = statuts.filter((s) => s.name.trim());
+    onConfirmSave({
+      ...latest,
+      suivi: {
+        ...latest.suivi,
+        statuts: filtered.length ? filtered : statuts,
+      },
+    });
+  };
+  useCommitOnChange(statuts, commit);
   const save = () => {
-    void (async () => {
-      setSaveError(null);
-      const filtered = statuts.filter((s) => s.name.trim());
-      const ok = await onConfirmSave({
-        ...settings,
-        suivi: {
-          ...settings.suivi,
-          statuts: filtered.length ? filtered : statuts,
-        },
-      });
-      if (!ok) {
-        setSaveError(SAVE_ERROR);
-        return;
-      }
-      nav.pop();
-    })();
+    commit();
+    nav.pop();
   };
 
   return (
     <div style={SHELL}>
-      <ReglagesPushNav title="Statuts" onBack={() => nav.pop()} onOk={save} />
+      <ReglagesPushNav title="Statuts" onBack={save} onOk={save} />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
-        <ValidationErrors messages={saveError ? [saveError] : []} />
         <section style={CARD}>
           {statuts.map((s, index) => (
             <SwipeToDeleteRow
@@ -588,25 +600,14 @@ function ReglagesMembresScreen({
 }) {
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
-  const [saveError, setSaveError] = useState<string | null>(null);
-
-  const save = () => {
-    void (async () => {
-      setSaveError(null);
-      const ok = await onConfirmSave(settings);
-      if (!ok) {
-        setSaveError(SAVE_ERROR);
-        return;
-      }
-      nav.pop();
-    })();
-  };
+  void onConfirmSave;
+  /* Relu en direct : le rôle modifié dans la fiche d'un membre s'affiche au retour. */
+  const live = useChantierReglages().reglages;
 
   return (
     <div style={SHELL}>
-      <ReglagesPushNav title="Membres" onBack={() => nav.pop()} onOk={save} />
+      <ReglagesPushNav title="Membres" onBack={() => nav.pop()} onOk={() => nav.pop()} />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
-        <ValidationErrors messages={saveError ? [saveError] : []} />
         <section style={CARD}>
           {members.length === 0 ? (
             <p style={{ margin: 0, padding: "12px 16px", color: "#8e8e93", fontSize: 15 }}>
@@ -615,6 +616,7 @@ function ReglagesMembresScreen({
           ) : (
             members.map((m, index) => {
               const prefs =
+                live.equipe.membres[m.id] ??
                 settings.equipe.membres[m.id] ??
                 defaultMemberPrefs(m.role, m.hourlyRate);
               return (
@@ -661,33 +663,29 @@ function ReglagesMembreScreen({
   const [hourlyRate, setHourlyRate] = useState(initial.hourlyRate);
   const roleRef = useRef<HTMLButtonElement>(null);
   const [pick, setPick] = useState<PickAnchor | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
 
-  const save = () => {
-    void (async () => {
-      setSaveError(null);
-      const ok = await onConfirmSave({
-        ...settings,
-        equipe: {
-          membres: {
-            ...settings.equipe.membres,
-            [member.id]: { role, hourlyRate: hourlyRate.trim() },
-          },
+  const commit = () => {
+    const latest = readChantierReglages();
+    onConfirmSave({
+      ...latest,
+      equipe: {
+        membres: {
+          ...latest.equipe.membres,
+          [member.id]: { role, hourlyRate: hourlyRate.trim() },
         },
-      });
-      if (!ok) {
-        setSaveError(SAVE_ERROR);
-        return;
-      }
-      nav.pop();
-    })();
+      },
+    });
+  };
+  useCommitOnChange({ role, hourlyRate }, commit);
+  const save = () => {
+    commit();
+    nav.pop();
   };
 
   return (
     <div style={SHELL}>
-      <ReglagesPushNav title={memberFullName(member)} onBack={() => nav.pop()} onOk={save} />
+      <ReglagesPushNav title={memberFullName(member)} onBack={save} onOk={save} />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
-        <ValidationErrors messages={saveError ? [saveError] : []} />
         <section style={CARD}>
           <MenuNavRow
             rowRef={roleRef}
@@ -741,28 +739,24 @@ function ReglagesRapportContenuScreen({
   const [contenu, setContenu] = useState(() => ({
     ...settings.finChantier.rapportContenu,
   }));
-  const [saveError, setSaveError] = useState<string | null>(null);
 
+  const commit = () => {
+    const latest = readChantierReglages();
+    onConfirmSave({
+      ...latest,
+      finChantier: { ...latest.finChantier, rapportContenu: contenu },
+    });
+  };
+  useCommitOnChange(contenu, commit);
   const save = () => {
-    void (async () => {
-      setSaveError(null);
-      const ok = await onConfirmSave({
-        ...settings,
-        finChantier: { ...settings.finChantier, rapportContenu: contenu },
-      });
-      if (!ok) {
-        setSaveError(SAVE_ERROR);
-        return;
-      }
-      nav.pop();
-    })();
+    commit();
+    nav.pop();
   };
 
   return (
     <div style={SHELL}>
-      <ReglagesPushNav title="Contenu du rapport" onBack={() => nav.pop()} onOk={save} />
+      <ReglagesPushNav title="Contenu du rapport" onBack={save} onOk={save} />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
-        <ValidationErrors messages={saveError ? [saveError] : []} />
         <section style={CARD}>
           <SwitchRow
             label="Photos"
@@ -799,31 +793,27 @@ function ReglagesChecklistScreen({
     settings.finChantier.checklist.map((c) => ({ ...c })),
   );
   const [draft, setDraft] = useState("");
-  const [saveError, setSaveError] = useState<string | null>(null);
 
+  const commit = () => {
+    const latest = readChantierReglages();
+    onConfirmSave({
+      ...latest,
+      finChantier: {
+        ...latest.finChantier,
+        checklist: items.filter((i) => i.label.trim()),
+      },
+    });
+  };
+  useCommitOnChange(items, commit);
   const save = () => {
-    void (async () => {
-      setSaveError(null);
-      const ok = await onConfirmSave({
-        ...settings,
-        finChantier: {
-          ...settings.finChantier,
-          checklist: items.filter((i) => i.label.trim()),
-        },
-      });
-      if (!ok) {
-        setSaveError(SAVE_ERROR);
-        return;
-      }
-      nav.pop();
-    })();
+    commit();
+    nav.pop();
   };
 
   return (
     <div style={SHELL}>
-      <ReglagesPushNav title="Checklist par défaut" onBack={() => nav.pop()} onOk={save} />
+      <ReglagesPushNav title="Checklist par défaut" onBack={save} onOk={save} />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
-        <ValidationErrors messages={saveError ? [saveError] : []} />
         <section style={CARD}>
           {items.map((item, index) => (
             <SwipeToDeleteRow
@@ -999,8 +989,8 @@ function ReglagesHome({
       <ReglagesSubNav
         title="Réglages"
         scrollProgress={scrollProgress}
-        editing
-        showEditControls
+        editing={false}
+        showEditControls={false}
         onEdit={() => {}}
         onCancel={onCancel}
         onSave={onSave}
@@ -1201,64 +1191,40 @@ function ReglagesHome({
 }
 
 export function ReglagesChantier() {
-  const { reglages, ready, save } = useChantierReglages();
+  const { reglages, ready } = useChantierReglages();
   const { members } = useTeam();
   const [settings, setSettings] = useState(() =>
-    cloneChantierReglages(DEFAULT_CHANTIER_REGLAGES),
+    cloneChantierReglages(ready ? reglages : DEFAULT_CHANTIER_REGLAGES),
   );
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!ready) return;
     setSettings(cloneChantierReglages(reglages));
-    setSaveError(null);
   }, [ready, reglages]);
 
-  const handleCancel = useCallback(() => {
-    setSettings(cloneChantierReglages(reglages));
-    setSaveError(null);
-  }, [reglages]);
+  const memberIdsRef = useRef<string[]>([]);
+  memberIdsRef.current = members.map((member) => member.id);
 
-  const confirmSave = useCallback(
-    async (next: ChantierReglages): Promise<boolean> => {
-      if (saving) return false;
-      setSaving(true);
-      setSaveError(null);
-      const applied = applyChantierReglages(next);
-      setSettings(applied);
-      const ok = await save(
-        applied,
-        new Set(members.map((member) => member.id)),
-      );
-      setSaving(false);
-      if (!ok) {
-        setSaveError(SAVE_ERROR);
-        return false;
-      }
-      return true;
-    },
-    [members, save, saving],
-  );
+  /* AD-97 · chaque modification est appliquée et enregistrée tout de suite (plus de brouillon jeté
+     par la flèche retour). En cas d'échec réseau : la valeur reste, un message s'affiche et
+     l'enregistrement est retenté automatiquement. */
+  const commit = useCallback((next: ChantierReglages) => {
+    const ids = memberIdsRef.current;
+    setSettings(persistChantierReglages(next, ids.length ? ids : null));
+  }, []);
 
-  const handleSave = useCallback(() => {
-    void confirmSave(settings);
-  }, [confirmSave, settings]);
+  const noop = useCallback(() => {}, []);
 
   return (
     <ReglagesInternalNavHost>
       <ReglagesHome
         settings={settings}
-        /* AD-85 · brouillon seulement : avant, chaque interrupteur écrivait déjà dans le store,
-           donc « Annuler » ne restaurait rien. Le store n'est écrit qu'au OK (confirmSave). */
-        onSettingsChange={(next) => setSettings(applyChantierReglages(next, false))}
-        onCancel={handleCancel}
-        onSave={handleSave}
-        onConfirmSave={confirmSave}
-        saveError={saveError}
+        onSettingsChange={commit}
+        onCancel={noop}
+        onSave={noop}
+        onConfirmSave={commit}
+        saveError={null}
       />
     </ReglagesInternalNavHost>
   );
 }
-
-export default ReglagesChantier;

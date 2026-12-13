@@ -3,8 +3,7 @@ import { ChevronRight } from "lucide-react";
 import {
   MESSAGE_TEMPLATES,
   MESSAGE_TONE_LABEL,
-  applyFacturationSettings,
-  saveRelancesSettingsToArtisans,
+  persistRelancesSettings,
   formatDelayPill,
   formatHourRange,
   renderMessagePreview,
@@ -16,7 +15,6 @@ import {
 import {
   CARD,
   FOOTNOTE,
-  ValidationErrors,
   ReglagesSwitchStyles,
   RowShell,
   SCROLL,
@@ -28,6 +26,7 @@ import {
   useReglagesScroll,
 } from "./ReglageChamp";
 import { ReglagesPushNav, useReglagesNav } from "./ReglagesInternalNav";
+import { useLeaveSave } from "./useLeaveSave";
 
 function DelayPills({
   days,
@@ -200,7 +199,6 @@ export function ReglagesRelances({
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
   const [previewTone, setPreviewTone] = useState<MessageTone | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const { editing, draft, setDraft, startEdit, cancelEdit, endEdit } =
     useReglagesEditDraft(settings.relances);
 
@@ -208,27 +206,27 @@ export function ReglagesRelances({
   const patch = (partial: Partial<RelancesSettings>) =>
     setDraft({ ...draft, ...partial });
 
-  const save = () => {
+  /* AD-97 · enregistré tout de suite en local, la base suit (nouvel essai automatique si le réseau
+     refuse, la valeur reste affichée). Quitter en mode Modifier enregistre aussi. */
+  const persist = () => {
     const relances = {
       ...draft,
       devisDelayDays: [...draft.devisDelayDays],
       impayesDelayDays: [...draft.impayesDelayDays],
     };
-    void (async () => {
-      const err = await saveRelancesSettingsToArtisans(relances);
-      if (err) {
-        setSaveError(err);
-        return;
-      }
-      setSaveError(null);
-      const next = applyFacturationSettings({
-        ...settings,
-        relances,
-      });
-      onSettingsChange(next);
-      endEdit();
-      nav.pop();
-    })();
+    onSettingsChange(persistRelancesSettings(relances));
+  };
+  const { leave, markSaved, sheet } = useLeaveSave({
+    value: draft,
+    baseline: settings.relances,
+    active: editing,
+    save: persist,
+    discard: cancelEdit,
+  });
+  const save = () => {
+    persist();
+    markSaved();
+    nav.pop();
   };
 
   const sectionWrap = (children: ReactNode) => (
@@ -247,16 +245,11 @@ export function ReglagesRelances({
       <ReglagesSwitchStyles />
       <ReglagesPushNav
         title="Relances"
-        onBack={() => {
-          cancelEdit();
-          setSaveError(null);
-          nav.pop();
-        }}
+        onBack={leave}
         onOk={editing ? save : startEdit}
         okLabel={editing ? "OK" : "Modifier"}
       />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
-        {saveError ? <ValidationErrors messages={[saveError]} /> : null}
         <section style={CARD}>
           <SwitchRow
             label="Relances automatiques"
@@ -356,6 +349,7 @@ export function ReglagesRelances({
       {previewTone ? (
         <MessagePreviewSheet tone={previewTone} onClose={() => setPreviewTone(null)} />
       ) : null}
+      {sheet}
     </div>
   );
 }

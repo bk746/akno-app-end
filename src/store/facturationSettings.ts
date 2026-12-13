@@ -8,7 +8,7 @@ import { CO, setCO } from "../lib/devisDoc";
 import { getAuthUser, supabase } from "../lib/supabase";
 import { nextNumbersForSettings, syncNumerotationFromServer } from "../lib/numerotation";
 import { hydratePrixCatalogFromTarifs } from "./prix";
-import { showToast } from "../components/AppToast";
+import { createSyncedSaver, withArtisanWriteLock } from "../lib/syncedSave";
 import { normalizeRelanceDelais } from "../components/setup/facturationSetupSave";
 
 export type EntrepriseSettings = {
@@ -471,23 +471,27 @@ export async function saveFacturationSections(
 ): Promise<string | null> {
   const user = await getAuthUser();
   if (!user) return "Session expirée. Reconnecte-toi.";
-  const { data: prevRow, error: readErr } = await supabase
-    .from("artisans")
-    .select("tarifs, reception_config")
-    .eq("id", user.id)
-    .maybeSingle();
-  if (readErr) return "Enregistrement impossible, réessaie.";
-  const prev = (prevRow ?? {}) as { tarifs?: unknown; reception_config?: unknown };
   let patch: Json = {};
-  for (const section of sections) {
-    const part = facturationPatch(section, settings, mentions, {
-      tarifs: (patch.tarifs as unknown) ?? prev.tarifs,
-      reception_config: (patch.reception_config as unknown) ?? prev.reception_config,
-    });
-    patch = { ...patch, ...part };
-  }
-  const { error } = await supabase.from("artisans").update(patch).eq("id", user.id);
-  if (error) return "Enregistrement impossible, réessaie.";
+  const writeErr = await withArtisanWriteLock(async () => {
+    const { data: prevRow, error: readErr } = await supabase
+      .from("artisans")
+      .select("tarifs, reception_config")
+      .eq("id", user.id)
+      .maybeSingle();
+    if (readErr) return "Enregistrement impossible, réessaie.";
+    const prev = (prevRow ?? {}) as { tarifs?: unknown; reception_config?: unknown };
+    for (const section of sections) {
+      const part = facturationPatch(section, settings, mentions, {
+        tarifs: (patch.tarifs as unknown) ?? prev.tarifs,
+        reception_config: (patch.reception_config as unknown) ?? prev.reception_config,
+      });
+      patch = { ...patch, ...part };
+    }
+    const { error } = await supabase.from("artisans").update(patch).eq("id", user.id);
+    if (error) return "Enregistrement impossible, réessaie.";
+    return null;
+  });
+  if (writeErr) return writeErr;
   if (mentions) writeStoredMentions({ ...readStoredMentions(), ...mentions });
   // L'aperçu et les PDF lisent la ligne artisans : on la recharge tout de suite.
   setCO(patch);
@@ -495,19 +499,96 @@ export async function saveFacturationSections(
   return null;
 }
 
+/* AD-97 · écritures en base fiables (voir lib/syncedSave) : la valeur locale est déjà enregistrée par
+   l'écran ; la base suit, même si l'app passe en arrière-plan, et réessaie en cas d'échec réseau. */
+type FacturationPendingSave = {
+  sections: FacturationSection[];
+  mentions: Partial<FacturationMentions> | null;
+};
+const facturationSaver = createSyncedSaver<FacturationPendingSave>({
+  id: "facturation-sections",
+  /* Valeurs relues au moment d'écrire : toujours la dernière saisie. */
+  save: ({ sections, mentions }) =>
+    saveFacturationSections(sections, readFacturationSettingsFromStorage(), mentions),
+  merge: (a, b) => ({
+    sections: Array.from(new Set([...a.sections, ...b.sections])),
+    mentions: a.mentions || b.mentions ? { ...(a.mentions ?? {}), ...(b.mentions ?? {}) } : null,
+  }),
+  errorText: "Réglages de facturation pas encore enregistrés. Nouvel essai automatique.",
+  delayMs: 300,
+});
+
 /**
  * Enregistrement en base après la sauvegarde locale de l'écran (l'écran se ferme tout de suite,
- * un message d'erreur s'affiche si la base refuse).
+ * un message s'affiche si la base refuse et l'écriture est retentée).
  */
 export function persistFacturationSections(
   sections: FacturationSection[],
-  settings: FacturationSettings = readFacturationSettingsFromStorage(),
+  _settings: FacturationSettings = readFacturationSettingsFromStorage(),
   mentions: Partial<FacturationMentions> | null = null,
 ): Promise<string | null> {
-  return saveFacturationSections(sections, settings, mentions).then((err) => {
-    if (err) showToast(err, "error");
-    return err;
+  void _settings;
+  facturationSaver.schedule({ sections, mentions });
+  return Promise.resolve(null);
+}
+
+const relancesSaver = createSyncedSaver<RelancesSettings>({
+  id: "facturation-relances",
+  save: (relances) => saveRelancesSettingsToArtisans(relances),
+  errorText: "Réglages des relances pas encore enregistrés. Nouvel essai automatique.",
+  delayMs: 300,
+});
+
+/** Applique les relances en local tout de suite et programme l'écriture en base. */
+export function persistRelancesSettings(relances: RelancesSettings): FacturationSettings {
+  const next = applyFacturationSettings({
+    ...readFacturationSettingsFromStorage(),
+    relances,
   });
+  relancesSaver.schedule(relances);
+  return next;
+}
+
+const entrepriseSaver = createSyncedSaver<EntrepriseSettings>({
+  id: "facturation-entreprise",
+  save: (entreprise) => saveEntrepriseSettingsToArtisans(entreprise),
+  errorText: "Infos de l'entreprise pas encore enregistrées. Nouvel essai automatique.",
+  delayMs: 0,
+});
+
+/** Enregistrement en arrière-plan (sortie de l'écran Entreprise avec une saisie valide). */
+export function persistEntrepriseSettings(entreprise: EntrepriseSettings): FacturationSettings {
+  const next = applyFacturationSettings({
+    ...readFacturationSettingsFromStorage(),
+    entreprise: { ...entreprise },
+  });
+  applyEntrepriseSettingsToDocumentCo(entreprise);
+  entrepriseSaver.schedule({ ...entreprise });
+  return next;
+}
+
+/** Une écriture de réglages Facturation attend : une relecture de la base ne doit rien écraser. */
+export function facturationSavesBusy(kind?: "sections" | "relances" | "entreprise"): boolean {
+  if (kind === "sections") return facturationSaver.busy();
+  if (kind === "relances") return relancesSaver.busy();
+  if (kind === "entreprise") return entrepriseSaver.busy();
+  return facturationSaver.busy() || relancesSaver.busy() || entrepriseSaver.busy();
+}
+
+/** Reprend au lancement les écritures restées en attente (app fermée ou hors ligne). Renvoie true s'il y en avait. */
+function resumeFacturationBackups(uid: string): void {
+  if (!facturationSaver.busy()) {
+    const b = facturationSaver.readBackup(uid);
+    if (b) facturationSaver.schedule(b, { immediate: true });
+  }
+  if (!relancesSaver.busy()) {
+    const b = relancesSaver.readBackup(uid);
+    if (b) relancesSaver.schedule(b, { immediate: true });
+  }
+  if (!entrepriseSaver.busy()) {
+    const b = entrepriseSaver.readBackup(uid);
+    if (b) entrepriseSaver.schedule(b, { immediate: true });
+  }
 }
 
 export async function loadEntrepriseSettingsFromArtisans(): Promise<
@@ -582,6 +663,8 @@ export async function loadRelancesSettingsFromArtisans(): Promise<
 > {
   const user = await getAuthUser();
   if (!user) return null;
+  /* AD-97 · une modification attend d'être écrite : la base n'est pas à jour. */
+  if (relancesSaver.busy()) return null;
   const { data, error } = await supabase
     .from("artisans")
     .select("relances_auto, relance_delais")
@@ -591,7 +674,7 @@ export async function loadRelancesSettingsFromArtisans(): Promise<
     console.warn("[relances] chargement artisans:", error.message);
     return null;
   }
-  if (!data) return null;
+  if (!data || relancesSaver.busy()) return null;
   const row = data as ArtisanRelancesRow;
   const base = cloneFacturationSettings().relances;
   const delais = row.relance_delais;
@@ -641,28 +724,34 @@ export async function saveEntrepriseSettingsToArtisans(
   const user = await getAuthUser();
   if (!user) return "Session expirée. Reconnecte-toi.";
 
-  const { data: prevRow, error: readErr } = await supabase
-    .from("artisans")
-    .select("reception_config, logo_path")
-    .eq("id", user.id)
-    .maybeSingle();
-  if (readErr) return "Enregistrement impossible, réessaie.";
-  const prev = (prevRow ?? {}) as { reception_config?: unknown; logo_path?: string | null };
-  const patch = entreprisePatch(entreprise, prev.reception_config);
+  let patch: Json = {};
+  let prev: { reception_config?: unknown; logo_path?: string | null } = {};
+  const writeErr = await withArtisanWriteLock(async () => {
+    const { data: prevRow, error: readErr } = await supabase
+      .from("artisans")
+      .select("reception_config, logo_path")
+      .eq("id", user.id)
+      .maybeSingle();
+    if (readErr) return "Enregistrement impossible, réessaie.";
+    prev = (prevRow ?? {}) as { reception_config?: unknown; logo_path?: string | null };
+    patch = entreprisePatch(entreprise, prev.reception_config);
 
-  if (entreprise.logoDataUrl?.startsWith("data:")) {
-    const logo = await uploadEntrepriseLogo(user.id, entreprise.logoDataUrl);
-    if (logo.error) return "Le logo n'a pas pu être envoyé. Réessaie avec une image plus légère.";
-    if (logo.path) patch.logo_path = logo.path;
-  } else if (entreprise.logoRemoved) {
-    patch.logo_path = null;
-  }
+    if (entreprise.logoDataUrl?.startsWith("data:")) {
+      const logo = await uploadEntrepriseLogo(user.id, entreprise.logoDataUrl);
+      if (logo.error) return "Le logo n'a pas pu être envoyé. Réessaie avec une image plus légère.";
+      if (logo.path) patch.logo_path = logo.path;
+    } else if (entreprise.logoRemoved) {
+      patch.logo_path = null;
+    }
 
-  const { error } = await supabase
-    .from("artisans")
-    .update(patch)
-    .eq("id", user.id);
-  if (error) return "Enregistrement impossible, réessaie.";
+    const { error } = await supabase
+      .from("artisans")
+      .update(patch)
+      .eq("id", user.id);
+    if (error) return "Enregistrement impossible, réessaie.";
+    return null;
+  });
+  if (writeErr) return writeErr;
 
   // Logo supprimé : on retire aussi le fichier (jamais bloquant).
   if (entreprise.logoRemoved && prev.logo_path) {
@@ -745,12 +834,19 @@ let documentCoSyncInflight: Promise<FacturationSettings | null> | null = null;
 export async function ensureDocumentCoFromArtisans(): Promise<FacturationSettings | null> {
   if (!documentCoSyncInflight) {
     documentCoSyncInflight = (async () => {
-      const entreprise = await loadEntrepriseSettingsFromArtisans();
-      if (!entreprise) return null;
+      const loadedEntreprise = await loadEntrepriseSettingsFromArtisans();
+      if (!loadedEntreprise) return null;
       /* Ligne artisans complète (couleur du modèle, TVA, assurance, médiateur, pied de page…) :
          sans elle l'aperçu et le PDF retombaient sur l'accent turquoise par défaut. */
       const user = await getAuthUser();
       let current = readFacturationSettingsFromStorage();
+      /* AD-97 · écritures en attente (ou restées en suspens au dernier lancement) : la copie locale
+         est plus récente que la base, on ne l'écrase pas. */
+      if (user) resumeFacturationBackups(user.id);
+      const sectionsPending = facturationSaver.busy();
+      const entreprise = entrepriseSaver.busy()
+        ? { ...current.entreprise, logoDataUrl: current.entreprise.logoDataUrl ?? loadedEntreprise.logoDataUrl }
+        : loadedEntreprise;
       if (user) {
         const { data: row } = await supabase
           .from("artisans")
@@ -759,16 +855,24 @@ export async function ensureDocumentCoFromArtisans(): Promise<FacturationSetting
           .maybeSingle();
         if (row) {
           setCO(row as Record<string, unknown>);
-          // AD-51 · la base fait foi : devis, factures, assurance, mentions, catalogue et numérotation.
-          const hydrated = facturationFromArtisanRow(row as Json, current, readStoredMentions());
-          current = hydrated.settings;
-          writeStoredMentions(hydrated.mentions);
-          hydratePrixCatalogFromTarifs((row as Json).tarifs);
+          if (!sectionsPending && !facturationSaver.busy()) {
+            // AD-51 · la base fait foi : devis, factures, assurance, mentions, catalogue et numérotation.
+            const hydrated = facturationFromArtisanRow(row as Json, current, readStoredMentions());
+            current = { ...hydrated.settings, relances: current.relances };
+            writeStoredMentions(hydrated.mentions);
+          }
+          hydratePrixCatalogFromTarifs((row as Json).tarifs, user.id);
           await syncNumerotationFromServer(user.id);
         }
       }
       applyEntrepriseSettingsToDocumentCo(entreprise);
       const numbers = await nextNumbersForSettings(user?.id ?? null);
+      /* Une saisie a pu arriver pendant le chargement : on repart de la dernière copie locale pour ces parties. */
+      const latest = readFacturationSettingsFromStorage();
+      if (facturationSaver.busy()) {
+        current = { ...current, devis: latest.devis, factures: latest.factures, assurance: latest.assurance };
+      }
+      current = { ...current, relances: latest.relances };
       const applied = applyFacturationSettings({
         ...current,
         entreprise,

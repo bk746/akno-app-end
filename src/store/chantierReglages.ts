@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { readReceptionConfigBlob } from "../components/setup/agendaSetupSave";
 import { supabase } from "../lib/supabase";
+import { createSyncedSaver, withArtisanWriteLock } from "../lib/syncedSave";
 
 export type ChantierStatusItem = {
   id: string;
@@ -239,15 +240,47 @@ async function saveChantierReglagesRemote(
   userId: string,
   settings: ChantierReglages,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const prev = await readReceptionConfigBlob();
-  const { error } = await supabase
-    .from("artisans")
-    .update({
-      reception_config: { ...prev, chantier_reglages: settings },
-    })
-    .eq("id", userId);
-  if (error) return { ok: false, error: error.message || "save_failed" };
-  return { ok: true };
+  return withArtisanWriteLock(async () => {
+    const prev = await readReceptionConfigBlob();
+    const { error } = await supabase
+      .from("artisans")
+      .update({
+        reception_config: { ...prev, chantier_reglages: settings },
+      })
+      .eq("id", userId);
+    if (error) return { ok: false as const, error: error.message || "save_failed" };
+    return { ok: true as const };
+  });
+}
+
+/* AD-97 · Réglages Chantier enregistrés à chaque modification (comme Réglages iOS), avec écriture
+   immédiate en arrière-plan, nouvel essai en cas d'échec et reprise au lancement si l'app a été fermée. */
+type ChantierPendingSave = { settings: ChantierReglages; validIds: string[] | null };
+const chantierSaver = createSyncedSaver<ChantierPendingSave>({
+  id: "chantier-reglages",
+  save: async ({ settings, validIds }) => {
+    const userId = chantierReglagesStore.userId;
+    if (!userId) return false;
+    const toSave =
+      validIds && validIds.length > 0
+        ? pruneMembresReglages(cloneChantierReglages(settings), new Set(validIds))
+        : cloneChantierReglages(settings);
+    const res = await saveChantierReglagesRemote(userId, toSave);
+    return res.ok;
+  },
+  errorText: "Réglages chantier pas encore enregistrés. Nouvel essai automatique.",
+  delayMs: 400,
+});
+
+/** Applique tout de suite (écran, cache local) et programme l'écriture en base. */
+export function persistChantierReglages(
+  settings: ChantierReglages,
+  validEmployeIds: string[] | null = null,
+): ChantierReglages {
+  const cloned = cloneChantierReglages(settings);
+  saveChantierReglages(cloned);
+  chantierSaver.schedule({ settings: cloned, validIds: validEmployeIds });
+  return cloned;
 }
 
 type ChantierReglagesStoreState = {
@@ -293,8 +326,24 @@ async function hydrateChantierReglages(userId: string | null): Promise<void> {
   }
 
   const local = readLocalCache(userId);
+  /* AD-97 · une modification n'a pas pu être écrite la dernière fois (app fermée, hors ligne) : elle prime. */
+  if (!chantierSaver.busy()) {
+    const backup = chantierSaver.readBackup(userId);
+    const restored = backup ? migrate(backup.settings) : null;
+    if (backup && restored) {
+      writeLocalCache(userId, restored);
+      setChantierReglagesState({ settings: restored, ready: true, userId });
+      chantierSaver.schedule({ settings: restored, validIds: backup.validIds }, { immediate: true });
+      return;
+    }
+  }
   const blob = await readReceptionConfigBlob();
   if (gen !== hydrateGeneration) return;
+  /* Une modification attend d'être écrite : la base n'est pas encore à jour, on garde l'écran. */
+  if (chantierSaver.busy()) {
+    setChantierReglagesState({ ready: true, userId });
+    return;
+  }
 
   const hasRemote = Object.prototype.hasOwnProperty.call(
     blob,

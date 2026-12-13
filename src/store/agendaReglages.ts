@@ -1,5 +1,5 @@
 import { getAuthUser, supabase } from "../lib/supabase";
-import { showToast } from "../components/AppToast";
+import { createSyncedSaver, withArtisanWriteLock } from "../lib/syncedSave";
 
 export type WeekdayId =
   | "lun"
@@ -218,6 +218,60 @@ export function formatZoneSummary(zone: AgendaReglages["zone"]): string {
   return `${n} ville${n > 1 ? "s" : ""}`;
 }
 
+/* AD-97 · Une plage horaire finit toujours après son début (comme le sélecteur d'heures iOS) :
+   une fin antérieure ou égale au début est poussée à début + 30 min. Sert aussi à corriger
+   les horaires déjà enregistrés de travers (ex. 18:15–18:00), qui sont réécrits proprement
+   au prochain enregistrement. */
+export const MIN_TIME_RANGE_MINUTES = 30;
+const LAST_MINUTE_OF_DAY = 23 * 60 + 45;
+
+export function fixTimeRange(
+  startHour: number,
+  startMinute: number,
+  endHour: number,
+  endMinute: number,
+): { startHour: number; startMinute: number; endHour: number; endMinute: number } {
+  let start = startHour * 60 + startMinute;
+  let end = endHour * 60 + endMinute;
+  if (end > start) return { startHour, startMinute, endHour, endMinute };
+  end = start + MIN_TIME_RANGE_MINUTES;
+  if (end > LAST_MINUTE_OF_DAY) {
+    end = LAST_MINUTE_OF_DAY;
+    start = end - MIN_TIME_RANGE_MINUTES;
+  }
+  return {
+    startHour: Math.floor(start / 60),
+    startMinute: start % 60,
+    endHour: Math.floor(end / 60),
+    endMinute: end % 60,
+  };
+}
+
+export function normalizeDaySchedule(d: DaySchedule): DaySchedule {
+  const day = fixTimeRange(d.startHour, d.startMinute, d.endHour, d.endMinute);
+  const lunch = fixTimeRange(
+    d.lunchStartHour,
+    d.lunchStartMinute,
+    d.lunchEndHour,
+    d.lunchEndMinute,
+  );
+  return {
+    ...d,
+    ...day,
+    lunchStartHour: lunch.startHour,
+    lunchStartMinute: lunch.startMinute,
+    lunchEndHour: lunch.endHour,
+    lunchEndMinute: lunch.endMinute,
+  };
+}
+
+function normalizeAllDays(r: AgendaReglages): void {
+  for (const id of WEEKDAY_ORDER) {
+    const d = r.horaires.days[id];
+    if (d) r.horaires.days[id] = normalizeDaySchedule(d);
+  }
+}
+
 function migrate(raw: unknown): AgendaReglages | null {
   if (!raw || typeof raw !== "object") return null;
   const o = raw as Record<string, unknown>;
@@ -259,6 +313,7 @@ function migrate(raw: unknown): AgendaReglages | null {
     if (o.calendrier && typeof o.calendrier === "object") {
       Object.assign(base.calendrier, o.calendrier);
     }
+    normalizeAllDays(base);
     return base;
   } catch {
     return null;
@@ -313,6 +368,7 @@ export function applyAgendaReglages(
   persist = true,
 ): AgendaReglages {
   const cloned = cloneAgendaReglages(next);
+  normalizeAllDays(cloned);
   if (persist) {
     saveAgendaReglages(cloned);
     scheduleAgendaServerSave(cloned);
@@ -391,62 +447,52 @@ export function agendaReglagesFromArtisanRow(row: Json, base: AgendaReglages): A
     else if (a.delai === "2h" && rv.minDelay !== "none") rv.minDelay = "2h";
   }
   if (typeof row.agenda_sms === "boolean") next.rappels.smsVeille = row.agenda_sms;
+  normalizeAllDays(next);
   return next;
 }
 
-let agendaSaveTimer: ReturnType<typeof setTimeout> | null = null;
-let agendaSavePending: AgendaReglages | null = null;
-/** Enregistrements en base en cours : une relecture ne doit pas écraser une modification pas encore écrite. */
-let agendaSavesInFlight = 0;
-
-function flushAgendaServerSave(): void {
-  if (agendaSaveTimer) {
-    clearTimeout(agendaSaveTimer);
-    agendaSaveTimer = null;
-  }
-  const pending = agendaSavePending;
-  agendaSavePending = null;
-  if (!pending) return;
-  agendaSavesInFlight += 1;
-  void saveAgendaReglagesToArtisans(pending).finally(() => {
-    agendaSavesInFlight = Math.max(0, agendaSavesInFlight - 1);
-  });
-}
+/* AD-97 · écriture différée fiable (arrière-plan, échec réseau, app fermée : voir lib/syncedSave). */
+const agendaSaver = createSyncedSaver<AgendaReglages>({
+  id: "agenda-reglages",
+  save: (r) => saveAgendaReglagesToArtisans(r),
+  errorText: "Réglages de l'agenda pas encore enregistrés. Nouvel essai automatique.",
+  delayMs: 500,
+});
 
 function scheduleAgendaServerSave(r: AgendaReglages) {
-  agendaSavePending = r;
-  if (agendaSaveTimer) clearTimeout(agendaSaveTimer);
-  agendaSaveTimer = setTimeout(flushAgendaServerSave, 500);
-}
-
-/* AD-96 · App fermée ou mise en arrière-plan juste après un réglage : on écrit tout de suite
-   au lieu de perdre l'enregistrement différé de 500 ms. */
-if (typeof window !== "undefined") {
-  window.addEventListener("pagehide", flushAgendaServerSave);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") flushAgendaServerSave();
-  });
+  agendaSaver.schedule(r);
 }
 
 /** Enregistre en base (lecture-fusion-écriture de reception_config). Renvoie un message d'erreur ou null. */
 export async function saveAgendaReglagesToArtisans(r: AgendaReglages): Promise<string | null> {
   const user = await getAuthUser();
   if (!user) return "Session expirée. Reconnecte-toi.";
-  const { data, error: readErr } = await supabase.from("artisans").select("reception_config").eq("id", user.id).maybeSingle();
-  if (readErr) return "Réglages non enregistrés, réessaie.";
-  const patch = agendaReglagesPatch(r, (data as { reception_config?: unknown } | null)?.reception_config);
-  const { error } = await supabase.from("artisans").update(patch).eq("id", user.id);
-  if (error) {
-    showToast("Réglages de l'agenda non enregistrés. Réessaie.", "error");
-    return "Réglages non enregistrés, réessaie.";
-  }
-  return null;
+  return withArtisanWriteLock(async () => {
+    const { data, error: readErr } = await supabase.from("artisans").select("reception_config").eq("id", user.id).maybeSingle();
+    if (readErr) return "Réglages non enregistrés, réessaie.";
+    const patch = agendaReglagesPatch(r, (data as { reception_config?: unknown } | null)?.reception_config);
+    const { error } = await supabase.from("artisans").update(patch).eq("id", user.id);
+    if (error) return "Réglages non enregistrés, réessaie.";
+    return null;
+  });
 }
 
 /** Recharge les réglages depuis la base (ouverture de Réglages › Agenda). Aucune écriture. */
 export async function loadAgendaReglagesFromArtisans(): Promise<AgendaReglages | null> {
   const user = await getAuthUser();
   if (!user) return null;
+  /* AD-97 · modification restée non écrite (app fermée ou hors ligne la dernière fois) : on la renvoie
+     au lieu de la remplacer par l'ancienne valeur de la base. */
+  if (!agendaSaver.busy()) {
+    const backup = agendaSaver.readBackup(user.id);
+    const restored = backup ? migrate(backup) : null;
+    if (restored) {
+      saveAgendaReglages(restored);
+      agendaSaver.schedule(restored, { immediate: true });
+      return restored;
+    }
+  }
+  if (agendaSaver.busy()) return null;
   const { data, error } = await supabase
     .from("artisans")
     .select("horaires, agenda_sms, reception_config")
@@ -454,7 +500,7 @@ export async function loadAgendaReglagesFromArtisans(): Promise<AgendaReglages |
     .maybeSingle();
   if (error || !data) return null;
   /* AD-96 · une modification attend encore d'être écrite : la base n'est pas à jour, on garde l'écran tel quel. */
-  if (agendaSavePending || agendaSaveTimer || agendaSavesInFlight > 0) return null;
+  if (agendaSaver.busy()) return null;
   const next = agendaReglagesFromArtisanRow(data as Json, readAgendaReglages());
   saveAgendaReglages(next);
   return next;

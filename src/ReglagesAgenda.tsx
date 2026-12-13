@@ -26,6 +26,7 @@ import {
   formatZoneSummary,
   MIN_DELAY_LABEL,
   newClosedPeriodId,
+  normalizeDaySchedule,
   NOTIFY_BEFORE_LABEL,
   readAgendaReglages,
   loadAgendaReglagesFromArtisans,
@@ -514,7 +515,25 @@ function ReglagesHorairesScreen({
   };
 
   const patchDay = (day: WeekdayId, partial: Partial<DaySchedule>) => {
-    setDraft({ ...draft, [day]: { ...draft[day], ...partial } });
+    setDraft({ ...draft, [day]: normalizeDaySchedule({ ...draft[day], ...partial }) });
+  };
+
+  /* AD-97 · comme le sélecteur d'heures iOS : une fin avant (ou égale) au début n'est pas proposée. */
+  const timeOptions = (tp: NonNullable<typeof timePick>): number[] => {
+    const all = tp.hour ? HOURS : [...MINUTES];
+    const isEnd = tp.field === "endHour" || tp.field === "endMinute" ||
+      tp.field === "lunchEndHour" || tp.field === "lunchEndMinute";
+    if (!isEnd) return all;
+    const d = draft[tp.day];
+    const lunch = tp.field.startsWith("lunch");
+    const start = lunch
+      ? d.lunchStartHour * 60 + d.lunchStartMinute
+      : d.startHour * 60 + d.startMinute;
+    const endHour = lunch ? d.lunchEndHour : d.endHour;
+    const valid = tp.hour
+      ? HOURS.filter((h) => h * 60 + 45 > start)
+      : MINUTES.filter((m) => endHour * 60 + m > start);
+    return valid.length ? valid : all;
   };
 
   const openTimePick = (
@@ -614,8 +633,8 @@ function ReglagesHorairesScreen({
           anchor={timePick.anchor}
           options={
             timePick.hour
-              ? HOURS.map((h) => ({ id: String(h), label: formatHourMinute(h, 0) }))
-              : MINUTES.map((m) => ({
+              ? timeOptions(timePick).map((h) => ({ id: String(h), label: formatHourMinute(h, 0) }))
+              : timeOptions(timePick).map((m) => ({
                   id: String(m),
                   label: m === 0 ? "00" : String(m),
                 }))
@@ -624,7 +643,7 @@ function ReglagesHorairesScreen({
             const v = Number.parseInt(id, 10);
             const d = { ...draft[timePick.day]! };
             d[timePick.field] = v;
-            setDraft({ ...draft, [timePick.day]: d });
+            setDraft({ ...draft, [timePick.day]: normalizeDaySchedule(d) });
             if (timePick.hour && timePick.field.endsWith("Hour")) {
               const minuteField = `${timePick.field.slice(0, -4)}Minute` as TimeField;
               setTimePick({

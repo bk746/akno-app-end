@@ -1,5 +1,7 @@
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -40,15 +42,20 @@ import {
   type ReceptionVoiceId,
 } from "./store/receptionniste";
 import {
-  RECEPTION_SAVE_ERROR,
   loadReception,
   getCachedReception,
-  setCachedReception,
-  saveReception,
-  saveReceptionFromSettings,
   settingsFromReception,
   type ReceptionLoaded,
 } from "./store/reception";
+import {
+  onReceptionSaved,
+  pendingReceptionSettings,
+  receptionSavesBusy,
+  resumeReceptionBackups,
+  scheduleReceptionConfigSave,
+  scheduleReceptionSettingsSave,
+} from "./store/receptionSave";
+import { useLeaveSave } from "./components/Facturation/useLeaveSave";
 import { motionPopoverPhase, motionTransitionStandard } from "./lib/motion";
 import { loadServerPlan, api, openAbonnement, reloadAccount, useAccount } from "./lib/accountApi";
 import { enablePush, pushDeviceState, sendTestPush } from "./lib/push";
@@ -68,6 +75,18 @@ import {
 } from "./lib/voice/receptionist";
 import { formatPhonePairs } from "./components/ClientFiche/phone";
 import { normalizePlanId, type PlanId } from "./onboarding/plans";
+
+/* AD-97 · Réglages à jour pour les sous-écrans : ils étaient figés à l'ouverture (élément poussé),
+   donc deux interrupteurs de suite s'écrasaient et l'affichage ne suivait pas. */
+type ReceptionLive = {
+  settings: ReceptionnisteSettings;
+  getLatest: () => ReceptionnisteSettings;
+};
+const ReceptionLiveContext = createContext<ReceptionLive | null>(null);
+function useReceptionLive(fallback: ReceptionnisteSettings): ReceptionLive {
+  const live = useContext(ReceptionLiveContext);
+  return live ?? { settings: fallback, getLatest: () => fallback };
+}
 
 const RECEPTION_VOICE_FEMININE = "ara";
 const RECEPTION_VOICE_MASCULINE = "3ixfadarbuwy";
@@ -451,18 +470,28 @@ function TextDraftPushed({
 }) {
   const nav = useReglagesNav();
   const [value, setValue] = useState(initial);
+  /* AD-97 · le texte saisi est gardé en revenant (flèche, glissement, fermeture, arrière-plan). */
+  const { leave, markSaved, sheet } = useLeaveSave({
+    value,
+    baseline: initial,
+    save: () => onCommit(value),
+  });
   return (
-    <ReglagesTextEditorScreen
-      title={title}
-      footnote={footnote}
-      value={value}
-      onChange={setValue}
-      onBack={() => nav.pop()}
-      onOk={() => {
-        onCommit(value);
-        nav.pop();
-      }}
-    />
+    <>
+      <ReglagesTextEditorScreen
+        title={title}
+        footnote={footnote}
+        value={value}
+        onChange={setValue}
+        onBack={leave}
+        onOk={() => {
+          onCommit(value);
+          markSaved();
+          nav.pop();
+        }}
+      />
+      {sheet}
+    </>
   );
 }
 
@@ -559,11 +588,13 @@ function ReglagesCapacitesScreen({
 }) {
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
-  const { script } = settings;
+  const live = useReceptionLive(settings);
+  const { script } = live.settings;
   const patch = (partial: Partial<ReceptionnisteSettings["script"]>) => {
+    const latest = live.getLatest();
     void onChange({
-      ...settings,
-      script: { ...script, ...partial },
+      ...latest,
+      script: { ...latest.script, ...partial },
     });
   };
   return (
@@ -608,18 +639,31 @@ function ReglagesQuestionsScreen({
 }) {
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
+  const live = useReceptionLive(settings);
   const [editing, setEditing] = useState(false);
+  const [initialQuestions] = useState(() => [...settings.script.questions]);
   const [draft, setDraft] = useState(() => [...settings.script.questions]);
   const [newQ, setNewQ] = useState("");
 
-  const save = () => {
+  /* AD-97 · quitter en mode Modifier enregistre (y compris une question tapée mais pas encore ajoutée). */
+  const persist = () => {
+    const latest = live.getLatest();
+    const questions = draft.map((q) => q.trim()).filter(Boolean);
+    if (newQ.trim()) questions.push(newQ.trim());
     void onChange({
-      ...settings,
-      script: {
-        ...settings.script,
-        questions: draft.map((q) => q.trim()).filter(Boolean),
-      },
+      ...latest,
+      script: { ...latest.script, questions },
     });
+  };
+  const { leave, markSaved, sheet } = useLeaveSave({
+    value: { draft, newQ: newQ.trim() },
+    baseline: { draft: initialQuestions, newQ: "" },
+    active: editing,
+    save: persist,
+  });
+  const save = () => {
+    persist();
+    markSaved();
     setEditing(false);
     nav.pop();
   };
@@ -637,7 +681,7 @@ function ReglagesQuestionsScreen({
     <div className="reception-reglages" style={SHELL}>
       <ReglagesPushNav
         title="Questions à poser"
-        onBack={() => nav.pop()}
+        onBack={leave}
         onOk={editing ? save : () => setEditing(true)}
         okLabel={editing ? "OK" : "Modifier"}
       />
@@ -803,6 +847,7 @@ function ReglagesQuestionsScreen({
           L’assistante posera ces questions avant de prendre un message.
         </p>
       </div>
+      {sheet}
     </div>
   );
 }
@@ -817,14 +862,27 @@ function ReglagesFaqScreen({
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
   const [editing, setEditing] = useState(false);
+  const [initialFaq] = useState<Faq[]>(() => faq.map((item) => ({ ...item })));
   const [draft, setDraft] = useState<Faq[]>(() =>
     faq.length ? faq.map((item) => ({ ...item })) : [],
   );
   const [newQ, setNewQ] = useState("");
   const [newR, setNewR] = useState("");
 
+  /* AD-97 · quitter en mode Modifier enregistre (y compris la question en cours d'ajout si elle est complète). */
+  const persist = () => {
+    const pending = newQ.trim() && newR.trim() ? [{ q: newQ, r: newR }] : [];
+    void onCommit(cleanFaqList([...draft, ...pending]));
+  };
+  const { leave, markSaved, sheet } = useLeaveSave({
+    value: { draft, newQ: newQ.trim(), newR: newR.trim() },
+    baseline: { draft: initialFaq, newQ: "", newR: "" },
+    active: editing,
+    save: persist,
+  });
   const save = () => {
-    void onCommit(cleanFaqList(draft));
+    persist();
+    markSaved();
     setEditing(false);
     nav.pop();
   };
@@ -842,7 +900,7 @@ function ReglagesFaqScreen({
     <div className="reception-reglages" style={SHELL}>
       <ReglagesPushNav
         title="Questions fréquentes"
-        onBack={() => nav.pop()}
+        onBack={leave}
         onOk={editing ? save : () => setEditing(true)}
         okLabel={editing ? "OK" : "Modifier"}
       />
@@ -1066,6 +1124,7 @@ function ReglagesFaqScreen({
           L’assistante s’appuie sur ces réponses pour les questions fréquentes.
         </p>
       </div>
+      {sheet}
     </div>
   );
 }
@@ -1080,6 +1139,7 @@ function ReglagesPrononciationScreen({
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
   const [editing, setEditing] = useState(false);
+  const [initialPron] = useState<Pron[]>(() => prononciations.map((item) => ({ ...item })));
   const [draft, setDraft] = useState<Pron[]>(() =>
     prononciations.length
       ? prononciations.map((item) => ({ ...item }))
@@ -1088,8 +1148,20 @@ function ReglagesPrononciationScreen({
   const [newMot, setNewMot] = useState("");
   const [newDit, setNewDit] = useState("");
 
+  /* AD-97 · quitter en mode Modifier enregistre (y compris le mot en cours d'ajout s'il est complet). */
+  const persist = () => {
+    const pending = newMot.trim() && newDit.trim() ? [{ mot: newMot, dit: newDit }] : [];
+    void onCommit(cleanPronList([...draft, ...pending]));
+  };
+  const { leave, markSaved, sheet } = useLeaveSave({
+    value: { draft, newMot: newMot.trim(), newDit: newDit.trim() },
+    baseline: { draft: initialPron, newMot: "", newDit: "" },
+    active: editing,
+    save: persist,
+  });
   const save = () => {
-    void onCommit(cleanPronList(draft));
+    persist();
+    markSaved();
     setEditing(false);
     nav.pop();
   };
@@ -1107,7 +1179,7 @@ function ReglagesPrononciationScreen({
     <div className="reception-reglages" style={SHELL}>
       <ReglagesPushNav
         title="Prononciation"
-        onBack={() => nav.pop()}
+        onBack={leave}
         onOk={editing ? save : () => setEditing(true)}
         okLabel={editing ? "OK" : "Modifier"}
       />
@@ -1332,6 +1404,7 @@ function ReglagesPrononciationScreen({
           Indique comment l’assistante doit prononcer certains mots (nom de l’entreprise, etc.).
         </p>
       </div>
+      {sheet}
     </div>
   );
 }
@@ -1345,14 +1418,28 @@ function ReglagesTransfertNumeroScreen({
 }) {
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
+  const live = useReceptionLive(settings);
   const [editing, setEditing] = useState(false);
+  const [initialNumero] = useState(settings.transfert.numero);
   const [numero, setNumero] = useState(settings.transfert.numero);
 
-  const save = () => {
+  /* AD-97 · quitter en mode Modifier enregistre le numéro. */
+  const persist = () => {
+    const latest = live.getLatest();
     void onChange({
-      ...settings,
-      transfert: { ...settings.transfert, numero },
+      ...latest,
+      transfert: { ...latest.transfert, numero },
     });
+  };
+  const { leave, markSaved, sheet } = useLeaveSave({
+    value: numero,
+    baseline: initialNumero,
+    active: editing,
+    save: persist,
+  });
+  const save = () => {
+    persist();
+    markSaved();
     setEditing(false);
     nav.pop();
   };
@@ -1361,7 +1448,7 @@ function ReglagesTransfertNumeroScreen({
     <div className="reception-reglages" style={SHELL}>
       <ReglagesPushNav
         title="Numéro de transfert"
-        onBack={() => nav.pop()}
+        onBack={leave}
         onOk={editing ? save : () => setEditing(true)}
         okLabel={editing ? "OK" : "Modifier"}
       />
@@ -1381,6 +1468,7 @@ function ReglagesTransfertNumeroScreen({
           />
         </section>
       </div>
+      {sheet}
     </div>
   );
 }
@@ -1394,7 +1482,8 @@ function ReglagesRenvoiAppelScreen({
 }) {
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
-  const actif = settings.transfert.renvoiAppelActif;
+  const live = useReceptionLive(settings);
+  const actif = live.settings.transfert.renvoiAppelActif;
   return (
     <div className="reception-reglages" style={SHELL}>
       <ReglagesPushNav title="Renvoi d'appel" onBack={() => nav.pop()} />
@@ -1407,12 +1496,13 @@ function ReglagesRenvoiAppelScreen({
           <ReceptionSwitchRow
             label="Renvoi d'appel"
             checked={actif}
-            onChange={(renvoiAppelActif) =>
+            onChange={(renvoiAppelActif) => {
+              const latest = live.getLatest();
               void onChange({
-                ...settings,
-                transfert: { ...settings.transfert, renvoiAppelActif },
-              })
-            }
+                ...latest,
+                transfert: { ...latest.transfert, renvoiAppelActif },
+              });
+            }}
             last
           />
         </section>
@@ -1615,6 +1705,12 @@ function ReglagesHome({
 
   const patch = (partial: Partial<ReceptionnisteSettings>) => {
     void onSettingsChange({ ...settings, ...partial });
+  };
+  /* AD-97 · texte validé depuis un sous-écran : appliqué sur les réglages à jour (pas la copie de l'ouverture). */
+  const liveHome = useReceptionLive(settings);
+  const patchScriptLatest = (partial: Partial<ReceptionnisteSettings["script"]>) => {
+    const latest = liveHome.getLatest();
+    void onSettingsChange({ ...latest, script: { ...latest.script, ...partial } });
   };
 
   const openModeMenu = () => {
@@ -1842,7 +1938,7 @@ function ReglagesHome({
                   footnote="Court = mieux. 1 à 2 phrases."
                   initial={settings.script.messageAccueil}
                   onCommit={(messageAccueil) =>
-                    patch({ script: { ...settings.script, messageAccueil } })
+                    patchScriptLatest({ messageAccueil })
                   }
                 />,
               )
@@ -1899,7 +1995,7 @@ function ReglagesHome({
                   footnote="Consignes que l'IA ne doit jamais énoncer au client."
                   initial={settings.script.neJamaisDire}
                   onCommit={(neJamaisDire) =>
-                    patch({ script: { ...settings.script, neJamaisDire } })
+                    patchScriptLatest({ neJamaisDire })
                   }
                 />,
               )
@@ -2119,93 +2215,82 @@ export function ReglagesReceptionniste() {
   // AD-58 · démarrage synchrone depuis le cache mémoire (rempli au préchargement) : plus de saut défaut → réel.
   const cachedRef = useRef<ReceptionLoaded | null | undefined>(undefined);
   if (cachedRef.current === undefined) cachedRef.current = getCachedReception();
-  const receptionBaseRef = useRef<ReceptionLoaded | null>(cachedRef.current);
   const [loaded, setLoaded] = useState<ReceptionLoaded | null>(cachedRef.current);
-  const [settings, setSettings] = useState(() =>
-    cachedRef.current
+  const [settings, setSettings] = useState(() => {
+    /* AD-97 · une modification pas encore écrite en base prime sur la copie de la base. */
+    const pending = pendingReceptionSettings();
+    if (pending) return cloneReceptionnisteSettings(pending);
+    return cachedRef.current
       ? settingsFromReception(cachedRef.current)
-      : cloneReceptionnisteSettings(DEFAULT_RECEPTIONNISTE_SETTINGS),
-  );
-  const [persistError, setPersistError] = useState<string | null>(null);
+      : cloneReceptionnisteSettings(DEFAULT_RECEPTIONNISTE_SETTINGS);
+  });
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   const aknoNumber = account?.integrations.twilio_number || "";
   const aknoPending = !!account?.integrations.twilio_number_pending;
 
   useEffect(() => {
     let active = true;
-    void loadReception().then((data) => {
+    void loadReception().then(async (data) => {
       if (!active || !data) return;
-      receptionBaseRef.current = data;
       setLoaded(data);
-      setSettings(settingsFromReception(data));
+      /* Reprise d'une modification restée non écrite (app fermée, hors ligne). */
+      const restored = await resumeReceptionBackups();
+      if (!active) return;
+      const next = restored ?? pendingReceptionSettings();
+      if (next) {
+        settingsRef.current = cloneReceptionnisteSettings(next);
+        setSettings(settingsRef.current);
+        return;
+      }
+      if (receptionSavesBusy()) return;
+      settingsRef.current = settingsFromReception(data);
+      setSettings(settingsRef.current);
+    });
+    /* Chaque écriture réussie : la fiche suit la base, sauf si une saisie plus récente attend encore. */
+    const off = onReceptionSaved((data) => {
+      if (!active) return;
+      setLoaded(data);
+      if (!receptionSavesBusy()) {
+        settingsRef.current = settingsFromReception(data);
+        setSettings(settingsRef.current);
+      }
     });
     return () => {
       active = false;
+      off();
     };
   }, []);
 
-  const commitSettings = useCallback(
-    async (next: ReceptionnisteSettings) => {
-      const merged = cloneReceptionnisteSettings(next);
-      const base = receptionBaseRef.current;
-      if (!base) {
-        setSettings(merged);
-        return;
-      }
-      const prev = settings;
-      setSettings(merged);
-      setPersistError(null);
-      const res = await saveReceptionFromSettings(merged, base);
-      if (!res.ok) {
-        setSettings(prev);
-        setPersistError(RECEPTION_SAVE_ERROR);
-        return;
-      }
-      receptionBaseRef.current = res.data;
-      setCachedReception(res.data);
-      setLoaded(res.data);
-      setSettings(settingsFromReception(res.data));
-    },
-    [settings],
-  );
+  /* AD-97 · la valeur reste affichée tout de suite ; l'écriture part en arrière-plan, l'une après
+     l'autre, avec nouvel essai automatique en cas d'échec (avant : retour à l'ancienne valeur). */
+  const commitSettings = useCallback(async (next: ReceptionnisteSettings) => {
+    const merged = cloneReceptionnisteSettings(next);
+    settingsRef.current = merged;
+    setSettings(merged);
+    scheduleReceptionSettingsSave(merged);
+  }, []);
 
-  const patchReceptionConfig = useCallback(
-    async (part: Partial<ReceptionConfig>) => {
-      const base = receptionBaseRef.current;
-      if (!base) return;
-      let config: ReceptionConfig = { ...base.config, ...part };
-      if (part.operator && part.operator !== base.config.operator) {
+  const patchReceptionConfig = useCallback(async (part: Partial<ReceptionConfig>) => {
+    setLoaded((prev) => {
+      if (!prev) return prev;
+      let config: ReceptionConfig = { ...prev.config, ...part };
+      if (part.operator && part.operator !== prev.config.operator) {
         config = { ...config, forwardApplied: "" };
       }
-      setPersistError(null);
-      const res = await saveReception({ config }, base);
-      if (!res.ok) {
-        setPersistError(RECEPTION_SAVE_ERROR);
-        return;
-      }
-      receptionBaseRef.current = res.data;
-      setCachedReception(res.data);
-      setLoaded(res.data);
-      setSettings(settingsFromReception(res.data));
-    },
-    [],
-  );
+      return { ...prev, config };
+    });
+    scheduleReceptionConfigSave(part);
+  }, []);
+
+  const [live] = useState<{ current: ReceptionLive }>(() => ({
+    current: { settings, getLatest: () => settingsRef.current },
+  }));
+  const liveValue: ReceptionLive = { settings, getLatest: live.current.getLatest };
 
   return (
     <div className="reception-reglages reception-reglages--root">
-      {persistError ? (
-        <p
-          role="alert"
-          style={{
-            margin: 0,
-            padding: "8px 16px",
-            color: "#ff3b30",
-            fontSize: 15,
-            textAlign: "center",
-          }}
-        >
-          {persistError}
-        </p>
-      ) : null}
+      <ReceptionLiveContext.Provider value={liveValue}>
       <ReglagesInternalNavHost>
         <ReglagesHome
           settings={settings}
@@ -2216,6 +2301,7 @@ export function ReglagesReceptionniste() {
           onReceptionConfigPatch={patchReceptionConfig}
         />
       </ReglagesInternalNavHost>
+      </ReceptionLiveContext.Provider>
     </div>
   );
 }

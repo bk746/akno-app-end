@@ -1,6 +1,7 @@
 import {
   applyFacturationSettings,
   persistFacturationSections,
+  readFacturationSettingsFromStorage,
   type FacturationSettings,
 } from "../../store/facturationSettings";
 import { ReglagesPushNav, useReglagesNav } from "./ReglagesInternalNav";
@@ -15,6 +16,7 @@ import {
   useReglagesScroll,
 } from "./ReglageChamp";
 import type { FacturationReglagesProps } from "./FacturationReglages";
+import { useLeaveSave } from "./useLeaveSave";
 
 export function ReglagesAssuranceScreen({
   settings,
@@ -25,19 +27,35 @@ export function ReglagesAssuranceScreen({
   const { editing, draft, setDraft, errors, setErrors, startEdit, cancelEdit, endEdit } =
     useReglagesEditDraft(settings.assurance);
 
-  const save = () => {
-    if (!draft.assureur.trim()) {
-      setErrors(["Indique le nom de l'assureur."]);
-      return;
-    }
+  const persist = () => {
     setErrors([]);
     const next = applyFacturationSettings({
-      ...settings,
+      ...readFacturationSettingsFromStorage(),
       assurance: { ...draft },
     });
     onSettingsChange(next);
     void persistFacturationSections(["assurance"], next);
-    endEdit();
+  };
+  const showMissingInsurer = () => setErrors(["Indique le nom de l'assureur."]);
+
+  /* AD-97 · quitter en mode Modifier enregistre ; nom de l'assureur vide : feuille « Enregistrer les modifications ? ». */
+  const { leave, markSaved, sheet } = useLeaveSave({
+    value: draft,
+    baseline: settings.assurance,
+    active: editing,
+    canSave: !!draft.assureur.trim(),
+    save: persist,
+    discard: cancelEdit,
+    onInvalid: showMissingInsurer,
+  });
+
+  const save = () => {
+    if (!draft.assureur.trim()) {
+      showMissingInsurer();
+      return;
+    }
+    persist();
+    markSaved();
     nav.pop();
   };
 
@@ -46,10 +64,7 @@ export function ReglagesAssuranceScreen({
       <ReglagesSwitchStyles />
       <ReglagesPushNav
         title="Assurance décennale"
-        onBack={() => {
-          cancelEdit();
-          nav.pop();
-        }}
+        onBack={leave}
         onOk={editing ? save : startEdit}
         okLabel={editing ? "OK" : "Modifier"}
       />
@@ -78,6 +93,7 @@ export function ReglagesAssuranceScreen({
           />
         </section>
       </div>
+      {sheet}
     </div>
   );
 }

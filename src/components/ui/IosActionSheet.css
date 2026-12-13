@@ -1,0 +1,137 @@
+/* AD-97 · Feuille d'action iOS (mêmes mesures que LogoActionSheet). */
+.ios-action-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483100;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+}
+
+.ios-action-sheet__backdrop {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: rgba(0, 0, 0, 0.4);
+  opacity: 0;
+  transition: opacity 0.22s ease;
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ios-action-sheet--shown .ios-action-sheet__backdrop {
+  opacity: 1;
+}
+
+.ios-action-sheet__stack {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 0 8px calc(env(safe-area-inset-bottom, 0px) + 8px);
+  box-sizing: border-box;
+  transform: translateY(100%);
+  transition: transform 0.26s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.ios-action-sheet--shown .ios-action-sheet__stack {
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ios-action-sheet__stack {
+    transform: none;
+    opacity: 0;
+    transition: opacity 0.12s linear;
+  }
+  .ios-action-sheet--shown .ios-action-sheet__stack {
+    opacity: 1;
+  }
+}
+
+.ios-action-sheet__group {
+  overflow: hidden;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+
+.ios-action-sheet__header {
+  position: relative;
+  padding: 14px 16px;
+  text-align: center;
+}
+
+.ios-action-sheet__header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0.5px;
+  background: rgba(60, 60, 67, 0.29);
+}
+
+.ios-action-sheet__title {
+  margin: 0;
+  color: #8e8e93;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+}
+
+.ios-action-sheet__message {
+  margin: 2px 0 0;
+  color: #8e8e93;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.ios-action-sheet__btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 57px;
+  margin: 0;
+  padding: 0 16px;
+  border: none;
+  background: transparent;
+  color: #007aff;
+  font: inherit;
+  font-size: 20px;
+  line-height: 25px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ios-action-sheet__btn:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0.5px;
+  background: rgba(60, 60, 67, 0.29);
+}
+
+.ios-action-sheet__btn:active {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.ios-action-sheet__btn--destructive {
+  color: #ff3b30;
+}
+
+.ios-action-sheet__btn--bold,
+.ios-action-sheet__btn--cancel {
+  font-weight: 600;
+}

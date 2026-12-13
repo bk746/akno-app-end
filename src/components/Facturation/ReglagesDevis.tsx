@@ -4,6 +4,7 @@ import { Check, ChevronRight } from "lucide-react";
 import {
   applyFacturationSettings,
   persistFacturationSections,
+  readFacturationSettingsFromStorage,
   formatVatRate,
   type DefaultVatRate,
   type DevisSettings,
@@ -12,7 +13,8 @@ import {
 } from "../../store/facturationSettings";
 import { CO, setCO } from "../../lib/devisDoc";
 import { getAuthUser, supabase } from "../../lib/supabase";
-import { showToast } from "../AppToast";
+import { createSyncedSaver, withArtisanWriteLock } from "../../lib/syncedSave";
+import { useLeaveSave } from "./useLeaveSave";
 import { motionPopoverPhase, motionTransitionStandard } from "../../lib/motion";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -77,13 +79,30 @@ function isLightColor(hex: string): boolean {
 async function saveDocColor(hex: string): Promise<string | null> {
   const user = await getAuthUser();
   if (!user) return "Session expirée. Reconnecte-toi.";
-  const { error } = await supabase
-    .from("artisans")
-    .update({ devis_couleur: hex })
-    .eq("id", user.id);
+  const { error } = await withArtisanWriteLock(() =>
+    Promise.resolve(
+      supabase
+        .from("artisans")
+        .update({ devis_couleur: hex })
+        .eq("id", user.id),
+    ),
+  );
   if (error) return "Enregistrement impossible, réessaie.";
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(FACTURATION_SETTINGS_EVENT));
+    window.dispatchEvent(new Event("akno-refresh"));
+  }
   return null;
 }
+
+/* AD-97 · la couleur choisie reste affichée et appliquée même si l'enregistrement échoue :
+   message d'erreur puis nouvel essai automatique (avant : retour silencieux à l'ancienne couleur). */
+const docColorSaver = createSyncedSaver<string>({
+  id: "doc-color",
+  save: (hex) => saveDocColor(hex),
+  errorText: "Couleur des documents pas encore enregistrée. Nouvel essai automatique.",
+  delayMs: 0,
+});
 
 function DocColorSwatch({ color, size = 28 }: { color: string; size?: number }) {
   return (
@@ -448,18 +467,28 @@ function TextDraftPushed({
 }) {
   const nav = useReglagesNav();
   const [value, setValue] = useState(initial);
+  /* AD-97 · le texte saisi est gardé en revenant (flèche, glissement, fermeture). */
+  const { leave, markSaved, sheet } = useLeaveSave({
+    value,
+    baseline: initial,
+    save: () => onCommit(value),
+  });
   return (
-    <ReglagesTextEditorScreen
-      title={title}
-      footnote={footnote}
-      value={value}
-      onChange={setValue}
-      onBack={() => nav.pop()}
-      onOk={() => {
-        onCommit(value);
-        nav.pop();
-      }}
-    />
+    <>
+      <ReglagesTextEditorScreen
+        title={title}
+        footnote={footnote}
+        value={value}
+        onChange={setValue}
+        onBack={leave}
+        onOk={() => {
+          onCommit(value);
+          markSaved();
+          nav.pop();
+        }}
+      />
+      {sheet}
+    </>
   );
 }
 
@@ -491,6 +520,8 @@ export function ReglagesDevis({
         .eq("id", user.id)
         .maybeSingle();
       if (!alive || error) return;
+      /* Une couleur attend d'être écrite : la base n'est pas encore à jour. */
+      if (docColorSaver.busy()) return;
       const hex = normalizeDocColor((data as { devis_couleur?: unknown } | null)?.devis_couleur);
       if (!hex) return;
       if (hex !== normalizeDocColor(CO.accent)) setCO({ devis_couleur: hex });
@@ -520,33 +551,34 @@ export function ReglagesDevis({
     setDraft({ ...draft, ...partial });
   };
 
-  const save = () => {
+  const persist = () => {
     const next = applyFacturationSettings({
-      ...settings,
+      ...readFacturationSettingsFromStorage(),
       devis: { ...draft },
     });
     onSettingsChange(next);
     void persistFacturationSections(["devis"], next);
     if (draftColor !== savedColor) {
-      const previous = savedColor;
       const chosen = draftColor;
       // Aperçu, PDF, pages publiques et e-mails lisent CO.accent : mise à jour immédiate.
       setCO({ devis_couleur: chosen });
       setSavedColor(chosen);
-      void saveDocColor(chosen).then((err) => {
-        if (err) {
-          setCO({ devis_couleur: previous });
-          setSavedColor(previous);
-          showToast(err, "error");
-          return;
-        }
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new Event(FACTURATION_SETTINGS_EVENT));
-          window.dispatchEvent(new Event("akno-refresh"));
-        }
-      });
+      docColorSaver.schedule(chosen);
     }
-    endEdit();
+  };
+
+  /* AD-97 · quitter en mode Modifier enregistre les modifications (avant : la flèche retour les jetait). */
+  const { leave, markSaved, sheet } = useLeaveSave({
+    value: { draft, draftColor },
+    baseline: { draft: settings.devis, draftColor: savedColor },
+    active: editing,
+    save: persist,
+    discard: discardEdit,
+  });
+
+  const save = () => {
+    persist();
+    markSaved();
     nav.pop();
   };
 
@@ -571,10 +603,7 @@ export function ReglagesDevis({
       <ReglagesSwitchStyles />
       <ReglagesPushNav
         title="Devis"
-        onBack={() => {
-          discardEdit();
-          nav.pop();
-        }}
+        onBack={leave}
         onOk={editing ? save : beginEdit}
         okLabel={editing ? "OK" : "Modifier"}
       />
@@ -697,6 +726,7 @@ export function ReglagesDevis({
           onClose={() => setVatPick(null)}
         />
       ) : null}
+      {sheet}
     </div>
   );
 }

@@ -34,6 +34,30 @@ export type ReglagesNavApi = {
 
 const ReglagesNavContext = createContext<ReglagesNavApi | null>(null);
 
+/* AD-97 · Garde de sortie d'un sous-écran : appelée avant le retour par glissement (et par la flèche
+   ronde de la page quand le sous-écran n'a pas de bouton Retour). Renvoie true si on peut quitter ;
+   false = le panneau revient en place (l'écran affiche alors sa feuille « Enregistrer les modifications ? »). */
+export type ReglagesLeaveGuard = () => boolean;
+type GuardRegistry = {
+  set: (index: number, guard: ReglagesLeaveGuard) => void;
+  clear: (index: number, guard: ReglagesLeaveGuard) => void;
+};
+const ReglagesGuardRegistryContext = createContext<GuardRegistry | null>(null);
+const ReglagesPanelIndexContext = createContext<number | null>(null);
+
+export function useReglagesLeaveGuard(guard: ReglagesLeaveGuard | null): void {
+  const registry = useContext(ReglagesGuardRegistryContext);
+  const index = useContext(ReglagesPanelIndexContext);
+  const guardRef = useRef(guard);
+  guardRef.current = guard;
+  useEffect(() => {
+    if (!registry || index === null) return;
+    const guardFn: ReglagesLeaveGuard = () => (guardRef.current ? guardRef.current() : true);
+    registry.set(index, guardFn);
+    return () => registry.clear(index, guardFn);
+  }, [registry, index]);
+}
+
 export function useReglagesNav(): ReglagesNavApi {
   const ctx = useContext(ReglagesNavContext);
   if (!ctx) {
@@ -52,12 +76,14 @@ function ReglagesSlidePanel({
   children,
   isTop,
   onPop,
+  canLeave,
   zIndex,
   index,
 }: {
   children: ReactNode;
   isTop: boolean;
   onPop: () => void;
+  canLeave: () => boolean;
   zIndex: number;
   index: number;
 }) {
@@ -137,7 +163,7 @@ function ReglagesSlidePanel({
             Math.max(1, samples[samples.length - 1]!.t - samples[0]!.t)
           : 0;
       const width = viewportRef.current;
-      if (shouldCompleteNavPop(dx, width, v)) {
+      if (shouldCompleteNavPop(dx, width, v) && canLeave()) {
         dismissingRef.current = true;
         if (reduceMotion) {
           dragX.set(0);
@@ -160,7 +186,7 @@ function ReglagesSlidePanel({
       }
       void animate(dragX, 0, { type: "spring", stiffness: 520, damping: 42 });
     },
-    [dragX, onPop, reduceMotion, transition],
+    [canLeave, dragX, onPop, reduceMotion, transition],
   );
 
   return (
@@ -189,7 +215,9 @@ function ReglagesSlidePanel({
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
     >
-      {children}
+      <ReglagesPanelIndexContext.Provider value={index}>
+        {children}
+      </ReglagesPanelIndexContext.Provider>
     </motion.div>
   );
 }
@@ -306,6 +334,19 @@ export function ReglagesInternalNavHost({ children }: { children: ReactNode }) {
   depthRef.current = depth;
   const popRef = useRef(pop);
   popRef.current = pop;
+  const guardsRef = useRef(new Map<number, ReglagesLeaveGuard>());
+  const [registry] = useState<GuardRegistry>(() => ({
+    set: (index, guard) => {
+      guardsRef.current.set(index, guard);
+    },
+    clear: (index, guard) => {
+      if (guardsRef.current.get(index) === guard) guardsRef.current.delete(index);
+    },
+  }));
+  const canLeaveIndex = useCallback((index: number) => {
+    const guard = guardsRef.current.get(index);
+    return guard ? guard() : true;
+  }, []);
 
   // AD-88 · La flèche ronde « < » de la page Réglages (PushPage, verrouillée, z-index 100) reste
   // posée AU-DESSUS des sous-écrans internes : sans ce garde-fou, un tap dessus ferme toute la
@@ -338,7 +379,7 @@ export function ReglagesInternalNavHost({ children }: { children: ReactNode }) {
         'header button[aria-label="Retour"]',
       );
       if (inner) inner.click();
-      else popRef.current();
+      else if (canLeaveIndex(depthRef.current - 1)) popRef.current();
     };
     const onCancel = () => {
       pressed = false;
@@ -351,7 +392,7 @@ export function ReglagesInternalNavHost({ children }: { children: ReactNode }) {
       btn.removeEventListener("pointerup", onUp);
       btn.removeEventListener("pointercancel", onCancel);
     };
-  }, []);
+  }, [canLeaveIndex]);
 
   const api: ReglagesNavApi = {
     push,
@@ -361,6 +402,7 @@ export function ReglagesInternalNavHost({ children }: { children: ReactNode }) {
 
   return (
     <ReglagesNavContext.Provider value={api}>
+      <ReglagesGuardRegistryContext.Provider value={registry}>
       <div
         ref={hostRef}
         style={{
@@ -405,6 +447,7 @@ export function ReglagesInternalNavHost({ children }: { children: ReactNode }) {
               key={frame.key}
               isTop={index === frames.length - 1}
               onPop={pop}
+              canLeave={() => canLeaveIndex(index)}
               zIndex={20 + index}
               index={index}
             >
@@ -413,6 +456,7 @@ export function ReglagesInternalNavHost({ children }: { children: ReactNode }) {
           ))}
         </AnimatePresence>
       </div>
+      </ReglagesGuardRegistryContext.Provider>
     </ReglagesNavContext.Provider>
   );
 }

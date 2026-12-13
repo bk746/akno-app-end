@@ -9,7 +9,10 @@ import {
 import ChevronLeftIcon from "../PushPage/chevron.left.svg?react";
 import {
   applyFacturationSettings,
+  facturationSavesBusy,
   loadEntrepriseSettingsFromArtisans,
+  persistEntrepriseSettings,
+  readFacturationSettingsFromStorage,
   maskIban,
   saveEntrepriseSettingsToArtisans,
   type EntrepriseSettings,
@@ -30,7 +33,46 @@ import {
   SHELL,
   useReglagesScroll,
 } from "./ReglageChamp";
-import { useReglagesNav } from "./ReglagesInternalNav";
+import { useReglagesLeaveGuard, useReglagesNav } from "./ReglagesInternalNav";
+import { IosActionSheet } from "../ui/IosActionSheet";
+import { useDiscardConfirm } from "./useLeaveSave";
+import { syncedSaveUid } from "../../lib/syncedSave";
+
+/* AD-97 · Saisie en cours de l'écran Entreprise gardée de côté si l'app passe en arrière-plan
+   ou si la page se ferme avec une saisie incomplète (SIRET, IBAN… invalides) : elle est rouverte
+   en mode Modifier au prochain passage, rien n'est perdu ni enregistré de travers. */
+const ENTREPRISE_DRAFT_KEY = "akno.draft.entreprise";
+
+function readEntrepriseDraft(): EntrepriseSettings | null {
+  try {
+    const raw = localStorage.getItem(ENTREPRISE_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { uid?: string; draft?: EntrepriseSettings };
+    const uid = syncedSaveUid();
+    if (!parsed?.draft || !uid || parsed.uid !== uid) return null;
+    return parsed.draft;
+  } catch {
+    return null;
+  }
+}
+
+function writeEntrepriseDraft(draft: EntrepriseSettings): void {
+  const uid = syncedSaveUid();
+  if (!uid) return;
+  try {
+    localStorage.setItem(ENTREPRISE_DRAFT_KEY, JSON.stringify({ uid, draft }));
+  } catch {
+    /* quota (logo trop lourd) : la saisie reste à l'écran */
+  }
+}
+
+function clearEntrepriseDraft(): void {
+  try {
+    localStorage.removeItem(ENTREPRISE_DRAFT_KEY);
+  } catch {
+    /* ignore */
+  }
+}
 
 function resetViewport(): void {
   window.scrollTo(0, 0);
@@ -458,10 +500,16 @@ export function ReglagesEntreprise({
     scrollRef.current = node;
   };
 
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState<EntrepriseSettings>({
+  /* AD-97 · valeur enregistrée affichée par l'écran. Avant, l'écran relisait la copie figée à
+     l'ouverture (props) : après « OK », les anciennes valeurs revenaient à l'affichage. */
+  const [saved, setSaved] = useState<EntrepriseSettings>(() => ({
     ...settings.entreprise,
-  });
+  }));
+  const [restoredDraft] = useState(() => readEntrepriseDraft());
+  const [editing, setEditing] = useState(() => restoredDraft !== null);
+  const [draft, setDraft] = useState<EntrepriseSettings>(() => ({
+    ...(restoredDraft ?? settings.entreprise),
+  }));
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<
@@ -469,16 +517,18 @@ export function ReglagesEntreprise({
   >({});
 
   useEffect(() => {
-    if (!editing) setDraft({ ...settings.entreprise });
-  }, [settings.entreprise, editing]);
+    if (!editing) setDraft({ ...saved });
+  }, [saved, editing]);
 
   useEffect(() => {
     let cancelled = false;
     void loadEntrepriseSettingsFromArtisans().then((loaded) => {
-      if (cancelled || !loaded) return;
+      /* Une modification attend d'être écrite : la base n'est pas à jour, on garde l'écran. */
+      if (cancelled || !loaded || facturationSavesBusy("entreprise")) return;
+      setSaved({ ...loaded });
       onSettingsChange(
         applyFacturationSettings({
-          ...settings,
+          ...readFacturationSettingsFromStorage(),
           entreprise: loaded,
         }),
       );
@@ -520,8 +570,8 @@ export function ReglagesEntreprise({
   };
 
   const startEdit = () => {
-    snapshotRef.current = { ...settings.entreprise };
-    setDraft({ ...settings.entreprise });
+    snapshotRef.current = { ...saved };
+    setDraft({ ...saved });
     setFieldErrors({});
     setSaveError(null);
     setEditing(true);
@@ -529,11 +579,12 @@ export function ReglagesEntreprise({
 
   const cancelEdit = () => {
     blurActiveAndResetViewport();
-    const snap = snapshotRef.current ?? settings.entreprise;
+    const snap = snapshotRef.current ?? saved;
     setDraft({ ...snap });
     setFieldErrors({});
     setSaveError(null);
     setEditing(false);
+    clearEntrepriseDraft();
   };
 
   const validateDraft = (): Partial<Record<EntrepriseFieldId, string>> => {
@@ -570,9 +621,11 @@ export function ReglagesEntreprise({
 
       const refreshed = await loadEntrepriseSettingsFromArtisans();
       const entreprise = refreshed ?? draft;
+      setSaved({ ...entreprise });
+      clearEntrepriseDraft();
       onSettingsChange(
         applyFacturationSettings({
-          ...settings,
+          ...readFacturationSettingsFromStorage(),
           entreprise: { ...entreprise },
         }),
       );
@@ -628,7 +681,59 @@ export function ReglagesEntreprise({
       );
     });
 
-  const shown = editing ? draft : settings.entreprise;
+  const shown = editing ? draft : saved;
+
+  /* AD-97 · sortie de l'écran pendant « Modifier » (retour par glissement, flèche ronde de la page,
+     fermeture, arrière-plan) : saisie valide → enregistrée ; saisie invalide → feuille iOS
+     « Enregistrer les modifications ? » (glissement retenu) ou brouillon gardé de côté. */
+  const [askLeave, setAskLeave] = useState(false);
+  const { confirmDiscard, sheet: discardSheet } = useDiscardConfirm();
+  const isDirty =
+    editing && JSON.stringify(draft) !== JSON.stringify(snapshotRef.current ?? saved);
+  const leaveStateRef = useRef({ isDirty, draft, valid: true });
+  leaveStateRef.current = {
+    isDirty,
+    draft,
+    valid: Object.keys(validateDraft()).length === 0,
+  };
+  const leftRef = useRef(false);
+
+  const saveInBackground = (): void => {
+    const st = leaveStateRef.current;
+    persistEntrepriseSettings(st.draft);
+    clearEntrepriseDraft();
+    leftRef.current = true;
+  };
+
+  useReglagesLeaveGuard(() => {
+    const st = leaveStateRef.current;
+    if (!st.isDirty || leftRef.current) return true;
+    if (st.valid) {
+      saveInBackground();
+      return true;
+    }
+    setAskLeave(true);
+    return false;
+  });
+
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState !== "hidden") return;
+      const st = leaveStateRef.current;
+      if (st.isDirty && !leftRef.current) writeEntrepriseDraft(st.draft);
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onHide);
+      const st = leaveStateRef.current;
+      if (!st.isDirty || leftRef.current) return;
+      if (st.valid) saveInBackground();
+      else writeEntrepriseDraft(st.draft);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div style={SHELL}>
@@ -640,7 +745,7 @@ export function ReglagesEntreprise({
           cancelEdit();
           nav.pop();
         }}
-        onCancel={cancelEdit}
+        onCancel={() => confirmDiscard(isDirty, cancelEdit)}
         onOk={save}
         onStartEdit={startEdit}
       />
@@ -776,6 +881,33 @@ export function ReglagesEntreprise({
           {renderRows(BANK_ROWS)}
         </section>
       </div>
+      {discardSheet}
+      <IosActionSheet
+        open={askLeave}
+        title="Enregistrer les modifications ?"
+        message="Certaines infos sont à corriger avant d'enregistrer."
+        actions={[
+          {
+            label: "Enregistrer",
+            bold: true,
+            onSelect: () => {
+              setAskLeave(false);
+              save();
+            },
+          },
+          {
+            label: "Ne pas enregistrer",
+            destructive: true,
+            onSelect: () => {
+              setAskLeave(false);
+              leftRef.current = true;
+              cancelEdit();
+              nav.pop();
+            },
+          },
+        ]}
+        onCancel={() => setAskLeave(false)}
+      />
     </div>
   );
 }

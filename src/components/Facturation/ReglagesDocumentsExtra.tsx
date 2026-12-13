@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   applyFacturationSettings,
   persistFacturationSections,
+  readFacturationSettingsFromStorage,
   type FacturationSettings,
 } from "../../store/facturationSettings";
 import { readMentionsDefaults, writeMentionsDefaults } from "../../store/devis";
@@ -16,6 +17,46 @@ import {
   useReglagesScroll,
 } from "./ReglageChamp";
 import { ReglagesPushNav, useReglagesNav } from "./ReglagesInternalNav";
+import { useLeaveSave } from "./useLeaveSave";
+
+/* AD-97 · Écrans texte des documents : le texte saisi est enregistré en revenant (flèche, glissement,
+   fermeture de la page, passage en arrière-plan), pas seulement avec « OK ». */
+function MentionTextScreen({
+  title,
+  footnote,
+  field,
+}: {
+  title: string;
+  footnote: string;
+  field: "latePenalties" | "devisMentions" | "clientNote";
+}) {
+  const nav = useReglagesNav();
+  const [initial] = useState(() => readMentionsDefaults()[field]);
+  const [value, setValue] = useState(initial);
+  const persist = () => {
+    const current = readMentionsDefaults();
+    writeMentionsDefaults({ ...current, [field]: value });
+    void persistFacturationSections(["mentions"], undefined, { [field]: value });
+  };
+  const { leave, markSaved, sheet } = useLeaveSave({ value, baseline: initial, save: persist });
+  return (
+    <>
+      <ReglagesTextEditorScreen
+        title={title}
+        footnote={footnote}
+        value={value}
+        onChange={setValue}
+        onBack={leave}
+        onOk={() => {
+          persist();
+          markSaved();
+          nav.pop();
+        }}
+      />
+      {sheet}
+    </>
+  );
+}
 
 export function reglagesTextFilledSummary(text: string): string {
   return text.trim() ? "Réglé" : "Vide";
@@ -30,20 +71,32 @@ export function ReglagesConditionsPaiement({
 }) {
   const nav = useReglagesNav();
   const { scrollRef } = useReglagesScroll();
-  const [delayDays, setDelayDays] = useState(settings.factures.paymentDelayDays);
-  const [value, setValue] = useState(
-    () => readMentionsDefaults().paymentConditions,
-  );
+  const [initial] = useState(() => ({
+    delayDays: settings.factures.paymentDelayDays,
+    value: readMentionsDefaults().paymentConditions,
+  }));
+  const [delayDays, setDelayDays] = useState(initial.delayDays);
+  const [value, setValue] = useState(initial.value);
 
-  const save = () => {
+  const persist = () => {
+    const latest = readFacturationSettingsFromStorage();
     const next = applyFacturationSettings({
-      ...settings,
-      factures: { ...settings.factures, paymentDelayDays: delayDays },
+      ...latest,
+      factures: { ...latest.factures, paymentDelayDays: delayDays },
     });
     onSettingsChange(next);
     const current = readMentionsDefaults();
     writeMentionsDefaults({ ...current, paymentConditions: value });
     void persistFacturationSections(["factures", "mentions"], next, { paymentConditions: value });
+  };
+  const { leave, markSaved, sheet } = useLeaveSave({
+    value: { delayDays, value },
+    baseline: initial,
+    save: persist,
+  });
+  const save = () => {
+    persist();
+    markSaved();
     nav.pop();
   };
 
@@ -52,7 +105,7 @@ export function ReglagesConditionsPaiement({
       <ReglagesSwitchStyles />
       <ReglagesPushNav
         title="Conditions de paiement"
-        onBack={() => nav.pop()}
+        onBack={leave}
         onOk={save}
       />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
@@ -99,73 +152,37 @@ export function ReglagesConditionsPaiement({
           Le délai raccourcit l’affichage sur les listes ; le texte complet figure sur les documents.
         </p>
       </div>
+      {sheet}
     </div>
   );
 }
 
 export function ReglagesPenalitesRetard() {
-  const nav = useReglagesNav();
-  const [value, setValue] = useState(
-    () => readMentionsDefaults().latePenalties,
-  );
-
   return (
-    <ReglagesTextEditorScreen
+    <MentionTextScreen
       title="Pénalités de retard"
       footnote="Mention légale ajoutée automatiquement sur tes factures."
-      value={value}
-      onChange={setValue}
-      onBack={() => nav.pop()}
-      onOk={() => {
-        const current = readMentionsDefaults();
-        writeMentionsDefaults({ ...current, latePenalties: value });
-        void persistFacturationSections(["mentions"], undefined, { latePenalties: value });
-        nav.pop();
-      }}
+      field="latePenalties"
     />
   );
 }
 
 export function ReglagesMentionsDevis() {
-  const nav = useReglagesNav();
-  const [value, setValue] = useState(
-    () => readMentionsDefaults().devisMentions,
-  );
-
   return (
-    <ReglagesTextEditorScreen
+    <MentionTextScreen
       title="Mentions du devis"
       footnote="Bon pour accord, validité et autres mentions affichées sur le devis."
-      value={value}
-      onChange={setValue}
-      onBack={() => nav.pop()}
-      onOk={() => {
-        const current = readMentionsDefaults();
-        writeMentionsDefaults({ ...current, devisMentions: value });
-        void persistFacturationSections(["mentions"], undefined, { devisMentions: value });
-        nav.pop();
-      }}
+      field="devisMentions"
     />
   );
 }
 
 export function ReglagesNoteClient() {
-  const nav = useReglagesNav();
-  const [value, setValue] = useState(() => readMentionsDefaults().clientNote);
-
   return (
-    <ReglagesTextEditorScreen
+    <MentionTextScreen
       title="Note au client"
       footnote="Message affiché sur le devis ou la facture."
-      value={value}
-      onChange={setValue}
-      onBack={() => nav.pop()}
-      onOk={() => {
-        const current = readMentionsDefaults();
-        writeMentionsDefaults({ ...current, clientNote: value });
-        void persistFacturationSections(["mentions"], undefined, { clientNote: value });
-        nav.pop();
-      }}
+      field="clientNote"
     />
   );
 }

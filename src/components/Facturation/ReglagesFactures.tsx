@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   applyFacturationSettings,
   persistFacturationSections,
+  readFacturationSettingsFromStorage,
   type FacturationSettings,
   type FacturesSettings,
 } from "../../store/facturationSettings";
@@ -19,6 +20,7 @@ import {
   useReglagesScroll,
 } from "./ReglageChamp";
 import { ReglagesPushNav, useReglagesNav } from "./ReglagesInternalNav";
+import { useLeaveSave } from "./useLeaveSave";
 
 export type ReglagesFacturesProps = {
   settings: FacturationSettings;
@@ -38,18 +40,28 @@ function TextDraftPushed({
 }) {
   const nav = useReglagesNav();
   const [value, setValue] = useState(initial);
+  /* AD-97 · le texte saisi est gardé en revenant (flèche, glissement, fermeture). */
+  const { leave, markSaved, sheet } = useLeaveSave({
+    value,
+    baseline: initial,
+    save: () => onCommit(value),
+  });
   return (
-    <ReglagesTextEditorScreen
-      title={title}
-      footnote={footnote}
-      value={value}
-      onChange={setValue}
-      onBack={() => nav.pop()}
-      onOk={() => {
-        onCommit(value);
-        nav.pop();
-      }}
-    />
+    <>
+      <ReglagesTextEditorScreen
+        title={title}
+        footnote={footnote}
+        value={value}
+        onChange={setValue}
+        onBack={leave}
+        onOk={() => {
+          onCommit(value);
+          markSaved();
+          nav.pop();
+        }}
+      />
+      {sheet}
+    </>
   );
 }
 
@@ -66,14 +78,27 @@ export function ReglagesFactures({
     setDraft({ ...draft, ...partial });
   };
 
-  const save = () => {
+  const persist = () => {
     const next = applyFacturationSettings({
-      ...settings,
+      ...readFacturationSettingsFromStorage(),
       factures: { ...draft },
     });
     onSettingsChange(next);
     void persistFacturationSections(["factures"], next);
-    endEdit();
+  };
+
+  /* AD-97 · quitter en mode Modifier enregistre les modifications (plus de perte silencieuse). */
+  const { leave, markSaved, sheet } = useLeaveSave({
+    value: draft,
+    baseline: settings.factures,
+    active: editing,
+    save: persist,
+    discard: cancelEdit,
+  });
+
+  const save = () => {
+    persist();
+    markSaved();
     nav.pop();
   };
 
@@ -100,10 +125,7 @@ export function ReglagesFactures({
       <ReglagesSwitchStyles />
       <ReglagesPushNav
         title="Factures"
-        onBack={() => {
-          cancelEdit();
-          nav.pop();
-        }}
+        onBack={leave}
         onOk={editing ? save : startEdit}
         okLabel={editing ? "OK" : "Modifier"}
       />
@@ -197,6 +219,7 @@ export function ReglagesFactures({
           Complète les conditions de paiement définies au niveau des documents.
         </p>
       </div>
+      {sheet}
     </div>
   );
 }

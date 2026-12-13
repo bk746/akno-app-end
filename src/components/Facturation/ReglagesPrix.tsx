@@ -34,6 +34,7 @@ import {
   type PrixCatalog,
 } from "../../store/prix";
 import { ReglagesPushNav, useReglagesNav } from "./ReglagesInternalNav";
+import { useDiscardConfirm, useLeaveSave } from "./useLeaveSave";
 import {
   CARD,
   ReglageChamp,
@@ -617,14 +618,40 @@ function ArticleFiche({
     }
   };
 
-  const saveArticle = () => {
-    if (!draft.nom.trim()) return;
+  const persistArticle = () => {
     const toSave =
       draft.composants?.length && draft.categorie === "ouvrages"
         ? { ...draft, ...computeOuvrageTotals(draft, articlesById) }
         : draft;
     onSave(toSave);
+  };
+
+  /* AD-97 · quitter la fiche en mode Modifier (glissement, flèche ronde, fermeture, arrière-plan)
+     enregistre l'article ; sans nom : feuille « Enregistrer les modifications ? ». */
+  const editBaselineRef = useRef<ArticlePrix>(initial);
+  const { markSaved, dirty, sheet } = useLeaveSave({
+    value: draft,
+    baseline: editBaselineRef.current,
+    active: editing,
+    canSave: !!draft.nom.trim(),
+    save: persistArticle,
+    discard: () => {
+      if (!isNew) cancelEdit();
+    },
+  });
+  const { confirmDiscard, sheet: discardSheet } = useDiscardConfirm();
+
+  const saveArticle = () => {
+    if (!draft.nom.trim()) return;
+    persistArticle();
+    markSaved();
     endEdit();
+    nav.pop();
+  };
+
+  const beginEdit = () => {
+    editBaselineRef.current = draft;
+    startEdit();
   };
 
   const setAchat = (v: string) => {
@@ -661,8 +688,8 @@ function ArticleFiche({
         title="Article"
         scrollProgress={scrollProgress}
         editing={editing}
-        onEdit={startEdit}
-        onCancel={isNew ? onClose : cancelEdit}
+        onEdit={beginEdit}
+        onCancel={() => confirmDiscard(dirty, isNew ? onClose : cancelEdit)}
         onSave={saveArticle}
       />
       <div ref={scrollRef} style={SCROLL}>
@@ -829,7 +856,8 @@ function ArticleFiche({
           </>
         ) : null}
       </div>
-
+      {sheet}
+      {discardSheet}
     </div>
   );
 }
@@ -854,10 +882,32 @@ function CompagnonFiche({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- édition à l'ouverture
   }, []);
 
+  const nav = useReglagesNav();
+  /* AD-97 · même règle que la fiche article. */
+  const editBaselineRef = useRef<Compagnon>(initial);
+  const { markSaved, dirty, sheet } = useLeaveSave({
+    value: draft,
+    baseline: editBaselineRef.current,
+    active: editing,
+    canSave: !!draft.nom.trim(),
+    save: () => onSave(draft),
+    discard: () => {
+      if (!isNew) cancelEdit();
+    },
+  });
+  const { confirmDiscard, sheet: discardSheet } = useDiscardConfirm();
+
   const save = () => {
     if (!draft.nom.trim()) return;
     onSave(draft);
+    markSaved();
     endEdit();
+    nav.pop();
+  };
+
+  const beginEdit = () => {
+    editBaselineRef.current = draft;
+    startEdit();
   };
 
   return (
@@ -867,8 +917,8 @@ function CompagnonFiche({
         title="Compagnon"
         scrollProgress={scrollProgress}
         editing={editing}
-        onEdit={startEdit}
-        onCancel={isNew ? onClose : cancelEdit}
+        onEdit={beginEdit}
+        onCancel={() => confirmDiscard(dirty, isNew ? onClose : cancelEdit)}
         onSave={save}
       />
       <div ref={scrollRef} style={SCROLL}>
@@ -905,6 +955,8 @@ function CompagnonFiche({
           />
         </section>
       </div>
+      {sheet}
+      {discardSheet}
     </div>
   );
 }
@@ -935,9 +987,22 @@ export function ReglagesPrix() {
     });
   };
 
-  const save = () => {
+  /* AD-97 · quitter en mode Modifier enregistre les taux (avant : la flèche retour les jetait). */
+  const persistTaux = () => {
     const saved = applyPrixCatalog(draft);
     setCatalog(saved);
+  };
+  const { leave, markSaved, sheet } = useLeaveSave({
+    value: draft,
+    baseline: catalog,
+    active: editing,
+    save: persistTaux,
+    discard: cancelEdit,
+  });
+
+  const save = () => {
+    persistTaux();
+    markSaved();
     endEdit();
   };
 
@@ -991,10 +1056,7 @@ export function ReglagesPrix() {
         initial={article}
         isNew={isNew}
         allArticles={draft.articles}
-        onSave={(a) => {
-          saveArticle(a);
-          nav.pop();
-        }}
+        onSave={(a) => saveArticle(a)}
         onClose={() => nav.pop()}
       />,
     );
@@ -1035,10 +1097,7 @@ export function ReglagesPrix() {
         key={compagnon.id}
         initial={compagnon}
         isNew={isNew}
-        onSave={(c) => {
-          saveCompagnon(c);
-          nav.pop();
-        }}
+        onSave={(c) => saveCompagnon(c)}
         onClose={() => nav.pop()}
       />,
     );
@@ -1049,10 +1108,7 @@ export function ReglagesPrix() {
       <ReglagesSwitchStyles />
       <ReglagesPushNav
         title="Prix"
-        onBack={() => {
-          cancelEdit();
-          nav.pop();
-        }}
+        onBack={leave}
         onOk={editing ? save : startEdit}
         okLabel={editing ? "OK" : "Modifier"}
       />
@@ -1263,7 +1319,7 @@ export function ReglagesPrix() {
           Nouvel article
         </button>
       </div>
-
+      {sheet}
     </div>
   );
 }

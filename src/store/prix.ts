@@ -1,6 +1,6 @@
 import { setCO } from "../lib/devisDoc";
 import { getAuthUser, supabase } from "../lib/supabase";
-import { showToast } from "../components/AppToast";
+import { createSyncedSaver, withArtisanWriteLock } from "../lib/syncedSave";
 import { numberFormatter } from "../lib/intlCache";
 
 export type ArticleCategorie = "main_oeuvre" | "materiaux" | "ouvrages";
@@ -297,50 +297,64 @@ export function prixCatalogFromTarifs(tarifs: unknown): PrixCatalog | null {
   return migratePrix(cat);
 }
 
-/** La base fait foi : remplace la copie locale si un catalogue y est enregistré. */
-export function hydratePrixCatalogFromTarifs(tarifs: unknown): PrixCatalog | null {
+/* AD-97 · écriture fiable du catalogue (arrière-plan, échec réseau, app fermée : voir lib/syncedSave). */
+const prixSaver = createSyncedSaver<PrixCatalog>({
+  id: "prix-catalog",
+  save: (catalog) => savePrixCatalogToArtisans(catalog),
+  errorText: "Catalogue pas encore enregistré. Nouvel essai automatique.",
+  delayMs: 500,
+});
+
+/** Une modification du catalogue attend d'être écrite en base. */
+export function prixCatalogSaveBusy(): boolean {
+  return prixSaver.busy();
+}
+
+/** La base fait foi : remplace la copie locale si un catalogue y est enregistré
+    (sauf si une modification locale attend encore d'être écrite). */
+export function hydratePrixCatalogFromTarifs(tarifs: unknown, uid?: string): PrixCatalog | null {
+  if (prixSaver.busy()) return null;
+  const backup = prixSaver.readBackup(uid);
+  if (backup) {
+    const restored = migratePrix(backup);
+    if (restored) {
+      savePrixCatalog(restored);
+      prixSaver.schedule(restored, { immediate: true });
+      return restored;
+    }
+  }
   const cat = prixCatalogFromTarifs(tarifs);
   if (cat) savePrixCatalog(cat);
   return cat;
 }
 
-let prixSaveTimer: ReturnType<typeof setTimeout> | null = null;
-let prixSavePending: PrixCatalog | null = null;
-
 function schedulePrixCatalogServerSave(catalog: PrixCatalog) {
-  prixSavePending = catalog;
-  if (prixSaveTimer) clearTimeout(prixSaveTimer);
-  prixSaveTimer = setTimeout(() => {
-    prixSaveTimer = null;
-    const pending = prixSavePending;
-    prixSavePending = null;
-    if (pending) void savePrixCatalogToArtisans(pending);
-  }, 500);
+  prixSaver.schedule(catalog);
 }
 
 /** Enregistre le catalogue dans artisans.tarifs (lecture-fusion-écriture). Renvoie un message d'erreur ou null. */
 export async function savePrixCatalogToArtisans(catalog: PrixCatalog): Promise<string | null> {
   const user = await getAuthUser();
   if (!user) return "Session expirée. Reconnecte-toi.";
-  const { data, error: readErr } = await supabase.from("artisans").select("tarifs").eq("id", user.id).maybeSingle();
-  if (readErr) return "Catalogue non enregistré, réessaie.";
-  const tarifs = tarifsWithCatalogue((data as { tarifs?: unknown } | null)?.tarifs, catalog);
-  const { error } = await supabase.from("artisans").update({ tarifs }).eq("id", user.id);
-  if (error) {
-    showToast("Catalogue non enregistré. Réessaie.", "error");
-    return "Catalogue non enregistré, réessaie.";
-  }
-  setCO({ tarifs });
-  return null;
+  return withArtisanWriteLock(async () => {
+    const { data, error: readErr } = await supabase.from("artisans").select("tarifs").eq("id", user.id).maybeSingle();
+    if (readErr) return "Catalogue non enregistré, réessaie.";
+    const tarifs = tarifsWithCatalogue((data as { tarifs?: unknown } | null)?.tarifs, catalog);
+    const { error } = await supabase.from("artisans").update({ tarifs }).eq("id", user.id);
+    if (error) return "Catalogue non enregistré, réessaie.";
+    setCO({ tarifs });
+    return null;
+  });
 }
 
 /** Recharge le catalogue depuis la base (ouverture de Réglages › Prix). */
 export async function loadPrixCatalogFromArtisans(): Promise<PrixCatalog | null> {
   const user = await getAuthUser();
   if (!user) return null;
+  if (prixSaver.busy()) return null;
   const { data, error } = await supabase.from("artisans").select("tarifs").eq("id", user.id).maybeSingle();
   if (error || !data) return null;
-  return hydratePrixCatalogFromTarifs((data as { tarifs?: unknown }).tarifs);
+  return hydratePrixCatalogFromTarifs((data as { tarifs?: unknown }).tarifs, user.id);
 }
 
 function articleNomKey(nom: string): string {
