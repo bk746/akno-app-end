@@ -571,38 +571,3 @@
   color: #000;
   text-align: right;
 }
-/* AD-100 · « Marquer terminé » : bouton principal plein (même style que « Enregistrer »). */
-.chantier-fiche__done-btn {
-  margin: 0;
-}
-
-/* AD-100 · validation « Chantier terminé » : pastille verte sur la partie visible de la fiche. */
-.chantier-fiche__hud {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 40;
-  background: #fff;
-  border-radius: 38px 38px 0 0;
-}
-
-.chantier-fiche__hud .envoi-sheet__success {
-  inset: 0;
-  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
-}
-
-/* AD-100 · « Modifier » et la croix : centrés sur le bloc titre + sous-titre (et non collés en haut), même axe. */
-.chantier-fiche__head > .chantier-form__nav-btn,
-.chantier-fiche__head > .chantier-fiche__close {
-  align-self: flex-start;
-  margin-top: 3px;
-  min-height: 44px;
-  height: 44px;
-  box-sizing: border-box;
-}
-
-.chantier-fiche__head > .chantier-form__nav-btn {
-  padding: 0 4px;
-  line-height: 1;
-}

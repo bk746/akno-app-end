@@ -411,40 +411,15 @@
   color: #000;
 }
 
-/* AD-100 · sélection d'équipe lisible (style iOS) : rond vide = non choisi, pastille bleue cochée = choisi. */
 .chantier-form__team-check {
   flex: none;
-  box-sizing: border-box;
-  width: 22px;
-  height: 22px;
-  padding: 4px;
-  border-radius: 50%;
-  background: #007aff;
-  color: #fff;
+  color: #007aff;
 }
 
 .chantier-form__team-check-slot {
   flex: none;
-  box-sizing: border-box;
-  width: 22px;
-  height: 22px;
-}
-
-.chantier-form__team-check-slot--off {
-  border: 1.5px solid #c7c7cc;
-  border-radius: 50%;
-}
-
-/* AD-100 · validation « Chantier créé / modifié » : même pastille verte que « RDV pris », sur toute la feuille. */
-.chantier-form__hud {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
-  background: #fff;
-}
-
-.modal-sheet:has(.chantier-form__hud) .modal-sheet-grabber {
-  background: #fff;
+  width: 20px;
+  height: 20px;
 }
 
 .chantier-form__empty {
