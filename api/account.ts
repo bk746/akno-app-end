@@ -88,7 +88,7 @@ export async function chantierGuard(sb: import("@supabase/supabase-js").Supabase
 }
 
 async function status(sb: import("@supabase/supabase-js").SupabaseClient, userId: string): Promise<ApiResult> {
-  const ent = await loadEntitlements(sb, userId)
+  const ent = await loadEntitlements(sb, userId, { strict: true })
   const month = monthKey(), day = dayKey()
   const { data: counters } = await sb.from("usage_counters").select("metric, period, count").eq("artisan_id", userId).in("period", [month, day])
   const get = (m: string, p: string) => Number((counters || []).find(c => c.metric === m && c.period === p)?.count || 0)
@@ -309,7 +309,7 @@ export async function handleAccount(authorization?: string, body?: unknown, head
     const action = action0
     if (action === "status") return await status(supabase, userId)
     if (action === "plan") { // AD-51 · forfait effectif lu en base (jamais user_metadata)
-      const ent = await loadEntitlements(supabase, userId)
+      const ent = await loadEntitlements(supabase, userId, { strict: true })
       return { status: 200, body: { ok: true, plan: ent.aknoPlan, billing: ent.billingEnabled } }
     }
     if (!await rateLimit(userId, "account", 20)) return { status: 429, body: { error: "Trop de requêtes. Patiente une minute." } }

@@ -70,6 +70,13 @@ function resetFor(uid: string) {
   gen++; cache = null; cacheUid = uid; settled = false; failed = ""; inflight = null
 }
 
+let retries = 0
+function scheduleRetry() {
+  if (retries >= 2) return
+  retries++
+  setTimeout(() => { if (failed && !inflight && subs.size) { failed = ""; notify(); void reloadAccount() } }, 2500 * retries)
+}
+
 export function reloadAccount() {
   const g = gen
   let run: Promise<void> | null = null
@@ -84,8 +91,10 @@ export function reloadAccount() {
     const g2 = gen
     const r = await api("/api/account", { action: "status" })
     if (g2 !== gen) return // l'utilisateur a changé pendant l'appel : réponse ignorée
-    if (r.ok && r.entitlements) { cache = r as unknown as AccountStatus; failed = "" }
+    if (r.ok && r.entitlements) { cache = r as unknown as AccountStatus; failed = ""; retries = 0 }
     else failed = r.error || "Service indisponible."
+    // AD-101 · échec momentané (jeton en cours de renouvellement, réseau) : on retente 2 fois au lieu de rester sans compte.
+    if (failed) scheduleRetry()
     settled = true
     if (inflight === run) inflight = null
     notify()

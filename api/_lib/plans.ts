@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { env } from "./mail.js"
+import { adminClient, env } from "./mail.js"
 
 /** Offres Akno. Les prix sont indicatifs : la vérité est dans Stripe (STRIPE_PRICE_*). */
 export type PlanId = "bureau" | "clients"
@@ -97,7 +97,10 @@ export function effectiveAknoPlan(sub: Pick<SubRow, "plan" | "plan_override" | "
 }
 
 export async function loadEffectiveAknoPlan(sb: SupabaseClient, artisanId: string): Promise<AknoPlanId> {
-  const { data } = await sb.from("subscriptions").select("plan, plan_override, status").eq("artisan_id", artisanId).maybeSingle()
+  let { data, error } = await sb.from("subscriptions").select("plan, plan_override, status").eq("artisan_id", artisanId).maybeSingle()
+  if (error) { // AD-101 · erreur de lecture : relecture avec la clé service plutôt que « Lite » par défaut
+    try { ({ data } = await adminClient().from("subscriptions").select("plan, plan_override, status").eq("artisan_id", artisanId).maybeSingle()) } catch { /* inchangé */ }
+  }
   return effectiveAknoPlan((data || null) as Pick<SubRow, "plan" | "plan_override" | "status"> | null)
 }
 
@@ -166,12 +169,29 @@ export function betaAccess(email?: string | null, raw = env("AKNO_BETA_ACCESS") 
   return !!email && list.includes(email.trim().toLowerCase())
 }
 
-/** Lit l'abonnement (table protégée, lecture autorisée à l'artisan) et calcule les droits. */
-export async function loadEntitlements(sb: SupabaseClient, artisanId: string): Promise<Entitlements> {
-  const [{ data: sub }, { data: artisan }] = await Promise.all([
-    sb.from("subscriptions").select("plan, reception_option, status, trial_end, current_period_end, cancel_at_period_end, plan_override, override_reception, stripe_customer_id").eq("artisan_id", artisanId).maybeSingle(),
-    sb.from("artisans").select("created_at, email").eq("id", artisanId).maybeSingle(),
+/** AD-101 · Lecture de la ligne abonnement. Avant, une erreur de lecture (jeton expiré une seconde plus tôt, coupure
+    réseau, erreur 5xx de la base) renvoyait `data = null` sans que personne ne regarde `error` : l'artisan passait en
+    Lite (réceptionniste verrouillée) alors que la base contient bien son forfait. Maintenant : en cas d'erreur on relit avec
+    la clé service (aucun jeton à expirer), et si ça échoue aussi on le dit (null + error) au lieu d'inventer « Lite ». */
+const SUB_COLUMNS = "plan, reception_option, status, trial_end, current_period_end, cancel_at_period_end, plan_override, override_reception, stripe_customer_id"
+async function readSubscriptionAndArtisan(sb: SupabaseClient, artisanId: string) {
+  const run = (c: SupabaseClient) => Promise.all([
+    c.from("subscriptions").select(SUB_COLUMNS).eq("artisan_id", artisanId).maybeSingle(),
+    c.from("artisans").select("created_at, email").eq("id", artisanId).maybeSingle(),
   ])
+  let [s, a] = await run(sb)
+  if (s.error || a.error) {
+    try { [s, a] = await run(adminClient()) } catch { /* pas de clé service (local) : on garde la première réponse */ }
+  }
+  return { sub: s.data, subError: s.error, artisan: a.data, artisanError: a.error }
+}
+
+/** Lit l'abonnement (table protégée, lecture autorisée à l'artisan) et calcule les droits.
+    `strict` : si la ligne abonnement est illisible, lève une erreur (l'API répond 500, l'app ne verrouille rien)
+    au lieu de retomber sur Lite. */
+export async function loadEntitlements(sb: SupabaseClient, artisanId: string, opts: { strict?: boolean } = {}): Promise<Entitlements> {
+  const { sub, subError, artisan } = await readSubscriptionAndArtisan(sb, artisanId)
+  if (subError && opts.strict) throw new Error(`subscription_read_failed: ${subError.message || subError.code || "erreur"}`)
   const a = artisan as { created_at?: string; email?: string | null } | null
   let row = (sub || null) as SubRow | null
   if (!asPlan(row?.plan_override) && betaAccess(a?.email)) row = { ...(row || {}), plan_override: "clients", override_reception: true }
