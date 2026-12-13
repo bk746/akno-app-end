@@ -74,6 +74,7 @@ import { syncChantierMapAfterFicheSheetSettled } from "./ChantierMapMarkers";
 import "../components/ui/PrimaryButton.css";
 import "./ChantierFiche.css";
 import { fmtDate } from "../lib/intlCache";
+import { EnvoiSuccessView } from "../components/EnvoiSuccessView";
 
 type PendingPhotoThumb = { id: string; objectUrl: string };
 
@@ -670,6 +671,27 @@ function ChantierFicheSurface({
     setRapportOpen(true);
   }, []);
 
+  /* AD-100 · validation « Chantier terminé » : pastille verte sur toute la fiche ~1,2 s,
+     puis la fiche réapparaît avec le statut Terminé (et la proposition de rapport éventuelle). */
+  const [doneHud, setDoneHud] = useState<{ height: number } | null>(null);
+  const showDoneHud = useCallback(() => {
+    const rect = sheetRef.current?.getBoundingClientRect();
+    const visibleBottom = Math.min(
+      window.innerHeight,
+      rect ? rect.bottom : window.innerHeight,
+    );
+    const height = rect ? visibleBottom - rect.top : window.innerHeight * 0.6;
+    setDoneHud({ height: Math.max(260, height) });
+  }, []);
+  useEffect(() => {
+    if (!doneHud) return undefined;
+    const t = window.setTimeout(() => {
+      setDoneHud(null);
+      offerRapport();
+    }, 1200);
+    return () => window.clearTimeout(t);
+  }, [doneHud, offerRapport]);
+
   const handleMarkDone = useCallback(() => {
     const result = markChantierDone(liveChantier.id);
     if (result === "missing_avant_apres") {
@@ -680,8 +702,8 @@ function ChantierFicheSurface({
       setChecklistDoneOpen(true);
       return;
     }
-    offerRapport();
-  }, [liveChantier.id, markChantierDone, offerRapport]);
+    showDoneHud();
+  }, [liveChantier.id, markChantierDone, showDoneHud]);
 
   const uncheckedChecklist = uncheckedChecklistCount(liveChantier.checklist);
 
@@ -1171,7 +1193,8 @@ function ChantierFicheSurface({
           lng = found.lng;
         }
       }
-      updateChantier(liveChantier.id, {
+      // AD-100 : le formulaire affiche « Chantier modifié » puis se ferme lui-même ; en cas d'échec il reste ouvert.
+      const saved = await updateChantier(liveChantier.id, {
         title: draft.title.trim(),
         client: draft.client.trim(),
         adresse: draft.adresse.trim(),
@@ -1185,7 +1208,7 @@ function ChantierFicheSurface({
         lat,
         lng,
       });
-      setEditOpen(false);
+      if (!saved) throw new Error("update_failed");
     },
     [liveChantier, updateChantier],
   );
@@ -1610,18 +1633,16 @@ function ChantierFicheSurface({
             ) : null}
 
             <section className="chantier-fiche__section chantier-fiche__section--actions">
+              {!displayedStatus.finished ? (
+                <button
+                  type="button"
+                  className="ui-primary-button chantier-fiche__done-btn"
+                  onClick={handleMarkDone}
+                >
+                  Marquer terminé
+                </button>
+              ) : (
               <div className="chantier-fiche__group">
-                {!displayedStatus.finished ? (
-                  <button
-                    type="button"
-                    className="chantier-fiche__row chantier-fiche__row--action chantier-fiche__row--centered"
-                    onClick={handleMarkDone}
-                  >
-                    <span className="chantier-fiche__action-label">
-                      Marquer terminé
-                    </span>
-                  </button>
-                ) : (
                   <button
                     type="button"
                     className="chantier-fiche__row chantier-fiche__row--action chantier-fiche__row--centered"
@@ -1638,8 +1659,8 @@ function ChantierFicheSurface({
                         : "Envoyer le rapport"}
                     </span>
                   </button>
-                )}
               </div>
+              )}
             </section>
 
             {displayedStatus.finished && termineAt ? (
@@ -1656,6 +1677,18 @@ function ChantierFicheSurface({
             </motion.div>
           </AnimatePresence>
         </div>
+        {doneHud ? (
+          <div
+            className="chantier-fiche__hud"
+            style={{ height: doneHud.height }}
+          >
+            <EnvoiSuccessView
+              kind="devis"
+              title="Chantier terminé"
+              subtitle={liveChantier.title}
+            />
+          </div>
+        ) : null}
       </div>
     </div>
     {phaseSheetOpen ? (
@@ -1775,7 +1808,7 @@ function ChantierFicheSurface({
                 setMissingPhotosOpen(true);
                 return;
               }
-              offerRapport();
+              showDoneHud();
             },
           },
         ]}

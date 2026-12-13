@@ -317,7 +317,8 @@ export function ChantierList({
           lng = found.lng;
         }
       }
-      updateChantier(editChantier.id, {
+      // AD-100 : le formulaire affiche « Chantier modifié » puis se ferme lui-même ; en cas d'échec il reste ouvert.
+      const saved = await updateChantier(editChantier.id, {
         title: draft.title.trim(),
         client: draft.client.trim(),
         adresse: draft.adresse.trim(),
@@ -330,7 +331,7 @@ export function ChantierList({
         lat,
         lng,
       });
-      setEditChantier(null);
+      if (!saved) throw new Error("update_failed");
     },
     [editChantier, updateChantier],
   );

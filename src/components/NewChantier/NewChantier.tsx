@@ -6,6 +6,7 @@ import {
   useState,
   type FocusEventHandler,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Check, ChevronRight, MapPin, Phone, Plus } from "lucide-react";
@@ -57,6 +58,7 @@ import "../ui/PrimaryButton.css";
 import "./AddressAutocomplete.css";
 import "./InlineCalendar.css";
 import { fmtDate } from "../../lib/intlCache";
+import { EnvoiSuccessView } from "../EnvoiSuccessView";
 
 function readPostalFromGeocodeData(data: unknown): string | null {
   const r = (data as { results?: Record<string, unknown>[] })?.results?.[0];
@@ -211,10 +213,12 @@ export type NewChantierProps = {
   submitLabel?: string;
   savingLabel?: string;
   /**
-   * Création : la feuille descend dès l'appui sur Ajouter, l'enregistrement
-   * continue derrière (le parent rouvre le formulaire en cas d'échec).
+   * AD-100 · conservé pour compatibilité : la feuille attend désormais la fin de
+   * l'enregistrement (bouton avec rotation), affiche la validation verte, puis se ferme.
    */
   optimisticCreate?: boolean;
+  /** AD-100 · appelé juste avant la fermeture animée, une fois la validation affichée. */
+  onDismissStart?: () => void;
   /** Valeurs de départ (réouverture après échec). */
   seed?: NewChantierSeed | null;
   /** Message affiché sous la barre (ex. échec d'enregistrement). */
@@ -371,6 +375,25 @@ function decodeChantierMeta(notes: string): {
 
 type OpenCalendarTarget = "start" | "end" | null;
 
+/** Durée d'affichage de la validation avant la fermeture animée (comme « RDV pris »). */
+const CHANTIER_SAVED_VISIBLE_MS = 1200;
+
+function blurActiveField() {
+  const active = document.activeElement as HTMLElement | null;
+  if (active && active !== document.body) active.blur();
+}
+
+/** « 13 déc. → 12 janv. » pour la validation (sans l'année). */
+function chantierDatesLabel(startIso: string, endIso: string): string {
+  const short = (iso: string) => {
+    const d = new Date(`${iso}T12:00:00`);
+    return Number.isNaN(d.getTime())
+      ? iso
+      : fmtDate(d, "fr-FR", { day: "numeric", month: "short" });
+  };
+  return `${short(startIso)} → ${short(endIso)}`;
+}
+
 function formatChantierDateValue(iso: string): string {
   try {
     const d = new Date(`${iso}T12:00:00`);
@@ -485,7 +508,7 @@ export function NewChantier({
   heading = "Nouveau chantier",
   submitLabel = "Ajouter",
   savingLabel = "Ajout…",
-  optimisticCreate = false,
+  onDismissStart,
   seed = null,
   errorMessage = null,
 }: NewChantierProps) {
@@ -542,6 +565,12 @@ export function NewChantier({
   );
   const [notes, setNotes] = useState(seed?.notes ?? initial?.notes ?? "");
   const [saving, setSaving] = useState(false);
+  /** AD-100 · validation « Chantier créé / modifié » affichée à la place du formulaire (~1,2 s). */
+  const [savedHud, setSavedHud] = useState<{
+    title: string;
+    subtitle: ReactNode;
+  } | null>(null);
+  const [localSaveError, setLocalSaveError] = useState<string | null>(null);
   const saveLockRef = useRef(false);
   const saveBtnRef = useRef<HTMLButtonElement>(null);
   const cancelBtnRef = useRef<HTMLButtonElement>(null);
@@ -595,7 +624,7 @@ export function NewChantier({
     streetAddress.trim().length > 0 &&
     postalCode.trim().length === 5 &&
     city.trim().length > 0;
-  const canSave = canSaveFields && !saving;
+  const canSave = canSaveFields && !saving && !savedHud;
 
   const sortedMembers = useMemo(
     () =>
@@ -964,6 +993,21 @@ export function NewChantier({
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
 
+  /* AD-100 · la validation reste ~1,2 s, puis la feuille se ferme avec son animation normale. */
+  const finishDismissRef = useRef(finishDismiss);
+  finishDismissRef.current = finishDismiss;
+  const onDismissStartRef = useRef(onDismissStart);
+  onDismissStartRef.current = onDismissStart;
+  useEffect(() => {
+    if (!savedHud) return undefined;
+    const t = window.setTimeout(() => {
+      onDismissStartRef.current?.();
+      closeIntentRef.current = "user";
+      finishDismissRef.current();
+    }, CHANTIER_SAVED_VISIBLE_MS);
+    return () => window.clearTimeout(t);
+  }, [savedHud]);
+
   const handleSave = async () => {
     if (saveLockRef.current) return;
     const saveContactId = resolvedContactId;
@@ -1041,26 +1085,43 @@ export function NewChantier({
       }, 0);
     };
 
-    if (optimisticCreate && !initial) {
-      // Comme Calendrier / Rappels : la feuille descend tout de suite,
-      // l'enregistrement continue derrière (réouverture si échec).
-      closeIntentRef.current = "user";
-      const pending = onSave(draft, formSeed);
-      finishDismiss();
-      void pending.then(rememberDemoLink, () => undefined);
-      return;
-    }
-
+    // AD-100 · bouton désactivé avec rotation pendant l'enregistrement, puis validation verte
+    // (comme « RDV pris »), puis fermeture animée de la feuille.
     setSaving(true);
+    setLocalSaveError(null);
     try {
       await onSave(draft, formSeed);
-      rememberDemoLink();
-      closeIntentRef.current = "user";
-      finishDismiss();
-    } catch {
+    } catch (error) {
       saveLockRef.current = false;
-      if (mountedRef.current) setSaving(false);
+      if (!mountedRef.current) return;
+      setSaving(false);
+      if (error instanceof Error && error.message === "limite_chantiers") {
+        // Le parent affiche l'offre Standard à la fermeture de la feuille.
+        closeIntentRef.current = "user";
+        finishDismiss();
+        return;
+      }
+      setLocalSaveError(
+        initial
+          ? "Les modifications n'ont pas pu être enregistrées. Vérifie ta connexion et réessaie."
+          : "Le chantier n'a pas pu être enregistré. Vérifie ta connexion et réessaie.",
+      );
+      return;
     }
+    rememberDemoLink();
+    if (!mountedRef.current) return;
+    setSaving(false);
+    blurActiveField();
+    setSavedHud({
+      title: initial ? "Chantier modifié" : "Chantier créé",
+      subtitle: (
+        <>
+          {draft.title}
+          <br />
+          {chantierDatesLabel(draft.startDate, draft.endDate)}
+        </>
+      ),
+    });
   };
 
   const cancelLockRef = useRef(false);
@@ -1157,6 +1218,16 @@ export function NewChantier({
           }}
         >
       <NouveauDocPickerStyles />
+      {savedHud ? (
+        <div className="chantier-form__hud" role="status" aria-live="polite">
+          <EnvoiSuccessView
+            key="chantier-saved"
+            kind="devis"
+            title={savedHud.title}
+            subtitle={savedHud.subtitle}
+          />
+        </div>
+      ) : null}
       {devisPickerOpen ? (
         <header
           className="nouveau-doc__nav nouveau-doc__nav--push nouveau-doc__nav--push-clients"
@@ -1300,9 +1371,9 @@ export function NewChantier({
         </header>
       )}
 
-      {errorMessage && !clientPickerOpen && !devisPickerOpen ? (
+      {(localSaveError ?? errorMessage) && !clientPickerOpen && !devisPickerOpen ? (
         <p className="chantier-form__error" role="alert">
-          {errorMessage}
+          {localSaveError ?? errorMessage}
         </p>
       ) : null}
       <div className="nouveau-doc__stack">
@@ -1507,7 +1578,7 @@ export function NewChantier({
             onClick={() => toggleCalendar("end")}
             aria-expanded={openCalendar === "end"}
           >
-            <span className="chantier-form__label">Fin</span>
+            <span className="chantier-form__label">Fin prévue</span>
             <span
               className={`chantier-form__value-ios${
                 openCalendar === "end" ? " chantier-form__value-ios--active" : ""
@@ -1609,7 +1680,7 @@ export function NewChantier({
                       aria-hidden
                     />
                   ) : (
-                    <span className="chantier-form__team-check-slot" aria-hidden />
+                    <span className="chantier-form__team-check-slot chantier-form__team-check-slot--off" aria-hidden />
                   )}
                 </button>
               );

@@ -1335,8 +1335,9 @@ export function ChantierFiche({
         const found = await geocodeAddress(draft.adresse);
         if (found) coords = found;
       }
-      updateChantier(c.id, { ...draft, ...coords });
-      setEditOpen(false);
+      // AD-100 : le formulaire affiche « Chantier modifié » puis se ferme lui-même ; en cas d'échec il reste ouvert.
+      const saved = await updateChantier(c.id, { ...draft, ...coords });
+      if (!saved) throw new Error("update_failed");
     },
     [c.adresse, c.address, c.id, c.lat, c.lng, updateChantier],
   );
