@@ -1,10 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ChevronRight, Plus } from "lucide-react";
 import { useAgenda, type AppointmentType } from "../../store/agenda";
 import {
   findOverlappingAppointments,
-  parisDateKey,
+  hmToMinutes,
   validateAppointmentRange,
 } from "../../store/appointments";
 import {
@@ -20,6 +27,7 @@ import {
 } from "../Facturation/NouveauDoc";
 import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
 import { EnvoiSuccessView } from "../EnvoiSheet";
+import { requestAgendaFocus } from "../../lib/agendaFocus";
 import { formatPhonePairs } from "../ClientFiche/phone";
 import ChevronLeftIcon from "../PushPage/chevron.left.svg?react";
 import { fmtDate } from "../../lib/intlCache";
@@ -35,21 +43,16 @@ import {
 } from "../NewChantier/InlineCalendar";
 import "../NewChantier/InlineCalendar.css";
 import {
-  addHoursToTime,
   formatAppointmentTimeLabel,
   InlineTimeWheel,
-  nextHalfHourTime,
 } from "./InlineTimeWheel";
+import {
+  defaultAppointmentSlot,
+  endAfterStart,
+  slotOnDayAtOpening,
+} from "./defaultSlot";
 import "./InlineTimeWheel.css";
 import "./NewAppointment.css";
-
-function isoToday(): string {
-  return parisDateKey(new Date().toISOString());
-}
-
-function hmLabel(hm: string): string {
-  return hm.replace(":", "h");
-}
 
 function clientInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -59,17 +62,17 @@ function clientInitials(name: string): string {
   return name.trim().slice(0, 2).toUpperCase();
 }
 
-/** « dim. 13 déc. · 21:30 » pour la validation « RDV pris ». */
-function rdvWhenLabel(dateIso: string, start: string): string {
+/** « lun. 14 déc. · 07:00–08:00 » pour la validation « RDV pris ». */
+function rdvWhenLabel(dateIso: string, start: string, end: string): string {
   const d = new Date(`${dateIso}T12:00:00`);
   const day = Number.isNaN(d.getTime())
     ? dateIso
     : fmtDate(d, "fr-FR", { weekday: "short", day: "numeric", month: "short" });
-  return `${day} · ${formatAppointmentTimeLabel(start)}`;
+  return `${day} · ${formatAppointmentTimeLabel(start)}–${formatAppointmentTimeLabel(end)}`;
 }
 
-/** Durée d'affichage de la validation (même valeur que « Devis créé »). */
-const RDV_SAVED_VISIBLE_MS = 1100;
+/** Durée d'affichage de la validation avant la fermeture animée de la feuille. */
+const RDV_SAVED_VISIBLE_MS = 1200;
 
 type PushScreen = "clients" | "newClient" | null;
 
@@ -84,9 +87,19 @@ const TYPE_OPTIONS: { id: AppointmentType; label: string }[] = [
 export type NewAppointmentProps = {
   onClose: () => void;
   appointmentId?: string;
+  /** AD-99 · ouverture depuis un jour ou un créneau précis : on garde ce jour / cette heure. */
+  initialDate?: string;
+  initialStart?: string;
+  initialEnd?: string;
 };
 
-export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) {
+export function NewAppointment({
+  onClose,
+  appointmentId,
+  initialDate,
+  initialStart,
+  initialEnd,
+}: NewAppointmentProps) {
   const {
     appointments,
     addAppointment,
@@ -103,7 +116,18 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
   const rootRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion() ?? false;
 
-  const defaultStart = nextHalfHourTime();
+  /* AD-99 · créneau de départ calculé une seule fois à l'ouverture. */
+  const [slot0] = useState(() => {
+    const def = defaultAppointmentSlot();
+    const base =
+      initialDate && initialDate !== def.date ? slotOnDayAtOpening(initialDate) : def;
+    const start = initialStart ?? base.start;
+    return {
+      date: initialDate ?? base.date,
+      start,
+      end: initialEnd ?? (initialStart ? endAfterStart(start) : base.end),
+    };
+  });
   const [client, setClient] = useState(existing?.client ?? "");
   /* AD-96 · même bloc Client que Nouveau devis : fiche du contact choisi ou créé. */
   const [contactId, setContactId] = useState<string | null>(() =>
@@ -121,11 +145,23 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
   addressRef.current = address;
   const [push, setPush] = useState<PushScreen>(null);
   const [subject, setSubject] = useState(existing?.subject ?? "");
-  const [date, setDate] = useState(existing?.date ?? isoToday());
-  const [start, setStart] = useState(existing?.start ?? defaultStart);
-  const [end, setEnd] = useState(
-    existing?.end ?? addHoursToTime(existing?.start ?? defaultStart, 1),
-  );
+  const [date, setDateRaw] = useState(existing?.date ?? slot0.date);
+  const [start, setStartRaw] = useState(existing?.start ?? slot0.start);
+  const [end, setEndRaw] = useState(existing?.end ?? slot0.end);
+  /** AD-99 · l'erreur d'horaire n'apparaît qu'après un geste sur la date ou les heures (ou à l'enregistrement). */
+  const [timesTouched, setTimesTouched] = useState(false);
+  const setDate = useCallback((v: string) => {
+    setTimesTouched(true);
+    setDateRaw(v);
+  }, []);
+  const setStart = useCallback((v: string) => {
+    setTimesTouched(true);
+    setStartRaw(v);
+  }, []);
+  const setEnd = useCallback((v: string | ((prev: string) => string)) => {
+    setTimesTouched(true);
+    setEndRaw(v);
+  }, []);
   const [openPicker, setOpenPicker] = useState<OpenPicker>(null);
   const [type, setType] = useState<AppointmentType>(existing?.type ?? "devis");
   const [employeeId, setEmployeeId] = useState<string | null>(
@@ -134,24 +170,30 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
   const [notes, setNotes] = useState(existing?.notes ?? "");
   const [saving, setSaving] = useState(false);
   const saveLockRef = useRef(false);
-  const [savedHud, setSavedHud] = useState<{ title: string; subtitle: string } | null>(null);
-  const [hudVisible, setHudVisible] = useState(false);
+  const [savedHud, setSavedHud] = useState<{ title: string; subtitle: ReactNode } | null>(
+    null,
+  );
 
-  const rangeError = validateAppointmentRange(start || "09:00", end || "10:00");
+  /* AD-99 · une seule source : la validation lit toujours les valeurs affichées (date, début, fin). */
+  const rangeError = validateAppointmentRange(start, end);
+  const showRangeError = rangeError !== null && timesTouched;
+  /* Conflit = un AUTRE RDV de la même personne (sans assigné = l'artisan). Pendant l'enregistrement et
+     après, le RDV qu'on vient d'ajouter (provisoire puis définitif) est déjà dans la liste : on ne
+     le compare plus à lui-même. */
   const overlaps = useMemo(
     () =>
-      rangeError
+      rangeError || saving || savedHud
         ? []
         : findOverlappingAppointments(
             appointments,
-            { date, start: start || "09:00", end: end || "10:00" },
+            { date, start, end, employeeId },
             appointmentId ?? null,
           ),
-    [appointments, appointmentId, date, end, rangeError, start],
+    [appointments, appointmentId, date, employeeId, end, rangeError, saving, savedHud, start],
   );
   const overlapWarning = overlaps.length
     ? `Attention : un autre RDV est déjà prévu sur ce créneau (${overlaps
-        .map((o) => `${hmLabel(o.start)}–${hmLabel(o.end)}`)
+        .map((o) => `${formatAppointmentTimeLabel(o.start)}–${formatAppointmentTimeLabel(o.end)}`)
         .join(", ")}).`
     : null;
 
@@ -257,13 +299,21 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
     onClose();
   }, [onClose]);
 
+  /* AD-99 · la validation reste affichée ~1,2 s, puis la feuille se ferme avec son animation normale
+     (la pastille verte descend avec elle, plus de fondu qui dévoile le formulaire). */
+  const closeAnimatedRef = useRef(closeAnimated);
+  closeAnimatedRef.current = closeAnimated;
   useEffect(() => {
     if (!savedHud) return;
-    const t = window.setTimeout(() => setHudVisible(false), RDV_SAVED_VISIBLE_MS);
+    const t = window.setTimeout(() => closeAnimatedRef.current(), RDV_SAVED_VISIBLE_MS);
     return () => window.clearTimeout(t);
   }, [savedHud]);
 
   const handleSave = async () => {
+    if (rangeError) {
+      setTimesTouched(true);
+      return;
+    }
     if (!canSave || saveLockRef.current) return;
     saveLockRef.current = true;
     setSaving(true);
@@ -276,8 +326,8 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
       address: address.trim(),
       subject: subject.trim(),
       date,
-      start: start || "09:00",
-      end: end || "10:00",
+      start,
+      end,
       type,
       employeeId,
       notes: notes.trim(),
@@ -292,11 +342,23 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
       return;
     }
     setSaving(false);
+    /* L'Agenda se place sur le jour du RDV derrière la feuille : à la fermeture il est déjà visible. */
+    requestAgendaFocus(date);
+    const clientName = client.trim();
     setSavedHud({
       title: isEdit ? "RDV modifié" : "RDV pris",
-      subtitle: rdvWhenLabel(date, start || "09:00"),
+      subtitle: (
+        <>
+          {rdvWhenLabel(date, start, end)}
+          {clientName ? (
+            <>
+              <br />
+              {clientName}
+            </>
+          ) : null}
+        </>
+      ),
     });
-    setHudVisible(true);
   };
 
   const pushTransition = motionTransitionStandard(reduceMotion);
@@ -311,16 +373,12 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
       <NouveauDocPickerStyles />
       {savedHud ? (
         <div className="new-appointment__hud" role="status" aria-live="polite">
-          <AnimatePresence onExitComplete={closeAnimated}>
-            {hudVisible ? (
-              <EnvoiSuccessView
-                key="rdv-saved"
-                kind="devis"
-                title={savedHud.title}
-                subtitle={savedHud.subtitle}
-              />
-            ) : null}
-          </AnimatePresence>
+          <EnvoiSuccessView
+            key="rdv-saved"
+            kind="devis"
+            title={savedHud.title}
+            subtitle={savedHud.subtitle}
+          />
         </div>
       ) : null}
       {push ? (
@@ -518,14 +576,9 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
                   value={start}
                   onChange={(t) => {
                     setStart(t);
-                    setEnd((prev) => {
-                      const [sh, sm] = t.split(":").map(Number);
-                      const [eh, em] = (prev || t).split(":").map(Number);
-                      if (eh * 60 + em <= sh * 60 + sm) {
-                        return addHoursToTime(t, 1);
-                      }
-                      return prev;
-                    });
+                    setEnd((prev) =>
+                      hmToMinutes(prev) <= hmToMinutes(t) ? endAfterStart(t) : prev,
+                    );
                   }}
                 />
               ) : null}
@@ -561,18 +614,11 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
           </div>
         </div>
 
-        {rangeError || overlapWarning ? (
+        {showRangeError ? (
           <div className="new-appointment__notes" aria-live="polite">
-            {rangeError ? (
-              <p className="new-appointment__note new-appointment__note--error" role="alert">
-                {rangeError}
-              </p>
-            ) : null}
-            {overlapWarning ? (
-              <p className="new-appointment__note new-appointment__note--warn">
-                {overlapWarning}
-              </p>
-            ) : null}
+            <p className="new-appointment__note new-appointment__note--error" role="alert">
+              {rangeError}
+            </p>
           </div>
         ) : null}
 
@@ -650,6 +696,11 @@ export function NewAppointment({ onClose, appointmentId }: NewAppointmentProps) 
       </div>
 
       <footer className="new-appointment__footer" aria-hidden={push ? true : undefined}>
+        {overlapWarning ? (
+          <p className="new-appointment__footer-warn" role="status" aria-live="polite">
+            {overlapWarning}
+          </p>
+        ) : null}
         {persistError ? (
           <p role="alert" style={{ margin: "0 0 8px", color: "#ff3b30", fontSize: 15, textAlign: "center" }}>
             {persistError}

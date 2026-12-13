@@ -289,7 +289,8 @@ function useAgendaState(): AgendaContextValue {
 
   const addAppointment = useCallback(async (draft: AgendaAppointmentDraft) => {
     setPersistError(null);
-    const tempId = newId("rdv-pending");
+    /* AD-99 · préfixe réel : `newId` renvoie un UUID nu, le filtre « rdv-pending » des chevauchements ne reconnaissait pas ce RDV provisoire. */
+    const tempId = `rdv-pending-${newId("rdv-pending")}`;
     const optimistic: AgendaAppointment = { ...draft, id: tempId };
     setAppointments((prev) => mergeAppointment(prev, optimistic));
 

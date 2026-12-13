@@ -1,7 +1,9 @@
 import {
   useCallback,
   useEffect,
+  memo,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -71,6 +73,10 @@ type InlineTimeWheelProps = {
    tap = la colonne glisse sur la ligne touchée, et l'autre colonne n'est jamais repositionnée. */
 const ITEM_HEIGHT = 36;
 const SETTLE_MS = 120;
+/* AD-99 · Roue sans fin (comme iOS) : les valeurs sont répétées et, une fois la roue arrêtée, on la recale
+   en silence sur la copie du milieu. Plus de vide au-dessus de 00 ni de 45 masqué en bas de la colonne
+   des minutes : les heures et les minutes se comportent pareil. */
+const LOOP_SPAN_ROWS = 150;
 
 type WheelColumnProps = {
   labels: string[];
@@ -79,38 +85,81 @@ type WheelColumnProps = {
   ariaLabel: string;
 };
 
+/* Une ligne mémorisée : pendant le défilement seules deux lignes changent d'état, pas toute la liste répétée. */
+const WheelItem = memo(function WheelItem({
+  row,
+  label,
+  live,
+  selected,
+  hidden,
+  onPick,
+}: {
+  row: number;
+  label: string;
+  live: boolean;
+  selected: boolean;
+  hidden: boolean;
+  onPick: (row: number) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="option"
+      aria-selected={selected}
+      aria-hidden={hidden ? true : undefined}
+      tabIndex={-1}
+      className={`inline-time-wheel__item${live ? " inline-time-wheel__item--sel" : ""}`}
+      onClick={() => onPick(row)}
+    >
+      {label}
+    </button>
+  );
+});
+
 function WheelColumn({ labels, selectedIndex, onSelect, ariaLabel }: WheelColumnProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const [liveIndex, setLiveIndex] = useState(selectedIndex);
+  const [liveIndex, setLiveIndex] = useState(-1);
   const selectedRef = useRef(selectedIndex);
   selectedRef.current = selectedIndex;
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touching = useRef(false);
+  const mountedRef = useRef(false);
   /** Ligne visée par un tap pendant que la colonne glisse dessus (on ne coupe pas l'animation). */
   const targetRef = useRef<number | null>(null);
   const count = labels.length;
+  /* Nombre impair de copies : on démarre sur celle du milieu. */
+  const copies = useMemo(() => {
+    const n = Math.max(3, Math.ceil(LOOP_SPAN_ROWS / count));
+    return n % 2 === 0 ? n + 1 : n;
+  }, [count]);
+  const midCopy = Math.floor(copies / 2);
+  const total = count * copies;
 
+  /** Ligne centrée, numérotée dans la liste répétée (0 … total - 1). */
   const indexFromScroll = useCallback(() => {
     const el = ref.current;
-    if (!el) return selectedRef.current;
-    return Math.min(count - 1, Math.max(0, Math.round(el.scrollTop / ITEM_HEIGHT)));
-  }, [count]);
+    if (!el) return midCopy * count + selectedRef.current;
+    return Math.min(total - 1, Math.max(0, Math.round(el.scrollTop / ITEM_HEIGHT)));
+  }, [count, midCopy, total]);
 
   /* Position initiale et changement venu de l'extérieur (ex. Début qui repousse Fin). */
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || touching.current) return;
     if (targetRef.current === selectedIndex) {
-      setLiveIndex(selectedIndex);
+      setLiveIndex(indexFromScroll());
       return;
     }
-    if (indexFromScroll() !== selectedIndex || el.scrollTop % ITEM_HEIGHT !== 0) {
-      el.scrollTop = selectedIndex * ITEM_HEIGHT;
+    /* Au montage on se place toujours sur la copie du milieu (sinon 00 resterait tout en haut de la liste). */
+    const first = !mountedRef.current;
+    mountedRef.current = true;
+    if (first || indexFromScroll() % count !== selectedIndex || el.scrollTop % ITEM_HEIGHT !== 0) {
+      el.scrollTop = (midCopy * count + selectedIndex) * ITEM_HEIGHT;
     }
-    setLiveIndex(selectedIndex);
-  }, [selectedIndex, indexFromScroll]);
+    setLiveIndex(indexFromScroll());
+  }, [selectedIndex, indexFromScroll, count, midCopy]);
 
   const commit = useCallback(() => {
     if (settleTimer.current) {
@@ -119,10 +168,19 @@ function WheelColumn({ labels, selectedIndex, onSelect, ariaLabel }: WheelColumn
     }
     if (touching.current) return;
     targetRef.current = null;
+    const el = ref.current;
     const idx = indexFromScroll();
+    const value = idx % count;
+    if (value !== selectedRef.current) onSelectRef.current(value);
+    /* Trop loin du milieu : on revient sur la même valeur dans la copie centrale (aucun saut visible). */
+    if (el && Math.abs(idx - (midCopy * count + value)) >= count) {
+      const home = midCopy * count + value;
+      el.scrollTop = home * ITEM_HEIGHT;
+      setLiveIndex(home);
+      return;
+    }
     setLiveIndex(idx);
-    if (idx !== selectedRef.current) onSelectRef.current(idx);
-  }, [indexFromScroll]);
+  }, [indexFromScroll, count, midCopy]);
 
   useEffect(() => {
     const el = ref.current;
@@ -155,13 +213,17 @@ function WheelColumn({ labels, selectedIndex, onSelect, ariaLabel }: WheelColumn
     };
   }, [commit, indexFromScroll]);
 
-  const pick = (i: number) => {
-    const el = ref.current;
-    targetRef.current = i;
-    setLiveIndex(i);
-    if (i !== selectedRef.current) onSelectRef.current(i);
-    el?.scrollTo({ top: i * ITEM_HEIGHT, behavior: "smooth" });
-  };
+  const pick = useCallback(
+    (row: number) => {
+      const el = ref.current;
+      const value = row % count;
+      targetRef.current = value;
+      setLiveIndex(row);
+      if (value !== selectedRef.current) onSelectRef.current(value);
+      el?.scrollTo({ top: row * ITEM_HEIGHT, behavior: "smooth" });
+    },
+    [count],
+  );
 
   return (
     <div
@@ -171,17 +233,16 @@ function WheelColumn({ labels, selectedIndex, onSelect, ariaLabel }: WheelColumn
       aria-label={ariaLabel}
       tabIndex={-1}
     >
-      {labels.map((label, i) => (
-        <button
-          key={label}
-          type="button"
-          role="option"
-          aria-selected={i === selectedIndex}
-          className={`inline-time-wheel__item${i === liveIndex ? " inline-time-wheel__item--sel" : ""}`}
-          onClick={() => pick(i)}
-        >
-          {label}
-        </button>
+      {Array.from({ length: total }, (_, row) => (
+        <WheelItem
+          key={row}
+          row={row}
+          label={labels[row % count]!}
+          live={row === liveIndex}
+          selected={row % count === selectedIndex}
+          hidden={Math.floor(row / count) !== midCopy}
+          onPick={pick}
+        />
       ))}
     </div>
   );

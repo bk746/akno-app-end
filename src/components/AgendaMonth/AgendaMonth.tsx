@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAgenda } from "../../store/agenda";
 import { useOpenAppointmentFiche } from "../AppointmentFiche/AppointmentFiche";
+import { agendaFocusToLocalDate, subscribeAgendaFocus } from "../../lib/agendaFocus";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   MonthAppointmentCard,
@@ -203,6 +204,18 @@ export function AgendaMonth({ onPickDay: _onPickDay }: AgendaMonthProps) {
       return [];
     return appointmentsForViewMonth.get(dateKey(selected)) ?? [];
   }, [appointmentsForViewMonth, selected, viewMonth, viewYear]);
+
+  /* AD-99 · après « RDV pris » / « RDV modifié » : le mois du RDV s'affiche, jour sélectionné. */
+  useEffect(
+    () =>
+      subscribeAgendaFocus((iso) => {
+        const day = agendaFocusToLocalDate(iso);
+        setViewYear(day.getFullYear());
+        setViewMonth(day.getMonth());
+        setSelected(day);
+      }),
+    [],
+  );
 
   useEffect(() => {
     const tick = () => setNow(new Date());

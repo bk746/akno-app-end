@@ -119,18 +119,27 @@ export function validateAppointmentRange(start: string, end: string): string | n
   return null;
 }
 
-/** RDV actifs du même jour qui chevauchent la plage (hors RDV en cours d'édition). */
-export function findOverlappingAppointments(
-  list: Pick<AgendaAppointment, "id" | "date" | "start" | "end">[],
-  slot: { date: string; start: string; end: string },
+/** RDV actifs du même jour qui chevauchent la plage (hors RDV en cours d'édition).
+ *  AD-99 · avec `slot.employeeId`, on ne compare qu'aux RDV de la même personne
+ *  (sans personne assignée = l'artisan lui-même). Sans cette clé, tous les RDV du jour comptent. */
+export function findOverlappingAppointments<
+  T extends Pick<AgendaAppointment, "id" | "date" | "start" | "end"> & {
+    employeeId?: string | null;
+  },
+>(
+  list: T[],
+  slot: { date: string; start: string; end: string; employeeId?: string | null },
   ignoreId?: string | null,
-): Pick<AgendaAppointment, "id" | "date" | "start" | "end">[] {
+): T[] {
   const a = hmToMinutes(slot.start);
   const b = hmToMinutes(slot.end);
   if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) return [];
   return list.filter((x) => {
     if (x.id === ignoreId || x.date !== slot.date) return false;
     if (x.id.startsWith("rdv-pending")) return false;
+    if (slot.employeeId !== undefined && (x.employeeId ?? null) !== (slot.employeeId ?? null)) {
+      return false;
+    }
     const xa = hmToMinutes(x.start);
     const xb = hmToMinutes(x.end);
     return Number.isFinite(xa) && Number.isFinite(xb) && xa < b && xb > a;

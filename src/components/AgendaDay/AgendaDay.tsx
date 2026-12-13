@@ -4,6 +4,7 @@ import { useAgenda } from "../../store/agenda";
 import { appointmentCardTypeLabel } from "../../store/appointments";
 import { memberInitials, useTeam } from "../../store/team";
 import { useOpenAppointmentFiche } from "../AppointmentFiche/AppointmentFiche";
+import { agendaFocusToLocalDate, subscribeAgendaFocus } from "../../lib/agendaFocus";
 import {
   FacturationSheetEmpty,
   sheetEmptyPresets,
@@ -167,6 +168,25 @@ export function AgendaDay({
     if (scrollSyncRef.current) return;
     scrollStripToOffset(weekOffset);
   }, [weekOffset, scrollStripToOffset]);
+
+  /* AD-99 · après « RDV pris » / « RDV modifié » : le jour du RDV devient le jour affiché, bandeau de semaine compris. */
+  const focusRef = useRef({ onSelectedChange, onWeekOffsetChange, scrollStripToOffset });
+  focusRef.current = { onSelectedChange, onWeekOffsetChange, scrollStripToOffset };
+  useEffect(
+    () =>
+      subscribeAgendaFocus((iso) => {
+        const day = agendaFocusToLocalDate(iso);
+        const offset = Math.round(
+          (startOfWeekMonday(day, 0).getTime() - startOfWeekMonday(today, 0).getTime()) /
+            (7 * 86_400_000),
+        );
+        const f = focusRef.current;
+        f.scrollStripToOffset(offset, "smooth");
+        f.onWeekOffsetChange(offset);
+        f.onSelectedChange(day);
+      }),
+    [today],
+  );
 
   const syncWeekFromScroll = useCallback(() => {
     if (scrollSyncRef.current) return;

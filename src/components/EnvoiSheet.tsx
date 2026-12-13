@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ModalSheet } from "./ModalSheet/ModalSheet";
 import { supabase } from "../lib/supabase";
@@ -211,7 +211,7 @@ export function EnvoiSuccessView({
   destination?: string;
   /** AD-95 · libellés personnalisés (ex. « Devis créé » + numéro) ; sans eux, rendu d'envoi inchangé. */
   title?: string;
-  subtitle?: string;
+  subtitle?: ReactNode;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
   return (
