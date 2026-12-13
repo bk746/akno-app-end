@@ -1,14 +1,18 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import {
   applyFacturationSettings,
   persistFacturationSections,
   formatVatRate,
   type DefaultVatRate,
   type DevisSettings,
+  FACTURATION_SETTINGS_EVENT,
   type FacturationSettings,
 } from "../../store/facturationSettings";
+import { CO, setCO } from "../../lib/devisDoc";
+import { getAuthUser, supabase } from "../../lib/supabase";
+import { showToast } from "../AppToast";
 import { motionPopoverPhase, motionTransitionStandard } from "../../lib/motion";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -25,6 +29,237 @@ import {
   useReglagesScroll,
 } from "./ReglageChamp";
 import { ReglagesPushNav, useReglagesNav } from "./ReglagesInternalNav";
+
+
+/* AD-86 · couleur des documents (artisans.devis_couleur → CO.accent). La configuration
+   initiale utilise le sélecteur de couleur natif (n'importe quelle couleur) : on propose ici
+   une palette iOS, et la couleur actuelle est toujours affichée même si elle est personnalisée. */
+const HEX_RE = /^#[0-9a-f]{6}$/i;
+const DEFAULT_DOC_COLOR = "#0E8F8F";
+
+const DOC_COLORS: { hex: string; name: string }[] = [
+  { hex: "#0E8F8F", name: "Turquoise" },
+  { hex: "#007AFF", name: "Bleu" },
+  { hex: "#5856D6", name: "Indigo" },
+  { hex: "#AF52DE", name: "Violet" },
+  { hex: "#FF2D55", name: "Rose" },
+  { hex: "#FF3B30", name: "Rouge" },
+  { hex: "#FF9500", name: "Orange" },
+  { hex: "#FFCC00", name: "Jaune" },
+  { hex: "#34C759", name: "Vert" },
+  { hex: "#30B0C7", name: "Cyan" },
+  { hex: "#A2845E", name: "Brun" },
+  { hex: "#1C1C1E", name: "Noir" },
+];
+
+function normalizeDocColor(v: unknown): string | null {
+  const s = String(v ?? "").trim();
+  return HEX_RE.test(s) ? s.toUpperCase() : null;
+}
+
+function currentDocColor(): string {
+  return normalizeDocColor(CO.accent) ?? DEFAULT_DOC_COLOR;
+}
+
+function colorName(hex: string): string {
+  return DOC_COLORS.find((c) => c.hex === hex)?.name ?? "Personnalisée";
+}
+
+/** Luminance relative : coche sombre sur les pastilles claires (jaune…). */
+function isLightColor(hex: string): boolean {
+  const n = Number.parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.7;
+}
+
+async function saveDocColor(hex: string): Promise<string | null> {
+  const user = await getAuthUser();
+  if (!user) return "Session expirée. Reconnecte-toi.";
+  const { error } = await supabase
+    .from("artisans")
+    .update({ devis_couleur: hex })
+    .eq("id", user.id);
+  if (error) return "Enregistrement impossible, réessaie.";
+  return null;
+}
+
+function DocColorSwatch({ color, size = 28 }: { color: string; size?: number }) {
+  return (
+    <span
+      aria-hidden
+      style={{
+        flexShrink: 0,
+        display: "block",
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        background: color,
+        boxShadow: "inset 0 0 0 0.5px rgba(0, 0, 0, 0.16)",
+      }}
+    />
+  );
+}
+
+function DocColorPicker({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (hex: string) => void;
+}) {
+  const inPalette = DOC_COLORS.some((c) => c.hex === value);
+  const cell = (key: string, selected: boolean, label: string, content: ReactNode, onPress: () => void) => (
+    <button
+      key={key}
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      aria-label={label}
+      onClick={onPress}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: "100%",
+        minWidth: 0,
+        height: 48,
+        margin: 0,
+        padding: 0,
+        border: "none",
+        background: "transparent",
+        cursor: "pointer",
+        WebkitTapHighlightColor: "transparent",
+      }}
+    >
+      <span
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: 42,
+          height: 42,
+          borderRadius: 21,
+          boxSizing: "border-box",
+          border: selected ? `2px solid ${value}` : "2px solid transparent",
+          transition: "border-color 0.15s ease",
+        }}
+      >
+        {content}
+      </span>
+    </button>
+  );
+
+  const dot = (hex: string, selected: boolean) => (
+    <span
+      aria-hidden
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: 30,
+        height: 30,
+        borderRadius: 15,
+        background: hex,
+        boxShadow: "inset 0 0 0 0.5px rgba(0, 0, 0, 0.16)",
+      }}
+    >
+      {selected ? (
+        <Check size={17} strokeWidth={3} color={isLightColor(hex) ? "#000" : "#fff"} aria-hidden />
+      ) : null}
+    </span>
+  );
+
+  return (
+    <div style={{ position: "relative" }}>
+      <div
+        aria-hidden
+        style={{ position: "absolute", top: 0, right: 0, left: 16, height: 0.5, background: "rgba(60, 60, 67, 0.12)" }}
+      />
+      <div
+        role="radiogroup"
+        aria-label="Couleur des documents"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
+          rowGap: 4,
+          padding: "10px 8px",
+        }}
+      >
+        {DOC_COLORS.map((c) => {
+          const selected = c.hex === value;
+          return cell(c.hex, selected, c.name, dot(c.hex, selected), () => onChange(c.hex));
+        })}
+      </div>
+      <div style={{ position: "relative" }}>
+        <div
+          aria-hidden
+          style={{ position: "absolute", top: 0, right: 0, left: 16, height: 0.5, background: "rgba(60, 60, 67, 0.12)" }}
+        />
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            minHeight: 44,
+            padding: "11px 16px",
+            boxSizing: "border-box",
+          }}
+        >
+          <span style={{ flex: 1, minWidth: 0, fontSize: 17, color: "#000" }}>Personnalisée</span>
+          <span
+            aria-hidden
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 34,
+              height: 34,
+              borderRadius: 17,
+              boxSizing: "border-box",
+              border: !inPalette ? `2px solid ${value}` : "2px solid transparent",
+            }}
+          >
+            <span
+              style={{
+                display: "block",
+                width: 24,
+                height: 24,
+                borderRadius: 12,
+                background: !inPalette
+                  ? value
+                  : "conic-gradient(#ff3b30, #ff9500, #ffcc00, #34c759, #30b0c7, #007aff, #5856d6, #af52de, #ff2d55, #ff3b30)",
+                boxShadow: "inset 0 0 0 0.5px rgba(0, 0, 0, 0.16)",
+              }}
+            />
+          </span>
+          <input
+            type="color"
+            aria-label="Couleur personnalisée"
+            value={value.toLowerCase()}
+            onChange={(e) => {
+              const hex = normalizeDocColor(e.target.value);
+              if (hex) onChange(hex);
+            }}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              margin: 0,
+              padding: 0,
+              border: "none",
+              opacity: 0,
+              cursor: "pointer",
+              WebkitTapHighlightColor: "transparent",
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const VALIDITY_DAYS = [15, 30, 60, 90] as const;
 const VAT_OPTIONS: DefaultVatRate[] = [20, 10, 5.5];
@@ -239,8 +474,47 @@ export function ReglagesDevis({
   const [validityPick, setValidityPick] = useState<PickAnchor | null>(null);
   const [vatPick, setVatPick] = useState<PickAnchor | null>(null);
 
+  /* AD-86 · couleur des documents : lue dans CO.accent (chargé depuis artisans.devis_couleur),
+     puis relue en base à l'ouverture pour afficher la valeur réellement enregistrée. */
+  const [savedColor, setSavedColor] = useState(currentDocColor);
+  const [draftColor, setDraftColor] = useState(savedColor);
+  const editingRef = useRef(false);
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const user = await getAuthUser();
+      if (!user) return;
+      const { data, error } = await supabase
+        .from("artisans")
+        .select("devis_couleur")
+        .eq("id", user.id)
+        .maybeSingle();
+      if (!alive || error) return;
+      const hex = normalizeDocColor((data as { devis_couleur?: unknown } | null)?.devis_couleur);
+      if (!hex) return;
+      if (hex !== normalizeDocColor(CO.accent)) setCO({ devis_couleur: hex });
+      setSavedColor(hex);
+      if (!editingRef.current) setDraftColor(hex);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const { editing, draft, setDraft, startEdit, cancelEdit, endEdit } =
     useReglagesEditDraft(settings.devis);
+  editingRef.current = editing;
+
+  const beginEdit = () => {
+    setDraftColor(savedColor);
+    startEdit();
+  };
+
+  const discardEdit = () => {
+    setDraftColor(savedColor);
+    cancelEdit();
+  };
 
   const patch = (partial: Partial<DevisSettings>) => {
     setDraft({ ...draft, ...partial });
@@ -253,6 +527,25 @@ export function ReglagesDevis({
     });
     onSettingsChange(next);
     void persistFacturationSections(["devis"], next);
+    if (draftColor !== savedColor) {
+      const previous = savedColor;
+      const chosen = draftColor;
+      // Aperçu, PDF, pages publiques et e-mails lisent CO.accent : mise à jour immédiate.
+      setCO({ devis_couleur: chosen });
+      setSavedColor(chosen);
+      void saveDocColor(chosen).then((err) => {
+        if (err) {
+          setCO({ devis_couleur: previous });
+          setSavedColor(previous);
+          showToast(err, "error");
+          return;
+        }
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event(FACTURATION_SETTINGS_EVENT));
+          window.dispatchEvent(new Event("akno-refresh"));
+        }
+      });
+    }
     endEdit();
     nav.pop();
   };
@@ -279,10 +572,10 @@ export function ReglagesDevis({
       <ReglagesPushNav
         title="Devis"
         onBack={() => {
-          cancelEdit();
+          discardEdit();
           nav.pop();
         }}
-        onOk={editing ? save : startEdit}
+        onOk={editing ? save : beginEdit}
         okLabel={editing ? "OK" : "Modifier"}
       />
       <div ref={scrollRef} style={{ ...SCROLL, paddingTop: 8 }}>
@@ -317,6 +610,28 @@ export function ReglagesDevis({
         <p style={FOOTNOTE}>
           Valeurs proposées par défaut sur chaque nouveau devis.
         </p>
+
+        <p style={{ ...SECTION_TITLE, marginTop: 16 }}>Couleur des documents</p>
+        <section style={CARD}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              minHeight: 44,
+              padding: "11px 16px",
+              boxSizing: "border-box",
+            }}
+          >
+            <span style={{ flex: 1, minWidth: 0, fontSize: 17, color: "#000" }}>Couleur</span>
+            <span style={{ fontSize: 17, color: "rgba(60,60,67,0.6)" }}>
+              {colorName(editing ? draftColor : savedColor)}
+            </span>
+            <DocColorSwatch color={editing ? draftColor : savedColor} />
+          </div>
+          {editing ? <DocColorPicker value={draftColor} onChange={setDraftColor} /> : null}
+        </section>
+        <p style={FOOTNOTE}>Appliquée à tes devis, factures, PDF et e-mails.</p>
 
         <p style={{ ...SECTION_TITLE, marginTop: 16 }}>Options</p>
         <section style={CARD}>
