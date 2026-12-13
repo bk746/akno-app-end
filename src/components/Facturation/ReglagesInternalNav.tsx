@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useRef,
   useState,
   type ReactElement,
@@ -52,11 +53,13 @@ function ReglagesSlidePanel({
   isTop,
   onPop,
   zIndex,
+  index,
 }: {
   children: ReactNode;
   isTop: boolean;
   onPop: () => void;
   zIndex: number;
+  index: number;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
   const transition = motionTransitionStandard(reduceMotion);
@@ -164,6 +167,7 @@ function ReglagesSlidePanel({
     <motion.div
       ref={panelRef}
       className="reglages-internal-panel"
+      data-reglages-panel={index}
       style={{
         position: "absolute",
         inset: 0,
@@ -287,6 +291,8 @@ export function ReglagesPushNav({
 
 export function ReglagesInternalNavHost({ children }: { children: ReactNode }) {
   const [frames, setFrames] = useState<Frame[]>([]);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const depthRef = useRef(0);
 
   const push = useCallback((key: string, screen: ReactElement) => {
     setFrames((prev) => [...prev, { key, screen }]);
@@ -297,6 +303,55 @@ export function ReglagesInternalNavHost({ children }: { children: ReactNode }) {
   }, []);
 
   const depth = frames.length;
+  depthRef.current = depth;
+  const popRef = useRef(pop);
+  popRef.current = pop;
+
+  // AD-88 · La flèche ronde « < » de la page Réglages (PushPage, verrouillée, z-index 100) reste
+  // posée AU-DESSUS des sous-écrans internes : sans ce garde-fou, un tap dessus ferme toute la
+  // page Réglages (2 retours). Tant qu'un sous-écran est ouvert, on intercepte ce bouton et on
+  // revient d'un seul cran : on déclenche le « Retour » du sous-écran (pour garder ses règles,
+  // ex. annuler le brouillon), sinon on dépile simplement. À la racine, rien n'est intercepté :
+  // le bouton ferme la page Réglages comme avant.
+  useEffect(() => {
+    const host = hostRef.current;
+    const btn = host
+      ?.closest(".push-page")
+      ?.querySelector<HTMLButtonElement>(".push-page-back");
+    if (!host || !btn) return;
+    let pressed = false;
+    const onDown = (e: PointerEvent) => {
+      if (depthRef.current === 0) return;
+      e.stopPropagation();
+      pressed = true;
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!pressed) return;
+      pressed = false;
+      if (depthRef.current === 0) return;
+      e.stopPropagation();
+      const panels = host.querySelectorAll<HTMLElement>(
+        `[data-reglages-panel="${depthRef.current - 1}"]`,
+      );
+      const top = panels[panels.length - 1];
+      const inner = top?.querySelector<HTMLButtonElement>(
+        'header button[aria-label="Retour"]',
+      );
+      if (inner) inner.click();
+      else popRef.current();
+    };
+    const onCancel = () => {
+      pressed = false;
+    };
+    btn.addEventListener("pointerdown", onDown);
+    btn.addEventListener("pointerup", onUp);
+    btn.addEventListener("pointercancel", onCancel);
+    return () => {
+      btn.removeEventListener("pointerdown", onDown);
+      btn.removeEventListener("pointerup", onUp);
+      btn.removeEventListener("pointercancel", onCancel);
+    };
+  }, []);
 
   const api: ReglagesNavApi = {
     push,
@@ -307,6 +362,7 @@ export function ReglagesInternalNavHost({ children }: { children: ReactNode }) {
   return (
     <ReglagesNavContext.Provider value={api}>
       <div
+        ref={hostRef}
         style={{
           position: "relative",
           display: "flex",
@@ -350,6 +406,7 @@ export function ReglagesInternalNavHost({ children }: { children: ReactNode }) {
               isTop={index === frames.length - 1}
               onPop={pop}
               zIndex={20 + index}
+              index={index}
             >
               {frame.screen}
             </ReglagesSlidePanel>
