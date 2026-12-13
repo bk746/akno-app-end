@@ -101,6 +101,7 @@ const passwordFieldRow: CSSProperties = {
   gap: 12,
   minHeight: 44,
   padding: "11px 16px",
+  color: "#000",
 };
 
 const passwordInput: CSSProperties = {

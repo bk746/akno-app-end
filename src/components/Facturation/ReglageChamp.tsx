@@ -25,6 +25,10 @@ export const SHELL: CSSProperties = {
   height: "100%",
   maxHeight: "100%",
   background: BG,
+  /* AD-85 · l'app est en color-scheme: dark (index.html) : sans couleur explicite, le texte
+     et les champs héritaient du blanc sur les cartes blanches. Les réglages sont en clair. */
+  color: "#000",
+  colorScheme: "light",
   position: "relative",
   boxSizing: "border-box",
   WebkitFontSmoothing: "antialiased",
@@ -497,6 +501,7 @@ export function RowShell({
         minHeight: 44,
         padding: "11px 16px",
         boxSizing: "border-box",
+        color: "#000",
       }}
     >
       {children}
@@ -522,7 +527,7 @@ export function SwitchRow({
 }) {
   return (
     <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 12, minHeight: 44, padding: "11px 16px" }}>
-      <span style={{ flex: 1, fontSize: 17, lineHeight: multiline ? 1.3 : 1.25 }}>{label}</span>
+      <span style={{ flex: 1, minWidth: 0, fontSize: 17, lineHeight: multiline ? 1.3 : 1.25, color: "#000" }}>{label}</span>
       <IoSSwitch checked={checked} onChange={onChange} disabled={disabled} ariaLabel={label} />
       {!last ? <span aria-hidden style={SEP} /> : null}
     </div>
@@ -721,6 +726,7 @@ export function ReglagesLongTextPage({
               fontFamily: "inherit",
               boxSizing: "border-box",
               background: "#fff",
+              color: "#000",
             }}
           />
         </section>

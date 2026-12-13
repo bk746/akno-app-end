@@ -1249,7 +1249,9 @@ export function ReglagesChantier() {
     <ReglagesInternalNavHost>
       <ReglagesHome
         settings={settings}
-        onSettingsChange={(next) => setSettings(applyChantierReglages(next))}
+        /* AD-85 · brouillon seulement : avant, chaque interrupteur écrivait déjà dans le store,
+           donc « Annuler » ne restaurait rien. Le store n'est écrit qu'au OK (confirmSave). */
+        onSettingsChange={(next) => setSettings(applyChantierReglages(next, false))}
         onCancel={handleCancel}
         onSave={handleSave}
         onConfirmSave={confirmSave}
