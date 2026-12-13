@@ -13,7 +13,7 @@ export async function draftDevisFromCall(
   if (!Number.isFinite(numeric) || numeric <= 0) {
     return { ok: false, error: "Identifiant d'appel invalide." };
   }
-  const res = await api("/api/devis", { action: "draft", call_id: numeric });
+  const res = await api("/api/devis", { action: "draft", call_id: numeric }, 55000);
   if (!res.ok) {
     return {
       ok: false,

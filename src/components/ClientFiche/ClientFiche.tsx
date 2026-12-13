@@ -23,6 +23,7 @@ import { DevisFiche } from "../Facturation/DevisFiche"
 import { FactureFiche } from "../Facturation/FactureFiche"
 import { NouveauDoc } from "../Facturation/NouveauDoc"
 import { draftDevisFromCall } from "../../lib/devisApi"
+import { showToast } from "../AppToast"
 import {
   recordingRenewDelay,
   signRecording,
@@ -816,9 +817,14 @@ export function ClientFiche(props: ClientFicheProps) {
       const res = await draftDevisFromCall(resolvedCallId)
       if (!res.ok) {
         setDraftError(res.error)
+        showToast(res.error, "error")
         return
       }
       setDevisFicheId(res.devisId)
+    } catch {
+      const msg = "Impossible de créer le devis pour le moment."
+      setDraftError(msg)
+      showToast(msg, "error")
     } finally {
       setDraftLoading(false)
     }

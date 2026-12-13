@@ -1,4 +1,4 @@
-import { numberFormatter } from "../lib/intlCache";
+import { numberFormatter } from "../lib/intlCache.js";
 // AD-51 · aligné sur les CGV (prix HT + TVA) : l'ancienne mention de franchise de TVA les contredisait.
 export const FORFAITS_LEGAL_NOTICE = "Prix HT, TVA en sus. Sans engagement.";
 
