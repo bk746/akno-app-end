@@ -4,7 +4,7 @@ import { adminClient, env } from "./mail.js"
 
 type WebPush = {
   setVapidDetails: (subject: string, publicKey: string, privateKey: string) => void
-  sendNotification: (subscription: { endpoint: string; keys: { p256dh: string; auth: string } }, payload: string) => Promise<unknown>
+  sendNotification: (subscription: { endpoint: string; keys: { p256dh: string; auth: string } }, payload: string, options?: { timeout?: number; TTL?: number; urgency?: "very-low" | "low" | "normal" | "high" }) => Promise<unknown>
 }
 
 const webpush = ((webPushNs as { default?: WebPush }).default || webPushNs) as WebPush
@@ -97,7 +97,11 @@ export async function sendPushToArtisan(artisanId: string, payload: PushPayload,
     try { badge = (await artisanBadgeCount(sb, artisanId)) + extraBadge } catch { badge = extraBadge || undefined }
   }
 
-  webpush.setVapidDetails(keys.subject, keys.publicKey, keys.privateKey)
+  try { webpush.setVapidDetails(keys.subject, keys.publicKey, keys.privateKey) }
+  catch (e) {
+    console.error("[push] clés VAPID invalides (VAPID_SUBJECT, VITE_VAPID_PUBLIC_KEY ou VAPID_PRIVATE_KEY)", e instanceof Error ? e.message : e)
+    return { ok: false, sent: 0, skipped: true, error: "Clés VAPID invalides sur le serveur." }
+  }
   const body = JSON.stringify({
     title: payload.title,
     body: payload.body,
@@ -118,10 +122,14 @@ export async function sendPushToArtisan(artisanId: string, payload: PushPayload,
       continue
     }
     try {
-      await webpush.sendNotification({ endpoint: rec.endpoint, keys: { p256dh, auth } }, body)
+      // Délai borné : un service push qui ne répond pas ne doit jamais bloquer la réponse (signature, paiement…).
+      await webpush.sendNotification({ endpoint: rec.endpoint, keys: { p256dh, auth } }, body, { timeout: 8000, TTL: 86_400, urgency: "high" })
       sent++
     } catch (e) {
       const status = (e as { statusCode?: number }).statusCode
+      let host = "?"
+      try { host = new URL(rec.endpoint).host } catch { /* endpoint illisible */ }
+      console.error("[push] envoi refusé", { artisanId, tag: payload.tag, host, status: status ?? null, message: e instanceof Error ? e.message.slice(0, 160) : "" })
       if (status === 404 || status === 410) {
         await sb.from("push_subscriptions").delete().eq("endpoint", rec.endpoint)
         lastError = "Abonnement expiré. Réactive les notifications dans Réglages."
@@ -136,6 +144,14 @@ export async function sendPushToArtisan(artisanId: string, payload: PushPayload,
   return { ok: true, sent }
 }
 
-export function notifyArtisan(artisanId: string, payload: PushPayload, extraBadge = 0) {
-  return sendPushToArtisan(artisanId, payload, extraBadge)
+/** Ne lève jamais d'exception et journalise l'échec : une notification ratée ne doit pas casser l'action qui l'a déclenchée. */
+export async function notifyArtisan(artisanId: string, payload: PushPayload, extraBadge = 0): Promise<PushSendResult> {
+  try {
+    const r = await sendPushToArtisan(artisanId, payload, extraBadge)
+    if (!r.ok && !r.muted) console.error("[push] notification non envoyée", { artisanId, tag: payload.tag, title: payload.title, error: r.error })
+    return r
+  } catch (e) {
+    console.error("[push] notification : erreur inattendue", { artisanId, tag: payload.tag, message: e instanceof Error ? e.message : String(e) })
+    return { ok: false, sent: 0, error: "Erreur inattendue à l'envoi de la notification." }
+  }
 }

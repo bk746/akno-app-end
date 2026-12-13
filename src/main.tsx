@@ -15,7 +15,7 @@ const PublicFacturePage = lazy(() =>
 import { PremiersPasProvider } from "./components/onboarding/PremiersPas";
 import { GuidedMissionHost, GuidedTourHost } from "./components/tour/GuidedTour";
 import { LEGAL_DOC_BY_PATH } from "./lib/legal";
-import { syncPushIfGranted } from "./lib/push";
+import { installPushPromptOnFirstGesture, syncPushIfGranted } from "./lib/push";
 import { supabase } from "./lib/supabase";
 import { installSessionCleanup } from "./lib/sessionCleanup";
 import { handleCheckoutReturn } from "./lib/checkoutReturn";
@@ -135,6 +135,7 @@ if (isAppPath()) {
 }
 
 void syncPushIfGranted();
+if (isAppPath()) installPushPromptOnFirstGesture();
 supabase.auth.onAuthStateChange((event) => {
   if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
     void syncPushIfGranted();

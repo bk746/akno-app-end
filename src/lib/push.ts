@@ -1,4 +1,5 @@
 import { getAuthUser, supabase } from "./supabase"
+import { peekSessionUserId } from "./sessionUser"
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4)
@@ -162,7 +163,14 @@ async function subscribeWithVapid(
   if (!publicKey) throw new Error("Clé VAPID publique indisponible.")
 
   const existing = await registration.pushManager.getSubscription()
-  if (existing) return existing
+  if (existing) {
+    // Un abonnement créé avec une autre clé VAPID est refusé par Apple (403) sans jamais être supprimé : on le refait.
+    const current = existing.options?.applicationServerKey
+    const wanted = urlBase64ToUint8Array(publicKey)
+    const same = !!current && current.byteLength === wanted.length && new Uint8Array(current).every((b, i) => b === wanted[i])
+    if (same || !current) return existing
+    try { await existing.unsubscribe() } catch { /* on tente quand même un nouvel abonnement */ }
+  }
 
   return registration.pushManager.subscribe({
     userVisibleOnly: true,
@@ -171,6 +179,21 @@ async function subscribeWithVapid(
 }
 
 export type PushActionResult = { ok: true } | { ok: false; error: string }
+
+/** Une fois la permission accordée : service worker, abonnement push et enregistrement côté serveur. */
+async function completePushSubscription(): Promise<PushActionResult> {
+  try {
+    const user = await getAuthUser()
+    if (!user) return { ok: false, error: "Connecte-toi pour activer les notifications." }
+    const registration = await getPushRegistration()
+    if (!registration) return { ok: false, error: "Impossible d'enregistrer le service worker." }
+    const sub = await subscribeWithVapid(registration)
+    await upsertPushSubscription(sub)
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Activation push impossible." }
+  }
+}
 
 export async function enablePush(): Promise<PushActionResult> {
   try {
@@ -186,15 +209,7 @@ export async function enablePush(): Promise<PushActionResult> {
     if (permission !== "granted") {
       return { ok: false, error: "Notifications refusées. Autorise-les dans Réglages iPhone › Notifications › Akno." }
     }
-
-    const registration = await getPushRegistration()
-    if (!registration) {
-      return { ok: false, error: "Impossible d'enregistrer le service worker." }
-    }
-
-    const sub = await subscribeWithVapid(registration)
-    await upsertPushSubscription(sub)
-    return { ok: true }
+    return await completePushSubscription()
   } catch (e) {
     const message = e instanceof Error ? e.message : "Activation push impossible."
     return { ok: false, error: message }
@@ -240,4 +255,29 @@ export async function syncPushIfGranted(): Promise<void> {
   } catch (e) {
     console.warn("[push] syncPushIfGranted", e)
   }
+}
+
+/** Réinstallation de l'icône sur iOS : l'abonnement et la permission sont perdus (permission redevenue « default »)
+    et aucun écran ne la redemandait, donc plus aucune notification (devis signé, appel, RDV…). Sans rien ajouter à
+    l'interface : au premier toucher dans l'app installée et connectée, on déclenche la demande native d'iOS
+    (elle exige un geste de l'utilisateur). Refus = on ne redemande plus ; réactivation dans Réglages › Réceptionniste › Notifications. */
+export function installPushPromptOnFirstGesture(): void {
+  if (typeof window === "undefined" || typeof document === "undefined") return
+  if (!("Notification" in window) || !("PushManager" in window) || !("serviceWorker" in navigator)) return
+  if (Notification.permission !== "default") return
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true
+  if (!standalone) return
+  const events = ["touchend", "click"] as const
+  const remove = () => events.forEach((ev) => document.removeEventListener(ev, onGesture, true))
+  function onGesture() {
+    if (Notification.permission !== "default") { remove(); return }
+    if (!peekSessionUserId()) return // pas connecté : on attend le prochain toucher
+    remove()
+    let asked: Promise<NotificationPermission>
+    try { asked = Promise.resolve(Notification.requestPermission()) } catch { return }
+    void asked.then(async (permission) => {
+      if (permission === "granted") await completePushSubscription()
+    }).catch(() => undefined)
+  }
+  events.forEach((ev) => document.addEventListener(ev, onGesture, true))
 }
