@@ -15,14 +15,31 @@ export const WEATHER_LEGAL_URL = "https://developer.apple.com/weatherkit/data-so
 
 type Cfg = { keyId: string; teamId: string; serviceId: string; key: string }
 
+function normalizePem(raw: string): string {
+  const flat = raw.trim().replace(/^["']|["']$/g, "").replace(/\\n/g, "\n").trim()
+  const m = /-----BEGIN ([A-Z ]+)-----([\s\S]*?)-----END \1-----/.exec(flat)
+  const label = m ? m[1] : "PRIVATE KEY"
+  // Corps seul, sans espaces ni retours : tolère une clé collée sur une ligne ou avec des espaces à la place des retours.
+  const body = (m ? m[2] : flat).replace(/\s+/g, "")
+  return "-----BEGIN " + label + "-----\n" + body.replace(/(.{64})/g, "$1\n") + "\n-----END " + label + "-----"
+}
+
+let configErrorLogged = ""
+
 function config(): Cfg | null {
   const keyId = (env("WEATHERKIT_KEY_ID") || "").trim()
   const teamId = (env("WEATHERKIT_TEAM_ID") || env("APNS_TEAM_ID") || "").trim()
   const serviceId = (env("WEATHERKIT_SERVICE_ID") || "com.akno.app").trim() || "com.akno.app"
-  let key = (env("WEATHERKIT_KEY") || "").trim().replace(/^["']|["']$/g, "").replace(/\\n/g, "\n").trim()
-  if (!keyId || !teamId || !key) return null
-  if (!/-----BEGIN/.test(key)) key = "-----BEGIN PRIVATE KEY-----\n" + key.replace(/\s+/g, "").replace(/(.{64})/g, "$1\n") + "\n-----END PRIVATE KEY-----"
-  return { keyId, teamId, serviceId, key }
+  const rawKey = env("WEATHERKIT_KEY") || ""
+  if (!keyId || !teamId || !rawKey.trim()) {
+    const missing = [!keyId && "WEATHERKIT_KEY_ID", !teamId && "WEATHERKIT_TEAM_ID/APNS_TEAM_ID", !rawKey.trim() && "WEATHERKIT_KEY"].filter(Boolean).join(", ")
+    if (configErrorLogged !== missing) {
+      configErrorLogged = missing
+      console.error("[weather] configuration incomplète, variables manquantes :", missing)
+    }
+    return null
+  }
+  return { keyId, teamId, serviceId, key: normalizePem(rawKey) }
 }
 
 export function weatherConfigured(): boolean {
@@ -59,6 +76,7 @@ export type WeatherPayload = {
 }
 export type WeatherAttribution = { logoLight: string; logoDark: string; name: string; url: string }
 
+let lastFailure = ""
 const cache = new Map<string, { at: number; data: WeatherPayload | null }>()
 let attributionCache: { at: number; data: WeatherAttribution } | null = null
 
@@ -74,9 +92,21 @@ async function fetchJson(url: string, headers: Record<string, string>): Promise<
   const t = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS)
   try {
     const r = await fetch(url, { headers, signal: ctrl.signal })
-    if (!r.ok) return null
+    if (!r.ok) {
+      let body = ""
+      try {
+        body = (await r.text()).slice(0, 400)
+      } catch {
+        /* ignore */
+      }
+      console.error("[weather] Apple a répondu", r.status, "pour", url.replace(API, ""), "—", body)
+      lastFailure = "apple_" + r.status
+      return null
+    }
     return await r.json()
-  } catch {
+  } catch (e) {
+    console.error("[weather] échec de la requête vers Apple :", e instanceof Error ? e.message : String(e))
+    lastFailure = "network"
     return null
   } finally {
     clearTimeout(t)
@@ -136,8 +166,20 @@ async function weatherFor(cfg: Cfg, lat: number, lng: number): Promise<WeatherPa
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.data
   const url = API + "/api/v1/weather/fr/" + lat.toFixed(4) + "/" + lng.toFixed(4) +
     "?dataSets=currentWeather,forecastDaily,forecastHourly&timezone=Europe/Paris"
-  const raw = await fetchJson(url, { Authorization: "Bearer " + token(cfg) })
+  let jwt: string
+  try {
+    jwt = token(cfg)
+  } catch (e) {
+    console.error("[weather] impossible de signer le jeton WeatherKit (clé .p8 illisible ?) :", e instanceof Error ? e.message : String(e))
+    lastFailure = "key"
+    return null
+  }
+  const raw = await fetchJson(url, { Authorization: "Bearer " + jwt })
   const data = raw ? normalize(raw) : null
+  if (raw && !data) {
+    console.error("[weather] réponse Apple sans météo actuelle :", JSON.stringify(raw).slice(0, 300))
+    lastFailure = "empty"
+  }
   // Un échec est mémorisé 5 min seulement (pas 30) pour réessayer vite.
   cache.set(key, { at: data ? Date.now() : Date.now() - CACHE_MS + 5 * 60 * 1000, data })
   if (cache.size > 500) cache.delete(cache.keys().next().value as string)
@@ -164,7 +206,7 @@ async function attribution(): Promise<WeatherAttribution> {
 /** Corps de la réponse de l'action « weather » : jamais d'erreur visible, au pire available: false. */
 export async function handleWeather(input: Record<string, unknown>): Promise<Record<string, unknown>> {
   const cfg = config()
-  if (!cfg) return { ok: true, available: false }
+  if (!cfg) return { ok: true, available: false, reason: "config" }
   const list = Array.isArray(input.points) ? input.points : [{ lat: input.lat, lng: input.lng }]
   const points = list
     .map((p) => obj(p))
@@ -182,9 +224,10 @@ export async function handleWeather(input: Record<string, unknown>): Promise<Rec
       const data = results[i]
       if (data) out[p.lat.toFixed(2) + "," + p.lng.toFixed(2)] = data
     })
-    if (Object.keys(out).length === 0) return { ok: true, available: false }
+    if (Object.keys(out).length === 0) return { ok: true, available: false, reason: lastFailure || "none" }
     return { ok: true, available: true, weather: out, attribution: attr }
-  } catch {
-    return { ok: true, available: false }
+  } catch (e) {
+    console.error("[weather] erreur inattendue :", e instanceof Error ? e.message : String(e))
+    return { ok: true, available: false, reason: "error" }
   }
 }

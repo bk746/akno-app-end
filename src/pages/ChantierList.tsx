@@ -17,6 +17,7 @@ import {
 import { sheetEmptyPresets } from "../components/Facturation/FacturationSheetEmpty";
 import {
   resolveChantierStatus,
+  STATUT_AVENIR_ID,
   useChantiers,
   type Chantier,
 } from "../store/chantiers";
@@ -52,10 +53,21 @@ function todayIso(): string {
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }
 
+/** Un chantier à venir qui démarre dans les 10 jours : la météo est utile dès maintenant. */
+function startsWithinTenDays(c: Chantier): boolean {
+  const start = Date.parse((c.startDate || "").slice(0, 10) + "T00:00:00");
+  if (!Number.isFinite(start)) return false;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  return start - today <= 10 * 86400000;
+}
+
 export function chantierSegment(c: Chantier, today = todayIso()): ChantierSegment {
   const st = resolveChantierStatus(c);
   if (st.finished) return "termines";
-  if (!st.late && c.startDate && c.startDate.slice(0, 10) > today) return "avenir";
+  // Le segment suit le statut affiché (épinglé ou automatique), jamais les dates seules.
+  void today;
+  if (st.resolvedId === STATUT_AVENIR_ID) return "avenir";
   return "encours";
 }
 
@@ -387,15 +399,16 @@ export function ChantierList({
   );
   const weatherPoints = useMemo(() => {
     const pts: { lat: number; lng: number }[] = [];
-    for (const c of grouped.encours.slice(0, 12)) {
+    for (const c of [...grouped.encours.slice(0, 12), ...grouped.avenir.filter(startsWithinTenDays).slice(0, 12)]) {
       const p = validWeatherPoint(c.lat, c.lng);
       if (p) pts.push(p);
     }
     return pts;
-  }, [grouped.encours]);
+  }, [grouped.encours, grouped.avenir]);
   const weatherByKey = useWeatherMany(weatherPoints);
   const weatherFor = (c: Chantier): WeatherPayload | null => {
-    if (segment !== "encours") return null;
+    if (segment === "termines") return null;
+    if (segment === "avenir" && !startsWithinTenDays(c)) return null;
     const p = validWeatherPoint(c.lat, c.lng);
     return p ? (weatherByKey[weatherKey(p.lat, p.lng)] ?? null) : null;
   };

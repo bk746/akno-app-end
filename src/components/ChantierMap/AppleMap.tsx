@@ -376,7 +376,8 @@ bootstrapMapkitEarly();
    marges (padding) qui suivent la feuille pour garder le logo et « Mentions légales » visibles. */
 
 const LAYER_STORAGE_KEY = "akno_chantier_map_layer";
-const REGION_STORAGE_KEY = "akno_chantier_map_region";
+/* v2 : les régions enregistrées par les versions précédentes (carte créée dans le conteneur 1×1 de préchargement) pouvaient être aberrantes. */
+const REGION_STORAGE_KEY = "akno_chantier_map_region_v2";
 const FRANCE_REGION = { lat: 46.6, lng: 2.4, latDelta: 9.5, lngDelta: 11 };
 
 export function readStoredMapLayer(): MapLayer {
@@ -402,7 +403,16 @@ function readStoredRegion(): StoredRegion | null {
     const raw = localStorage.getItem(REGION_STORAGE_KEY);
     if (!raw) return null;
     const r = JSON.parse(raw) as StoredRegion;
-    if ([r.lat, r.lng, r.latDelta, r.lngDelta].every((v) => Number.isFinite(v)) && r.latDelta > 0) return r;
+    if (
+      [r.lat, r.lng, r.latDelta, r.lngDelta].every((v) => Number.isFinite(v)) &&
+      Math.abs(r.lat) <= 85 &&
+      Math.abs(r.lng) <= 180 &&
+      r.latDelta >= 0.0005 &&
+      r.latDelta <= 40 &&
+      r.lngDelta >= 0.0005 &&
+      r.lngDelta <= 60
+    )
+      return r;
   } catch {
     /* ignore */
   }
@@ -767,7 +777,10 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
 
     const ensureMap = (mk: any) => {
       const host = getMapHost();
-      const reattached = host.parentElement !== mount;
+      // Le préchargement ne crée pas la carte dans son conteneur 1×1 (MapKit y calcule une région aberrante,
+      // mémorisée ensuite) : elle naît dans la réserve plein écran masquée, puis passe dans le vrai conteneur.
+      if (preload && !host.parentElement) ensureParkedMapHostRoot().appendChild(host);
+      const reattached = !preload && host.parentElement !== mount;
       if (reattached) mount.appendChild(host);
       let m = sharedMap;
       const wantLayer = preload ? readStoredMapLayer() : layer;
@@ -803,6 +816,13 @@ const AppleMap = forwardRef<AppleMapApi, Props>(function AppleMap(
       }
       attachMapkitInfoControlHider(host);
       if (!preload) {
+        if (reattached && typeof m.resize === "function") {
+          try {
+            m.resize();
+          } catch {
+            /* ignore */
+          }
+        }
         setMapDisplayed(true);
         let lastCluster = 0;
         const openCluster = (members: any[] | undefined) => {
