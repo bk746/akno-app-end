@@ -75,7 +75,7 @@ export async function handleLead(input: Json, headers: Headers): Promise<ApiResu
   }).select("id").maybeSingle()
   if (error || !lead) return { status: 500, body: { error: "Votre demande n'a pas pu être enregistrée." } }
 
-  await notifyArtisan(artisan.id, { title: "Nouvelle demande du site", body: `${nom || telephone || email}${message ? ` · ${message.slice(0, 80)}` : ""}`, url: "/demandes", tag: `lead-${lead.id}` }, 1)
+  await notifyArtisan(artisan.id, { title: "Nouvelle demande du site", body: `${nom || telephone || email}${message ? ` · ${message.slice(0, 80)}` : ""}`, url: "/demandes", tag: `lead-${lead.id}`, kind: "demande" }, 1)
   if (artisan.sms_enabled && artisan.telephone) {
     await sendSmsMetered({ artisanId: artisan.id, to: artisan.telephone, body: `Akno : nouvelle demande du site — ${nom || "client"} ${telephone || email}. ${message.slice(0, 120)}`, kind: "lead", sender: "Akno" }, ent.quotas.sms).catch(() => null)
   }

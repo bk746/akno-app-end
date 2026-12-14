@@ -21,17 +21,27 @@ export type PushPayload = {
   kind?: PushKind
 }
 
-export type PushKind = "call" | "rdv"
+/** AD-104b · devis = devis et factures (signé, accepté, refusé, réponse client, brouillon à valider, facture payée) ;
+    relance = relances d'impayés ; demande = nouvelles demandes du site. */
+export type PushKind = "call" | "rdv" | "devis" | "relance" | "demande"
 
-/** Préférences enregistrées dans artisans.reception_config.ui.notifications (par défaut : tout activé). */
+/** Préférences enregistrées dans artisans.reception_config.ui.notifications (par défaut : tout activé).
+    AD-104b · une préférence absente ou illisible (compte Lite qui n'a jamais ouvert les réglages, anciennes valeurs)
+    laisse toujours passer la notification : seul un « false » explicite la coupe. */
+const KIND_PREF: Record<PushKind, string> = {
+  call: "nouvelAppel",
+  rdv: "nouveauRdv",
+  devis: "devisFactures",
+  relance: "relances",
+  demande: "demandes",
+}
 export async function pushAllowed(sb: SupabaseClient, artisanId: string, kind?: PushKind): Promise<boolean> {
   if (!kind) return true
   try {
     const { data } = await sb.from("artisans").select("reception_config").eq("id", artisanId).maybeSingle()
     const ui = ((data as { reception_config?: { ui?: { notifications?: Record<string, unknown> } } } | null)?.reception_config?.ui) || {}
     const prefs = ui.notifications || {}
-    if (kind === "call") return prefs.nouvelAppel !== false
-    if (kind === "rdv") return prefs.nouveauRdv !== false
+    return prefs[KIND_PREF[kind]] !== false
   } catch { /* préférence illisible : on notifie quand même */ }
   return true
 }

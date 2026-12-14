@@ -26,6 +26,7 @@ import { ReglagesEntreprise } from "../Facturation/ReglagesEntreprise";
 import { ReglagesInternalNavHost } from "../Facturation/ReglagesInternalNav";
 import { PushPage } from "../StablePushPage";
 import { AccountSecurityScreen } from "./AccountSecurityScreen";
+import { NotificationsScreen } from "./NotificationsScreen";
 import "./AccountPage.css";
 
 const APP_VERSION = pkg.version;
@@ -411,14 +412,23 @@ export function AccountPage(_props: AccountPageProps) {
         ) : null}
       </PushPage>
       <PushPage
-        open={sheet === "receptionniste" || sheet === "notifications"}
+        open={sheet === "receptionniste"}
         onClose={() => setSheet(null)}
         title=""
         transparentHeader
       >
-        {sheet === "receptionniste" || sheet === "notifications" ? (
+        {sheet === "receptionniste" ? (
           <ReglagesReceptionniste />
         ) : null}
+      </PushPage>
+      {/* AD-104b · écran Notifications pour tous les forfaits (avant : ouvrait les réglages Réceptionniste). */}
+      <PushPage
+        open={sheet === "notifications"}
+        onClose={() => setSheet(null)}
+        title=""
+        transparentHeader
+      >
+        {sheet === "notifications" ? <NotificationsScreen /> : null}
       </PushPage>
       <PushPage
         open={sheet === "equipe"}

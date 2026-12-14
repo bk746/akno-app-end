@@ -58,7 +58,6 @@ import {
 import { useLeaveSave } from "./components/Facturation/useLeaveSave";
 import { motionPopoverPhase, motionTransitionStandard } from "./lib/motion";
 import { loadServerPlan, api, openAbonnement, reloadAccount, useAccount } from "./lib/accountApi";
-import { enablePush, pushDeviceState, sendTestPush } from "./lib/push";
 import { supabase } from "./lib/supabase";
 import {
   OPERATORS,
@@ -1582,55 +1581,6 @@ function ReglagesHome({
   const [planId, setPlanId] = useState<PlanId | null>(null);
   const [provisionBusy, setProvisionBusy] = useState(false);
   const [provisionMsg, setProvisionMsg] = useState("");
-  // AD-51 · un interrupteur n'est « activé » que si la préférence est on ET que cet appareil reçoit vraiment les notifications.
-  const [pushOnDevice, setPushOnDevice] = useState<boolean | null>(null);
-  const [pushBusy, setPushBusy] = useState(false);
-  const [pushMsg, setPushMsg] = useState<{ text: string; error?: boolean } | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void pushDeviceState().then((s) => {
-      if (alive) setPushOnDevice(s.subscribed);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-  const togglePush = (key: "nouvelAppel" | "nouveauRdv", next: boolean) => {
-    if (pushBusy) return;
-    setPushMsg(null);
-    if (!next) {
-      patch({ notifications: { ...settings.notifications, [key]: false } });
-      return;
-    }
-    void (async () => {
-      setPushBusy(true);
-      if (!pushOnDevice) {
-        const res = await enablePush();
-        if (!res.ok) {
-          setPushBusy(false);
-          setPushMsg({ text: res.error || "Activation impossible.", error: true });
-          return;
-        }
-        setPushOnDevice(true);
-      }
-      setPushBusy(false);
-      patch({ notifications: { ...settings.notifications, [key]: true } });
-    })();
-  };
-  const testPush = () => {
-    if (pushBusy) return;
-    setPushMsg(null);
-    if (!pushOnDevice) {
-      setPushMsg({ text: "Active d'abord une notification ci-dessus sur cet appareil.", error: true });
-      return;
-    }
-    setPushBusy(true);
-    void sendTestPush().then((r) => {
-      setPushBusy(false);
-      setPushMsg(r.ok ? { text: "Notification envoyée : elle arrive dans quelques secondes." } : { text: r.error || "Échec de l'envoi.", error: true });
-    });
-  };
-
   useEffect(() => {
     void loadServerPlan().then((p) => setPlanId(normalizePlanId(p)));
   }, []);
@@ -2070,45 +2020,6 @@ function ReglagesHome({
             last
           />
         </section>
-
-        <p style={{ ...SECTION_TITLE, marginTop: 24 }}>Notifications</p>
-        <section className="reception-reglages__card" style={CARD}>
-          <ReceptionSwitchRow
-            label="Nouvel appel"
-            checked={settings.notifications.nouvelAppel && pushOnDevice === true}
-            onChange={(v) => togglePush("nouvelAppel", v)}
-          />
-          <ReceptionSwitchRow
-            label="Nouveau RDV"
-            checked={settings.notifications.nouveauRdv && pushOnDevice === true}
-            onChange={(v) => togglePush("nouveauRdv", v)}
-            last
-          />
-        </section>
-        {pushMsg ? (
-          <p style={pushMsg.error ? { ...FOOTNOTE, color: "#ff3b30" } : FOOTNOTE} role={pushMsg.error ? "alert" : "status"}>
-            {pushMsg.text}
-          </p>
-        ) : null}
-        <button
-          type="button"
-          onClick={testPush}
-          disabled={pushBusy}
-          style={{
-            display: "block",
-            width: "100%",
-            margin: "8px 0 0",
-            padding: "12px 16px",
-            border: "none",
-            background: "transparent",
-            color: "#007aff",
-            fontSize: 17,
-            textAlign: "center",
-            cursor: "pointer",
-          }}
-        >
-          {pushBusy ? "Envoi…" : "Envoyer une notification test"}
-        </button>
 
         <p style={{ ...SECTION_TITLE, marginTop: 24 }}>Enregistrement</p>
         <section className="reception-reglages__card" style={CARD}>

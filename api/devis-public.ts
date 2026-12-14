@@ -170,6 +170,7 @@ export async function handleDevisPublic(method?: string, url?: string, body?: un
     body: `${devis.numero} · ${devis.client_nom || "Client"}`,
     url: "/devis",
     tag: `devis-${devis.id}`,
+    kind: "devis",
   }, 1)
   return { status: 200, body: { ...summary, statut, decided_at: now } }
 }
@@ -205,7 +206,7 @@ async function handleSign(sb: ReturnType<typeof adminClient>, devis: Record<stri
   let chain: { acompte: string | null; chantier: string | null } = { acompte: null, chantier: null }
   try { chain = await afterSign(sb, devis) } catch { /* facultatif */ }
   const next = [chain.acompte ? "acompte prêt à envoyer" : "", chain.chantier ? "chantier créé" : ""].filter(Boolean).join(" · ")
-  await notifyArtisan(devis.artisan_id, { title: "Devis signé", body: `${devis.numero} · ${nom}${next ? ` — ${next}` : ""}`, url: "/devis", tag: `devis-${devis.id}` }, 1)
+  await notifyArtisan(devis.artisan_id, { title: "Devis signé", body: `${devis.numero} · ${nom}${next ? ` — ${next}` : ""}`, url: "/devis", tag: `devis-${devis.id}`, kind: "devis" }, 1)
   const { data: events } = await sb.from("signature_events").select("event, at, ip, ua, event_hash, prev_hash, document_hash").eq("devis_id", devis.id).order("id")
   return { status: 200, body: { ...c.summary, statut: "val", decided_at: now, document_hash: c.docHash, signed: { nom, at: now, png, hash: c.docHash, certif_tva: reduced || null }, proof: full ? "signature" : "simple", events: events || [] } }
 }

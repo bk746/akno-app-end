@@ -514,6 +514,7 @@ async function handleDraft(supabase: SupabaseClient, userId: string, body: Json,
     body: `${inserted.numero} · ${call.nom_client || "Client"}`,
     url: "/devis",
     tag: `devis-${inserted.id}`,
+    kind: "devis",
   })
   return {
     status: 200,

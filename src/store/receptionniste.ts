@@ -39,6 +39,10 @@ export type ReceptionnisteSettings = {
   notifications: {
     nouvelAppel: boolean;
     nouveauRdv: boolean;
+    /** AD-104b · catégories du nouvel écran Compte › Notifications (absentes = activées). */
+    devisFactures?: boolean;
+    relances?: boolean;
+    demandes?: boolean;
   };
   enregistrement: {
     actif: boolean;

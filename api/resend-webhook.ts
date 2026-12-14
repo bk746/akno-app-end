@@ -124,6 +124,7 @@ export async function handleResendWebhook(raw: string, headers: Headers): Promis
       body: `${devis.numero || "Devis"} · ${devis.client_nom || "Client"}`,
       url: "/devis",
       tag: `reply-${devis.id}`,
+      kind: "devis",
     })
   }
   return { status: 200, body: { ok: true, devis_id: devis.id } }

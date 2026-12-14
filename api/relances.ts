@@ -437,6 +437,7 @@ export async function prepareFactureRelances(sb: SupabaseClient, ctx: Ctx, now: 
       body: `Facture ${f.numero} · ${f.client_nom || "Client"} · ${formatEuro(ttc)} · ${late} j de retard`,
       url: "/factures",
       tag: `impaye-${f.id}`,
+      kind: "relance",
     })
   }
   return { prepared, sent }
