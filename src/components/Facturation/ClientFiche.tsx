@@ -46,6 +46,7 @@ import {
   setClientNotes,
 } from "../../store/devis";
 import { ListRow } from "../ui/ListRow";
+import { FicheActionTiles } from "../ui/FicheActionTiles";
 import { cleanSiren, formatSiren } from "../../lib/clientPro";
 import {
   fetchCallsForClientName,
@@ -815,52 +816,15 @@ export function ClientFicheScreen({
             {name}
           </h1>
           {headerActions.length > 0 ? (
-          <div
-            style={{
-              display: "flex",
-              gap: complet ? 24 : 20,
-              justifyContent: "center",
-            }}
-          >
-            {headerActions.map(({ label, Icon, href, external }) => (
-              <a
-                key={label}
-                href={href}
-                target={external ? "_blank" : undefined}
-                rel={external ? "noopener" : undefined}
-                aria-disabled={!href}
-                onClick={(e) => {
-                  if (!href) e.preventDefault();
-                }}
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  gap: 6,
-                  textDecoration: "none",
-                  color: href ? "#007aff" : "#c7c7cc",
-                  pointerEvents: href ? "auto" : "none",
-                  WebkitTapHighlightColor: "transparent",
-                }}
-              >
-                <span
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    width: 44,
-                    height: 44,
-                    borderRadius: "50%",
-                    background: href ? "#007aff" : "#e5e5ea",
-                    color: href ? "#fff" : "#c7c7cc",
-                  }}
-                >
-                  <Icon size={20} strokeWidth={2.2} aria-hidden />
-                </span>
-                <span style={{ fontSize: 11, fontWeight: 500 }}>{label}</span>
-              </a>
-            ))}
-          </div>
+            <FicheActionTiles
+              actions={headerActions.map(({ label, Icon, href, external }) => ({
+                label,
+                icon: <Icon size={21} strokeWidth={2} aria-hidden />,
+                href,
+                external,
+                disabled: !href,
+              }))}
+            />
           ) : null}
         </header>
 

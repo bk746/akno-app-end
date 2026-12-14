@@ -562,69 +562,13 @@
 }
 
 
-/* Actions rapides : mêmes boutons que la fiche client (disque bleu 44 pt plein, icône blanche 20 pt, libellé 11 pt). */
-.chantier-fiche__actions {
-  display: flex;
-  justify-content: center;
-  gap: 24px;
+/* Actions rapides : tuiles partagées FicheActionTiles (style fiche Contacts d'iOS).
+   Seul l'espacement vertical propre à la fiche chantier reste ici. */
+.chantier-fiche__swap-layer > .fiche-actions {
   margin: 8px 0 4px;
-  padding: 0 0 4px;
 }
 
-.chantier-fiche__action {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  min-width: 52px;
-  margin: 0;
-  padding: 0;
-  border: none;
-  background: none;
-  color: #007aff;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.chantier-fiche__action:disabled {
-  color: #c7c7cc;
-  cursor: default;
-  pointer-events: none;
-}
-
-.chantier-fiche__action-disc {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: #007aff;
-  color: #fff;
-  transition: opacity 150ms ease;
-}
-
-.chantier-fiche__action:active:not(:disabled) .chantier-fiche__action-disc {
-  opacity: 0.7;
-  transition: opacity 0s;
-}
-
-.chantier-fiche__action:disabled .chantier-fiche__action-disc {
-  background: #e5e5ea;
-  color: #c7c7cc;
-}
-
-.chantier-fiche__action-text {
-  font-size: 11px;
-  font-weight: 500;
-  line-height: normal;
-  color: inherit;
-}
 
 .chantier-fiche-sheet .chantier-fiche__head {
   padding-top: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chantier-fiche__action-disc { transition: none; }
 }

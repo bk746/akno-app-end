@@ -41,6 +41,7 @@ import {
 } from "../components/ChantierFiche/ChantierFiche";
 import "../components/ChantierFiche/ChantierFiche.css";
 import { hapticTap } from "../components/ClientFiche/haptics";
+import { FicheActionTiles } from "../components/ui/FicheActionTiles";
 import { supabase } from "../lib/supabase";
 import { readChantierReglages } from "../store/chantierReglages";
 import {
@@ -882,32 +883,33 @@ export function ChantierFiche({
               exit={{ opacity: 0 }}
               transition={contentCrossfadeTransition}
             >
-            <div className="chantier-fiche__actions" role="group" aria-label="Actions rapides">
-              <FicheActionButton
-                label="Appeler"
-                disabled={!phoneDisplay}
-                onClick={() => callChantierPhone(liveChantier.phone)}
-              >
-                <Phone size={20} strokeWidth={2.2} aria-hidden />
-              </FicheActionButton>
-              <FicheActionButton
-                label="SMS"
-                disabled={!phoneDisplay}
-                onClick={() => openSms(liveChantier.phone)}
-              >
-                <MessageCircle size={20} strokeWidth={2.2} aria-hidden />
-              </FicheActionButton>
-              <FicheActionButton
-                label="Itinéraire"
-                disabled={!itineraryAvailable}
-                onClick={requestItinerary}
-              >
-                <Navigation size={20} strokeWidth={2.2} aria-hidden />
-              </FicheActionButton>
-              <FicheActionButton label="Photo" onClick={openPhotoPicker}>
-                <Camera size={20} strokeWidth={2.2} aria-hidden />
-              </FicheActionButton>
-            </div>
+            <FicheActionTiles
+              actions={[
+                {
+                  label: "Appeler",
+                  icon: <Phone size={21} strokeWidth={2} aria-hidden />,
+                  disabled: !phoneDisplay,
+                  onClick: () => callChantierPhone(liveChantier.phone),
+                },
+                {
+                  label: "SMS",
+                  icon: <MessageCircle size={21} strokeWidth={2} aria-hidden />,
+                  disabled: !phoneDisplay,
+                  onClick: () => openSms(liveChantier.phone),
+                },
+                {
+                  label: "Itinéraire",
+                  icon: <Navigation size={21} strokeWidth={2} aria-hidden />,
+                  disabled: !itineraryAvailable,
+                  onClick: requestItinerary,
+                },
+                {
+                  label: "Photo",
+                  icon: <Camera size={21} strokeWidth={2} aria-hidden />,
+                  onClick: openPhotoPicker,
+                },
+              ]}
+            />
 
             <FicheProgressSection pct={pct} color={color} />
 
@@ -1407,34 +1409,6 @@ function FicheSection({
       </div>
       {children}
     </section>
-  );
-}
-
-function FicheActionButton({
-  label,
-  disabled,
-  onClick,
-  children,
-}: {
-  label: string;
-  disabled?: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      className="chantier-fiche__action"
-      disabled={disabled}
-      aria-label={label}
-      onClick={() => {
-        void hapticTap("light");
-        onClick();
-      }}
-    >
-      <span className="chantier-fiche__action-disc">{children}</span>
-      <span className="chantier-fiche__action-text">{label}</span>
-    </button>
   );
 }
 
