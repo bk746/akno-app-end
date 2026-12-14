@@ -20,7 +20,9 @@ type OtpCodeInputProps = {
   value: string;
   onChange: (next: string) => void;
   disabled?: boolean;
-  /** Bloque la saisie sans retirer le focus ni fermer le clavier. */
+  /** Bloque la saisie sans retirer le focus ni fermer le clavier.
+      AD-103 · plus de readOnly : sur iOS, passer le champ actif en lecture seule masque le clavier, qui se
+      rouvrait ensuite sur « Crée ton mot de passe ». Le blocage se fait dans setDigits / onKeyDown / onPaste. */
   inputLocked?: boolean;
   invalidSignal?: number;
 };
@@ -150,10 +152,17 @@ export const OtpCodeInput = forwardRef<OtpCodeInputHandle, OtpCodeInputProps>(
                   <motion.span
                     className="onboarding__otp-digit"
                     initial={
-                      reduceMotion ? false : { scale: 0.8, opacity: 0 }
+                      reduceMotion ? { opacity: 0 } : { scale: 0.55, opacity: 0 }
                     }
                     animate={{ scale: 1, opacity: 1 }}
-                    transition={{ duration: 0.15, ease: "easeOut" }}
+                    transition={
+                      reduceMotion
+                        ? { duration: 0.12, ease: "easeOut" }
+                        : {
+                            scale: { type: "spring", visualDuration: 0.26, bounce: 0.32 },
+                            opacity: { duration: 0.12, ease: "easeOut" },
+                          }
+                    }
                   >
                     {ch}
                   </motion.span>
@@ -175,7 +184,6 @@ export const OtpCodeInput = forwardRef<OtpCodeInputHandle, OtpCodeInputProps>(
             maxLength={LEN}
             value={value}
             disabled={disabled}
-            readOnly={inputLocked}
             aria-busy={inputLocked || undefined}
             onChange={(e) => setDigits(e.target.value)}
             onKeyDown={onHiddenKeyDown}

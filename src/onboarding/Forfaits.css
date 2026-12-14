@@ -158,6 +158,8 @@
   letter-spacing: -0.01em;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  /* AD-103 · le texte change de couleur en même temps que la capsule glisse. */
+  transition: color 0.25s ease-out;
 }
 
 .forfaits__seg-btn--active {

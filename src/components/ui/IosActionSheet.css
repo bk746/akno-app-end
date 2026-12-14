@@ -17,7 +17,7 @@
   border: none;
   background: rgba(0, 0, 0, 0.4);
   opacity: 0;
-  transition: opacity 0.22s ease;
+  transition: opacity 0.3s ease-out;
   cursor: default;
   -webkit-tap-highlight-color: transparent;
 }
@@ -36,19 +36,34 @@
   margin: 0 auto;
   padding: 0 8px calc(env(safe-area-inset-bottom, 0px) + 8px);
   box-sizing: border-box;
-  transform: translateY(100%);
-  transition: transform 0.26s cubic-bezier(0.32, 0.72, 0, 1);
+  transform: translate3d(0, 100%, 0);
+  /* AD-103 · entrée façon ressort iOS (sans rebond, longue décélération). */
+  transition: transform 0.42s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .ios-action-sheet--shown .ios-action-sheet__stack {
-  transform: translateY(0);
+  transform: translate3d(0, 0, 0);
+}
+
+/* AD-103 · sortie : la feuille redescend, le voile s'efface, plus aucun tap capté. */
+.ios-action-sheet--leaving {
+  pointer-events: none;
+}
+
+.ios-action-sheet--leaving .ios-action-sheet__stack {
+  transition: transform 0.28s cubic-bezier(0.4, 0, 1, 1);
+}
+
+.ios-action-sheet--leaving .ios-action-sheet__backdrop {
+  transition: opacity 0.28s ease-in;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ios-action-sheet__stack {
+  .ios-action-sheet__stack,
+  .ios-action-sheet--leaving .ios-action-sheet__stack {
     transform: none;
     opacity: 0;
-    transition: opacity 0.12s linear;
+    transition: opacity 0.15s linear;
   }
   .ios-action-sheet--shown .ios-action-sheet__stack {
     opacity: 1;
@@ -123,8 +138,54 @@
   background: rgba(60, 60, 67, 0.29);
 }
 
+.ios-action-sheet__btn {
+  transition: background-color 0.2s ease-out;
+}
+
 .ios-action-sheet__btn:active {
-  background: rgba(0, 0, 0, 0.06);
+  background: rgba(0, 0, 0, 0.08);
+  transition: none;
+}
+
+.ios-action-sheet__list {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.ios-action-sheet__list .ios-action-sheet__btn:last-child::after {
+  display: none;
+}
+
+/* AD-103 · variante picker (MenuRow) : liste de valeurs, texte à gauche, coche bleue à droite. */
+.ios-action-sheet--picker .ios-action-sheet__list {
+  max-height: min(60vh, 460px);
+}
+
+.ios-action-sheet--picker .ios-action-sheet__list .ios-action-sheet__btn {
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 18px;
+  color: #000;
+  font-size: 17px;
+  line-height: 22px;
+  text-align: left;
+}
+
+.ios-action-sheet--picker .ios-action-sheet__list .ios-action-sheet__btn::after {
+  left: 18px;
+}
+
+.ios-action-sheet__btn-label {
+  min-width: 0;
+}
+
+.ios-action-sheet__check {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 20px;
+  color: #007aff;
 }
 
 .ios-action-sheet__btn--destructive {

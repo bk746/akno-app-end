@@ -10,14 +10,15 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronLeft } from "lucide-react";
 import { PrimaryButton } from "../ui/PrimaryButton";
-import { motionTransitionSoft } from "../../lib/motion";
 import { installIosDocumentScrollLock } from "../../onboarding/iosDocumentScrollLock";
 import {
+  SETUP_SHEET_EXIT_TRANSITION,
   SetupPressable,
   getStepDimVariants,
   getStepVariants,
   setupAppearProps,
   setupFlowTransition,
+  setupSheetTransition,
   type SetupFlowStep,
 } from "./SetupFlowShell";
 import { revealField } from "./facturationScroll";
@@ -64,7 +65,7 @@ export function FacturationShell({
   const stepVariants = useMemo(() => getStepVariants(reduceMotion), [reduceMotion]);
   const dimVariants = useMemo(() => getStepDimVariants(reduceMotion), [reduceMotion]);
   const stepTransition = useMemo(() => setupFlowTransition(reduceMotion), [reduceMotion]);
-  const flowTransition = useMemo(() => setupFlowTransition(reduceMotion), [reduceMotion]);
+  const flowTransition = useMemo(() => setupSheetTransition(reduceMotion), [reduceMotion]);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const baseHeightRef = useRef(typeof window === "undefined" ? 0 : window.innerHeight);
@@ -170,6 +171,11 @@ export function FacturationShell({
       aria-labelledby={titleId}
       initial={reduceMotion ? { opacity: 0 } : { y: "100%" }}
       animate={reduceMotion ? { opacity: 1 } : { y: 0 }}
+      exit={
+        reduceMotion
+          ? { opacity: 0, transition: { duration: 0.2 } }
+          : { y: "100%", transition: SETUP_SHEET_EXIT_TRANSITION }
+      }
       transition={flowTransition}
       style={
         {
@@ -203,11 +209,13 @@ export function FacturationShell({
           >
             <motion.div
               className="reception-setup__progress-fill"
-              animate={{ width: `${((step + 1) / steps.length) * 100}%` }}
+              style={{ transformOrigin: "left center" }}
+              initial={false}
+              animate={{ scaleX: (step + 1) / steps.length }}
               transition={
                 reduceMotion
                   ? { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }
-                  : motionTransitionSoft(false)
+                  : { type: "spring", visualDuration: 0.5, bounce: 0 }
               }
             />
           </div>
@@ -237,6 +245,12 @@ export function FacturationShell({
             exit="exit"
             transition={stepTransition}
             className="reception-setup__screen facturation-setup__screen"
+            onScroll={(event) => {
+              event.currentTarget.style.setProperty(
+                "--screen-scroll",
+                `${event.currentTarget.scrollTop}px`,
+              );
+            }}
           >
             <motion.div
               className="reception-setup__screen-dim"

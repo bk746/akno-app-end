@@ -30,15 +30,17 @@ function installHaptics() {
   try { Object.defineProperty(navigator, "vibrate", { value: vibrate, configurable: true, writable: true }); } catch { /* ignoré */ }
 }
 
-/** Clavier : la webview est redimensionnée au-dessus du clavier (pas de bande noire) ;
-    le champ actif est ramené dans la zone visible s'il se retrouve caché. */
+/** Clavier (AD-103 · Keyboard.resize = "none") : la webview n'est plus redimensionnée, le clavier passe
+    par-dessus et chaque écran suit son mouvement (voir lib/keyboard.ts). Le champ actif est ramené dans la
+    zone visible (au-dessus du clavier) s'il se retrouve caché. */
 async function installKeyboard() {
   const { Keyboard } = await import("@capacitor/keyboard");
-  await Keyboard.addListener("keyboardDidShow", () => {
+  await Keyboard.addListener("keyboardDidShow", (info) => {
     const el = document.activeElement as HTMLElement | null;
     if (!el || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !el.isContentEditable) return;
     const r = el.getBoundingClientRect();
-    if (r.top < 0 || r.bottom > window.innerHeight - 8) el.scrollIntoView({ block: "center", behavior: "smooth" });
+    const visibleBottom = window.innerHeight - (info.keyboardHeight || 0);
+    if (r.top < 0 || r.bottom > visibleBottom - 8) el.scrollIntoView({ block: "center", behavior: "smooth" });
   });
 }
 

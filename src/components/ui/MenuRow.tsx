@@ -1,4 +1,7 @@
+/* AD-103 · le choix s'ouvre dans une feuille d'action iOS animée (entrée/sortie en ressort, voile en
+   fondu, coche sur la valeur active) au lieu du <select> natif qui apparaissait d'un coup. */
 import { useRef, useState } from "react";
+import { IosActionSheet } from "./IosActionSheet";
 import "./MenuRow.css";
 
 export type MenuRowOption = {
@@ -32,6 +35,7 @@ export function MenuRow({
 }: MenuRowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const [focusWithin, setFocusWithin] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const selected = options.find((option) => option.value === value);
   const hasValue = Boolean(value && value.length > 0);
   const resolvedLabel =
@@ -61,30 +65,40 @@ export function MenuRow({
         <span className="ui-menu-row__chevron ui-menu-row__chevron--up" />
         <span className="ui-menu-row__chevron ui-menu-row__chevron--down" />
       </span>
-      <select
+      <button
+        type="button"
         className="ui-menu-row__select"
-        value={hasValue ? value! : ""}
         disabled={disabled}
-        aria-label={ariaLabel ?? label}
+        aria-label={`${ariaLabel ?? label} : ${display}`}
+        aria-haspopup="dialog"
+        aria-expanded={pickerOpen}
         aria-invalid={error ? true : undefined}
-        onFocus={() => setFocusWithin(true)}
-        onBlur={() => setFocusWithin(false)}
-        onChange={(event) => {
-          const next = event.target.value;
-          if (next) onChange(next);
-          event.currentTarget.blur();
+        onClick={() => {
+          if (disabled) return;
+          const active = document.activeElement;
+          if (active instanceof HTMLElement && active !== document.body) active.blur();
+          setFocusWithin(true);
+          setPickerOpen(true);
+        }}
+      />
+      <IosActionSheet
+        open={pickerOpen}
+        variant="picker"
+        title={label}
+        actions={options.map((option) => ({
+          label: option.label,
+          checked: option.value === value,
+          onSelect: () => {
+            setPickerOpen(false);
+            setFocusWithin(false);
+            if (option.value !== value) onChange(option.value);
+          },
+        }))}
+        onCancel={() => {
+          setPickerOpen(false);
           setFocusWithin(false);
         }}
-      >
-        <option value="" disabled>
-          {placeholder}
-        </option>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      />
     </div>
   );
 }

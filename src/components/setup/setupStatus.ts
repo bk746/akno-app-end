@@ -117,6 +117,37 @@ export function receptionIncludedFor(account: SetupAccountLike, metaPlan: unknow
   return metaPlan !== "lite";
 }
 
+/* AD-103 · dernière ligne « réglages » connue, par compte (mémoire + localStorage) : les cartes
+   « Configure ton/ta … » sont décidées dès le premier rendu de l'onglet, sans attendre le réseau
+   (avant : rien, puis la carte apparaissait en retard). Revalidée à chaque lecture réseau / temps réel. */
+const SETUP_ROW_CACHE_PREFIX = "akno.setup-row.";
+const setupRowMemory = new Map<string, ArtisanSetupRow>();
+
+export function rememberArtisanSetupRow(userId: string, row: ArtisanSetupRow): void {
+  setupRowMemory.set(userId, row);
+  try {
+    localStorage.setItem(SETUP_ROW_CACHE_PREFIX + userId, JSON.stringify(row));
+  } catch {
+    /* stockage indisponible */
+  }
+}
+
+export function peekArtisanSetupRow(userId: string | null | undefined): ArtisanSetupRow | null {
+  if (!userId) return null;
+  const mem = setupRowMemory.get(userId);
+  if (mem) return mem;
+  try {
+    const raw = localStorage.getItem(SETUP_ROW_CACHE_PREFIX + userId);
+    if (!raw) return null;
+    const row = JSON.parse(raw) as ArtisanSetupRow | null;
+    if (!row || typeof row !== "object") return null;
+    setupRowMemory.set(userId, row);
+    return row;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchArtisanSetupRow(
   userId: string,
 ): Promise<ArtisanSetupRow | null> {
@@ -131,6 +162,7 @@ export async function fetchArtisanSetupRow(
     return null;
   }
   if (!data) return null;
+  rememberArtisanSetupRow(userId, data as ArtisanSetupRow);
   return data as ArtisanSetupRow;
 }
 

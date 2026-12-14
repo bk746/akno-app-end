@@ -17,6 +17,8 @@ import { isSamePasswordError, mapAuthError } from "./authErrors";
 import { dismissKeyboardAndWait } from "./keyboardDismiss";
 import { installIosDocumentScrollLock } from "./iosDocumentScrollLock";
 import { computeKeyboardInset, revealFocusedField } from "./keyboardInset";
+import { keyboardHeight, moveWithKeyboard, onKeyboardChange } from "../lib/keyboard";
+import { isNative } from "../lib/native";
 import {
   ONBOARDING_PHONE_STORAGE_KEY,
   isOnboardingPending,
@@ -552,6 +554,8 @@ export function OnboardingApp({
   const [pushContentSettle, setPushContentSettle] = useState(false);
   const flowHistoryRef = useRef<ScreenId[]>([]);
   const [exitToWelcomeFade, setExitToWelcomeFade] = useState(false);
+  /** AD-103 · « Bienvenue » ne s'efface qu'une fois l'inscription enregistrée (l'app est alors montée dessous). */
+  const [welcomeReady, setWelcomeReady] = useState(false);
   const [checkoutWait, setCheckoutWait] = useState<"polling" | "timeout" | null>(
     () => (checkoutFromUrl === "success" ? "polling" : null),
   );
@@ -617,6 +621,9 @@ export function OnboardingApp({
       ae instanceof HTMLInputElement ||
       ae instanceof HTMLTextAreaElement
     ) {
+      // AD-103 · même type de clavier que le champ quitté : pas de clavier qui change de disposition
+      // (numérique → texte → numérique) pendant la transition entre deux écrans à champ.
+      bridge.inputMode = ae.inputMode || (ae instanceof HTMLInputElement && ae.type === "tel" ? "tel" : "text");
       try {
         bridge.focus({ preventScroll: true });
       } catch {
@@ -956,7 +963,8 @@ export function OnboardingApp({
     );
     if (!host) return;
     const vv = window.visualViewport;
-    if (!vv) return;
+    const native = isNative();
+    if (!vv && !native) return;
 
     // AD-53 · partie du conteneur réellement cachée par le clavier (et plus innerHeight − vv.height,
     // faux dès que la hauteur du conteneur et innerHeight diffèrent), voir keyboardInset.ts.
@@ -965,23 +973,57 @@ export function OnboardingApp({
       cancelAnimationFrame(revealFrame);
       revealFrame = requestAnimationFrame(() => revealFocusedField(host));
     };
-    const syncKeyboardInset = () => {
-      stabilizeDocumentScroll();
-      const rect = host.getBoundingClientRect();
-      const inset = computeKeyboardInset(rect.bottom, rect.height, vv.offsetTop, vv.height);
-      host.style.setProperty("--ob-keyboard-inset", `${inset}px`);
-      host.classList.toggle("ob-keyboard-open", inset > 0);
+    let currentInset = -1;
+    const applyInset = (inset: number, animate: boolean) => {
+      if (inset === currentInset) {
+        if (inset > 0) reveal();
+        return;
+      }
+      currentInset = inset;
+      const mutate = () => {
+        host.style.setProperty("--ob-keyboard-inset", `${inset}px`);
+        host.classList.toggle("ob-keyboard-open", inset > 0);
+      };
+      if (animate) {
+        // AD-103 · le pied (« Continuer », « Passer… ») suit le clavier au lieu de sauter.
+        moveWithKeyboard(
+          host.querySelectorAll<HTMLElement>(".ob-screen__footer, .ob-screen__footer-dock"),
+          mutate,
+        );
+      } else {
+        mutate();
+      }
       if (inset > 0) reveal();
     };
+    const syncKeyboardInset = () => {
+      if (!vv) return;
+      stabilizeDocumentScroll();
+      const rect = host.getBoundingClientRect();
+      applyInset(computeKeyboardInset(rect.bottom, rect.height, vv.offsetTop, vv.height), false);
+    };
+    /* AD-103 · app native : hauteur du clavier connue dès le DÉBUT de son animation (keyboardWillShow),
+       la zone visible se calcule sans attendre visualViewport, et le pied glisse avec le clavier. */
+    const syncFromNativeKeyboard = (kb: number) => {
+      stabilizeDocumentScroll();
+      const rect = host.getBoundingClientRect();
+      applyInset(computeKeyboardInset(rect.bottom, rect.height, 0, window.innerHeight - kb), true);
+    };
 
-    syncKeyboardInset();
-    vv.addEventListener("resize", syncKeyboardInset);
-    vv.addEventListener("scroll", syncKeyboardInset);
+    let offNative: (() => void) | null = null;
+    if (native) {
+      syncFromNativeKeyboard(keyboardHeight());
+      offNative = onKeyboardChange((kb) => syncFromNativeKeyboard(kb));
+    } else if (vv) {
+      syncKeyboardInset();
+      vv.addEventListener("resize", syncKeyboardInset);
+      vv.addEventListener("scroll", syncKeyboardInset);
+    }
     host.addEventListener("focusin", reveal);
     return () => {
       cancelAnimationFrame(revealFrame);
-      vv.removeEventListener("resize", syncKeyboardInset);
-      vv.removeEventListener("scroll", syncKeyboardInset);
+      offNative?.();
+      vv?.removeEventListener("resize", syncKeyboardInset);
+      vv?.removeEventListener("scroll", syncKeyboardInset);
       host.removeEventListener("focusin", reveal);
       host.style.removeProperty("--ob-keyboard-inset");
       host.classList.remove("ob-keyboard-open");
@@ -1817,6 +1859,9 @@ export function OnboardingApp({
       forfaitConfirmRef.current = true;
       setError(null);
       setForfaitsCancelHint(null);
+      // AD-103 · l'app est montée SOUS l'écran « Bienvenue » (comme après un paiement) : à la fin, ce dernier
+      // s'efface en fondu sur l'app déjà affichée, au lieu de couper au noir puis de tout faire apparaître d'un coup.
+      revealAppUnderlayRef.current?.();
       void (async () => {
         await dismissKeyboardAndWait();
         setPhase("welcome");
@@ -2232,6 +2277,25 @@ export function OnboardingApp({
 
   const welcomePrenom = qValues.prenom.trim();
 
+  useEffect(() => {
+    if (phase !== "welcome") {
+      setWelcomeReady(false);
+      return;
+    }
+    let alive = true;
+    const pending = finishPromiseRef.current;
+    if (!pending) {
+      setWelcomeReady(true);
+      return;
+    }
+    void pending.finally(() => {
+      if (alive) setWelcomeReady(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [phase]);
+
   const flowPanelContent =
     phase === "flow"
       ? checkoutWait !== null
@@ -2303,6 +2367,7 @@ export function OnboardingApp({
           {phase === "welcome" ? (
             <OnboardingWelcomeExit
               prenom={welcomePrenom}
+              ready={welcomeReady}
               onExitComplete={handleWelcomeExitComplete}
             />
           ) : (

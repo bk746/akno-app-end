@@ -194,15 +194,17 @@ export const SignupPasswordScreen = memo(function SignupPasswordScreen({
           <div className="ob-pwd__bar-track" aria-hidden>
             <motion.div
               className="ob-pwd__bar-fill"
-              style={{
+              style={{ transformOrigin: "left center" }}
+              initial={{ scaleX: 0, backgroundColor: STRENGTH_COLOR[strength] }}
+              animate={{
+                scaleX: STRENGTH_SCALE[strength],
                 backgroundColor: STRENGTH_COLOR[strength],
-                transformOrigin: "left center",
               }}
-              initial={false}
-              animate={{ scaleX: STRENGTH_SCALE[strength] }}
               transition={{
                 ...barTransition,
                 duration: reduceMotion ? 0.15 : 0.2,
+                /* AD-103 · la couleur glisse d'un niveau à l'autre au lieu de sauter. */
+                backgroundColor: { duration: reduceMotion ? 0.12 : 0.25, ease: "easeOut" },
               }}
             />
           </div>
@@ -217,7 +219,14 @@ export const SignupPasswordScreen = memo(function SignupPasswordScreen({
             className="ob-pwd__hint"
             style={typing ? { color: STRENGTH_COLOR[strength] } : undefined}
           >
-            {typing ? SECURITY_HELP_LABEL[strength] : DEFAULT_HINT}
+            <motion.span
+              key={typing ? `s-${strength}` : "default"}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: reduceMotion ? 0.12 : 0.2, ease: "easeOut" }}
+            >
+              {typing ? SECURITY_HELP_LABEL[strength] : DEFAULT_HINT}
+            </motion.span>
           </p>
         )}
       </div>

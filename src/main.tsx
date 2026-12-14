@@ -29,9 +29,14 @@ import { installTouchScrollGuard } from "./lib/touchScrollGuard";
 import { startTabPreload } from "./lib/preloadTabs";
 import { LaunchSplash } from "./components/LaunchSplash/LaunchSplash";
 import { hideNativeSplash, installNative, isNative } from "./lib/native";
+import { installKeyboardTracking } from "./lib/keyboard";
 
 // AD-9 · Capacitor : haptique, barre d'état, clavier, liens profonds (natif uniquement, rien sur le web).
 installNative();
+// AD-103 · hauteur du clavier (natif : événements Capacitor ; web : visualViewport) → --kb, html.kb-open.
+installKeyboardTracking();
+// AD-103 · iOS n'applique :active (état pressé des boutons et des lignes) que si un écouteur touchstart existe.
+document.addEventListener("touchstart", () => undefined, { passive: true });
 
 function legalDocFromPathname(pathname: string): string | null {
   const path = pathname.replace(/\/$/, "") || "/";

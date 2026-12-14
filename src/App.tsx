@@ -7,7 +7,6 @@ import {
   useState,
 } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { motion, useReducedMotion } from "motion/react";
 import { Reception } from "./Reception";
 import { TopBar } from "./TopBar";
 import { AgendaPage, AgendaTopBar } from "./pages/AgendaPage";
@@ -97,7 +96,6 @@ export function App() {
     () => peekStoredSession<Session>() ?? undefined,
   );
   const [onboardingOverlay, setOnboardingOverlay] = useState(false);
-  const reduceMotion = useReducedMotion() ?? false;
   const handledRdvRef = useRef<{ id: string; at: number } | null>(null);
 
   useEffect(() => {
@@ -214,48 +212,18 @@ export function App() {
 
   const pending = isOnboardingPending(session.user.user_metadata);
   const showOnboardingLayer = pending || onboardingOverlay;
-
-  if (showOnboardingLayer) {
-    return (
-      <div className="root app-onboarding-exit">
-        {onboardingOverlay && !pending && (
-          <motion.div
-            className="app-onboarding-exit__underlay"
-            initial={reduceMotion ? false : { scale: 0.96, opacity: 1 }}
-            animate={
-              reduceMotion
-                ? { opacity: 1 }
-                : { scale: 1, opacity: 1, transition: { duration: 0.45, ease: "easeOut" } }
-            }
-          >
-            <TopBar ref={topBarRef} />
-            <Reception headerRef={topBarRef} />
-            <TabBar active="reception" onChange={setTab} />
-          </motion.div>
-        )}
-        <OnboardingApp
-          key={`onboarding-${session.user.id}`}
-          resumePending={pending}
-          bootOnboardingStep={session.user.user_metadata?.onboarding_step}
-          onRevealAppUnderlay={() => {
-            setOnboardingOverlay(true);
-            setTab("reception");
-          }}
-          onSignupComplete={() => {
-            setOnboardingOverlay(false);
-            void supabase.auth.refreshSession().then(({ data: { session: s } }) => {
-              setSession(s);
-              setTab("reception");
-            });
-          }}
-        />
-      </div>
-    );
-  }
+  /* AD-103 · une seule arborescence pour l'app : pendant la fin de l'onboarding, l'app est montée
+     sous la couche d'onboarding EXACTEMENT comme elle le sera ensuite (mêmes éléments, mêmes positions).
+     À la sortie, la couche s'efface en fondu et rien n'est remonté : plus d'écran noir ni d'apparition
+     d'un coup de la barre d'onglets et de la modale « Configure… ». */
+  const showApp = !pending;
 
   return (
-    <div ref={rootRef} className="root">
-      {mapPreloadReady ? (
+    <div
+      ref={rootRef}
+      className={showOnboardingLayer ? "root app-onboarding-exit" : "root"}
+    >
+      {showApp && mapPreloadReady ? (
         <div
           ref={appleMapPreloadRef}
           style={{
@@ -284,47 +252,67 @@ export function App() {
           </Suspense>
         </div>
       ) : null}
-      <div className="app-pages">
-        {tab === "reception" && (
-          <>
-            <TopBar ref={topBarRef} />
-            <Reception headerRef={topBarRef} />
-          </>
-        )}
-        {tab === "agenda" && (
-          <>
-            <AgendaTopBar ref={agendaTopBarRef} />
-            <AgendaPage headerRef={agendaTopBarRef} />
-          </>
-        )}
-        {tab === "chantier" && (
-          <Suspense fallback={null}>
-            <ChantierTopBar ref={chantierTopBarRef} />
-            <ChantierPage
-              headerRef={chantierTopBarRef}
-              tabActive
-            />
-          </Suspense>
-        )}
-        {tab === "devis" && (
-          <Suspense fallback={null}>
-            <FacturationTopBar ref={facturationTopBarRef} />
-            <FacturationPage headerRef={facturationTopBarRef} />
-          </Suspense>
-        )}
-        {tab === "clients" && (
-          <Suspense fallback={null}>
-            <ClientsPage />
-          </Suspense>
-        )}
-        {tab === "compte" && (
-          <>
-            <AccountTopBar ref={accountTopBarRef} />
-            <AccountPage headerRef={accountTopBarRef} />
-          </>
-        )}
-      </div>
-      <TabBar active={tab} onChange={setTab} />
+      {showApp ? (
+        <div className="app-pages">
+          {tab === "reception" && (
+            <>
+              <TopBar ref={topBarRef} />
+              <Reception headerRef={topBarRef} />
+            </>
+          )}
+          {tab === "agenda" && (
+            <>
+              <AgendaTopBar ref={agendaTopBarRef} />
+              <AgendaPage headerRef={agendaTopBarRef} />
+            </>
+          )}
+          {tab === "chantier" && (
+            <Suspense fallback={null}>
+              <ChantierTopBar ref={chantierTopBarRef} />
+              <ChantierPage
+                headerRef={chantierTopBarRef}
+                tabActive
+              />
+            </Suspense>
+          )}
+          {tab === "devis" && (
+            <Suspense fallback={null}>
+              <FacturationTopBar ref={facturationTopBarRef} />
+              <FacturationPage headerRef={facturationTopBarRef} />
+            </Suspense>
+          )}
+          {tab === "clients" && (
+            <Suspense fallback={null}>
+              <ClientsPage />
+            </Suspense>
+          )}
+          {tab === "compte" && (
+            <>
+              <AccountTopBar ref={accountTopBarRef} />
+              <AccountPage headerRef={accountTopBarRef} />
+            </>
+          )}
+        </div>
+      ) : null}
+      {showApp ? <TabBar active={tab} onChange={setTab} /> : null}
+      {showOnboardingLayer ? (
+        <OnboardingApp
+          key={`onboarding-${session.user.id}`}
+          resumePending={pending}
+          bootOnboardingStep={session.user.user_metadata?.onboarding_step}
+          onRevealAppUnderlay={() => {
+            setOnboardingOverlay(true);
+            setTab("reception");
+          }}
+          onSignupComplete={() => {
+            setOnboardingOverlay(false);
+            void supabase.auth.refreshSession().then(({ data: { session: s } }) => {
+              setSession(s);
+              setTab("reception");
+            });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

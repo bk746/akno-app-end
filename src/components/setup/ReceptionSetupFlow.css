@@ -232,14 +232,23 @@
   overflow: auto;
   background: #f2f2f7;
   will-change: transform;
+  /* AD-103 · ombre portée à gauche, fixe (seul le transform s'anime) : visible sur l'écran qui arrive
+     par-dessus l'écran qui recule, hors champ le reste du temps. */
+  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.12);
 }
 
+/* AD-103 · voile de l'écran qui recule : AU-DESSUS du contenu (avant : z-index 0, sous le contenu, donc
+   quasi invisible) et recalé sur la partie défilée (--screen-scroll, posé au défilement). */
 .reception-setup__screen-dim {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100%;
   background: #000;
   pointer-events: none;
-  z-index: 0;
+  z-index: 3;
+  transform: translate3d(0, var(--screen-scroll, 0px), 0);
 }
 
 .reception-setup__screen-stack {
@@ -792,13 +801,15 @@
 
 .reception-setup__footer {
   flex-shrink: 0;
-  padding: 12px 20px
-    calc(16px + env(safe-area-inset-bottom, 0px) + var(--setup-keyboard-inset, 0px));
+  padding: 12px 20px calc(16px + env(safe-area-inset-bottom, 0px));
   box-sizing: border-box;
 }
 
-.reception-setup--keyboard-open .reception-setup__footer {
-  display: none;
+/* AD-103 · clavier ouvert : le pied reste en place et le clavier glisse simplement par-dessus (puis le
+   découvre en se fermant). Avant : display:none → le bouton disparaissait / réapparaissait d'un coup et
+   la zone de contenu changeait de taille. Le contenu garde de quoi défiler au-dessus du clavier. */
+.reception-setup--keyboard-open .reception-setup__screen {
+  padding-bottom: calc(8px + var(--setup-keyboard-inset, 0px));
 }
 
 .reception-setup__error {

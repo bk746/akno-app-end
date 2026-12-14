@@ -14,6 +14,7 @@ html {
   -webkit-text-size-adjust: 100%;
   touch-action: manipulation;
   background: #000;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
@@ -373,4 +374,27 @@ html.ios-pwa .root {
   overflow: hidden;
   overflow: clip;
   overscroll-behavior: none;
+}
+
+/* AD-103 · états « appuyé » iOS par défaut, spécificité nulle (:where) : toute règle :active déjà écrite
+   par un composant reste prioritaire. Retour instantané au toucher (le listener touchstart de main.tsx
+   active :active sur iOS), relâchement en fondu 0,2 s. Les lignes de liste (surlignage gris), la barre
+   d'onglets, les voiles plein écran et les poignées sont exclus. */
+:where(button, [role="button"], a[href]):where(
+    :not(:disabled, [aria-disabled="true"], [class*="row"], [class*="backdrop"], [class*="overlay"], [class*="scrim"], [class*="handle"], [class*="tab-bar"], [class*="seg"], [class*="option"], [class*="cell"])
+  ) {
+  transition: opacity 0.2s ease-out;
+}
+
+:where(button, [role="button"], a[href]):where(
+    :not(:disabled, [aria-disabled="true"], [class*="row"], [class*="backdrop"], [class*="overlay"], [class*="scrim"], [class*="handle"], [class*="tab-bar"], [class*="seg"], [class*="option"], [class*="cell"])
+  ):active {
+  opacity: 0.6;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(button, [role="button"], a[href]) {
+    transition-duration: 0.1s;
+  }
 }

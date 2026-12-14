@@ -29,6 +29,23 @@
   overflow: hidden;
   isolation: isolate;
   border-radius: var(--device-radius);
+  /* AD-103 · ombre portée sur le bord gauche pendant le push / pop et le glisser (comme iOS). */
+  box-shadow: -10px 0 32px rgba(0, 0, 0, 0.16);
+}
+
+/* AD-103 · voile sur l'écran qui recule : s'assombrit au push, s'éclaircit au pop, suit le doigt. */
+.push-page-dim {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+}
+
+.push-page-nav {
+  opacity: 0;
 }
 
 .push-page--flat {

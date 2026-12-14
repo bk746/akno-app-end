@@ -104,8 +104,14 @@
   cursor: default;
 }
 
+.ui-menu-row {
+  transition: background-color 0.25s ease-out;
+}
+
+.ui-menu-row:active:not([data-disabled]),
 .ui-menu-row--focus {
   background: #e5e5ea;
+  transition: none;
 }
 
 .ui-menu-row[data-disabled] {

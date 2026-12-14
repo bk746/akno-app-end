@@ -34,8 +34,8 @@ import "./Forfaits.css";
 const FORFAITS_STAGGER_S = 0.04;
 const PRICE_EXIT = { duration: 0.08, ease: "easeOut" as const };
 const PRICE_ENTER = { duration: 0.14, ease: "easeOut" as const };
-/** Identique à `FacturationSegmented` (SEG_SPRING). */
-const BILLING_SEG_SPRING = { stiffness: 400, damping: 32 };
+/** AD-103 · ressort UISegmentedControl : glisse franche avec un très léger rebond. */
+const BILLING_SEG_SPRING = { type: "spring" as const, visualDuration: 0.34, bounce: 0.14 };
 
 function resolveInitialPlan(plan?: PlanId): PlanId {
   return normalizePlanId(plan) ?? DEFAULT_PLAN_ID;

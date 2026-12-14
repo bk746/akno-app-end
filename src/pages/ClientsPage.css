@@ -273,8 +273,13 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+.clients-page__row {
+  transition: background-color 0.3s ease-out;
+}
+
 .clients-page__row:active {
   background: #d1d1d6;
+  transition: none;
 }
 
 .clients-page__item:not(:last-child) .clients-page__row::after {
@@ -411,5 +416,77 @@
   .clients-page__nav-title,
   .clients-page__add {
     transition: none;
+  }
+}
+
+/* AD-103 · squelette de chargement (lignes grises qui respirent doucement) puis liste en fondu. */
+.clients-page__skeleton {
+  padding-top: 8px;
+  animation: clients-skeleton-in 0.3s ease-out 0.12s both;
+}
+
+.clients-page__skeleton-row {
+  pointer-events: none;
+}
+
+.clients-page__skeleton-avatar {
+  background: #e5e5ea;
+}
+
+.clients-page__skeleton-line {
+  display: block;
+  height: 12px;
+  margin: 4px 0;
+  border-radius: 6px;
+  background: #e5e5ea;
+}
+
+.clients-page__skeleton-line--small {
+  height: 10px;
+  background: #ececf0;
+}
+
+.clients-page__skeleton .clients-page__group {
+  animation: clients-skeleton-pulse 1.4s ease-in-out 0.42s infinite;
+}
+
+.clients-page__reveal {
+  animation: clients-reveal 0.28s ease-out both;
+}
+
+@keyframes clients-skeleton-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes clients-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes clients-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clients-page__skeleton .clients-page__group {
+    animation: none;
+  }
+  .clients-page__reveal {
+    animation-duration: 0.15s;
   }
 }

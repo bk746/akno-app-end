@@ -5,6 +5,8 @@ import { OB_REDUCED_FADE, OB_SPRING_ENTER } from "./onboardingMotion";
 
 type OnboardingWelcomeExitProps = {
   prenom: string;
+  /** AD-103 · inscription enregistrée et app montée dessous : le fondu de sortie peut commencer. */
+  ready?: boolean;
   onExitComplete: () => void;
 };
 
@@ -13,38 +15,33 @@ const WELCOME_FADE_MS = 300;
 
 export function OnboardingWelcomeExit({
   prenom,
+  ready = true,
   onExitComplete,
 }: OnboardingWelcomeExitProps) {
   const reduceMotion = useReducedMotion() ?? false;
-  const [fadeOut, setFadeOut] = useState(false);
+  const [holdDone, setHoldDone] = useState(false);
+  /* AD-103 · fondu enchaîné vers l'app (déjà rendue dessous) : jamais d'écran noir entre les deux.
+     Réduire les animations : fondu court au lieu d'une coupure. */
+  const fadeOut = holdDone && ready;
+  const fadeMs = reduceMotion ? 200 : WELCOME_FADE_MS;
 
   useEffect(() => {
-    const hold = window.setTimeout(() => {
-      if (reduceMotion) {
-        onExitComplete();
-        return;
-      }
-      setFadeOut(true);
-    }, WELCOME_HOLD_MS);
+    const hold = window.setTimeout(() => setHoldDone(true), WELCOME_HOLD_MS);
     return () => window.clearTimeout(hold);
-  }, [onExitComplete, reduceMotion]);
+  }, []);
 
   useEffect(() => {
     if (!fadeOut) return;
-    const end = window.setTimeout(() => onExitComplete(), WELCOME_FADE_MS);
+    const end = window.setTimeout(() => onExitComplete(), fadeMs);
     return () => window.clearTimeout(end);
-  }, [fadeOut, onExitComplete]);
+  }, [fadeMs, fadeOut, onExitComplete]);
 
   return (
     <motion.div
       className="ob-welcome-shell"
       initial={false}
       animate={{ opacity: fadeOut ? 0 : 1 }}
-      transition={
-        reduceMotion
-          ? { duration: 0 }
-          : { duration: WELCOME_FADE_MS / 1000, ease: "easeOut" }
-      }
+      transition={{ duration: fadeMs / 1000, ease: [0.25, 0.1, 0.25, 1] }}
     >
       <div className="ob-welcome">
         <motion.div

@@ -118,6 +118,8 @@ const ClientRow = memo(function ClientRow({
   );
 });
 
+const SKELETON_WIDTHS = [58, 44, 66, 50, 38, 62, 46, 54] as const;
+
 function ClientsPageContent() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -126,6 +128,9 @@ function ClientsPageContent() {
   const { chantiers } = useChantiers();
   const [contacts, setContacts] = useState<ContactRowItem[]>(() => listAllContactRows());
   const [loaded, setLoaded] = useState(false);
+  /* AD-103 · le squelette a-t-il été affiché ? Si oui, la vraie liste arrive en fondu. */
+  const [skeletonShown] = useState(() => contacts.length === 0);
+  const revealClass = skeletonShown ? " clients-page__reveal" : "";
   const [profilesTick, setProfilesTick] = useState(0);
   const [docsRevision, setDocsRevision] = useState(0);
   const [query, setQuery] = useState("");
@@ -335,7 +340,7 @@ function ClientsPageContent() {
 
         {contacts.length === 0 ? (
           loaded ? (
-            <div className="clients-page__empty">
+            <div className={"clients-page__empty" + revealClass}>
               <Users
                 className="clients-page__empty-icon"
                 size={44}
@@ -348,7 +353,27 @@ function ClientsPageContent() {
                 client avec le bouton +.
               </p>
             </div>
-          ) : null
+          ) : (
+            /* AD-103 · chargement : squelette discret au lieu d'une page blanche. */
+            <div className="clients-page__skeleton" aria-busy="true" aria-label="Chargement des clients">
+              <ul className="clients-page__group">
+                {SKELETON_WIDTHS.map((w, i) => (
+                  <li key={i} className="clients-page__item">
+                    <div className="clients-page__row clients-page__skeleton-row">
+                      <span className="clients-page__avatar clients-page__skeleton-avatar" />
+                      <span className="clients-page__row-text">
+                        <span className="clients-page__skeleton-line" style={{ width: `${w}%` }} />
+                        <span
+                          className="clients-page__skeleton-line clients-page__skeleton-line--small"
+                          style={{ width: `${Math.round(w * 0.6)}%` }}
+                        />
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
         ) : isSearching && filtered.length === 0 ? (
           <div className="clients-page__empty clients-page__empty--search">
             <Search
@@ -367,7 +392,7 @@ function ClientsPageContent() {
             {sections.map(({ letter, items }) => (
               <section
                 key={letter}
-                className="clients-page__section"
+                className={"clients-page__section" + revealClass}
                 data-clients-section={letter}
                 aria-label={letter}
               >

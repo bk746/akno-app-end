@@ -83,10 +83,18 @@ export function TabBar({ active, onChange }: TabBarProps) {
   const [inOnboarding, setInOnboarding] = useState(false);
   useLayoutEffect(() => {
     // Pendant l'onboarding, la page Réception n'est qu'un décor : on ne la verrouille pas.
-    setInOnboarding(Boolean(navRef.current?.closest(".app-onboarding-exit")));
-  }, []);
+    // AD-103 · relu à chaque rendu : la barre n'est plus remontée à la sortie de l'onboarding.
+    const next = Boolean(navRef.current?.closest(".app-onboarding-exit"));
+    setInOnboarding((prev) => (prev === next ? prev : next));
+  });
   const receptionLocked = accountLite && !inOnboarding;
   const [lockSheetOpen, setLockSheetOpen] = useState(false);
+  /* AD-103 · couleur active posée dès le toucher (fondu court), sans attendre que l'onglet chargé à la
+     demande soit prêt (startTransition garde l'ancien onglet actif jusque-là). */
+  const [visualActive, setVisualActive] = useState<TabId>(active);
+  useLayoutEffect(() => {
+    setVisualActive(active);
+  }, [active]);
 
   const trackRef = useRef<HTMLDivElement>(null);
   const segmentRef = useRef(0);
@@ -140,7 +148,17 @@ export function TabBar({ active, onChange }: TabBarProps) {
   const selectIndex = (index: number, haptic = true) => {
     const clamped = Math.max(0, Math.min(LAST_TAB_INDEX, index));
     const next = TABS[clamped]!.id;
+    if (next === "reception" && receptionLocked && active !== "reception") {
+      /* AD-103 · Réceptionniste verrouillée (Lite) : on reste sur l'onglet actuel et seule la carte de
+         déblocage monte. Avant, l'onglet basculait sous la carte (voile sombre + cadenas + feuille en même
+         temps) et, après le X, on restait bloqué sur l'écran « Débloquer ». */
+      goToX(targetX(indexOfTab(active)), false);
+      if (haptic) void hapticTap("light");
+      setLockSheetOpen(true);
+      return;
+    }
     goToX(targetX(clamped), false);
+    setVisualActive(next);
     if (next !== active) {
       if (LAZY_TABS.has(next)) {
         /* Chantier / Facturation sont chargés à la demande (React.lazy + Suspense fallback null dans App).
@@ -246,7 +264,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
           }}
         />
         {TABS.map((tab) => {
-          const isActive = tab.id === active;
+          const isActive = tab.id === visualActive;
           const Icon = tab.Icon;
           const locked = tab.id === "reception" && receptionLocked;
           return (

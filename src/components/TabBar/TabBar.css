@@ -119,7 +119,7 @@
   color: #1c1c1e;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: color 150ms ease;
+  transition: color 200ms ease-out;
 }
 
 .tab-bar__btn--active {
@@ -134,7 +134,7 @@
   width: 21px;
   height: 21px;
   color: inherit;
-  transition: color 150ms ease;
+  transition: color 200ms ease-out;
 }
 
 .tab-bar__label {
@@ -147,7 +147,7 @@
   line-height: 1.1;
   letter-spacing: -0.01em;
   color: #1c1c1e;
-  transition: color 150ms ease;
+  transition: color 200ms ease-out;
 }
 
 .tab-bar__btn--active .tab-bar__label {
@@ -180,6 +180,29 @@
   background: #8e8e93;
   color: #fff;
   pointer-events: none;
+}
+
+/* AD-103 · app native : barre flottante à la hauteur iOS 26 (62 pt, capsule 54 pt) et posée au-dessus
+   de l'indicateur d'accueil, même si la zone sûre du bas n'est pas encore connue au premier rendu.
+   La PWA garde ses mesures validées. */
+html.native .tab-bar {
+  height: 62px;
+  border-radius: 31px;
+  bottom: max(12px, calc(env(safe-area-inset-bottom, 0px) - 4px));
+}
+
+html.native .tab-bar__capsule {
+  height: 54px;
+  border-radius: 27px;
+}
+
+html.native .tab-bar__btn {
+  gap: 3px;
+}
+
+/* Pas d'atténuation au toucher sur les onglets (la capsule fait le retour visuel). */
+.tab-bar__btn:active {
+  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {

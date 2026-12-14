@@ -400,6 +400,13 @@
   pointer-events: auto;
 }
 
+/* AD-103 · seul l'écran « Bienvenue » (fond noir) masque l'app montée dessous : quand il s'efface, l'app
+   apparaît en fondu. Avant, le fond noir de .ob-root restait affiché → flash noir avant l'app. */
+.email-auth-shell--welcome .ob-root,
+.email-auth-shell--welcome .onboarding__stage {
+  background: transparent;
+}
+
 .email-auth-shell--out {
   opacity: 0;
   pointer-events: none;
@@ -480,6 +487,7 @@
   line-height: 1.35;
   color: #8e8e93;
   text-align: center;
+  transition: color 0.25s ease-out;
 }
 
 .ob-pwd__hint--error {

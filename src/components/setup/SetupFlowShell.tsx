@@ -16,7 +16,6 @@ import "../ui/tokens.css";
 import {
   MOTION_CHECK_DRAW,
   motionAppearEntering,
-  motionTransitionSoft,
   motionTransitionStandard,
 } from "../../lib/motion";
 
@@ -31,11 +30,22 @@ export const SETUP_SELECTED_FADE = {
 
 export const SETUP_NAV_EASE = [0.32, 0.72, 0, 1] as const;
 
+/** AD-103 · push / pop iOS : ressort sans rebond (UINavigationController ≈ 0,45 s), fondu court si
+    « Réduire les animations ». */
 export function setupFlowTransition(reduceMotion: boolean): Transition {
   return reduceMotion
     ? { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }
-    : { duration: 0.35, ease: SETUP_NAV_EASE };
+    : { type: "spring", visualDuration: 0.45, bounce: 0 };
 }
+
+/** Ouverture / fermeture de la configuration (feuille plein écran qui monte / descend). */
+export function setupSheetTransition(reduceMotion: boolean): Transition {
+  return reduceMotion
+    ? { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }
+    : { type: "spring", visualDuration: 0.5, bounce: 0 };
+}
+
+export const SETUP_SHEET_EXIT_TRANSITION: Transition = { duration: 0.32, ease: SETUP_NAV_EASE };
 
 export function getStepVariants(reduceMotion: boolean) {
   if (reduceMotion) {
@@ -45,21 +55,20 @@ export function getStepVariants(reduceMotion: boolean) {
       exit: { opacity: 0 },
     };
   }
+  /* AD-103 · transform uniquement (l'ombre portée à gauche est fixe en CSS : avant, box-shadow était animé,
+     ce qui repeignait l'écran à chaque image). L'écran du dessus porte l'ombre, celui du dessous recule de 30 %. */
   return {
     initial: (dir: number) => ({
       x: dir > 0 ? "100%" : "-30%",
       zIndex: dir > 0 ? 2 : 1,
-      boxShadow: dir > 0 ? "-12px 0 28px rgba(0, 0, 0, 0.1)" : "none",
     }),
     animate: (dir: number) => ({
       x: 0,
       zIndex: dir > 0 ? 2 : 1,
-      boxShadow: dir > 0 ? "-12px 0 28px rgba(0, 0, 0, 0.1)" : "none",
     }),
     exit: (dir: number) => ({
       x: dir > 0 ? "-30%" : "100%",
       zIndex: dir > 0 ? 1 : 2,
-      boxShadow: "none",
     }),
   };
 }
@@ -72,10 +81,11 @@ export function getStepDimVariants(reduceMotion: boolean) {
       exit: { opacity: 0 },
     };
   }
+  // AD-103 · voile posé AU-DESSUS du contenu de l'écran qui recule (avant : sous le contenu, invisible).
   return {
-    initial: (dir: number) => ({ opacity: dir < 0 ? 0.1 : 0 }),
+    initial: (dir: number) => ({ opacity: dir < 0 ? 0.12 : 0 }),
     animate: { opacity: 0 },
-    exit: (dir: number) => ({ opacity: dir > 0 ? 0.1 : 0 }),
+    exit: (dir: number) => ({ opacity: dir > 0 ? 0.12 : 0 }),
   };
 }
 
@@ -265,7 +275,7 @@ export function SetupFlowShell({
   const stepVariants = useMemo(() => getStepVariants(reduceMotion), [reduceMotion]);
   const dimVariants = useMemo(() => getStepDimVariants(reduceMotion), [reduceMotion]);
   const stepTransition = useMemo(() => setupFlowTransition(reduceMotion), [reduceMotion]);
-  const flowTransition = useMemo(() => setupFlowTransition(reduceMotion), [reduceMotion]);
+  const flowTransition = useMemo(() => setupSheetTransition(reduceMotion), [reduceMotion]);
 
   const screenRef = useRef<HTMLElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -324,6 +334,11 @@ export function SetupFlowShell({
       aria-labelledby={titleId}
       initial={reduceMotion ? { opacity: 0 } : { y: "100%" }}
       animate={reduceMotion ? { opacity: 1 } : { y: 0 }}
+      exit={
+        reduceMotion
+          ? { opacity: 0, transition: { duration: 0.2 } }
+          : { y: "100%", transition: SETUP_SHEET_EXIT_TRANSITION }
+      }
       transition={flowTransition}
       style={{ "--setup-keyboard-inset": `${keyboardInset}px` } as CSSProperties}
     >
@@ -350,11 +365,16 @@ export function SetupFlowShell({
             aria-valuenow={step + 1}
             aria-label={`Étape ${step + 1} sur ${steps.length}`}
           >
+            {/* AD-103 · progression en transform (scaleX) sur une courbe douce, plus en largeur. */}
             <motion.div
               className="reception-setup__progress-fill"
-              animate={{ width: `${((step + 1) / steps.length) * 100}%` }}
+              style={{ transformOrigin: "left center" }}
+              initial={false}
+              animate={{ scaleX: (step + 1) / steps.length }}
               transition={
-                reduceMotion ? { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] } : motionTransitionSoft(false)
+                reduceMotion
+                  ? { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }
+                  : { type: "spring", visualDuration: 0.5, bounce: 0 }
               }
             />
           </div>
@@ -385,6 +405,12 @@ export function SetupFlowShell({
             exit="exit"
             transition={stepTransition}
             className="reception-setup__screen"
+            onScroll={(event) => {
+              event.currentTarget.style.setProperty(
+                "--screen-scroll",
+                `${event.currentTarget.scrollTop}px`,
+              );
+            }}
           >
             <motion.div
               className="reception-setup__screen-dim"

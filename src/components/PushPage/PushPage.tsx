@@ -21,6 +21,10 @@ const VELOCITY_PROJECTION_MS = 200;
 const FAST_VELOCITY = 0.5;
 const GESTURE_SLOP = 8;
 const HORIZONTAL_BIAS = 1.2;
+/** AD-103 · voile sur l'écran qui recule (UINavigationController) et fondu du bouton retour. */
+const DIM_OPACITY = 0.14;
+const NAV_FADE_IN = `opacity 300ms ease-out 120ms`;
+const NAV_FADE_OUT = `opacity 180ms ease-in`;
 
 type GestureMode = "idle" | "pending" | "swipe";
 
@@ -42,6 +46,8 @@ export function PushPage({
 }: PushPageProps) {
   const portalRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
+  const dimRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLElement | null>(null);
   const dragXRef = useRef(0);
   const closingRef = useRef(false);
@@ -88,6 +94,17 @@ export function PushPage({
     page.style.transform = `translate3d(${dragX}px, 0, 0)`;
     const bgShift = -BACK_SHIFT_RATIO * (1 - progress) * 100;
     root.style.transform = `translate3d(${bgShift}%, 0, 0)`;
+    // Le voile et le bouton retour suivent le doigt.
+    const dim = dimRef.current;
+    if (dim) {
+      dim.style.transition = "none";
+      dim.style.opacity = String(DIM_OPACITY * (1 - progress));
+    }
+    const nav = navRef.current;
+    if (nav) {
+      nav.style.transition = "none";
+      nav.style.opacity = String(Math.max(0, 1 - progress * 1.6));
+    }
   }, []);
 
   const applyOpenMotion = useCallback((animate: boolean) => {
@@ -109,6 +126,16 @@ export function PushPage({
     page.style.transform = "translate3d(0, 0, 0)";
     root.style.transform = `translate3d(${-BACK_SHIFT_RATIO * 100}%, 0, 0)`;
     dragXRef.current = 0;
+    const dim = dimRef.current;
+    if (dim) {
+      dim.style.transition = animate ? `opacity ${PUSH_MS}ms ${EASING}` : "none";
+      dim.style.opacity = String(DIM_OPACITY);
+    }
+    const nav = navRef.current;
+    if (nav) {
+      nav.style.transition = animate ? NAV_FADE_IN : "none";
+      nav.style.opacity = "1";
+    }
   }, []);
 
   const applyClosedMotion = useCallback((animate: boolean) => {
@@ -130,6 +157,16 @@ export function PushPage({
     page.style.transform = "translate3d(100%, 0, 0)";
     root.style.transform = "translate3d(0, 0, 0)";
     dragXRef.current = 0;
+    const dim = dimRef.current;
+    if (dim) {
+      dim.style.transition = animate ? `opacity ${PUSH_MS}ms ${EASING}` : "none";
+      dim.style.opacity = "0";
+    }
+    const nav = navRef.current;
+    if (nav) {
+      nav.style.transition = animate ? NAV_FADE_OUT : "none";
+      nav.style.opacity = "0";
+    }
   }, []);
 
   const cleanupBackdrop = useCallback(() => {
@@ -357,6 +394,7 @@ export function PushPage({
 
   return createPortal(
     <div ref={portalRef} className="push-page-portal">
+      <div ref={dimRef} className="push-page-dim" aria-hidden />
       <div
         ref={pageRef}
         className={
@@ -367,7 +405,7 @@ export function PushPage({
         role="dialog"
         aria-modal
       >
-        <div className="push-page-nav">
+        <div ref={navRef} className="push-page-nav">
           <button
             type="button"
             className="push-page-back"

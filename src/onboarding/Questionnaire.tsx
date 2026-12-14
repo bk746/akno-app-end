@@ -106,12 +106,18 @@ function OptionButton({
             key={checked ? "on" : "off"}
             className={`ob-option-check${checked ? " ob-option-check--on" : ""}`}
             aria-hidden
-            initial={{ scale: checked ? 0.8 : 1 }}
-            animate={{ scale: 1 }}
+            initial={
+              reduceMotion
+                ? { opacity: checked ? 0.4 : 1 }
+                : { scale: checked ? 0.6 : 0.92 }
+            }
+            animate={reduceMotion ? { opacity: 1 } : { scale: 1 }}
             transition={
               reduceMotion
                 ? { duration: 0.15, ease: "easeOut" }
-                : { type: "spring", stiffness: 520, damping: 32, mass: 0.55 }
+                : checked
+                  ? { type: "spring", visualDuration: 0.3, bounce: 0.42 }
+                  : { type: "spring", visualDuration: 0.22, bounce: 0 }
             }
           />
         ) : null}

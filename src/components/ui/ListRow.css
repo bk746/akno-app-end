@@ -26,8 +26,14 @@
   cursor: pointer;
 }
 
+/* AD-103 · surlignage systemGray5 immédiat au toucher, qui s'efface en fondu au relâchement. */
+.ui-list-row--pressable {
+  transition: background-color 0.3s ease-out;
+}
+
 .ui-list-row--pressable:active {
   background: #e5e5ea;
+  transition: none;
 }
 
 .ui-list-row:not(:last-child)::before {

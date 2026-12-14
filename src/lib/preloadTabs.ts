@@ -57,6 +57,14 @@ function essentialTasks(): Promise<void>[] {
 /** Tout le reste : lancé après le premier rendu, au repos. */
 function deferredTasks(): Promise<void>[] {
   return [
+    // AD-103 · état « configuré ou non » des onglets : les cartes « Configure… » sont là dès le premier rendu.
+    task(async () => {
+      const { data } = await supabase.auth.getSession();
+      const uid = data.session?.user?.id;
+      if (!uid) return;
+      const m = await import("../components/setup/setupStatus");
+      await m.fetchArtisanSetupRow(uid);
+    }),
     // Écrans chargés à la demande (sinon écran noir au premier passage).
     task(() => import("../pages/ChantierPage")),
     task(() => import("../pages/FacturationPage")),
