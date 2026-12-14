@@ -1,0 +1,102 @@
+/* AD-106 · Pages poussées sur fond clair : bouton retour visible (chevron bleu iOS, sans bulle).
+   PushPage (verrouillé) dessine un chevron blanc dans une bulle de verre, pensé pour les fiches sombres.
+   Les fiches sombres (.client-fiche de Réception, .employee-fiche) gardent leur rendu d'origine. */
+
+/* Fiches devis / facture de Facturation : le retour est rendu par CardNavBack, qui ne reçoit jamais
+   le fondu d'ouverture de PushPage ; .push-page-nav restait donc à opacity 0 (bouton invisible). */
+.facturation-nav-layer .push-page-nav {
+  opacity: 1;
+}
+
+.facturation-nav-layer .push-page-back,
+.push-page:not(:has(.client-fiche)):not(:has(.employee-fiche)) .push-page-back {
+  border-color: transparent;
+  background: transparent;
+  color: #007aff;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition: opacity 0.2s ease-out;
+}
+
+.facturation-nav-layer .push-page-back:focus-visible,
+.push-page:not(:has(.client-fiche)):not(:has(.employee-fiche)) .push-page-back:focus-visible {
+  outline-color: rgba(0, 122, 255, 0.45);
+}
+
+.facturation-nav-layer .push-page-back:active,
+.push-page:not(:has(.client-fiche)):not(:has(.employee-fiche)) .push-page-back:active {
+  transform: none;
+  opacity: 0.4;
+  transition: opacity 0s;
+}
+
+.facturation-nav-layer .push-page-back:active .push-page-back__icon,
+.push-page:not(:has(.client-fiche)):not(:has(.employee-fiche)) .push-page-back:active .push-page-back__icon {
+  opacity: 1;
+}
+
+.facturation-nav-layer .push-page-back__icon,
+.push-page:not(:has(.client-fiche)):not(:has(.employee-fiche)) .push-page-back__icon {
+  height: 22px;
+}
+
+/* AD-106 · Boutons de barre des fiches claires (••• des fiches devis / facture / relance, retour des
+   écrans Avoir / Situation) : icône seule bleue, sans bulle ; zone tactile 44 pt conservée. */
+.akno-bar-btn {
+  border-color: transparent !important;
+  background: transparent !important;
+  color: #007aff !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  transition: opacity 0.2s ease-out;
+}
+
+.akno-bar-btn:active {
+  transform: none !important;
+  opacity: 0.4;
+  transition: opacity 0s;
+}
+
+.akno-bar-btn > svg {
+  color: #007aff !important;
+}
+
+.akno-bar-btn > .akno-bar-btn__ellipsis {
+  height: 5px !important;
+}
+
+.akno-bar-btn__bubble {
+  width: auto !important;
+  height: auto !important;
+  background: transparent !important;
+  color: #007aff !important;
+}
+
+/* Même diamètre de points (~5 px) que l'icône ••• des fiches devis / facture. */
+.akno-bar-btn__bubble > svg {
+  width: 27px;
+  height: 27px;
+}
+
+/* Nouveau document › sous-écrans poussés (clients, aperçu…) : même retour blanc sur bulle. */
+.nouveau-doc__nav-back {
+  border-color: transparent !important;
+  background: transparent !important;
+  color: #007aff !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.nouveau-doc__nav-back:active {
+  transform: none !important;
+  opacity: 0.4 !important;
+  transition: opacity 0s;
+}
+
+.nouveau-doc__nav-back:active .nouveau-doc__nav-back__icon {
+  opacity: 1;
+}
+
+.nouveau-doc__nav-back__icon {
+  height: 22px !important;
+}

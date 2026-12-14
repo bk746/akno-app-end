@@ -25,6 +25,7 @@ import { PasswordRecoveryHost } from "./components/PasswordRecovery";
 import { AbonnementHost } from "./components/Abonnement/AbonnementScreen";
 import "./index.css";
 import "./styles/large-screen.css";
+import "./styles/pushed-nav-light.css";
 import { installTouchScrollGuard } from "./lib/touchScrollGuard";
 import { startTabPreload } from "./lib/preloadTabs";
 import { LaunchSplash } from "./components/LaunchSplash/LaunchSplash";

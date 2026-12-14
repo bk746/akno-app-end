@@ -141,7 +141,7 @@ function TopNav({
           display: "flex",
           alignItems: "center",
           height: NAV_H,
-          padding: "0 8px",
+          padding: "0 16px 0 8px",
           boxSizing: "border-box",
         }}
       >
@@ -174,6 +174,7 @@ function TopNav({
         <div style={{ position: "relative", pointerEvents: "auto" }}>
           <button
             type="button"
+            className="akno-bar-btn"
             aria-label="Plus d'options"
             aria-expanded={menuOpen}
             onClick={onMenuToggle}
@@ -202,6 +203,7 @@ function TopNav({
                 background: "rgba(120, 120, 128, 0.16)",
                 color: "#3c3c43",
               }}
+              className="akno-bar-btn__bubble"
             >
               <Ellipsis size={16} strokeWidth={2.25} aria-hidden />
             </span>

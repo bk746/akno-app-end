@@ -534,6 +534,7 @@ function PartialAvoirEditor({
         <button
           type="button"
           aria-label="Retour"
+          className="akno-bar-btn"
           style={{ ...GLASS_MORE_BTN, color: "#000" }}
           onClick={onBack}
         >
@@ -772,7 +773,7 @@ function TopNav({
           display: "flex",
           alignItems: "center",
           height: NAV_H,
-          padding: "0 8px",
+          padding: "0 16px 0 8px",
           boxSizing: "border-box",
         }}
       >
@@ -809,7 +810,7 @@ function TopNav({
           <button
             ref={menuBtnRef}
             type="button"
-            className="top-bar__btn"
+            className="top-bar__btn akno-bar-btn"
             aria-label="Plus d'options"
             aria-haspopup="menu"
             aria-expanded={menuOpen}
@@ -820,7 +821,7 @@ function TopNav({
             style={GLASS_MORE_BTN}
           >
             <EllipsisIcon
-              className="top-bar__icon"
+              className="top-bar__icon akno-bar-btn__ellipsis"
               style={GLASS_MORE_ICON}
               aria-hidden
             />
