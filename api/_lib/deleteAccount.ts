@@ -118,6 +118,8 @@ export async function deleteAccount(admin: SupabaseClient, userId: string, input
   }
   await del("devis", q => q.is("signe_le", null))
   await del("factures", q => q.is("numero", null))
+  // AD-104 · jetons de notification iOS (supprimés en cascade avec le compte, mais pas en mode « pièces conservées »)
+  { const { error } = await admin.from("device_tokens").delete().eq("user_id", userId); log.push({ step: "db:device_tokens", ok: !error, error: error?.message }) }
 
   if (!retain) {
     const { error } = await admin.auth.admin.deleteUser(userId)

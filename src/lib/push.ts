@@ -1,5 +1,8 @@
+import { Capacitor } from "@capacitor/core"
 import { getAuthUser, supabase } from "./supabase"
 import { peekSessionUserId } from "./sessionUser"
+import { isNative } from "./native"
+import { isOnboardingPending } from "../onboarding/onboardingPending"
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4)
@@ -17,7 +20,7 @@ function vapidPublicKey(): string | null {
   return key || null
 }
 
-async function pushApi(body: Record<string, unknown>, accessToken?: string): Promise<{ ok: boolean; error?: string }> {
+export async function pushApi(body: Record<string, unknown>, accessToken?: string): Promise<{ ok: boolean; error?: string }> {
   let token = accessToken
   if (!token) {
     const { data: { session } } = await supabase.auth.getSession()
@@ -36,6 +39,162 @@ async function pushApi(body: Record<string, unknown>, accessToken?: string): Pro
   } catch {
     return { ok: false, error: "Connexion impossible. Vérifie ton réseau." }
   }
+}
+
+/* ───────── AD-104 · Notifications natives iOS (APNs) dans l'app Capacitor ─────────
+   La webview native n'a ni Notification ni service worker : on passe par @capacitor/push-notifications.
+   Le jeton APNs est enregistré côté serveur (/api/notify, action register_device). Le PWA (Safari) garde le push web. */
+const APNS_TOKEN_KEY = "akno-apns-token"
+const NATIVE_NAV_KEY = "akno-pending-nav-native"
+
+const isNativeIos = (): boolean => isNative() && Capacitor.getPlatform() === "ios"
+
+type NativePerm = "prompt" | "denied" | "granted"
+
+async function nativePlugin() {
+  return (await import("@capacitor/push-notifications")).PushNotifications
+}
+
+async function nativePermission(): Promise<NativePerm> {
+  try {
+    const r = await (await nativePlugin()).checkPermissions()
+    return r.receive === "granted" ? "granted" : r.receive === "denied" ? "denied" : "prompt"
+  } catch {
+    return "denied"
+  }
+}
+
+function storedApnsToken(): string {
+  try { return localStorage.getItem(APNS_TOKEN_KEY) || "" } catch { return "" }
+}
+function storeApnsToken(token: string) {
+  try { if (token) localStorage.setItem(APNS_TOKEN_KEY, token); else localStorage.removeItem(APNS_TOKEN_KEY) } catch { /* stockage indisponible */ }
+}
+
+/** Toucher une notification : on garde le lien (RDV, chantier…) ; App.tsx l'ouvre via consumePendingNotificationNav, comme pour le push web. */
+function stashNativeNav(url: string) {
+  try { localStorage.setItem(NATIVE_NAV_KEY, JSON.stringify({ url, at: Date.now() })) } catch { /* stockage indisponible */ }
+  // App.tsx relit la navigation en attente au focus de la fenêtre.
+  try { window.dispatchEvent(new Event("focus")) } catch { /* ignoré */ }
+}
+
+function takeNativeNav(): string | null {
+  try {
+    const raw = localStorage.getItem(NATIVE_NAV_KEY)
+    if (!raw) return null
+    localStorage.removeItem(NATIVE_NAV_KEY)
+    const data = JSON.parse(raw) as { url?: string; at?: number }
+    if (!data.url || typeof data.at !== "number" || Date.now() - data.at > PENDING_NAV_TTL_MS) return null
+    return data.url
+  } catch {
+    return null
+  }
+}
+
+let tokenWaiters: Array<(r: PushActionResult) => void> = []
+function settleTokenWaiters(r: PushActionResult) {
+  const waiters = tokenWaiters
+  tokenWaiters = []
+  waiters.forEach((w) => w(r))
+}
+
+async function onNativeToken(value: string) {
+  const token = String(value || "").trim().toLowerCase()
+  if (!token) return
+  const r = await pushApi({ action: "register_device", token, platform: "ios" })
+  if (r.ok) {
+    storeApnsToken(token)
+    settleTokenWaiters({ ok: true })
+  } else {
+    settleTokenWaiters({ ok: false, error: r.error || "Inscription aux notifications impossible." })
+  }
+}
+
+let nativeListeners: Promise<void> | null = null
+/** Écouteurs posés une seule fois, dès le démarrage : un toucher sur une notification app fermée est retenu par le plugin jusqu'ici. */
+function ensureNativeListeners(): Promise<void> {
+  if (!nativeListeners) {
+    nativeListeners = (async () => {
+      const P = await nativePlugin()
+      await P.addListener("registration", (t) => { void onNativeToken(t.value) })
+      await P.addListener("registrationError", () => {
+        settleTokenWaiters({ ok: false, error: "Cet iPhone n'a pas pu être enregistré pour les notifications. Réessaie dans un instant." })
+      })
+      await P.addListener("pushNotificationActionPerformed", (action) => {
+        const url = (action.notification?.data as { url?: unknown } | undefined)?.url
+        if (typeof url === "string" && url) stashNativeNav(url)
+      })
+    })().catch((e) => { nativeListeners = null; console.warn("[push] écouteurs natifs", e) })
+  }
+  return nativeListeners
+}
+
+/** Demande à iOS le jeton APNs et attend son enregistrement côté serveur. */
+async function registerNative(): Promise<PushActionResult> {
+  await ensureNativeListeners()
+  const P = await nativePlugin()
+  return new Promise<PushActionResult>((resolve) => {
+    const timer = window.setTimeout(() => {
+      tokenWaiters = tokenWaiters.filter((w) => w !== done)
+      resolve({ ok: false, error: "Apple n'a pas répondu. Vérifie ta connexion et réessaie." })
+    }, 15000)
+    const done = (r: PushActionResult) => { window.clearTimeout(timer); resolve(r) }
+    tokenWaiters.push(done)
+    P.register().catch(() => done({ ok: false, error: "Activation des notifications impossible." }))
+  })
+}
+
+async function enableNativePush(): Promise<PushActionResult> {
+  try {
+    const user = await getAuthUser()
+    if (!user) return { ok: false, error: "Connecte-toi pour activer les notifications." }
+    let perm = await nativePermission()
+    if (perm === "prompt") {
+      const r = await (await nativePlugin()).requestPermissions()
+      perm = r.receive === "granted" ? "granted" : "denied"
+    }
+    if (perm !== "granted") {
+      return { ok: false, error: "Notifications refusées. Autorise-les dans Réglages iPhone › Notifications › Akno." }
+    }
+    return await registerNative()
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Activation push impossible." }
+  }
+}
+
+async function unregisterNativeDevice(accessToken?: string): Promise<boolean> {
+  const token = storedApnsToken()
+  if (!token) return true
+  const r = await pushApi({ action: "unregister_device", token }, accessToken)
+  if (r.ok) storeApnsToken("")
+  return r.ok
+}
+
+/** À appeler une fois au démarrage (main.tsx). App native iOS : écouteurs + demande d'autorisation dès que le compte est
+    connecté et l'onboarding terminé (même moment que le push web), puis enregistrement du jeton à chaque ouverture. */
+let nativePushInstalled = false
+export function installNativePush(): void {
+  if (nativePushInstalled || !isNativeIos()) return
+  nativePushInstalled = true
+  void ensureNativeListeners()
+  let doneFor = ""
+  const consider = (session: { user?: { id: string; user_metadata?: Record<string, unknown> } } | null) => {
+    const user = session?.user
+    if (!user) { doneFor = ""; return }
+    if (isOnboardingPending(user.user_metadata) || doneFor === user.id) return
+    doneFor = user.id
+    // Laisse l'écran d'accueil de l'app se poser avant la fenêtre d'iOS.
+    window.setTimeout(() => {
+      void (async () => {
+        const perm = await nativePermission()
+        if (perm === "denied") return
+        const r = await enableNativePush()
+        if (!r.ok) console.warn("[push] notifications natives", r.error)
+      })()
+    }, 1500)
+  }
+  void supabase.auth.getSession().then(({ data: { session } }) => consider(session))
+  supabase.auth.onAuthStateChange((_event, session) => consider(session))
 }
 
 /** AD-51 · Inscription côté serveur : un iPhone déjà utilisé par un autre compte est réattribué proprement
@@ -60,6 +219,10 @@ export type PushDeviceState = {
 
 /** État réel de l'appareil : notifications supportées, permission iOS, abonnement actif. */
 export async function pushDeviceState(): Promise<PushDeviceState> {
+  if (isNativeIos()) {
+    const perm = await nativePermission()
+    return { supported: true, permission: perm === "granted" ? "granted" : perm === "denied" ? "denied" : "default", subscribed: perm === "granted" && !!storedApnsToken() }
+  }
   if (typeof window === "undefined" || !("PushManager" in window) || !("Notification" in window) || !("serviceWorker" in navigator)) {
     return { supported: false, permission: "unsupported", subscribed: false }
   }
@@ -82,6 +245,10 @@ export async function sendTestPush(): Promise<PushActionResult> {
 
 /** Déconnexion : désinscrit cet appareil (serveur puis navigateur). Ne lève jamais d'erreur. */
 export async function unsubscribeDeviceOnSignOut(accessToken?: string): Promise<void> {
+  if (isNativeIos()) {
+    try { await unregisterNativeDevice(accessToken) } catch (e) { console.warn("[push] unsubscribeDeviceOnSignOut (natif)", e) }
+    return
+  }
   try {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return
     const reg = await navigator.serviceWorker.getRegistration("/sw.js")
@@ -125,6 +292,8 @@ export async function ensurePushServiceWorker(): Promise<void> {
 
 /** Lecture unique de l'URL notif stockée par le SW (cold start iOS). */
 export async function consumePendingNotificationNav(): Promise<string | null> {
+  const nativeUrl = takeNativeNav() // AD-104 · toucher une notification iOS native
+  if (nativeUrl) return nativeUrl
   if (typeof window === "undefined" || !("caches" in window)) return null
   try {
     const cache = await caches.open(PENDING_NAV_CACHE)
@@ -198,6 +367,7 @@ async function completePushSubscription(): Promise<PushActionResult> {
 }
 
 export async function enablePush(): Promise<PushActionResult> {
+  if (isNativeIos()) return enableNativePush()
   try {
     if (!("PushManager" in window) || !("Notification" in window)) {
       return { ok: false, error: "Sur iPhone, ajoute Akno à l'écran d'accueil depuis Safari pour recevoir les notifications." }
@@ -219,6 +389,10 @@ export async function enablePush(): Promise<PushActionResult> {
 }
 
 export async function disablePush(): Promise<PushActionResult> {
+  if (isNativeIos()) {
+    const ok = await unregisterNativeDevice().catch(() => false)
+    return ok ? { ok: true } : { ok: false, error: "Désactivation push impossible." }
+  }
   try {
     const registration = await getPushRegistration()
     const sub = await registration?.pushManager.getSubscription()
@@ -240,6 +414,7 @@ export async function disablePush(): Promise<PushActionResult> {
 /** Si la permission est déjà accordée, resynchronise l'abonnement navigateur avec Supabase. */
 export async function syncPushIfGranted(): Promise<void> {
   if (typeof window === "undefined") return
+  if (isNativeIos()) return // app native : installNativePush() s'en charge
   if (!("Notification" in window) || Notification.permission !== "granted") return
   if (!("PushManager" in window) || !("serviceWorker" in navigator)) return
 
@@ -265,6 +440,7 @@ export async function syncPushIfGranted(): Promise<void> {
     (elle exige un geste de l'utilisateur). Refus = on ne redemande plus ; réactivation dans Réglages › Réceptionniste › Notifications. */
 export function installPushPromptOnFirstGesture(): void {
   if (typeof window === "undefined" || typeof document === "undefined") return
+  if (isNativeIos()) return // app native : installNativePush() s'en charge
   if (!("Notification" in window) || !("PushManager" in window) || !("serviceWorker" in navigator)) return
   if (Notification.permission !== "default") return
   const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true

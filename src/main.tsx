@@ -15,7 +15,7 @@ const PublicFacturePage = lazy(() =>
 import { PremiersPasProvider } from "./components/onboarding/PremiersPas";
 import { GuidedMissionHost, GuidedTourHost } from "./components/tour/GuidedTour";
 import { LEGAL_DOC_BY_PATH } from "./lib/legal";
-import { installPushPromptOnFirstGesture, syncPushIfGranted } from "./lib/push";
+import { installNativePush, installPushPromptOnFirstGesture, syncPushIfGranted } from "./lib/push";
 import { supabase } from "./lib/supabase";
 import { installSessionCleanup } from "./lib/sessionCleanup";
 import { handleCheckoutReturn } from "./lib/checkoutReturn";
@@ -145,6 +145,8 @@ if (isAppPath()) {
 
 void syncPushIfGranted();
 if (isAppPath()) installPushPromptOnFirstGesture();
+// AD-104 · app native iOS : notifications Apple (APNs), le push web n'existe pas dans la webview.
+if (isAppPath()) installNativePush();
 supabase.auth.onAuthStateChange((event) => {
   if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
     void syncPushIfGranted();

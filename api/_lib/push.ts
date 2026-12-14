@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import * as webPushNs from "web-push"
 import { adminClient, env } from "./mail.js"
+import { apnsConfigured, loadApnsTokens, sendApns } from "./apns.js"
 
 type WebPush = {
   setVapidDetails: (subject: string, publicKey: string, privateKey: string) => void
@@ -81,26 +82,32 @@ export type PushSendResult = { ok: boolean; sent: number; skipped?: boolean; mut
 
 export async function sendPushToArtisan(artisanId: string, payload: PushPayload, extraBadge = 0): Promise<PushSendResult> {
   const keys = vapid()
-  if (!keys) return { ok: false, sent: 0, skipped: true, error: "Clés VAPID manquantes sur le serveur (VITE_VAPID_PUBLIC_KEY et VAPID_PRIVATE_KEY)." }
+  const apnsOn = apnsConfigured() // AD-104 · app native iOS (APNs), en plus du push web
+  if (!keys && !apnsOn) return { ok: false, sent: 0, skipped: true, error: "Clés VAPID manquantes sur le serveur (VITE_VAPID_PUBLIC_KEY et VAPID_PRIVATE_KEY)." }
   let sb: SupabaseClient
   try { sb = adminClient() }
   catch { return { ok: false, sent: 0, skipped: true, error: "Configuration Supabase service (SUPABASE_SERVICE_ROLE_KEY) manquante." } }
 
   if (!await pushAllowed(sb, artisanId, payload.kind)) return { ok: true, sent: 0, muted: true }
 
-  const { data } = await sb.from("push_subscriptions").select("id, endpoint, p256dh, auth, keys").or(`artisan_id.eq.${artisanId},user_id.eq.${artisanId}`)
+  const { data } = keys ? await sb.from("push_subscriptions").select("id, endpoint, p256dh, auth, keys").or(`artisan_id.eq.${artisanId},user_id.eq.${artisanId}`) : { data: [] }
   const subs = data || []
-  if (!subs.length) return { ok: false, sent: 0, error: "Aucun appareil inscrit aux notifications. Active-les dans Réglages › Notifications (sur iPhone : depuis l'app ajoutée à l'écran d'accueil)." }
+  const apnsTokens = apnsOn ? await loadApnsTokens(sb, artisanId) : []
+  if (!subs.length && !apnsTokens.length) return { ok: false, sent: 0, error: "Aucun appareil inscrit aux notifications. Active-les dans Réglages › Notifications (sur iPhone : depuis l'app ajoutée à l'écran d'accueil)." }
 
   let badge = payload.badge
   if (badge == null) {
     try { badge = (await artisanBadgeCount(sb, artisanId)) + extraBadge } catch { badge = extraBadge || undefined }
   }
 
-  try { webpush.setVapidDetails(keys.subject, keys.publicKey, keys.privateKey) }
-  catch (e) {
-    console.error("[push] clés VAPID invalides (VAPID_SUBJECT, VITE_VAPID_PUBLIC_KEY ou VAPID_PRIVATE_KEY)", e instanceof Error ? e.message : e)
-    return { ok: false, sent: 0, skipped: true, error: "Clés VAPID invalides sur le serveur." }
+  let webReady = !!keys && subs.length > 0
+  if (webReady && keys) {
+    try { webpush.setVapidDetails(keys.subject, keys.publicKey, keys.privateKey) }
+    catch (e) {
+      console.error("[push] clés VAPID invalides (VAPID_SUBJECT, VITE_VAPID_PUBLIC_KEY ou VAPID_PRIVATE_KEY)", e instanceof Error ? e.message : e)
+      if (!apnsTokens.length) return { ok: false, sent: 0, skipped: true, error: "Clés VAPID invalides sur le serveur." }
+      webReady = false
+    }
   }
   const body = JSON.stringify({
     title: payload.title,
@@ -113,7 +120,11 @@ export async function sendPushToArtisan(artisanId: string, payload: PushPayload,
 
   let sent = 0
   let lastError = ""
-  for (const row of subs) {
+  // AD-104 · iPhone avec l'app native : notification APNs (même titre, texte et lien que le push web).
+  const apnsPromise = apnsTokens.length
+    ? sendApns(sb, apnsTokens, { title: payload.title, body: payload.body, url: payload.url, tag: payload.tag, badge })
+    : Promise.resolve({ sent: 0, error: "" })
+  for (const row of webReady ? subs : []) {
     const rec = row as { id: string; endpoint?: string; p256dh?: string; auth?: string; keys?: { p256dh?: string; auth?: string } }
     const p256dh = rec.p256dh || rec.keys?.p256dh || ""
     const auth = rec.auth || rec.keys?.auth || ""
@@ -140,7 +151,9 @@ export async function sendPushToArtisan(artisanId: string, payload: PushPayload,
       }
     }
   }
-  if (!sent) return { ok: false, sent: 0, error: lastError || "La notification n'a pas pu être envoyée." }
+  const apns = await apnsPromise
+  sent += apns.sent
+  if (!sent) return { ok: false, sent: 0, error: lastError || apns.error || "La notification n'a pas pu être envoyée." }
   return { ok: true, sent }
 }
 

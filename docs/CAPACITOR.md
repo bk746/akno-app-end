@@ -101,5 +101,8 @@ Le dossier `android/` est prêt. Il faudra Android Studio : `npm run build`, `np
   Remplace `ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png` par l'icône finale (1024 × 1024, sans transparence).
 - **Abonnement** : Apple refuse en général une app iPhone qui vend un abonnement par Stripe.
   Avant la soumission à la vérification d'Apple, il faudra masquer l'achat d'abonnement dans l'app native.
-- **Notifications** : les notifications web (PWA) ne fonctionnent pas dans l'app native. Il faudra les notifications
-  natives Apple (APNs) : clé APNs à créer dans le compte Apple Developer, plus un branchement côté serveur.
+- **Notifications** (AD-104) : les notifications web (PWA) ne fonctionnent pas dans l'app native ; l'app utilise les
+  notifications Apple (APNs). Dans Xcode : Signing & Capabilities > + Capability > **Push Notifications**. Sur Vercel :
+  `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_KEY` (contenu du fichier .p8), `APNS_BUNDLE_ID` (com.akno.app) et `APNS_ENV`
+  (`sandbox` pour une app lancée depuis Xcode, `production` pour TestFlight / App Store). Migration Supabase :
+  `supabase/migrations/20261214_01_device_tokens.sql`.

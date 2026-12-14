@@ -2,6 +2,7 @@ import { nativeCors } from "./_lib/http.js"
 import { createClient } from "@supabase/supabase-js"
 import { adminClient, env } from "./_lib/mail.js"
 import { deletePushSubscription, savePushSubscription, sendPushToArtisan, type PushPayload } from "./_lib/push.js"
+import { deleteDeviceToken, saveDeviceToken } from "./_lib/apns.js"
 import { bridgeArtisan, callerLabel } from "./_lib/twilioVoice.js"
 import { sendArtisanBookingRecap, sendArtisanCallRecap } from "./_lib/artisanRecap.js"
 import {
@@ -212,13 +213,18 @@ export async function handleNotify(authorization?: string, body?: unknown, bridg
   const input = (body && typeof body === "object" ? body : {}) as Json
   // AD-51 · Inscription / désinscription de l'appareil côté serveur (gère un iPhone partagé entre deux comptes).
   const action = String(input.action || "")
-  if (action === "subscribe" || action === "unsubscribe") {
+  // AD-104 · register_device / unregister_device : jeton APNs de l'app native iOS.
+  if (action === "subscribe" || action === "unsubscribe" || action === "register_device" || action === "unregister_device") {
     if (bridgeId) return { status: 403, body: { error: "Action réservée à l'app." } }
     let sb
     try { sb = adminClient() } catch { return { status: 503, body: { error: "Notifications indisponibles pour le moment." } } }
     const r = action === "subscribe"
       ? await savePushSubscription(sb, session.userId, input)
-      : await deletePushSubscription(sb, String(input.endpoint || ""))
+      : action === "unsubscribe"
+        ? await deletePushSubscription(sb, String(input.endpoint || ""))
+        : action === "register_device"
+          ? await saveDeviceToken(sb, session.userId, input)
+          : await deleteDeviceToken(sb, session.userId, String(input.token || ""))
     return r.ok ? { status: 200, body: { ok: true } } : { status: 400, body: { ok: false, error: r.error } }
   }
   if (String(input.type || "") === "call") {
