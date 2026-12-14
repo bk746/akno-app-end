@@ -12,7 +12,17 @@ import {
   MOTION_SPRING_SOFT,
   MOTION_TAP_OPACITY,
 } from "../../lib/motion";
-import { Mail, MessageCircle, Phone } from "lucide-react";
+import {
+  Calendar,
+  FileText,
+  HardHat,
+  Mail,
+  MessageCircle,
+  Navigation,
+  Phone,
+  Receipt,
+  type LucideIcon,
+} from "lucide-react";
 import { PushPage } from "../StablePushPage";
 import LegacyClientFiche from "../ClientFiche/ClientFiche";
 import { clientFromRow } from "../ClientFiche/demo";
@@ -25,6 +35,7 @@ import {
 import {
   createBlankDevisForClient,
   DEVIS_STATUS_COLOR,
+  ficheKey,
   DEVIS_STATUS_LABEL,
   formatClientSnapshotAddress,
   formatDevisAmountTtc,
@@ -38,8 +49,17 @@ import { ListRow } from "../ui/ListRow";
 import { cleanSiren, formatSiren } from "../../lib/clientPro";
 import {
   fetchCallsForClientName,
+  fetchClientHistory,
   type ClientCallSummary,
+  type ClientHistoryItem,
+  type ClientHistoryKind,
 } from "../../store/calls";
+import {
+  appointmentCardTypeLabel,
+  fetchAppointmentsResult,
+  type AgendaAppointment,
+} from "../../store/appointments";
+import { fmtDate } from "../../lib/intlCache";
 import {
   FACTURE_STATUS_COLOR,
   formatFactureAmountTtc,
@@ -68,6 +88,208 @@ const SECTION_TITLE: CSSProperties = {
   textTransform: "uppercase",
   color: VALUE_GRAY,
 };
+
+/* AD-102 · Fiche complète (onglet Clients) : cartes arrondies comme Compte et la liste Clients,
+   titres de section alignés sur le texte des lignes. */
+const CARD_COMPLET: CSSProperties = {
+  ...CARD,
+  borderRadius: 26,
+  boxShadow: "none",
+};
+const SECTION_TITLE_COMPLET: CSSProperties = {
+  ...SECTION_TITLE,
+  margin: "24px 32px 7px",
+  lineHeight: "18px",
+};
+const HISTORY_PREVIEW = 5;
+const HISTORY_ICON: Record<ClientHistoryKind, LucideIcon> = {
+  phone: Phone,
+  calendar: Calendar,
+  file: FileText,
+  receipt: Receipt,
+  card: HardHat,
+};
+
+function last9Digits(v?: string | null): string {
+  const d = String(v ?? "").replace(/\D/g, "");
+  return d.length >= 9 ? d.slice(-9) : "";
+}
+
+function localNowKey(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+}
+
+function rdvDateLabel(a: AgendaAppointment): string {
+  const [y, m, d] = a.date.split("-").map(Number);
+  const day = fmtDate(new Date(y!, (m ?? 1) - 1, d ?? 1, 12), "fr-FR", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  return day + " · " + a.start + " – " + a.end;
+}
+
+/** Statut en pastille discrète (teinte du statut à 14 %). */
+function StatusPill({ label, color }: { label: string; color: string }) {
+  return (
+    <span
+      style={{
+        flex: "none",
+        alignSelf: "center",
+        padding: "2px 8px",
+        borderRadius: 999,
+        background: "color-mix(in srgb, " + color + " 14%, transparent)",
+        color,
+        fontSize: 13,
+        fontWeight: 600,
+        lineHeight: "18px",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {label}
+    </span>
+  );
+}
+
+/** Ligne à deux niveaux (titre + détail), avec icône et texte à droite facultatifs. */
+const InfoRow = memo(function InfoRow({
+  title,
+  subtitle,
+  trailing,
+  trailingColor,
+  pill,
+  Icon,
+  last,
+  onPress,
+}: {
+  title: string;
+  subtitle?: string;
+  trailing?: string;
+  trailingColor?: string;
+  pill?: boolean;
+  Icon?: LucideIcon;
+  last?: boolean;
+  onPress?: () => void;
+}) {
+  const reduceMotion = useReducedMotion() ?? false;
+  const content = (
+    <>
+      {Icon ? (
+        <span
+          aria-hidden
+          style={{
+            display: "flex",
+            flex: "none",
+            alignItems: "center",
+            justifyContent: "center",
+            width: 22,
+            height: 22,
+            color: VALUE_GRAY,
+          }}
+        >
+          <Icon size={18} strokeWidth={2} />
+        </span>
+      ) : null}
+      <span
+        style={{
+          display: "flex",
+          flex: 1,
+          flexDirection: "column",
+          gap: 1,
+          minWidth: 0,
+        }}
+      >
+        <span
+          style={{
+            overflow: "hidden",
+            fontSize: 17,
+            lineHeight: "22px",
+            color: "#000",
+            whiteSpace: "nowrap",
+            textOverflow: "ellipsis",
+          }}
+        >
+          {title}
+        </span>
+        {subtitle ? (
+          <span
+            style={{
+              overflow: "hidden",
+              fontSize: 15,
+              lineHeight: "20px",
+              color: VALUE_GRAY,
+              whiteSpace: "nowrap",
+              textOverflow: "ellipsis",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {subtitle}
+          </span>
+        ) : null}
+      </span>
+      {trailing && pill ? (
+        <StatusPill label={trailing} color={trailingColor ?? VALUE_GRAY} />
+      ) : trailing ? (
+        <span
+          style={{
+            flex: "none",
+            fontSize: 15,
+            lineHeight: "20px",
+            color: trailingColor ?? VALUE_GRAY,
+          }}
+        >
+          {trailing}
+        </span>
+      ) : null}
+      {!last ? (
+        <span
+          aria-hidden
+          style={{
+            position: "absolute",
+            right: 0,
+            bottom: 0,
+            left: Icon ? 50 : 16,
+            height: 0.5,
+            background: "rgba(60, 60, 67, 0.12)",
+          }}
+        />
+      ) : null}
+    </>
+  );
+  const rowStyle: CSSProperties = {
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
+    gap: 12,
+    width: "100%",
+    minHeight: 60,
+    margin: 0,
+    padding: "9px 16px",
+    border: "none",
+    background: "transparent",
+    boxSizing: "border-box",
+    textAlign: "left",
+    font: "inherit",
+    WebkitTapHighlightColor: "transparent",
+  };
+  if (!onPress) return <div style={rowStyle}>{content}</div>;
+  return (
+    <motion.button
+      type="button"
+      onClick={onPress}
+      whileTap={
+        reduceMotion ? { opacity: MOTION_TAP_OPACITY } : { backgroundColor: MOTION_ROW_PRESS_BG }
+      }
+      transition={MOTION_SPRING_SOFT}
+      style={{ ...rowStyle, cursor: "pointer" }}
+    >
+      {content}
+    </motion.button>
+  );
+});
 
 function initialsFromName(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -193,6 +415,7 @@ const DocRow = memo(function DocRow({
   amount,
   statusLabel,
   statusColor,
+  pill,
   last,
   onPress,
 }: {
@@ -201,6 +424,8 @@ const DocRow = memo(function DocRow({
   amount: string;
   statusLabel: string;
   statusColor: string;
+  /** AD-102 · statut en pastille (fiche complète). */
+  pill?: boolean;
   last?: boolean;
   onPress: () => void;
 }) {
@@ -263,7 +488,11 @@ const DocRow = memo(function DocRow({
         }}
       >
         <span style={{ color: VALUE_GRAY, flex: 1, minWidth: 0 }}>{subtitle}</span>
-        <span style={{ color: statusColor, flexShrink: 0 }}>{statusLabel}</span>
+        {pill ? (
+          <StatusPill label={statusLabel} color={statusColor} />
+        ) : (
+          <span style={{ color: statusColor, flexShrink: 0 }}>{statusLabel}</span>
+        )}
       </span>
       {!last ? (
         <span
@@ -286,11 +515,20 @@ export type ClientFicheScreenProps = {
   contactId: string;
   /** Incrémenter pour recharger listes documents après création. */
   listRevision?: number;
+  /**
+   * AD-102 · Fiche complète (onglet Clients) : boutons d'action limités aux coordonnées connues + Itinéraire,
+   * sections Rendez-vous et Historique, sections vides masquées. Sans ce réglage, la fiche reste identique.
+   */
+  complet?: boolean;
+  /** Chantiers à jour (fournis par la page qui monte ChantiersProvider) ; sinon lecture du cache appareil. */
+  chantiersSource?: readonly Chantier[];
 };
 
 export function ClientFicheScreen({
   contactId,
   listRevision = 0,
+  complet = false,
+  chantiersSource,
 }: ClientFicheScreenProps) {
   const profile = useMemo(
     () => getClientSnapshotByContactId(contactId),
@@ -353,6 +591,7 @@ export function ClientFicheScreen({
   const email = profile?.email;
 
   useEffect(() => {
+    if (complet) return;
     let active = true;
     void fetchCallsForClientName(name).then((rows) => {
       if (active) setCalls(rows);
@@ -360,7 +599,44 @@ export function ClientFicheScreen({
     return () => {
       active = false;
     };
-  }, [name]);
+  }, [name, complet]);
+
+  /* AD-102 · Fiche complète : historique réel (appels, RDV, devis, factures, chantiers) et rendez-vous du client. */
+  const [history, setHistory] = useState<ClientHistoryItem[]>([]);
+  const [historyAll, setHistoryAll] = useState(false);
+  const [rdvs, setRdvs] = useState<AgendaAppointment[]>([]);
+  useEffect(() => {
+    if (!complet || !profile) return;
+    let active = true;
+    void fetchClientHistory({ name, phone }).then((res) => {
+      if (active && res.ok) setHistory(res.items);
+    });
+    const now = Date.now();
+    const from = new Date(now - 730 * 86_400_000).toISOString();
+    const to = new Date(now + 365 * 86_400_000).toISOString();
+    const key = ficheKey(name);
+    const tel9 = last9Digits(phone);
+    void fetchAppointmentsResult(from, to).then((res) => {
+      if (!active || !res.ok) return;
+      const nowKey = localNowKey();
+      const mine = res.appointments.filter(
+        (a) =>
+          (!!key && ficheKey(a.client) === key) ||
+          (!!tel9 && last9Digits(a.clientPhone) === tel9),
+      );
+      const at = (a: AgendaAppointment) => a.date + "T" + a.start;
+      const upcoming = mine
+        .filter((a) => at(a) >= nowKey)
+        .sort((a, b) => at(a).localeCompare(at(b)));
+      const past = mine
+        .filter((a) => at(a) < nowKey)
+        .sort((a, b) => at(b).localeCompare(at(a)));
+      setRdvs([...upcoming, ...past]);
+    });
+    return () => {
+      active = false;
+    };
+  }, [complet, profile, name, phone, docListTick]);
   const tel = phoneHref(phone);
   const sms = smsHref(phone);
   const mail = mailHref(email);
@@ -381,11 +657,11 @@ export function ClientFicheScreen({
   );
 
   const chantiers = useMemo(() => {
-    const all = readChantiersFromStorage();
+    const all = chantiersSource ?? readChantiersFromStorage();
     return all.filter(
       (c) => c.client.localeCompare(name, "fr", { sensitivity: "base" }) === 0,
     );
-  }, [name]);
+  }, [name, chantiersSource]);
 
 
   const selectedChantier = useMemo(
@@ -399,143 +675,26 @@ export function ClientFicheScreen({
     setNouveauDevisId(id);
   }, [contactId]);
 
-  if (!profile) {
-    return (
-      <p style={{ textAlign: "center", color: VALUE_GRAY, padding: 32 }}>
-        Client introuvable
-      </p>
-    );
-  }
+  const card = complet ? CARD_COMPLET : CARD;
+  const sectionTitle = complet ? SECTION_TITLE_COMPLET : SECTION_TITLE;
+  const route = complet && address ? mapsHref(address) : undefined;
+  const headerActions = [
+    { label: "Appeler", Icon: Phone, href: tel, external: false },
+    { label: "Message", Icon: MessageCircle, href: sms, external: false },
+    { label: "E-mail", Icon: Mail, href: mail, external: false },
+    ...(complet
+      ? [{ label: "Itinéraire", Icon: Navigation, href: route, external: true }]
+      : []),
+  ].filter((a) => !complet || Boolean(a.href));
+  const shownHistory =
+    historyAll || history.length <= HISTORY_PREVIEW + 1
+      ? history
+      : history.slice(0, HISTORY_PREVIEW);
 
-  return (
+  const proBlock = (
     <>
-      <div
-        style={{
-          flex: 1,
-          minHeight: 0,
-          overflowY: "auto",
-          WebkitOverflowScrolling: "touch",
-          overscrollBehavior: "contain",
-          touchAction: "pan-y",
-          paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 24px)",
-          background: "#f2f2f7",
-        }}
-      >
-        <header
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            padding: `${NAV_TOP} 16px 20px`,
-            boxSizing: "border-box",
-          }}
-        >
-          <span
-            aria-hidden
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 88,
-              height: 88,
-              borderRadius: "50%",
-              background: "linear-gradient(145deg, #9aa8b5 0%, #5c7a99 100%)",
-              color: "#fff",
-              fontSize: 28,
-              fontWeight: 600,
-              letterSpacing: 0.02,
-            }}
-          >
-            {initialsFromName(name)}
-          </span>
-          <h1
-            style={{
-              margin: "14px 0 18px",
-              fontSize: 28,
-              fontWeight: 600,
-              lineHeight: 1.15,
-              textAlign: "center",
-              color: "#000",
-            }}
-          >
-            {name}
-          </h1>
-          <div
-            style={{
-              display: "flex",
-              gap: 20,
-              justifyContent: "center",
-            }}
-          >
-            {[
-              { label: "Appeler", Icon: Phone, href: tel },
-              { label: "Message", Icon: MessageCircle, href: sms },
-              { label: "E-mail", Icon: Mail, href: mail },
-            ].map(({ label, Icon, href }) => (
-              <a
-                key={label}
-                href={href}
-                aria-disabled={!href}
-                onClick={(e) => {
-                  if (!href) e.preventDefault();
-                }}
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  gap: 6,
-                  textDecoration: "none",
-                  color: href ? "#007aff" : "#c7c7cc",
-                  pointerEvents: href ? "auto" : "none",
-                  WebkitTapHighlightColor: "transparent",
-                }}
-              >
-                <span
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    width: 44,
-                    height: 44,
-                    borderRadius: "50%",
-                    background: href ? "#007aff" : "#e5e5ea",
-                    color: href ? "#fff" : "#c7c7cc",
-                  }}
-                >
-                  <Icon size={20} strokeWidth={2.2} aria-hidden />
-                </span>
-                <span style={{ fontSize: 11, fontWeight: 500 }}>{label}</span>
-              </a>
-            ))}
-          </div>
-        </header>
-
-        <p style={SECTION_TITLE}>Coordonnées</p>
-        <section style={CARD} aria-label="Coordonnées">
-          <GroupedAction
-            label="Téléphone"
-            value={phoneDisplay || "Non renseigné"}
-            onPress={tel ? () => window.open(tel, "_self") : undefined}
-          />
-          <GroupedAction
-            label="E-mail"
-            value={email?.trim() || "Non renseigné"}
-            onPress={mail ? () => window.open(mail, "_self") : undefined}
-          />
-          <GroupedAction
-            label="Adresse"
-            value={address || "Non renseignée"}
-            last
-            onPress={
-              address
-                ? () => window.open(mapsHref(address)!, "_blank", "noopener")
-                : undefined
-            }
-          />
-        </section>
-
-        <p style={SECTION_TITLE}>Professionnel</p>
-        <section style={CARD} aria-label="Client professionnel">
+        <p style={sectionTitle}>Professionnel</p>
+        <section style={card} aria-label="Client professionnel">
           <ListRow
             label="Client professionnel"
             accessory="switch"
@@ -582,15 +741,157 @@ export function ClientFicheScreen({
             </div>
           ) : null}
         </section>
-        <p style={{ margin: "8px 32px 0", fontSize: 13, lineHeight: 1.3, color: proError ? "#ff3b30" : VALUE_GRAY }} role={proError ? "alert" : undefined}>
+        <p style={{ margin: complet ? "7px 32px 0" : "8px 32px 0", fontSize: 13, lineHeight: 1.3, color: proError ? "#ff3b30" : VALUE_GRAY }} role={proError ? "alert" : undefined}>
           {proError ??
             (pro && siren.length === 0
               ? "Indique le SIREN : il est obligatoire pour émettre une facture à un client professionnel."
               : "Le SIREN du client figure sur ses devis et ses factures.")}
         </p>
 
-        <p style={SECTION_TITLE}>Devis</p>
-        <section style={CARD} aria-label="Devis">
+    </>
+  );
+
+  if (!profile) {
+    return (
+      <p style={{ textAlign: "center", color: VALUE_GRAY, padding: 32 }}>
+        Client introuvable
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: "auto",
+          WebkitOverflowScrolling: "touch",
+          overscrollBehavior: "contain",
+          touchAction: "pan-y",
+          paddingBottom: complet
+            ? "calc(58px + max(8px, calc(env(safe-area-inset-bottom, 0px) - 4px)) + 32px)"
+            : "calc(env(safe-area-inset-bottom, 0px) + 24px)",
+          background: "#f2f2f7",
+        }}
+      >
+        <header
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            padding: `${NAV_TOP} 16px 20px`,
+            boxSizing: "border-box",
+          }}
+        >
+          <span
+            aria-hidden
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 88,
+              height: 88,
+              borderRadius: "50%",
+              background: "linear-gradient(145deg, #9aa8b5 0%, #5c7a99 100%)",
+              color: "#fff",
+              fontSize: 28,
+              fontWeight: 600,
+              letterSpacing: 0.02,
+            }}
+          >
+            {initialsFromName(name)}
+          </span>
+          <h1
+            style={{
+              margin: "14px 0 18px",
+              fontSize: 28,
+              fontWeight: 600,
+              lineHeight: 1.15,
+              textAlign: "center",
+              color: "#000",
+            }}
+          >
+            {name}
+          </h1>
+          {headerActions.length > 0 ? (
+          <div
+            style={{
+              display: "flex",
+              gap: complet ? 24 : 20,
+              justifyContent: "center",
+            }}
+          >
+            {headerActions.map(({ label, Icon, href, external }) => (
+              <a
+                key={label}
+                href={href}
+                target={external ? "_blank" : undefined}
+                rel={external ? "noopener" : undefined}
+                aria-disabled={!href}
+                onClick={(e) => {
+                  if (!href) e.preventDefault();
+                }}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: 6,
+                  textDecoration: "none",
+                  color: href ? "#007aff" : "#c7c7cc",
+                  pointerEvents: href ? "auto" : "none",
+                  WebkitTapHighlightColor: "transparent",
+                }}
+              >
+                <span
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: 44,
+                    height: 44,
+                    borderRadius: "50%",
+                    background: href ? "#007aff" : "#e5e5ea",
+                    color: href ? "#fff" : "#c7c7cc",
+                  }}
+                >
+                  <Icon size={20} strokeWidth={2.2} aria-hidden />
+                </span>
+                <span style={{ fontSize: 11, fontWeight: 500 }}>{label}</span>
+              </a>
+            ))}
+          </div>
+          ) : null}
+        </header>
+
+        <p style={sectionTitle}>Coordonnées</p>
+        <section style={card} aria-label="Coordonnées">
+          <GroupedAction
+            label="Téléphone"
+            value={phoneDisplay || "Non renseigné"}
+            onPress={tel ? () => window.open(tel, "_self") : undefined}
+          />
+          <GroupedAction
+            label="E-mail"
+            value={email?.trim() || "Non renseigné"}
+            onPress={mail ? () => window.open(mail, "_self") : undefined}
+          />
+          <GroupedAction
+            label="Adresse"
+            value={address || "Non renseignée"}
+            last
+            onPress={
+              address
+                ? () => window.open(mapsHref(address)!, "_blank", "noopener")
+                : undefined
+            }
+          />
+        </section>
+
+        {!complet ? proBlock : null}
+
+        <p style={sectionTitle}>Devis</p>
+        <section style={card} aria-label="Devis">
           {devisList.length === 0 ? (
             <GroupedAction value="Aucun devis" last />
           ) : (
@@ -602,6 +903,7 @@ export function ClientFicheScreen({
                 amount={formatDevisAmountTtc(d.amountTtc)}
                 statusLabel={DEVIS_STATUS_LABEL[d.status]}
                 statusColor={DEVIS_STATUS_COLOR[d.status]}
+                pill={complet}
                 last={false}
                 onPress={() => setDevisFicheId(d.id)}
               />
@@ -615,8 +917,10 @@ export function ClientFicheScreen({
           />
         </section>
 
-        <p style={SECTION_TITLE}>Factures</p>
-        <section style={CARD} aria-label="Factures">
+        {!complet || factureList.length > 0 ? (
+          <>
+        <p style={sectionTitle}>Factures</p>
+        <section style={card} aria-label="Factures">
           <GroupedAction
             label="Reste à encaisser"
             value={formatFactureAmountTtc(unpaidTotal)}
@@ -639,15 +943,40 @@ export function ClientFicheScreen({
                       : "À encaisser"
                 }
                 statusColor={FACTURE_STATUS_COLOR[f.status]}
+                pill={complet}
                 last={i === factureList.length - 1}
                 onPress={() => setFactureFicheId(f.id)}
               />
             ))
           )}
         </section>
+          </>
+        ) : null}
 
-        <p style={SECTION_TITLE}>Chantiers</p>
-        <section style={CARD} aria-label="Chantiers">
+        {complet ? (
+          chantiers.length > 0 ? (
+            <>
+              <p style={sectionTitle}>Chantiers</p>
+              <section style={card} aria-label="Chantiers">
+                {chantiers.map((c, i) => (
+                  <InfoRow
+                    key={c.id}
+                    title={c.title || "Chantier"}
+                    subtitle={(c.adresse || c.address || "").trim() || undefined}
+                    trailing={c.status}
+                    trailingColor={CHANTIER_STATUS_COLOR[c.status] ?? VALUE_GRAY}
+                    pill
+                    last={i === chantiers.length - 1}
+                    onPress={() => setChantierId(c.id)}
+                  />
+                ))}
+              </section>
+            </>
+          ) : null
+        ) : (
+          <>
+        <p style={sectionTitle}>Chantiers</p>
+        <section style={card} aria-label="Chantiers">
           {chantiers.length === 0 ? (
             <GroupedAction value="Aucun chantier" last />
           ) : (
@@ -663,9 +992,63 @@ export function ClientFicheScreen({
             ))
           )}
         </section>
+          </>
+        )}
 
-        <p style={SECTION_TITLE}>Appels</p>
-        <section style={CARD} aria-label="Appels">
+        {complet ? (
+          <>
+            {rdvs.length > 0 ? (
+              <>
+                <p style={sectionTitle}>Rendez-vous</p>
+                <section style={card} aria-label="Rendez-vous">
+                  {rdvs.map((a, i) => (
+                    <InfoRow
+                      key={a.id}
+                      Icon={Calendar}
+                      title={a.subject.trim() || appointmentCardTypeLabel(a.type, a.bookingSource)}
+                      subtitle={rdvDateLabel(a)}
+                      trailing={a.date + "T" + a.end >= localNowKey() ? "À venir" : undefined}
+                      trailingColor="#007aff"
+                      last={i === rdvs.length - 1}
+                    />
+                  ))}
+                </section>
+              </>
+            ) : null}
+            {history.length > 0 ? (
+              <>
+                <p style={sectionTitle}>Historique</p>
+                <section style={card} aria-label="Historique">
+                  {shownHistory.map((h, i) => (
+                    <InfoRow
+                      key={h.kind + "-" + h.at + "-" + i}
+                      Icon={HISTORY_ICON[h.kind]}
+                      title={h.t}
+                      subtitle={h.d || undefined}
+                      last={i === shownHistory.length - 1 && shownHistory.length === history.length}
+                      onPress={
+                        h.kind === "phone"
+                          ? () => setCallDetail({ name, motif: h.t, time: h.d })
+                          : undefined
+                      }
+                    />
+                  ))}
+                  {shownHistory.length < history.length ? (
+                    <GroupedAction
+                      value={"Tout afficher (" + history.length + ")"}
+                      accent
+                      last
+                      onPress={() => setHistoryAll(true)}
+                    />
+                  ) : null}
+                </section>
+              </>
+            ) : null}
+          </>
+        ) : (
+          <>
+        <p style={sectionTitle}>Appels</p>
+        <section style={card} aria-label="Appels">
           {calls.length === 0 ? (
             <GroupedAction value="Aucun appel récent" last />
           ) : (
@@ -680,9 +1063,11 @@ export function ClientFicheScreen({
             ))
           )}
         </section>
+          </>
+        )}
 
-        <p style={SECTION_TITLE}>Notes</p>
-        <section style={CARD} aria-label="Notes">
+        <p style={sectionTitle}>Notes</p>
+        <section style={card} aria-label="Notes">
           <textarea
             value={notes}
             onChange={(e) => persistNotes(e.target.value)}
@@ -705,6 +1090,8 @@ export function ClientFicheScreen({
             }}
           />
         </section>
+
+        {complet ? proBlock : null}
       </div>
 
       <PushPage

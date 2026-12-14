@@ -1,0 +1,415 @@
+/* AD-102 · Onglet Clients — liste groupée façon Contacts (iOS), même fond et mêmes cartes que Compte. */
+
+.app-pages:has(.clients-page) {
+  background: #f2f2f7;
+  padding-bottom: 0;
+}
+
+.clients-page {
+  --clients-nav-h: calc(env(safe-area-inset-top, 0px) + 56px);
+  --clients-radius: 26px;
+  position: relative;
+  z-index: 0;
+  overflow: hidden;
+  overflow: clip;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: #f2f2f7;
+}
+
+/* Barre de navigation : transparente sous le grand titre, floutée avec un filet une fois le titre passé. */
+.clients-page__nav {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 3;
+  height: var(--clients-nav-h);
+  border-bottom: 0.5px solid transparent;
+  background: rgba(242, 242, 247, 0);
+  pointer-events: none;
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease;
+}
+
+.clients-page__nav--collapsed {
+  border-bottom-color: rgba(60, 60, 67, 0.18);
+  background: rgba(242, 242, 247, 0.82);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+
+.clients-page__nav-title {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 6px);
+  right: 76px;
+  left: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: -0.01em;
+  color: #000;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.clients-page__nav--collapsed .clients-page__nav-title {
+  opacity: 1;
+}
+
+/* Bouton + : même verre que la barre d'onglets. */
+.clients-page__add {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 6px);
+  right: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0.5px solid rgba(255, 255, 255, 0.5);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.6);
+  -webkit-backdrop-filter: blur(30px) saturate(200%);
+  backdrop-filter: blur(30px) saturate(200%);
+  box-shadow:
+    0 2px 12px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  color: #1c1c1e;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 150ms ease;
+}
+
+.clients-page__add:active {
+  opacity: 0.5;
+  transition: opacity 0s;
+}
+
+.clients-page__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  padding:
+    var(--clients-nav-h)
+    0
+    calc(58px + max(8px, calc(env(safe-area-inset-bottom, 0px) - 4px)) + 32px);
+}
+
+.clients-page__title {
+  margin: 0;
+  padding: 0 16px 10px;
+  overflow: hidden;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 41px;
+  letter-spacing: -0.02em;
+  color: #000;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Champ de recherche iOS */
+.clients-page__search-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+}
+
+.clients-page__search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 0 0 8px;
+  border-radius: 10px;
+  background: rgba(118, 118, 128, 0.12);
+  box-sizing: border-box;
+  cursor: text;
+}
+
+.clients-page__search-icon {
+  flex: none;
+  color: rgba(60, 60, 67, 0.6);
+}
+
+.clients-page__search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 17px;
+  line-height: 22px;
+  color: #000;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.clients-page__search-input::placeholder {
+  color: rgba(60, 60, 67, 0.6);
+  opacity: 1;
+}
+
+.clients-page__search-input::-webkit-search-decoration,
+.clients-page__search-input::-webkit-search-cancel-button,
+.clients-page__search-input::-webkit-search-results-button,
+.clients-page__search-input::-webkit-search-results-decoration {
+  display: none;
+  -webkit-appearance: none;
+}
+
+.clients-page__search-clear {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.clients-page__search-clear > svg {
+  box-sizing: content-box;
+  padding: 3.5px;
+  border-radius: 50%;
+  background: rgba(60, 60, 67, 0.3);
+  color: #fff;
+}
+
+.clients-page__search-cancel {
+  flex: none;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 17px;
+  line-height: 22px;
+  color: #007aff;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.clients-page__search-cancel:active {
+  opacity: 0.4;
+}
+
+/* Liste groupée par lettre */
+.clients-page__section {
+  margin-top: 22px;
+  scroll-margin-top: var(--clients-nav-h);
+}
+
+.clients-page__section-title {
+  margin: 0 0 7px;
+  padding: 0 32px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+  letter-spacing: -0.01em;
+  color: #8e8e93;
+  text-transform: uppercase;
+}
+
+.clients-page__group {
+  margin: 0 16px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--clients-radius);
+  background: #fff;
+  list-style: none;
+}
+
+.clients-page__item {
+  margin: 0;
+  padding: 0;
+}
+
+.clients-page__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  margin: 0;
+  padding: 8px 16px;
+  border: none;
+  background: transparent;
+  box-sizing: border-box;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.clients-page__row:active {
+  background: #d1d1d6;
+}
+
+.clients-page__item:not(:last-child) .clients-page__row::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 68px;
+  height: 0.5px;
+  background: #c6c6c8;
+}
+
+.clients-page__avatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #a5abb8 0%, #858994 100%);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.clients-page__row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.clients-page__row-name,
+.clients-page__row-detail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.clients-page__row-name {
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 22px;
+  letter-spacing: -0.01em;
+  color: #000;
+}
+
+.clients-page__row-detail {
+  font-size: 15px;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+  color: #8e8e93;
+  font-variant-numeric: tabular-nums;
+}
+
+.clients-page__chevron {
+  flex: none;
+  color: #c6c6c8;
+}
+
+.clients-page__count {
+  margin: 20px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: #8e8e93;
+  text-align: center;
+}
+
+/* État vide */
+.clients-page__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 72px 40px 0;
+  text-align: center;
+}
+
+.clients-page__empty--search {
+  padding-top: 56px;
+}
+
+.clients-page__empty-icon {
+  color: #8e8e93;
+}
+
+.clients-page__empty-title {
+  margin: 16px 0 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 25px;
+  color: #000;
+}
+
+.clients-page__empty-help {
+  max-width: 300px;
+  margin: 6px 0 0;
+  font-size: 15px;
+  line-height: 20px;
+  color: #8e8e93;
+}
+
+/* Index alphabétique (lettres présentes seulement), dans la marge droite comme Contacts. */
+.clients-page__index {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 16px;
+  padding: 6px 0;
+  transform: translateY(-50%);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.clients-page__index-letter {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  color: #007aff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clients-page__nav,
+  .clients-page__nav-title,
+  .clients-page__add {
+    transition: none;
+  }
+}

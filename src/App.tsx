@@ -52,6 +52,9 @@ const FacturationTopBar = lazy(() =>
     default: m.FacturationTopBar,
   })),
 );
+const ClientsPage = lazy(() =>
+  import("./pages/ClientsPage").then((m) => ({ default: m.ClientsPage })),
+);
 const AppleMapPreload = lazy(() =>
   import("./components/ChantierMap/AppleMap").then((m) => ({
     default: m.default,
@@ -307,6 +310,11 @@ export function App() {
           <Suspense fallback={null}>
             <FacturationTopBar ref={facturationTopBarRef} />
             <FacturationPage headerRef={facturationTopBarRef} />
+          </Suspense>
+        )}
+        {tab === "clients" && (
+          <Suspense fallback={null}>
+            <ClientsPage />
           </Suspense>
         )}
         {tab === "compte" && (

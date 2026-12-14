@@ -173,6 +173,11 @@ function writeStoredClientProfiles(
   localStorage.setItem(AKNO_CLIENT_PROFILES_KEY, JSON.stringify(profiles));
 }
 
+/** AD-102 · Toutes les fiches client connues sur l'appareil, lues en une fois (liste Clients). */
+export function getAllClientSnapshots(): Record<string, DevisClientSnapshot> {
+  return readStoredClientProfiles();
+}
+
 export function registerUserClientProfile(snapshot: DevisClientSnapshot): void {
   const profiles = readStoredClientProfiles();
   profiles[snapshot.contactId] = snapshot;

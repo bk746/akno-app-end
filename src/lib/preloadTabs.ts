@@ -141,6 +141,7 @@ function scheduleDeferredPreload(): void {
   window.setTimeout(() => {
     void task(() => import("../pages/ChantierPage"));
     void task(() => import("../pages/FacturationPage"));
+    void task(() => import("../pages/ClientsPage"));
   }, PAGE_CHUNKS_DELAY_MS);
   const idle = (
     window as Window & {

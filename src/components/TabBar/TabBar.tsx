@@ -8,7 +8,7 @@ import {
 } from "react";
 import { useArtisanIdentity } from "../../lib/artisanIdentity";
 import { motion, useReducedMotion, useSpring } from "motion/react";
-import { Calendar, FileText, HardHat, Lock, Phone } from "lucide-react";
+import { Calendar, FileText, HardHat, Lock, Phone, Users } from "lucide-react";
 import { useReceptionLocked } from "../../lib/receptionLock";
 import {
   ReceptionLockSheet,
@@ -22,6 +22,7 @@ export type TabId =
   | "agenda"
   | "chantier"
   | "devis"
+  | "clients"
   | "compte";
 
 type TabEntry = {
@@ -36,6 +37,7 @@ const TABS: TabEntry[] = [
   { id: "agenda", label: "Agenda", Icon: Calendar },
   { id: "chantier", label: "Chantier", Icon: HardHat },
   { id: "devis", label: "Facturation", Icon: FileText },
+  { id: "clients", label: "Clients", Icon: Users },
   { id: "compte", label: "Compte", accountAvatar: true },
 ];
 
@@ -61,7 +63,7 @@ function artisanInitials(
   return "";
 }
 
-const LAZY_TABS: ReadonlySet<TabId> = new Set<TabId>(["chantier", "devis"]);
+const LAZY_TABS: ReadonlySet<TabId> = new Set<TabId>(["chantier", "devis", "clients"]);
 
 function indexOfTab(id: TabId): number {
   return TABS.findIndex((t) => t.id === id);
