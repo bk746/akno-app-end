@@ -232,9 +232,7 @@ export const ChantierTopBar = forwardRef<HTMLDivElement>(
   function ChantierTopBar(_props, ref) {
     return (
       <header className="top-bar chantier-page__top-bar">
-        <h1 className="top-bar__title chantier-page__title">
-          <span className="chantier-page__title-capsule">Chantier</span>
-        </h1>
+        <h1 className="top-bar__title">Chantier</h1>
         <div ref={ref} className="top-bar__motion">
           <div className="top-bar__pill">
             <button
@@ -947,6 +945,7 @@ function ChantierPageContent({
             />
           )}
         </div>
+        <div className="chantier-page__map-gradient" aria-hidden />
       </div>
       <div className="chantier-map-controls" role="group" aria-label="Carte">
         <button
@@ -956,9 +955,9 @@ function ChantierPageContent({
           onClick={toggleLayer}
         >
           {layer === "sat" ? (
-            <MapIcon size={19} strokeWidth={2.2} aria-hidden />
+            <MapIcon size={20} strokeWidth={2.2} aria-hidden />
           ) : (
-            <Satellite size={19} strokeWidth={2.2} aria-hidden />
+            <Satellite size={20} strokeWidth={2.2} aria-hidden />
           )}
         </button>
         <span className="chantier-map-controls__sep" aria-hidden />
@@ -969,7 +968,7 @@ function ChantierPageContent({
           disabled={mapItems.length === 0}
           onClick={showAll}
         >
-          <Scan size={19} strokeWidth={2.2} aria-hidden />
+          <Scan size={20} strokeWidth={2.2} aria-hidden />
         </button>
       </div>
       <AppleSheet title="Chantiers" headerRef={headerRef} animateIn>

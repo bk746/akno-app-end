@@ -14,7 +14,7 @@ import {
   NewChantier,
   type NewChantierDraft,
 } from "../components/NewChantier/NewChantier";
-import { sheetEmptyPresets } from "../components/Facturation/FacturationSheetEmpty";
+import { FacturationSheetEmpty, sheetEmptyPresets } from "../components/Facturation/FacturationSheetEmpty";
 import {
   resolveChantierStatus,
   STATUT_AVENIR_ID,
@@ -160,7 +160,7 @@ export function ChantierListCardBody({
         <div className="chantier-list__capsules">
           <span
             className="chantier-list__capsule"
-            style={{ color, backgroundColor: color + "1F" }}
+            style={{ color, backgroundColor: "color-mix(in srgb, " + color + " 14%, transparent)" }}
           >
             {shown.finished ? shown.name : shown.name + " · " + pct + " %"}
           </span>
@@ -173,7 +173,7 @@ export function ChantierListCardBody({
       </div>
       <div className="chantier-list__trailing">
         {weather ? <WeatherBadge w={weather} /> : null}
-        <ChevronRight className="chantier-list__chevron" size={17} strokeWidth={2.6} aria-hidden />
+        <ChevronRight className="chantier-list__chevron" size={14} strokeWidth={2.4} aria-hidden />
       </div>
     </div>
   );
@@ -480,14 +480,12 @@ export function ChantierList({
         onContextMenu={blockNativeMenu}
         onSelectCapture={blockNativeMenu}
       >
-        <div className="chantier-list__empty" role="status">
-          <p className="facturation-sheet-empty__title">
-            {sheetEmptyPresets.chantier.title}
-          </p>
-          <p className="facturation-sheet-empty__help">
-            {sheetEmptyPresets.chantier.help}
-          </p>
-        </div>
+        <FacturationSheetEmpty
+          title={sheetEmptyPresets.chantier.title}
+          help={sheetEmptyPresets.chantier.help}
+          icon={sheetEmptyPresets.chantier.icon}
+          compact
+        />
       </div>
     );
   }
@@ -503,10 +501,12 @@ export function ChantierList({
       {nothingYet ? (
         <ChantierListSkeleton />
       ) : rows.length === 0 ? (
-        <div className="chantier-list__empty chantier-list__empty--segment" role="status">
-          <p className="facturation-sheet-empty__title">{EMPTY_TEXT[segment].title}</p>
-          <p className="facturation-sheet-empty__help">{EMPTY_TEXT[segment].help}</p>
-        </div>
+        <FacturationSheetEmpty
+          title={EMPTY_TEXT[segment].title}
+          help={EMPTY_TEXT[segment].help}
+          icon={sheetEmptyPresets.chantier.icon}
+          compact
+        />
       ) : (
         <ul className="chantier-list">
           {rows.map((c) => (

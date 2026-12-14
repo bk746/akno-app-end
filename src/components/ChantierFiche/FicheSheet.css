@@ -26,7 +26,6 @@
   flex-direction: column;
   background: #f2f2f7;
   border-radius: 38px 38px 0 0;
-  box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.04), 0 -8px 30px rgba(0, 0, 0, 0.12);
   pointer-events: auto;
   touch-action: none;
   will-change: transform;
@@ -63,9 +62,9 @@
 .fiche-sheet__grabber > span {
   width: 36px;
   height: 5px;
-  margin-top: 6px;
+  margin-top: 8px;
   border-radius: 3px;
-  background: rgba(60, 60, 67, 0.3);
+  background: #d1d1d6;
 }
 
 .fiche-sheet__content {

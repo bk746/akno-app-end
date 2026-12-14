@@ -43,14 +43,15 @@
   white-space: nowrap;
 }
 
+/* Pastille de statut : mêmes valeurs que StatusPill (fiche client). */
 .chantier-fiche__status-pill {
   display: inline-block;
   margin-top: 6px;
-  padding: 4px 10px;
+  padding: 2px 8px;
   border-radius: 999px;
   font-size: 13px;
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 18px;
 }
 
 .chantier-fiche__close {
@@ -148,8 +149,9 @@
   }
 }
 
+/* En-têtes de section et cartes : mêmes valeurs que la fiche client et Compte (SECTION_TITLE_COMPLET, rayon 26). */
 .chantier-fiche__section {
-  margin-top: 20px;
+  margin-top: 24px;
 }
 
 .chantier-fiche__section-head {
@@ -157,7 +159,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 7px;
   padding: 0 16px;
 }
 
@@ -165,10 +167,10 @@
   margin: 0;
   font-size: 13px;
   font-weight: 400;
-  line-height: 1.25;
-  letter-spacing: 0.02em;
+  line-height: 18px;
+  letter-spacing: -0.01em;
   text-transform: uppercase;
-  color: #6d6d72;
+  color: #8e8e93;
 }
 
 .chantier-fiche__section-counter {
@@ -176,13 +178,13 @@
   font-size: 13px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
-  line-height: 1.25;
+  line-height: 18px;
   color: #8e8e93;
 }
 
 .chantier-fiche__group {
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: 26px;
   background: #fff;
 }
 
@@ -195,7 +197,7 @@
   width: 100%;
   min-height: 44px;
   margin: 0;
-  padding: 10px 16px;
+  padding: 11px 16px;
   border: none;
   border-radius: 0;
   background: #fff;
@@ -211,7 +213,7 @@
   bottom: 0;
   left: 16px;
   height: 0.5px;
-  background: #c6c6c8;
+  background: rgba(60, 60, 67, 0.12);
 }
 
 .chantier-fiche__row--action {
@@ -241,7 +243,7 @@
 }
 
 .chantier-fiche__row--action:active:not(:disabled) {
-  background: rgba(120, 120, 128, 0.12);
+  background: #d1d1d6;
 }
 
 .chantier-fiche__address {
@@ -298,7 +300,7 @@
 }
 
 .chantier-fiche__row--tappable:active {
-  background: rgba(120, 120, 128, 0.12);
+  background: #d1d1d6;
 }
 
 .chantier-fiche__muted {
@@ -388,7 +390,7 @@
   bottom: 0;
   left: 50px;
   height: 0.5px;
-  background: #c6c6c8;
+  background: rgba(60, 60, 67, 0.12);
 }
 
 .chantier-fiche__row--add-task .chantier-fiche__action-label {
@@ -426,7 +428,7 @@
   bottom: 0;
   left: 16px;
   height: 0.5px;
-  background: #c6c6c8;
+  background: rgba(60, 60, 67, 0.12);
 }
 
 .chantier-fiche__photo-strip {
@@ -560,12 +562,13 @@
 }
 
 
-/* AD-105 · Rangée d'actions rapides (Appeler, SMS, Itinéraire, Photo), style Plans. */
+/* Actions rapides : mêmes boutons que la fiche client (disque bleu 44 pt plein, icône blanche 20 pt, libellé 11 pt). */
 .chantier-fiche__actions {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-  margin: 4px 0 0;
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  margin: 8px 0 4px;
+  padding: 0 0 4px;
 }
 
 .chantier-fiche__action {
@@ -573,43 +576,49 @@
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  min-height: 44px;
+  min-width: 52px;
   margin: 0;
-  padding: 10px 0 9px;
+  padding: 0;
   border: none;
-  border-radius: 14px;
-  background: #fff;
+  background: none;
   color: #007aff;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: transform 160ms ease, opacity 160ms ease;
-}
-
-.chantier-fiche__action:active:not(:disabled) {
-  transform: scale(0.96);
-  opacity: 0.7;
 }
 
 .chantier-fiche__action:disabled {
-  opacity: 0.35;
+  color: #c7c7cc;
   cursor: default;
+  pointer-events: none;
 }
 
 .chantier-fiche__action-disc {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: rgba(0, 122, 255, 0.12);
+  background: #007aff;
+  color: #fff;
+  transition: opacity 150ms ease;
+}
+
+.chantier-fiche__action:active:not(:disabled) .chantier-fiche__action-disc {
+  opacity: 0.7;
+  transition: opacity 0s;
+}
+
+.chantier-fiche__action:disabled .chantier-fiche__action-disc {
+  background: #e5e5ea;
+  color: #c7c7cc;
 }
 
 .chantier-fiche__action-text {
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 500;
-  line-height: 16px;
-  color: #007aff;
+  line-height: normal;
+  color: inherit;
 }
 
 .chantier-fiche-sheet .chantier-fiche__head {
@@ -617,5 +626,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chantier-fiche__action { transition: none; }
+  .chantier-fiche__action-disc { transition: none; }
 }

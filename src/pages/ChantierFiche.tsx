@@ -819,7 +819,7 @@ export function ChantierFiche({
                 <span
                   className="chantier-fiche__status-pill"
                   style={{
-                    background: `${displayedStatus.color}1F`,
+                    background: `color-mix(in srgb, ${displayedStatus.color} 14%, transparent)`,
                     color: displayedStatus.color,
                   }}
                 >
@@ -830,8 +830,8 @@ export function ChantierFiche({
                     className="chantier-fiche__status-pill"
                     style={{
                       marginLeft: 6,
-                      background: "rgba(255, 59, 48, 0.12)",
-                      color: "#FF3B30",
+                      background: "color-mix(in srgb, #ff3b30 14%, transparent)",
+                      color: "#ff3b30",
                     }}
                   >
                     En retard
@@ -888,14 +888,14 @@ export function ChantierFiche({
                 disabled={!phoneDisplay}
                 onClick={() => callChantierPhone(liveChantier.phone)}
               >
-                <Phone size={21} strokeWidth={2.2} aria-hidden />
+                <Phone size={20} strokeWidth={2.2} aria-hidden />
               </FicheActionButton>
               <FicheActionButton
                 label="SMS"
                 disabled={!phoneDisplay}
                 onClick={() => openSms(liveChantier.phone)}
               >
-                <MessageCircle size={21} strokeWidth={2.2} aria-hidden />
+                <MessageCircle size={20} strokeWidth={2.2} aria-hidden />
               </FicheActionButton>
               <FicheActionButton
                 label="Itinéraire"
@@ -905,7 +905,7 @@ export function ChantierFiche({
                 <Navigation size={20} strokeWidth={2.2} aria-hidden />
               </FicheActionButton>
               <FicheActionButton label="Photo" onClick={openPhotoPicker}>
-                <Camera size={21} strokeWidth={2.2} aria-hidden />
+                <Camera size={20} strokeWidth={2.2} aria-hidden />
               </FicheActionButton>
             </div>
 

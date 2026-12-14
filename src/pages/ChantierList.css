@@ -24,19 +24,6 @@
   list-style: none;
 }
 
-.chantier-list__empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin: 0;
-  padding: 48px 16px calc(96px + env(safe-area-inset-bottom, 0px) + 16px);
-  text-align: center;
-  font-size: 17px;
-  font-weight: 400;
-  line-height: 1.35;
-  color: rgba(60, 60, 67, 0.6);
-}
-
 .chantier-list__row {
   position: relative;
   min-height: 44px;
@@ -69,14 +56,20 @@
   -webkit-touch-callout: none;
 }
 
+/* Même ligne de séparation que les listes Réception et Facturation. */
 .chantier-list__row:not(:last-child)::after {
   content: "";
   position: absolute;
-  right: 0;
+  right: 20px;
   bottom: 0;
   left: 20px;
   height: 0.5px;
-  background: rgba(60, 60, 67, 0.18);
+  background: #e5e5ea;
+  pointer-events: none;
+}
+
+.chantier-list__row-hit:active {
+  background: #e5e5ea;
 }
 
 .chantier-list__row-body {
@@ -126,7 +119,7 @@
   font-size: 15px;
   font-weight: 400;
   line-height: 20px;
-  color: rgba(60, 60, 67, 0.6);
+  color: #8e8e93;
 }
 
 .chantier-list__capsules {
@@ -136,22 +129,22 @@
   margin-top: 6px;
 }
 
+/* Pastille de statut : mêmes valeurs que StatusPill (fiche client). */
 .chantier-list__capsule {
   display: inline-flex;
   align-items: center;
-  height: 22px;
-  padding: 0 9px;
-  border-radius: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
   font-size: 13px;
   font-weight: 600;
-  line-height: 1;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .chantier-list__capsule--late {
   color: #ff3b30;
-  background: rgba(255, 59, 48, 0.12);
+  background: color-mix(in srgb, #ff3b30 14%, transparent);
 }
 
 .chantier-list__trailing {
@@ -163,7 +156,7 @@
 
 .chantier-list__chevron {
   flex: none;
-  color: rgba(60, 60, 67, 0.3);
+  color: #c6c6c8;
 }
 
 /* Contrôle segmenté iOS : la pastille glisse (transform), rien d'autre ne bouge. */
@@ -172,7 +165,7 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   height: 32px;
-  margin: 2px 16px 6px;
+  margin: 2px 20px 8px;
   padding: 2px;
   border-radius: 9px;
   background: rgba(118, 118, 128, 0.12);
@@ -229,28 +222,30 @@
   font-variant-numeric: tabular-nums;
 }
 
-.chantier-list__empty--segment {
-  padding-top: 36px;
-}
-
 /* Squelette de chargement (opacité uniquement). */
+/* Squelette : mêmes gris et même respiration que la liste Clients. */
 .chantier-skel {
   display: block;
+  height: 12px;
+  margin: 4px 0;
   border-radius: 6px;
-  background: rgba(118, 118, 128, 0.14);
-  animation: chantier-skel-pulse 1.2s ease-in-out infinite;
+  background: #e5e5ea;
 }
 
-.chantier-skel--title { width: 58%; height: 17px; }
-.chantier-skel--meta { width: 40%; height: 14px; margin-top: 8px; }
-.chantier-skel--pill { width: 92px; height: 20px; margin-top: 9px; border-radius: 10px; }
+.chantier-skel--title { width: 58%; }
+.chantier-skel--meta { width: 40%; height: 10px; background: #ececf0; }
+.chantier-skel--pill { width: 92px; height: 18px; margin-top: 8px; border-radius: 999px; }
+
+.chantier-list--skeleton {
+  animation: chantier-skel-pulse 1.4s ease-in-out infinite;
+}
 
 @keyframes chantier-skel-pulse {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
+  50% { opacity: 0.55; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .chantier-seg__thumb { transition: none; }
-  .chantier-skel { animation: none; }
+  .chantier-list--skeleton { animation: none; }
 }
