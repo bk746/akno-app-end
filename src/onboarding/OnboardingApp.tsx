@@ -11,6 +11,7 @@ import {
 import { createPortal, flushSync } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { supabase } from "../lib/supabase";
+import { webOrigin } from "../lib/native";
 import { setTopColor } from "../lib/statusBarColor";
 import { isSamePasswordError, mapAuthError } from "./authErrors";
 import { dismissKeyboardAndWait } from "./keyboardDismiss";
@@ -1584,7 +1585,7 @@ export function OnboardingApp({
     setError(null);
     setResetBusy(true);
     const { error: resetErr } = await supabase.auth.resetPasswordForEmail(trimmed, {
-      redirectTo: `${window.location.origin}/`,
+      redirectTo: `${webOrigin()}/`,
     });
     setResetBusy(false);
     if (resetErr && !/not.?found|user/i.test(resetErr.message)) {

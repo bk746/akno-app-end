@@ -114,6 +114,8 @@ async function registerServiceWorker(): Promise<ServiceWorkerRegistration> {
 /** Enregistre / met à jour le SW au démarrage de l'app (pas seulement à l'activation push). */
 export async function ensurePushServiceWorker(): Promise<void> {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) return
+  // AD-9 · app native : pas de Service Worker (les notifications natives passeront par APNs / FCM)
+  if ((window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()) return
   try {
     await registerServiceWorker()
   } catch (e) {

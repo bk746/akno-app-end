@@ -28,6 +28,10 @@ import "./styles/large-screen.css";
 import { installTouchScrollGuard } from "./lib/touchScrollGuard";
 import { startTabPreload } from "./lib/preloadTabs";
 import { LaunchSplash } from "./components/LaunchSplash/LaunchSplash";
+import { hideNativeSplash, installNative, isNative } from "./lib/native";
+
+// AD-9 · Capacitor : haptique, barre d'état, clavier, liens profonds (natif uniquement, rien sur le web).
+installNative();
 
 function legalDocFromPathname(pathname: string): string | null {
   const path = pathname.replace(/\/$/, "") || "/";
@@ -105,7 +109,7 @@ function isIosPwa(): boolean {
 }
 
 const setH = () => {
-  const pwa = isIosPwa();
+  const pwa = isIosPwa() || isNative(); // AD-9 · l'app native s'affiche plein écran comme la PWA
   document.documentElement.classList.toggle("ios-pwa", pwa);
   document.documentElement.style.setProperty(
     "--app-h",
@@ -148,3 +152,4 @@ createRoot(document.getElementById("root")!).render(
     <Root />
   </StrictMode>,
 );
+hideNativeSplash();

@@ -3,6 +3,7 @@ import { Bell, CalendarClock, Clock, Globe } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { loadServerPlan, api } from "../../lib/accountApi";
 import { supabase } from "../../lib/supabase";
+import { webOrigin } from "../../lib/native";
 import { normalizePlanId, type PlanId } from "../../onboarding/plans";
 import {
   agendaFromRaw,
@@ -190,7 +191,7 @@ export function AgendaSetupFlow({ onClose, onSaved }: AgendaSetupFlowProps) {
         }
 
         if (typeof window !== "undefined") {
-          const base = window.location.origin;
+          const base = webOrigin();
           const slug = (row.booking_slug || "").trim();
           if (slug) setBookingUrl(`${base}/r/${slug}`);
           else if (row.booking_token) setBookingUrl(`${base}/reserver/${row.booking_token}`);

@@ -31,7 +31,7 @@ export async function checkCode(uid: string, code: string): Promise<"ok" | "bad"
 const NATIVE_CRED = "native"
 const isNativeApp = () => typeof window !== "undefined" && !!(window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
 const nativeBio = async () =>
-  (await import(/* @vite-ignore */ "@capgo/capacitor-native-biometric")).NativeBiometric
+  (await import("@capgo/capacitor-native-biometric")).NativeBiometric
 async function nativeVerify(reason: string) {
   const NB = await nativeBio()
   try { await NB.verifyIdentity({ reason, title: "Akno", subtitle: reason, description: "", negativeButtonText: "Annuler", useFallback: true, maxAttempts: 3 }); return true } catch { return false }

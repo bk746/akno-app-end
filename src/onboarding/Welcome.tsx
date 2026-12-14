@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import { supabase } from "../lib/supabase";
+import { isNative, NATIVE_AUTH_CALLBACK, openOAuthNative } from "../lib/native";
 import { OnboardingEmailPush } from "./OnboardingEmailPush";
 import {
   motionTransitionStandard,
@@ -183,6 +184,21 @@ export function Welcome() {
 
       setBusy(provider);
       try {
+        // AD-9 · app native : page Apple / Google dans le navigateur intégré, retour par com.akno.app://auth/callback
+        if (isNative()) {
+          const { data, error } = await supabase.auth.signInWithOAuth({
+            provider,
+            options: { redirectTo: NATIVE_AUTH_CALLBACK, skipBrowserRedirect: true },
+          });
+          if (error || !data?.url) {
+            showOAuthSoon(OAUTH_SOON_FALLBACK);
+            setBusy(null);
+            return;
+          }
+          await openOAuthNative(data.url);
+          window.setTimeout(() => setBusy(null), 400);
+          return;
+        }
         const { error } = await supabase.auth.signInWithOAuth({
           provider,
           options: { redirectTo: window.location.origin },

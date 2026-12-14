@@ -1,0 +1,46 @@
+{
+  "appId": "com.akno.app",
+  "appName": "Akno",
+  "webDir": "dist",
+  "backgroundColor": "#000000",
+  "server": {
+    "url": "https://akno-app-end.vercel.app",
+    "cleartext": false,
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "akno-app-end.vercel.app",
+      "mmakyjgjhtxkklewrpeu.supabase.co",
+      "*.apple-mapkit.com",
+      "cdn.apple-mapkit.com"
+    ]
+  },
+  "ios": {
+    "contentInset": "never",
+    "scrollEnabled": false,
+    "backgroundColor": "#000000"
+  },
+  "android": {
+    "backgroundColor": "#000000"
+  },
+  "plugins": {
+    "Keyboard": {
+      "resize": "native",
+      "resizeOnFullScreen": true
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "overlaysWebView": true,
+      "backgroundColor": "#00000000"
+    },
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "launchShowDuration": 4000,
+      "launchFadeOutDuration": 200,
+      "backgroundColor": "#000000",
+      "showSpinner": false,
+      "androidScaleType": "CENTER_CROP",
+      "splashFullScreen": true,
+      "splashImmersive": false
+    }
+  }
+}
