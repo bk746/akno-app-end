@@ -21,6 +21,8 @@ import {
 import { setTopColor } from "./lib/statusBarColor";
 import { peekStoredSession } from "./lib/sessionUser";
 import { supabase } from "./lib/supabase";
+import { useReceptionLocked } from "./lib/receptionLock";
+import { useAccountState } from "./lib/accountApi";
 import { OnboardingApp } from "./onboarding/OnboardingApp";
 import { isOnboardingPending } from "./onboarding/onboardingPending";
 import { Welcome } from "./onboarding/Welcome";
@@ -79,6 +81,23 @@ function sameSession(a: Session | null | undefined, b: Session | null): boolean 
   }
 }
 
+const LITE_FLAG_KEY = "akno.planLite";
+function readLiteFlag(): boolean {
+  try {
+    return localStorage.getItem(LITE_FLAG_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function writeLiteFlag(lite: boolean) {
+  try {
+    if (lite) localStorage.setItem(LITE_FLAG_KEY, "1");
+    else localStorage.removeItem(LITE_FLAG_KEY);
+  } catch {
+    /* stockage indisponible */
+  }
+}
+
 export function App() {
   const topBarRef = useRef<HTMLDivElement>(null);
   const agendaTopBarRef = useRef<HTMLDivElement>(null);
@@ -86,7 +105,11 @@ export function App() {
   const facturationTopBarRef = useRef<HTMLDivElement>(null);
   const accountTopBarRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  const [tab, setTab] = useState<TabId>("reception");
+  // Forfait Lite : la réceptionniste est verrouillée, l'app s'ouvre sur l'Agenda. Le forfait est
+  // mémorisé sur l'appareil pour ouvrir directement le bon onglet, sans passer par Réception.
+  const [tab, setTab] = useState<TabId>(() => (readLiteFlag() ? "agenda" : "reception"));
+  const receptionLocked = useReceptionLocked();
+  const { state: accountLoadState } = useAccountState();
   const appleMapPreloadRef = useRef<HTMLDivElement>(null);
   const [mapPreloadReady, setMapPreloadReady] = useState(false);
   // AD-74 · session déjà stockée sur l'appareil : l'app s'affiche tout de suite (plus d'écran noir
@@ -96,6 +119,12 @@ export function App() {
     () => peekStoredSession<Session>() ?? undefined,
   );
   const [onboardingOverlay, setOnboardingOverlay] = useState(false);
+
+  useEffect(() => {
+    if (accountLoadState !== "ok") return;
+    writeLiteFlag(receptionLocked);
+    if (receptionLocked && !onboardingOverlay) setTab((t) => (t === "reception" ? "agenda" : t));
+  }, [receptionLocked, accountLoadState, onboardingOverlay]);
   const handledRdvRef = useRef<{ id: string; at: number } | null>(null);
 
   useEffect(() => {
@@ -308,7 +337,7 @@ export function App() {
             setOnboardingOverlay(false);
             void supabase.auth.refreshSession().then(({ data: { session: s } }) => {
               setSession(s);
-              setTab("reception");
+              setTab(readLiteFlag() ? "agenda" : "reception");
             });
           }}
         />
