@@ -87,7 +87,7 @@ const FALLBACK_ATTRIBUTION: WeatherAttribution = {
   url: WEATHER_LEGAL_URL,
 }
 
-async function fetchJson(url: string, headers: Record<string, string>): Promise<unknown | null> {
+async function fetchJson(url: string, headers: Record<string, string>, track = true): Promise<unknown | null> {
   const ctrl = new AbortController()
   const t = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS)
   try {
@@ -99,14 +99,20 @@ async function fetchJson(url: string, headers: Record<string, string>): Promise<
       } catch {
         /* ignore */
       }
-      console.error("[weather] Apple a répondu", r.status, "pour", url.replace(API, ""), "—", body)
-      lastFailure = "apple_" + r.status
+      console.error("[weather] apple_status=" + r.status + " body=" + body + " path=" + url.replace(API, "").split("?")[0])
+      let why = ""
+      try {
+        why = String((JSON.parse(body) as { reason?: unknown }).reason || "").replace(/[^A-Za-z0-9_]/g, "").slice(0, 40)
+      } catch {
+        /* corps non JSON : ignoré */
+      }
+      if (track) lastFailure = "apple_" + r.status + (why ? ":" + why : "")
       return null
     }
     return await r.json()
   } catch (e) {
     console.error("[weather] échec de la requête vers Apple :", e instanceof Error ? e.message : String(e))
-    lastFailure = "network"
+    if (track) lastFailure = "network"
     return null
   } finally {
     clearTimeout(t)
@@ -170,7 +176,7 @@ async function weatherFor(cfg: Cfg, lat: number, lng: number): Promise<WeatherPa
   try {
     jwt = token(cfg)
   } catch (e) {
-    console.error("[weather] impossible de signer le jeton WeatherKit (clé .p8 illisible ?) :", e instanceof Error ? e.message : String(e))
+    console.error("[weather] key_error=impossible de signer le jeton WeatherKit (clé .p8 illisible ?) :", e instanceof Error ? e.message : String(e))
     lastFailure = "key"
     return null
   }
@@ -188,7 +194,7 @@ async function weatherFor(cfg: Cfg, lat: number, lng: number): Promise<WeatherPa
 
 async function attribution(): Promise<WeatherAttribution> {
   if (attributionCache && Date.now() - attributionCache.at < ATTRIBUTION_CACHE_MS) return attributionCache.data
-  const raw = obj(await fetchJson(API + "/attribution/fr-FR", {}))
+  const raw = obj(await fetchJson(API + "/attribution/fr-FR", {}, false))
   const light = str(raw["logoLight@3x"]) || str(raw["logoLight@2x"])
   const dark = str(raw["logoDark@3x"]) || str(raw["logoDark@2x"])
   const data: WeatherAttribution = light
@@ -205,6 +211,7 @@ async function attribution(): Promise<WeatherAttribution> {
 
 /** Corps de la réponse de l'action « weather » : jamais d'erreur visible, au pire available: false. */
 export async function handleWeather(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+  lastFailure = ""
   const cfg = config()
   if (!cfg) return { ok: true, available: false, reason: "config" }
   const list = Array.isArray(input.points) ? input.points : [{ lat: input.lat, lng: input.lng }]

@@ -1,5 +1,5 @@
 /* AD-105 · Carte Météo de la fiche chantier (WeatherKit). Rien n'est affiché si la météo est indisponible. */
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { CloudRain, Snowflake, ThermometerSnowflake, Wind } from "lucide-react";
 import {
   useWeather,
@@ -52,6 +52,8 @@ export function WeatherAttributionLine() {
 export function ChantierWeatherCard({ lat, lng, endDate }: { lat: unknown; lng: unknown; endDate?: string }) {
   const point = useMemo(() => validWeatherPoint(lat, lng), [lat, lng]);
   const w = useWeather(point);
+  // Carte déjà en cache à l'ouverture : affichée telle quelle. Arrivée après coup : elle se déploie en douceur (pas de saut).
+  const cachedAtMount = useRef(w !== null);
   const days = useMemo(() => (w ? daysUntilEnd(w, endDate) : []), [w, endDate]);
   const alerts = useMemo(() => (w ? weatherAlerts(w, days) : []), [w, days]);
   const range = useMemo(() => {
@@ -63,6 +65,8 @@ export function ChantierWeatherCard({ lat, lng, endDate }: { lat: unknown; lng: 
   if (!w) return null;
   const c = w.current;
   return (
+    <div className={"ch-weather-reveal" + (cachedAtMount.current ? "" : " ch-weather-reveal--in")}>
+    <div className="ch-weather-reveal__inner">
     <section className="chantier-fiche__section ch-weather" aria-label="Météo du chantier">
       <div className="chantier-fiche__section-head">
         <h3 className="chantier-fiche__section-title">Météo</h3>
@@ -125,6 +129,8 @@ export function ChantierWeatherCard({ lat, lng, endDate }: { lat: unknown; lng: 
         <WeatherAttributionLine />
       </div>
     </section>
+    </div>
+    </div>
   );
 }
 

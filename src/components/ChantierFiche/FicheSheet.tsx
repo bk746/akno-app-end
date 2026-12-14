@@ -33,6 +33,8 @@ export type FicheSnap = "top" | "mid" | "low";
 const SHEET_SPRING = { type: "spring" as const, stiffness: 400, damping: 40, mass: 1 };
 const DRAG_SLOP_PX = 6;
 const CLOSE_EXTRA_PX = 70;
+/** Espace minimal entre le dernier bloc de la fiche et la barre d'onglets. */
+const FICHE_TAB_GAP_PX = 16;
 
 function readSafeTop(): number {
   const probe = document.createElement("div");
@@ -103,8 +105,18 @@ export function FicheSheet({
     const h = layer?.clientHeight || window.innerHeight;
     const s = ficheSnapPositions(h);
     snapsRef.current = { ...s, height: h };
+    // Marge basse du contenu : la feuille peut dépasser la zone visible (hauteur réelle < --app-h) ; on garantit
+    // que le dernier bloc, une fois défilé, s'arrête au moins 16 px au-dessus de la barre d'onglets.
+    const sheet = sheetRef.current;
+    const content = contentRef.current;
+    if (layer && sheet && content) {
+      const tab = document.querySelector<HTMLElement>(".tab-bar");
+      const tabTop = tab ? tab.getBoundingClientRect().top - layer.getBoundingClientRect().top : h;
+      const need = Math.ceil(s.top + sheet.offsetHeight - Math.min(tabTop, h) + FICHE_TAB_GAP_PX);
+      content.style.setProperty("--fiche-pad-bottom", Math.max(0, need) + "px");
+    }
     return snapsRef.current;
-  }, []);
+  }, [sheetRef]);
 
   const setSnapState = useCallback((snap: FicheSnap) => {
     snapRef.current = snap;

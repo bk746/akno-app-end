@@ -162,3 +162,16 @@
   color: #8e8e93;
   font-variant-numeric: tabular-nums;
 }
+
+/* Arrivée tardive de la carte : déploiement en hauteur + fondu (aucun saut de mise en page). */
+.ch-weather-reveal { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; }
+.ch-weather-reveal__inner { min-height: 0; min-width: 0; }
+.ch-weather-reveal--in { animation: ch-weather-reveal 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.ch-weather-reveal--in > .ch-weather-reveal__inner { overflow: hidden; }
+@keyframes ch-weather-reveal {
+  from { grid-template-rows: 0fr; opacity: 0; }
+  to { grid-template-rows: 1fr; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ch-weather-reveal--in { animation: none; }
+}

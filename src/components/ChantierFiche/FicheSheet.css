@@ -73,7 +73,7 @@
   min-height: 0;
   overflow: hidden;
   box-sizing: border-box;
-  padding: 0 16px calc(96px + env(safe-area-inset-bottom, 0px) + 32px + var(--kb, 0px));
+  padding: 0 16px calc(max(96px + env(safe-area-inset-bottom, 0px) + 32px, var(--fiche-pad-bottom, 0px)) + var(--kb, 0px));
   overscroll-behavior: contain;
   touch-action: pan-y;
 }

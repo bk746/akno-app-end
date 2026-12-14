@@ -315,7 +315,10 @@ export async function handleAccount(authorization?: string, body?: unknown, head
     }
     if (action === "weather") { // AD-105 · météo des chantiers (WeatherKit), silencieuse en cas d'échec
       if (!await rateLimit(userId, "weather", 30)) return { status: 200, body: { ok: true, available: false } }
-      return { status: 200, body: await handleWeather(input) as Json }
+      const weather = await handleWeather(input)
+      // Diagnostic sans accès aux logs Vercel : compteur du jour « wx:ok » ou « wx:<raison> » (table usage_counters, lisible en SQL).
+      await consume(userId, "wx:" + (weather.available === true ? "ok" : String(weather.reason || "aucune_donnee")).slice(0, 60), dayKey(), 0)
+      return { status: 200, body: weather as Json }
     }
     if (!await rateLimit(userId, "account", 20)) return { status: 429, body: { error: "Trop de requêtes. Patiente une minute." } }
     if (action === "checkout" || action === "upgrade") return LEGACY_CHECKOUT_GONE
