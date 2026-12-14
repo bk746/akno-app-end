@@ -175,3 +175,35 @@
 @media (prefers-reduced-motion: reduce) {
   .ch-weather-reveal--in { animation: none; }
 }
+
+/* Période du chantier : jour de démarrage / fin prévue, résumé du démarrage, prévisions pas encore disponibles. */
+.ch-weather__day-name { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; overflow: visible; }
+.ch-weather__day-label { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-weather__day-tag {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  color: #007aff;
+  white-space: nowrap;
+}
+
+.ch-weather__start-title {
+  padding: 14px 16px 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: #007aff;
+}
+
+.ch-weather__now--start { padding-top: 6px; }
+
+.ch-weather__days--first { border-top: 0.5px solid rgba(60, 60, 67, 0.12); }
+
+.ch-weather__pending {
+  margin: 0;
+  padding: 18px 16px;
+  font-size: 15px;
+  line-height: 20px;
+  color: #8e8e93;
+  text-align: center;
+}

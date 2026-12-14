@@ -170,12 +170,67 @@ export type WeatherAlert = { kind: "pluie" | "gel" | "vent" | "neige"; text: str
 
 const FR_DAY = new Intl.DateTimeFormat("fr-FR", { weekday: "long", timeZone: "Europe/Paris" });
 const FR_HOUR = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", timeZone: "Europe/Paris" });
+const PARIS_YMD = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Europe/Paris" });
+const FR_DAY_MONTH = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
+const FR_WEEKDAY_UTC = new Intl.DateTimeFormat("fr-FR", { weekday: "long", timeZone: "UTC" });
 
-export function weatherDayLabel(iso: string, index: number): string {
-  if (index === 0) return "Aujourd'hui";
-  if (index === 1) return "Demain";
+/** Jour calendaire « AAAA-MM-JJ » à Paris pour un instant ISO. */
+export function parisDayOf(iso: string | Date): string {
+  const d = typeof iso === "string" ? new Date(iso) : iso;
+  return Number.isNaN(d.getTime()) ? "" : PARIS_YMD.format(d);
+}
+
+/** Jour calendaire d'une date de chantier (« AAAA-MM-JJ » ou ISO). */
+export function chantierDay(value?: string | null): string | null {
+  const v = (value ?? "").trim();
+  if (!v) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const m = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(:\d{2})?(\.\d+)?$/.exec(v);
+  if (m) return m[1];
+  return parisDayOf(v) || null;
+}
+
+function dayNumber(ymd: string): number {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return Math.round(Date.UTC(y, m - 1, d) / 86400000);
+}
+
+/** Nombre de jours calendaires de a vers b (b − a). */
+export function dayDiff(a: string, b: string): number {
+  return dayNumber(b) - dayNumber(a);
+}
+
+export function addDays(ymd: string, n: number): string {
+  return new Date((dayNumber(ymd) + n) * 86400000).toISOString().slice(0, 10);
+}
+
+function utcNoon(ymd: string): Date {
+  return new Date(dayNumber(ymd) * 86400000 + 12 * 3600 * 1000);
+}
+
+/** « 8 janv. » */
+export function shortDayMonth(ymd: string): string {
+  return FR_DAY_MONTH.format(utcNoon(ymd));
+}
+
+/** « jeudi 18 déc. » */
+export function weekdayDayMonth(ymd: string): string {
+  return FR_WEEKDAY_UTC.format(utcNoon(ymd)) + " " + shortDayMonth(ymd);
+}
+
+/** Libellé d'un jour de prévision selon son écart à aujourd'hui : Aujourd'hui, Demain, puis le jour de la semaine. */
+export function weatherDayLabel(iso: string, offsetFromToday: number): string {
+  if (offsetFromToday === 0) return "Aujourd'hui";
+  if (offsetFromToday === 1) return "Demain";
   const d = FR_DAY.format(new Date(iso));
   return d.charAt(0).toUpperCase() + d.slice(1);
+}
+
+/** Jour dans une phrase d'alerte : « aujourd'hui », « demain », « vendredi ». */
+export function weatherDayInSentence(iso: string, offsetFromToday: number): string {
+  if (offsetFromToday === 0) return "aujourd'hui";
+  if (offsetFromToday === 1) return "demain";
+  return FR_DAY.format(new Date(iso));
 }
 
 export function weatherHourLabel(iso: string, index: number): string {
@@ -184,23 +239,31 @@ export function weatherHourLabel(iso: string, index: number): string {
   return String(Number(hour)) + " h";
 }
 
-/** Alertes utiles sur un chantier : pluie dans les 12 h ou dans les jours, gel, vent fort, neige. */
-export function weatherAlerts(w: WeatherPayload, days: WeatherDay[]): WeatherAlert[] {
+/**
+ * Alertes utiles sur un chantier, calculées seulement sur les jours de sa période (`days`).
+ * `todayIndex` : position d'aujourd'hui dans `days` (−1 si le chantier n'a pas commencé).
+ * Les alertes horaires et « en ce moment » ne valent que si le chantier est en cours aujourd'hui.
+ */
+export function weatherAlerts(w: WeatherPayload, days: WeatherDay[], todayIndex: number): WeatherAlert[] {
   const out: WeatherAlert[] = [];
-  const rainHour = w.hours.findIndex((h) => h.pop >= 0.5);
+  const offset = (i: number) => (todayIndex >= 0 ? i - todayIndex : dayDiff(parisDayOf(new Date()), parisDayOf(days[i].at)));
+  const label = (i: number) => weatherDayInSentence(days[i].at, offset(i));
+  const ongoing = todayIndex >= 0;
+  const rainHour = ongoing ? w.hours.findIndex((h) => h.pop >= 0.5) : -1;
   if (rainHour >= 0) {
     const h = w.hours[rainHour];
     out.push({ kind: "pluie", text: rainHour === 0 ? "Pluie en ce moment" : "Pluie probable vers " + weatherHourLabel(h.at, 1) });
   } else {
-    const rainDay = days.findIndex((d, i) => i > 0 && d.pop >= 0.6);
-    if (rainDay > 0) out.push({ kind: "pluie", text: "Pluie probable " + weatherDayLabel(days[rainDay].at, rainDay).toLowerCase() });
+    const rainDay = days.findIndex((d, i) => (!ongoing || i > 0) && d.pop >= 0.6);
+    if (rainDay >= 0) out.push({ kind: "pluie", text: "Pluie probable " + label(rainDay) });
+    else if (!ongoing && days[0] && days[0].pop >= 0.4) out.push({ kind: "pluie", text: "Pluie probable " + label(0) });
   }
   const snowDay = days.findIndex((d) => d.snow >= 1);
-  if (snowDay >= 0) out.push({ kind: "neige", text: "Neige prévue " + weatherDayLabel(days[snowDay].at, snowDay).toLowerCase() });
+  if (snowDay >= 0) out.push({ kind: "neige", text: "Neige prévue " + label(snowDay) });
   const frostDay = days.findIndex((d) => d.min <= 0);
-  if (frostDay >= 0) out.push({ kind: "gel", text: "Gel " + weatherDayLabel(days[frostDay].at, frostDay).toLowerCase() + " (" + days[frostDay].min + "°)" });
+  if (frostDay >= 0) out.push({ kind: "gel", text: "Gel " + label(frostDay) + " (" + days[frostDay].min + "°)" });
   const windDay = days.findIndex((d) => d.gust >= 60);
-  if (w.current.gust >= 60) out.push({ kind: "vent", text: "Rafales à " + w.current.gust + " km/h" });
-  else if (windDay >= 0) out.push({ kind: "vent", text: "Vent fort " + weatherDayLabel(days[windDay].at, windDay).toLowerCase() + " (" + days[windDay].gust + " km/h)" });
+  if (ongoing && w.current.gust >= 60) out.push({ kind: "vent", text: "Rafales à " + w.current.gust + " km/h" });
+  else if (windDay >= 0) out.push({ kind: "vent", text: "Vent fort " + label(windDay) + " (" + days[windDay].gust + " km/h)" });
   return out;
 }

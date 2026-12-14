@@ -916,7 +916,9 @@ export function ChantierFiche({
             <ChantierWeatherCard
               lat={liveChantier.lat}
               lng={liveChantier.lng}
+              startDate={liveChantier.startDate}
               endDate={liveChantier.endDate}
+              finished={displayedStatus.finished}
             />
 
             <FicheSection title="Adresse">
