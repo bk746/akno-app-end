@@ -1,0 +1,163 @@
+/* AD-105 · Météo chantier (carte de fiche + badge de liste). */
+.ch-weather__card {
+  overflow: hidden;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.ch-weather__now {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px 12px;
+}
+
+.ch-weather__now-temp {
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.5px;
+  color: #000;
+  font-variant-numeric: tabular-nums;
+}
+
+.ch-weather__now-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ch-weather__now-label {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  color: #000;
+}
+
+.ch-weather__now-sub {
+  font-size: 13px;
+  line-height: 18px;
+  color: #8e8e93;
+}
+
+.ch-weather__alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0 16px 12px;
+  list-style: none;
+}
+
+.ch-weather__alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.ch-weather__alert--pluie { background: rgba(0, 122, 255, 0.1); color: #0a66d6; }
+.ch-weather__alert--gel,
+.ch-weather__alert--neige { background: rgba(50, 173, 230, 0.12); color: #0b7fae; }
+.ch-weather__alert--vent { background: rgba(255, 149, 0, 0.12); color: #c25e00; }
+
+.ch-weather__hours {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 10px 10px 12px;
+  border-top: 0.5px solid rgba(60, 60, 67, 0.18);
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+}
+
+.ch-weather__hours::-webkit-scrollbar { display: none; }
+
+.ch-weather__hour {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 50px;
+}
+
+.ch-weather__hour-time { font-size: 13px; font-weight: 500; color: #3c3c43; }
+.ch-weather__hour-pop { font-size: 11px; font-weight: 600; color: #2fa4f2; line-height: 13px; }
+.ch-weather__hour-temp { font-size: 17px; font-weight: 600; color: #000; font-variant-numeric: tabular-nums; }
+
+.ch-weather__days {
+  border-top: 0.5px solid rgba(60, 60, 67, 0.18);
+  padding: 2px 16px;
+}
+
+.ch-weather__day {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) 40px 34px minmax(44px, 1fr) 34px;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.ch-weather__day + .ch-weather__day { border-top: 0.5px solid rgba(60, 60, 67, 0.12); }
+.ch-weather__day-name { font-size: 17px; color: #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-weather__day-icon { display: flex; flex-direction: column; align-items: center; line-height: 1; }
+.ch-weather__day-pop { font-size: 11px; font-weight: 600; color: #2fa4f2; margin-top: 1px; }
+.ch-weather__day-min { font-size: 17px; color: #8e8e93; text-align: right; font-variant-numeric: tabular-nums; }
+.ch-weather__day-max { font-size: 17px; color: #000; font-weight: 500; font-variant-numeric: tabular-nums; }
+
+.ch-weather__bar {
+  position: relative;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(60, 60, 67, 0.1);
+  overflow: hidden;
+}
+
+.ch-weather__bar-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #5ac8fa, #ffcc00 60%, #ff9500);
+}
+
+.ch-weather__attrib {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-top: 0.5px solid rgba(60, 60, 67, 0.18);
+}
+
+.ch-weather__attrib-logo { height: 13px; width: auto; display: block; opacity: 0.85; }
+.ch-weather__attrib-name { font-size: 13px; font-weight: 600; color: #3c3c43; }
+
+.ch-weather__attrib-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 13px;
+  color: #8e8e93;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ch-weather-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #3c3c43;
+  font-variant-numeric: tabular-nums;
+}

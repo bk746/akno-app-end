@@ -9,45 +9,6 @@
   pointer-events: none !important;
 }
 
-.chantier-fiche-presence {
-  position: absolute;
-  inset: 0;
-  z-index: 6;
-  pointer-events: none;
-}
-
-.chantier-fiche-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 6;
-  pointer-events: none;
-}
-
-.chantier-fiche-layer__veil {
-  pointer-events: none !important;
-}
-
-.chantier-fiche-sheet.sheet {
-  background: #f2f2f7;
-}
-
-.chantier-fiche-sheet.sheet::after {
-  background: #f2f2f7;
-}
-
-.chantier-fiche-sheet {
-  pointer-events: auto;
-}
-
-.chantier-fiche-sheet .sheet-header,
-.chantier-fiche-sheet .sheet-header.sheet-header--elevated {
-  background: #f2f2f7;
-  border-bottom: none;
-}
-
-.chantier-fiche-sheet__header .sheet-header {
-  border-bottom: none;
-}
 
 .chantier-fiche__head {
   display: flex;
@@ -122,24 +83,6 @@
   background: #d8d8dd;
 }
 
-/* 96px = réserve TabBar comme .app-pages dans TabBar.css (58px + offset bas). */
-.chantier-fiche-sheet__content.sheet-content {
-  background: #f2f2f7;
-  padding-left: 16px;
-  padding-right: 16px;
-  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px) + 16px);
-  overflow-x: hidden;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
-  touch-action: pan-y;
-  box-sizing: border-box;
-}
-
-.chantier-fiche-sheet__content.sheet-content.sheet-content--locked {
-  overflow: hidden;
-  touch-action: none;
-}
 
 .chantier-fiche__body {
   padding-bottom: 0;
@@ -191,9 +134,18 @@
 
 .chantier-fiche__fill {
   display: block;
+  width: 100%;
   height: 100%;
   border-radius: 2px;
-  min-width: 0;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  transition: transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chantier-fiche__fill {
+    transition: none;
+  }
 }
 
 .chantier-fiche__section {
@@ -605,4 +557,65 @@
 .chantier-fiche__head > .chantier-form__nav-btn {
   padding: 0 4px;
   line-height: 1;
+}
+
+
+/* AD-105 · Rangée d'actions rapides (Appeler, SMS, Itinéraire, Photo), style Plans. */
+.chantier-fiche__actions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 4px 0 0;
+}
+
+.chantier-fiche__action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 0 9px;
+  border: none;
+  border-radius: 14px;
+  background: #fff;
+  color: #007aff;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms ease, opacity 160ms ease;
+}
+
+.chantier-fiche__action:active:not(:disabled) {
+  transform: scale(0.96);
+  opacity: 0.7;
+}
+
+.chantier-fiche__action:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.chantier-fiche__action-disc {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(0, 122, 255, 0.12);
+}
+
+.chantier-fiche__action-text {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 16px;
+  color: #007aff;
+}
+
+.chantier-fiche-sheet .chantier-fiche__head {
+  padding-top: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chantier-fiche__action { transition: none; }
 }

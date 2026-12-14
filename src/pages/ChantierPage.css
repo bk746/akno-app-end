@@ -24,21 +24,6 @@
   height: 100%;
 }
 
-.chantier-page__map-gradient {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  z-index: 1;
-  height: 120px;
-  background: linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0.45),
-    rgba(0, 0, 0, 0)
-  );
-  pointer-events: none;
-}
-
 /* Équivalent du corps de page Réception : pas de scroll ni rebond sur `.app-pages`. */
 .app-pages:has(> .chantier-page__backdrop) {
   overflow: hidden;
@@ -46,16 +31,31 @@
   touch-action: none;
 }
 
-/* Au-dessus du backdrop (z-index 0) : titre blanc + pilule, comme avant fixed z-index -2. */
+/* Au-dessus du backdrop (z-index 0). AD-105 : titre dans une capsule en verre (plus de texte blanc sur dégradé). */
 .chantier-page__top-bar.top-bar {
   z-index: 1;
 }
 
-.chantier-page__top-bar.top-bar .top-bar__title {
-  color: #fff;
-  text-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.85),
-    0 0 1px rgba(0, 0, 0, 0.6);
+.chantier-page__top-bar.top-bar .chantier-page__title {
+  color: #000;
+  text-shadow: none;
+}
+
+.chantier-page__title-capsule {
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 0.5px solid rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  color: #000;
 }
 
 .chantier-page__top-bar.top-bar .top-bar__pill {
@@ -82,42 +82,56 @@
   display: none;
 }
 
-/* Bulles repères chantiers (annotations MapKit). */
-.chantier-plans-marker__factory-root {
-  pointer-events: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.chantier-plans-marker__anchor {
+/* Contrôles de carte en verre (Plan / Satellite, Tout afficher), sous la barre du haut à droite. */
+.chantier-map-controls {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 6px + 44px + 12px);
+  right: 16px;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  width: 44px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 0.5px solid rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.1);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  overflow: hidden;
+  pointer-events: auto;
+  transform: translateZ(0);
 }
 
-.chantier-plans-marker__dot {
+.chantier-map-controls__btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  box-sizing: border-box;
-  border: 2px solid #fff;
-  border-radius: 50%;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #3c3c43;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 120ms ease;
 }
 
-.chantier-plans-marker__label {
-  max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.15;
-  color: #fff;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+.chantier-map-controls__btn:active:not(:disabled) {
+  opacity: 0.4;
+}
+
+.chantier-map-controls__btn:disabled {
+  opacity: 0.3;
+}
+
+.chantier-map-controls__sep {
+  display: block;
+  width: 28px;
+  height: 0.5px;
+  background: rgba(60, 60, 67, 0.25);
 }
 
 .chantier-lite-limit-sheet {

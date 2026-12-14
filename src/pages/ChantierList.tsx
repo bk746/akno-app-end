@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from "react";
-import { Star } from "lucide-react";
+import { ChevronRight, Star } from "lucide-react";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
 import {
   NewChantier,
@@ -28,7 +28,36 @@ import {
 } from "./ChantierContextMenu";
 import { clientCityLine } from "./ChantierFiche";
 import { chantierAvancementPercent } from "../store/checklist";
+import { hapticTap } from "../components/ClientFiche/haptics";
+import { useWeatherMany, validWeatherPoint, weatherKey, type WeatherPayload } from "../lib/weather";
+import { WeatherBadge } from "../components/ChantierWeather/ChantierWeather";
 import "./ChantierList.css";
+
+export type ChantierSegment = "encours" | "avenir" | "termines";
+
+const SEGMENTS: { id: ChantierSegment; label: string }[] = [
+  { id: "encours", label: "En cours" },
+  { id: "avenir", label: "À venir" },
+  { id: "termines", label: "Terminés" },
+];
+
+const EMPTY_TEXT: Record<ChantierSegment, { title: string; help: string }> = {
+  encours: { title: "Aucun chantier en cours", help: "Les chantiers commencés apparaissent ici." },
+  avenir: { title: "Aucun chantier à venir", help: "Les chantiers planifiés apparaissent ici." },
+  termines: { title: "Aucun chantier terminé", help: "Les chantiers terminés apparaissent ici." },
+};
+
+function todayIso(): string {
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+export function chantierSegment(c: Chantier, today = todayIso()): ChantierSegment {
+  const st = resolveChantierStatus(c);
+  if (st.finished) return "termines";
+  if (!st.late && c.startDate && c.startDate.slice(0, 10) > today) return "avenir";
+  return "encours";
+}
 
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_MOVE_PX = 10;
@@ -85,59 +114,111 @@ function geocodeAddress(
 export function ChantierListCardBody({
   chantier,
   metaLine,
+  weather,
 }: {
   chantier: Chantier;
   metaLine: (chantier: Chantier) => string;
+  weather?: WeatherPayload | null;
 }) {
   const { reglages } = useChantierReglages();
   void reglages;
   const shown = resolveChantierStatus(chantier);
   const color = shown.color;
-  /** Même chiffre que la fiche (checklist sinon dates) : pas de 3 % → 0 % à l'ouverture. */
+  /** Même chiffre que la fiche (checklist sinon dates). */
   const pct = chantierAvancementPercent(chantier);
+  const meta = metaLine(chantier);
 
   return (
     <div className="chantier-list__row-body">
-      <span
-        className="chantier-list__dot"
-        style={{ backgroundColor: color }}
-        aria-hidden
-      />
       <div className="chantier-list__main">
-        <div className="chantier-list__line-title">
-          <p className="chantier-list__title">
-            {chantier.favori ? (
-              <Star
-                className="chantier-list__fav"
-                size={14}
-                fill="#FFCC00"
-                stroke="#FFCC00"
-                strokeWidth={1.5}
-                aria-hidden
-              />
-            ) : null}
-            <span className="chantier-list__title-text">{chantier.title}</span>
-          </p>
-          <span className="chantier-list__pct">{pct} %</span>
-        </div>
-        <div className="chantier-list__line-meta">
-          <span className="chantier-list__meta">{metaLine(chantier)}</span>
-          <span className="chantier-list__badge" style={{ color }}>
-            {shown.name}
+        <p className="chantier-list__title">
+          {chantier.favori ? (
+            <Star
+              className="chantier-list__fav"
+              size={14}
+              fill="#FFCC00"
+              stroke="#FFCC00"
+              strokeWidth={1.5}
+              aria-hidden
+            />
+          ) : null}
+          <span className="chantier-list__title-text">{chantier.title}</span>
+        </p>
+        {meta ? <p className="chantier-list__meta">{meta}</p> : null}
+        <div className="chantier-list__capsules">
+          <span
+            className="chantier-list__capsule"
+            style={{ color, backgroundColor: color + "1F" }}
+          >
+            {shown.finished ? shown.name : shown.name + " · " + pct + " %"}
           </span>
           {shown.late ? (
-            <span className="chantier-list__badge" style={{ color: "#FF3B30" }}>
+            <span className="chantier-list__capsule chantier-list__capsule--late">
               En retard
             </span>
           ) : null}
         </div>
-        <div className="chantier-list__track" aria-hidden>
-          <span
-            className="chantier-list__fill"
-            style={{ width: `${pct}%`, backgroundColor: color }}
-          />
-        </div>
       </div>
+      <div className="chantier-list__trailing">
+        {weather ? <WeatherBadge w={weather} /> : null}
+        <ChevronRight className="chantier-list__chevron" size={17} strokeWidth={2.6} aria-hidden />
+      </div>
+    </div>
+  );
+}
+
+function ChantierListSkeleton() {
+  return (
+    <ul className="chantier-list chantier-list--skeleton" aria-busy="true" aria-label="Chargement des chantiers">
+      {[0, 1, 2].map((i) => (
+        <li key={i} className="chantier-list__row">
+          <div className="chantier-list__row-body">
+            <div className="chantier-list__main">
+              <span className="chantier-skel chantier-skel--title" />
+              <span className="chantier-skel chantier-skel--meta" />
+              <span className="chantier-skel chantier-skel--pill" />
+            </div>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function SegmentedControl({
+  value,
+  counts,
+  onChange,
+}: {
+  value: ChantierSegment;
+  counts: Record<ChantierSegment, number>;
+  onChange: (v: ChantierSegment) => void;
+}) {
+  const index = SEGMENTS.findIndex((s) => s.id === value);
+  return (
+    <div className="chantier-seg" role="tablist" aria-label="Filtrer les chantiers">
+      <span
+        className="chantier-seg__thumb"
+        aria-hidden
+        style={{ transform: "translateX(" + index * 100 + "%)" }}
+      />
+      {SEGMENTS.map((s) => (
+        <button
+          key={s.id}
+          type="button"
+          role="tab"
+          aria-selected={s.id === value}
+          className={"chantier-seg__btn" + (s.id === value ? " chantier-seg__btn--on" : "")}
+          onClick={() => {
+            if (s.id === value) return;
+            void hapticTap("select");
+            onChange(s.id);
+          }}
+        >
+          {s.label}
+          {counts[s.id] > 0 ? <span className="chantier-seg__count">{counts[s.id]}</span> : null}
+        </button>
+      ))}
     </div>
   );
 }
@@ -154,6 +235,7 @@ const ChantierListRow = memo(function ChantierListRow({
   menuOpen,
   suppressClickRef,
   metaLine,
+  weather,
 }: {
   chantier: Chantier;
   onSelect: (chantier: Chantier) => void;
@@ -161,6 +243,7 @@ const ChantierListRow = memo(function ChantierListRow({
   menuOpen: boolean;
   suppressClickRef: MutableRefObject<boolean>;
   metaLine: (chantier: Chantier) => string;
+  weather?: WeatherPayload | null;
 }) {
   const rowRef = useRef<HTMLLIElement>(null);
   const [pressed, setPressed] = useState(false);
@@ -208,11 +291,7 @@ const ChantierListRow = memo(function ChantierListRow({
     timer = window.setTimeout(() => {
       timer = null;
       if (moved || !rowRef.current) return;
-      try {
-        navigator.vibrate?.(10);
-      } catch {
-        /* ignore */
-      }
+      void hapticTap("light");
       suppressClickRef.current = true;
       onLongPress(chantier, rowRef.current.getBoundingClientRect());
     }, LONG_PRESS_MS);
@@ -246,7 +325,7 @@ const ChantierListRow = memo(function ChantierListRow({
           onSelect(chantier);
         }}
       >
-        <ChantierListCardBody chantier={chantier} metaLine={metaLine} />
+        <ChantierListCardBody chantier={chantier} metaLine={metaLine} weather={weather} />
       </button>
     </li>
   );
@@ -285,14 +364,41 @@ export function ChantierList({
   const [editChantier, setEditChantier] = useState<Chantier | null>(null);
 
   const { reglages } = useChantierReglages();
-  const rows = useMemo(
-    () =>
-      chantiers
-        .filter((c) => !c.id.startsWith("demo-"))
-        .filter((c) => !resolveChantierStatus(c).finished)
-        .sort(sortChantiers),
-    [chantiers, reglages],
+  const grouped = useMemo(() => {
+    const today = todayIso();
+    const out: Record<ChantierSegment, Chantier[]> = { encours: [], avenir: [], termines: [] };
+    for (const c of chantiers) {
+      if (c.id.startsWith("demo-")) continue;
+      out[chantierSegment(c, today)].push(c);
+    }
+    out.encours.sort(sortChantiers);
+    out.avenir.sort((a, b) => (a.favori ? 0 : 1) - (b.favori ? 0 : 1) || a.startDate.localeCompare(b.startDate));
+    out.termines.sort((a, b) => (b.endDate || "").localeCompare(a.endDate || ""));
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chantiers, reglages]);
+  const [segmentChoice, setSegmentChoice] = useState<ChantierSegment | null>(null);
+  const segment: ChantierSegment =
+    segmentChoice ?? (grouped.encours.length === 0 && grouped.avenir.length > 0 ? "avenir" : "encours");
+  const rows = grouped[segment];
+  const counts = useMemo(
+    () => ({ encours: grouped.encours.length, avenir: grouped.avenir.length, termines: grouped.termines.length }),
+    [grouped],
   );
+  const weatherPoints = useMemo(() => {
+    const pts: { lat: number; lng: number }[] = [];
+    for (const c of grouped.encours.slice(0, 12)) {
+      const p = validWeatherPoint(c.lat, c.lng);
+      if (p) pts.push(p);
+    }
+    return pts;
+  }, [grouped.encours]);
+  const weatherByKey = useWeatherMany(weatherPoints);
+  const weatherFor = (c: Chantier): WeatherPayload | null => {
+    if (segment !== "encours") return null;
+    const p = validWeatherPoint(c.lat, c.lng);
+    return p ? (weatherByKey[weatherKey(p.lat, p.lng)] ?? null) : null;
+  };
 
   const openLongPressMenu = useCallback(
     (chantier: Chantier, rect: DOMRect) => {
@@ -349,19 +455,14 @@ export function ChantierList({
 
   const menuChantierId = hiddenRowId;
 
-  if (rows.length === 0 && !chantiersLoaded) {
-    return (
-      <div
-        className={`chantier-list-host${listVisible ? "" : " chantier-list-host--hidden"}`}
-        aria-hidden={!listVisible}
-      />
-    );
-  }
+  const hostClass = "chantier-list-host" + (listVisible ? "" : " chantier-list-host--hidden");
+  const nothingYet = chantiers.length === 0 && !chantiersLoaded;
+  const noChantierAtAll = chantiersLoaded && counts.encours + counts.avenir + counts.termines === 0;
 
-  if (rows.length === 0) {
+  if (noChantierAtAll) {
     return (
       <div
-        className={`chantier-list-host${listVisible ? "" : " chantier-list-host--hidden"}`}
+        className={hostClass}
         aria-hidden={!listVisible}
         onContextMenu={blockNativeMenu}
         onSelectCapture={blockNativeMenu}
@@ -380,24 +481,35 @@ export function ChantierList({
 
   return (
     <div
-      className={`chantier-list-host${listVisible ? "" : " chantier-list-host--hidden"}`}
+      className={hostClass}
       aria-hidden={!listVisible}
       onContextMenu={blockNativeMenu}
       onSelectCapture={blockNativeMenu}
     >
-      <ul className="chantier-list">
-        {rows.map((c) => (
-          <ChantierListRow
-            key={c.id}
-            chantier={c}
-            onSelect={selectRow}
-            onLongPress={openLongPressMenu}
-            menuOpen={menuChantierId === c.id}
-            suppressClickRef={suppressClickRef}
-            metaLine={rowMetaLine}
-          />
-        ))}
-      </ul>
+      <SegmentedControl value={segment} counts={counts} onChange={setSegmentChoice} />
+      {nothingYet ? (
+        <ChantierListSkeleton />
+      ) : rows.length === 0 ? (
+        <div className="chantier-list__empty chantier-list__empty--segment" role="status">
+          <p className="facturation-sheet-empty__title">{EMPTY_TEXT[segment].title}</p>
+          <p className="facturation-sheet-empty__help">{EMPTY_TEXT[segment].help}</p>
+        </div>
+      ) : (
+        <ul className="chantier-list">
+          {rows.map((c) => (
+            <ChantierListRow
+              key={c.id}
+              chantier={c}
+              onSelect={selectRow}
+              onLongPress={openLongPressMenu}
+              menuOpen={menuChantierId === c.id}
+              suppressClickRef={suppressClickRef}
+              metaLine={rowMetaLine}
+              weather={weatherFor(c)}
+            />
+          ))}
+        </ul>
+      )}
 
       <ChantierContextMenu
         anchor={menuAnchor}

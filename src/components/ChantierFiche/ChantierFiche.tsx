@@ -1,7 +1,5 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -4734,80 +4732,5 @@ function Row({
     <div className={rowClassName} style={style}>
       {content}
     </div>
-  );
-}
-
-type ChantierFicheState = {
-  open: (id: string) => void;
-  close: () => void;
-  chantier: Chantier | null;
-  openEmployee: (memberId: string) => void;
-  closeEmployee: () => void;
-  employeeId: string | null;
-};
-
-const ChantierFicheContext = createContext<ChantierFicheState>({
-  open: () => {},
-  close: () => {},
-  chantier: null,
-  openEmployee: () => {},
-  closeEmployee: () => {},
-  employeeId: null,
-});
-
-export function useOpenChantierFiche() {
-  return useContext(ChantierFicheContext).open;
-}
-
-export function useChantierFiche() {
-  return useContext(ChantierFicheContext);
-}
-
-export function ChantierFicheProvider({ children }: { children: ReactNode }) {
-  const { chantiers } = useChantiers();
-  const { members } = useTeam();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [employeeId, setEmployeeId] = useState<string | null>(null);
-
-  const chantier = useMemo(
-    () =>
-      selectedId ? chantiers.find((c) => c.id === selectedId) ?? null : null,
-    [chantiers, selectedId],
-  );
-
-  const open = useCallback(
-    (id: string) => {
-      if (chantiers.some((c) => c.id === id)) setSelectedId(id);
-    },
-    [chantiers],
-  );
-
-  const close = useCallback(() => setSelectedId(null), []);
-
-  const openEmployee = useCallback(
-    (id: string) => {
-      if (members.some((m) => m.id === id)) setEmployeeId(id);
-    },
-    [members],
-  );
-
-  const closeEmployee = useCallback(() => setEmployeeId(null), []);
-
-  const value = useMemo(
-    () => ({
-      open,
-      close,
-      chantier,
-      openEmployee,
-      closeEmployee,
-      employeeId,
-    }),
-    [open, close, chantier, openEmployee, closeEmployee, employeeId],
-  );
-
-  return (
-    <ChantierFicheContext.Provider value={value}>
-      {children}
-    </ChantierFicheContext.Provider>
   );
 }

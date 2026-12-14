@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  startTransition,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -164,13 +165,13 @@ export function App() {
       if (cached) {
         if (openRdvDeepLink(cached)) return;
         if (await openChantierDeepLinkFromUrl(cached)) {
-          setTab("chantier");
+          startTransition(() => setTab("chantier"));
           return;
         }
       }
       if (openRdvDeepLink()) return;
       if (await openChantierDeepLinkFromUrl()) {
-        setTab("chantier");
+        startTransition(() => setTab("chantier"));
       }
     };
 
@@ -181,7 +182,7 @@ export function App() {
       if (data?.type !== "akno-navigate" || typeof data.url !== "string") return;
       if (parseRdvIdFromUrl(data.url)) openRdvDeepLink(data.url);
       else void openChantierDeepLinkFromUrl(data.url).then((ok) => {
-        if (ok) setTab("chantier");
+        if (ok) startTransition(() => setTab("chantier"));
       });
     };
 

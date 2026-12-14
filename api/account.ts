@@ -11,6 +11,7 @@ import { handleEquipeInvite, handleEquipeInvite78, previewEquipeInvite, acceptEq
 import { sendAptSms, onArriveSmsText, companyOf as companyOfApt, artisanSmsOn } from "./_lib/agendaSms.js"
 import { exportAccountData } from "./_lib/exportData.js"
 import { deleteAccount } from "./_lib/deleteAccount.js"
+import { handleWeather } from "./_lib/weather.js"
 import { connectOnboard, connectRefresh } from "./_lib/chain.js"
 import { bundlePerArtisan, FALLBACK_MSG, provisionArtisanNumber, submitRegulatory, twilioNumbers } from "./_lib/phoneProvision.js"
 
@@ -311,6 +312,10 @@ export async function handleAccount(authorization?: string, body?: unknown, head
     if (action === "plan") { // AD-51 · forfait effectif lu en base (jamais user_metadata)
       const ent = await loadEntitlements(supabase, userId, { strict: true })
       return { status: 200, body: { ok: true, plan: ent.aknoPlan, billing: ent.billingEnabled } }
+    }
+    if (action === "weather") { // AD-105 · météo des chantiers (WeatherKit), silencieuse en cas d'échec
+      if (!await rateLimit(userId, "weather", 30)) return { status: 200, body: { ok: true, available: false } }
+      return { status: 200, body: await handleWeather(input) as Json }
     }
     if (!await rateLimit(userId, "account", 20)) return { status: 429, body: { error: "Trop de requêtes. Patiente une minute." } }
     if (action === "checkout" || action === "upgrade") return LEGACY_CHECKOUT_GONE

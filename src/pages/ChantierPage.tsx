@@ -1,23 +1,27 @@
 import {
   forwardRef,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type MutableRefObject,
   type RefObject,
 } from "react";
-import { AnimatePresence, useReducedMotion } from "motion/react";
 import { createPortal } from "react-dom";
-import { History } from "lucide-react";
+import { History, Map as MapIcon, Satellite, Scan } from "lucide-react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
-import ChMap, { type MapApi, type MapItem } from "../components/ChantierMap/ChMap";
+import type { MapApi, MapItem, MapLayer } from "../components/ChantierMap/ChMap";
 import { ChantierSaveErrorToast } from "../components/ChantierFiche/ChantierFicheExtras";
 import AppleMap, {
   bootstrapMapkitEarly,
+  hasStoredMapRegion,
+  readStoredMapLayer,
+  storeMapLayer,
   type AppleMapApi,
+  type MapInsets,
 } from "../components/ChantierMap/AppleMap";
 import { ChantierHistory } from "../components/ChantierHistory/ChantierHistory";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
@@ -34,23 +38,14 @@ import {
   useChantiers,
   type Chantier,
 } from "../store/chantiers";
-import {
-  ChantierFiche,
-  clientCityLine,
-  type ChantierFicheOpenSnap,
-} from "./ChantierFiche";
+import { ChantierFiche, clientCityLine } from "./ChantierFiche";
 import {
   clearChantierDeepLink,
   takeChantierDeepLink,
 } from "../components/ChantierFiche/ChantierFiche";
+import { ficheSnapPositions, type FicheSnap } from "../components/ChantierFiche/FicheSheet";
+import { hapticTap } from "../components/ClientFiche/haptics";
 import { ChantierList } from "./ChantierList";
-import {
-  ChantierMapMarkers,
-  fitAllVisibleChantiersOnMap,
-  noteChantierFicheFocus,
-  visibleChantierMapPoints,
-  type ChantierMapPadding,
-} from "./ChantierMapMarkers";
 import EllipsisIcon from "../assets/icons/ellipsis.svg?react";
 import PlusIcon from "../assets/icons/plus.svg?react";
 import { PLAN_LIMITS, normalizePlanId, type PlanId } from "../onboarding/plans";
@@ -59,6 +54,9 @@ import { loadServerPlan, openAbonnement } from "../lib/accountApi";
 import "../components/ChantierMap/ChantierMap.css";
 import { SetupGate } from "../components/setup/SetupGate";
 import "./ChantierPage.css";
+
+/** Carte de secours (Leaflet) chargée seulement si MapKit est indisponible. */
+const ChMap = lazy(() => import("../components/ChantierMap/ChMap"));
 
 type LiteUpgradeSheetKind = "chantier_actif";
 
@@ -119,40 +117,14 @@ function LiteUpgradeSheetBody({
   );
 }
 
+
 bootstrapMapkitEarly();
 
 let openNewChantierHandler: (() => void) | null = null;
 let openHistoryHandler: (() => void) | null = null;
 
-const ANNECY = { lat: 45.8992, lng: 6.1294 };
 const GEOCODE_TIMEOUT_MS = 1500;
-
-const CHANTIER_LIST_SHEET_CSS_LOW_TOP = 0.65;
-
-function readSheetTranslateYFromDom(transform: string): number {
-  if (!transform || transform === "none") return 0;
-  const match3d = transform.match(/^matrix3d\((.+)\)$/);
-  if (match3d) {
-    const parts = match3d[1].split(",").map((v) => parseFloat(v.trim()));
-    return Number.isFinite(parts[13]) ? parts[13] : 0;
-  }
-  const match2d = transform.match(/^matrix\((.+)\)$/);
-  if (match2d) {
-    const parts = match2d[1].split(",").map((v) => parseFloat(v.trim()));
-    return Number.isFinite(parts[5]) ? parts[5] : 0;
-  }
-  return 0;
-}
-
-function readSafeAreaInsetTopPx(): number {
-  const probe = document.createElement("div");
-  probe.style.cssText =
-    "position:fixed;top:0;left:0;padding-top:env(safe-area-inset-top);visibility:hidden;pointer-events:none;";
-  document.body.appendChild(probe);
-  const top = parseFloat(getComputedStyle(probe).paddingTop) || 0;
-  probe.remove();
-  return top;
-}
+const FRANCE_VIEW = { lat: 46.6, lng: 2.4, zoom: 5 };
 
 function chantierListSheetEl(): HTMLDivElement | null {
   const sheets = document.querySelectorAll<HTMLDivElement>(".app-pages .sheet");
@@ -163,275 +135,20 @@ function chantierListSheetEl(): HTMLDivElement | null {
 }
 
 function chantierListSheetVeilEl(): HTMLElement | null {
-  const sheet = chantierListSheetEl();
-  if (!sheet) return null;
-  const prev = sheet.previousElementSibling;
-  return prev instanceof HTMLElement && prev.classList.contains("sheet-veil")
-    ? prev
-    : null;
+  const prev = chantierListSheetEl()?.previousElementSibling;
+  return prev instanceof HTMLElement && prev.classList.contains("sheet-veil") ? prev : null;
 }
 
-/**
- * Pendant la feuille « Nouveau chantier », ModalSheet réduit la page (scale 0.92).
- * Les mesures doivent ignorer cette réduction pour que la caméra et la fiche
- * visent leur position finale (une seule animation, pas de correction après).
- */
-function ancestorScale(el: Element | null): { s: number; cx: number; cy: number } | null {
-  let node: Element | null = el;
-  while (node && node !== document.documentElement) {
-    const t = getComputedStyle(node).transform;
-    if (t && t !== "none") {
-      const m = t.match(/matrix\(([^)]+)\)/);
-      if (m) {
-        const parts = m[1].split(",").map((v) => parseFloat(v));
-        const sc = parts[0];
-        if (Number.isFinite(sc) && Math.abs(sc - 1) > 0.001 && Math.abs(parts[1]) < 1e-6) {
-          const r = node.getBoundingClientRect();
-          return { s: sc, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
-        }
-      }
-    }
-    node = node.parentElement;
-  }
-  return null;
-}
-
-type FlatRect = { top: number; bottom: number; left: number; right: number; height: number; width: number };
-
-function unscaledRect(el: Element | null, scaleRef?: Element | null): FlatRect | null {
-  if (!el) return null;
-  const r = el.getBoundingClientRect();
-  const k = ancestorScale(scaleRef ?? el.parentElement);
-  if (!k) {
-    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height, width: r.width };
-  }
-  const y = (v: number) => k.cy + (v - k.cy) / k.s;
-  const x = (v: number) => k.cx + (v - k.cx) / k.s;
-  return {
-    top: y(r.top),
-    bottom: y(r.bottom),
-    left: x(r.left),
-    right: x(r.right),
-    height: r.height / k.s,
-    width: r.width / k.s,
-  };
-}
-
-function hideListSheetNow() {
+function setListSheetHidden(hidden: boolean) {
   for (const el of [chantierListSheetEl(), chantierListSheetVeilEl()]) {
-    el?.classList.add("chantier-list-sheet--selection-hidden");
+    el?.classList.toggle("chantier-list-sheet--selection-hidden", hidden);
   }
 }
 
-function snapLimitsForListSheet(sheet: HTMLElement | null) {
-  const root =
-    sheet?.parentElement ??
-    document.querySelector<HTMLElement>(".app-pages");
-  const height =
-    (root instanceof HTMLElement && root.offsetHeight > 0
-      ? root.offsetHeight
-      : root?.getBoundingClientRect().height) ?? window.innerHeight;
-  const cssTop = height * CHANTIER_LIST_SHEET_CSS_LOW_TOP;
-  const midTop = height * 0.2;
-  const highTop = readSafeAreaInsetTopPx() + 12;
-  const lowTop = height * CHANTIER_LIST_SHEET_CSS_LOW_TOP;
-  return {
-    minY: highTop - cssTop,
-    midY: midTop - cssTop,
-    maxY: lowTop - cssTop,
-  };
-}
-
-function nearestListSheetSnap(
-  y: number,
-  limits: ReturnType<typeof snapLimitsForListSheet>,
-): ChantierFicheOpenSnap {
-  const candidates: [ChantierFicheOpenSnap, number][] = [
-    ["top", limits.minY],
-    ["mid", limits.midY],
-    ["bottom", limits.maxY],
-  ];
-  let best = Infinity;
-  let snap: ChantierFicheOpenSnap = "mid";
-  for (const [name, py] of candidates) {
-    const d = Math.abs(y - py);
-    if (d < best) {
-      best = d;
-      snap = name;
-    }
-  }
-  return snap;
-}
-
-function computeFicheOpenFromListSheet(listRestYRef: MutableRefObject<number>) {
-  const listSheet = chantierListSheetEl();
-  const limits = snapLimitsForListSheet(listSheet);
-  const currentY = listSheet
-    ? readSheetTranslateYFromDom(getComputedStyle(listSheet).transform)
-    : limits.midY;
-  listRestYRef.current = currentY;
-  /** Au moins le cran médian (~50 % écran) : translateY plus petit = feuille plus haute. */
-  const translateY = Math.min(currentY, limits.midY);
-  const snap = nearestListSheetSnap(translateY, limits);
-  return { translateY, snap };
-}
-
-const MAP_FLY_SIDE_PX = 40;
-const MAP_FLY_TOP_FALLBACK_PX = 110;
-
-function readSafeAreaBottomInsetPx(): number {
-  const probe = document.createElement("div");
-  probe.style.cssText =
-    "position:fixed;top:0;left:0;padding-bottom:env(safe-area-inset-bottom);visibility:hidden;pointer-events:none;";
-  document.body.appendChild(probe);
-  const top = parseFloat(getComputedStyle(probe).paddingBottom) || 0;
-  probe.remove();
-  return top;
-}
-
-function ficheMapFocusPadding(
-  mapRoot: HTMLDivElement | null,
-): { top: number; right: number; bottom: number; left: number } {
-  const mapRect = unscaledRect(mapRoot);
-  let top = MAP_FLY_TOP_FALLBACK_PX;
-  const topBar = document.querySelector<HTMLElement>(".chantier-page__top-bar");
-  const topBarRect = unscaledRect(topBar, mapRoot);
-  if (mapRect && topBarRect) {
-    top = Math.max(0, topBarRect.bottom - mapRect.top);
-  }
-  let bottom = 280;
-  const fiche =
-    document.querySelector<HTMLElement>(".chantier-fiche-sheet") ??
-    chantierListSheetEl();
-  const ficheRect = unscaledRect(fiche, mapRoot);
-  if (mapRect && ficheRect) {
-    bottom = Math.max(0, mapRect.bottom - ficheRect.top);
-  }
-  return {
-    top,
-    right: MAP_FLY_SIDE_PX,
-    bottom,
-    left: MAP_FLY_SIDE_PX,
-  };
-}
-
-/** Padding carte calculé pour la position finale de la fiche (avant son montage). */
-function ficheTargetMapPadding(
-  mapRoot: HTMLDivElement | null,
-  ficheTranslateY: number,
-): { top: number; right: number; bottom: number; left: number } {
-  const base = ficheMapFocusPadding(mapRoot);
-  const mapRect = unscaledRect(mapRoot);
-  const listSheet = chantierListSheetEl();
-  const host =
-    listSheet?.parentElement ??
-    document.querySelector<HTMLElement>(".app-pages");
-  if (!mapRect || !host) return base;
-  const hostRect = unscaledRect(host, mapRoot);
-  if (!hostRect) return base;
-  const ficheTop =
-    hostRect.top + hostRect.height * CHANTIER_LIST_SHEET_CSS_LOW_TOP + ficheTranslateY;
-  return { ...base, bottom: Math.max(0, mapRect.bottom - ficheTop) };
-}
-
-function revealListSheetInstant(translateY: number) {
-  const listSheet = chantierListSheetEl();
-  const veil = chantierListSheetVeilEl();
-  for (const el of [listSheet, veil]) {
-    if (!el) continue;
-    el.style.transition = "none";
-    el.classList.remove("chantier-list-sheet--selection-hidden");
-  }
-  if (listSheet) {
-    listSheet.style.transform = `translate3d(0, ${translateY}px, 0)`;
-    void listSheet.offsetHeight;
-  }
-  for (const el of [listSheet, veil]) {
-    if (el) el.style.transition = "";
-  }
-}
-
-function mapSheetCoverFraction(mapRoot: HTMLDivElement | null): number {
-  if (!mapRoot) return 0.45;
-  const mapRect = mapRoot.getBoundingClientRect();
-  if (mapRect.height <= 0) return 0.45;
-  const sheet =
-    document.querySelector<HTMLElement>(".chantier-fiche-sheet") ??
-    chantierListSheetEl();
-  if (!sheet) return 0.35;
-  const covered = Math.max(0, mapRect.bottom - sheet.getBoundingClientRect().top);
-  return Math.min(1, Math.max(0, covered / mapRect.height));
-}
-
-function chantierMapShowAllPadding(
-  mapRoot: HTMLDivElement | null,
-): ChantierMapPadding {
-  const mapRect = mapRoot?.getBoundingClientRect();
-  const topBar = document.querySelector<HTMLElement>(
-    ".chantier-page__top-bar",
-  );
-  let top = MAP_FLY_TOP_FALLBACK_PX + readSafeAreaInsetTopPx();
-  if (mapRect && topBar) {
-    top = Math.max(0, topBar.getBoundingClientRect().bottom - mapRect.top);
-  }
-
-  const listSheet = chantierListSheetEl();
-  let bottom = 280;
-  if (mapRect && listSheet) {
-    bottom = Math.max(0, mapRect.bottom - listSheet.getBoundingClientRect().top);
-  } else if (mapRoot) {
-    bottom = mapRoot.getBoundingClientRect().height * 0.65;
-  }
-  bottom += readSafeAreaBottomInsetPx();
-
-  return {
-    top,
-    right: MAP_FLY_SIDE_PX,
-    bottom,
-    left: MAP_FLY_SIDE_PX,
-  };
-}
-
-function setListSheetTranslateInstant(sheet: HTMLDivElement, translateY: number) {
-  sheet.style.transition = "none";
-  sheet.style.transform = `translate3d(0, ${translateY}px, 0)`;
-  void sheet.offsetHeight;
-  sheet.style.transition = "";
-}
-
-function geocodeAddress(address: string): Promise<{ lat: number; lng: number }> {
-  return new Promise((resolve) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const mk = (window as any).mapkit;
-    if (!mk?.Geocoder) {
-      resolve(ANNECY);
-      return;
-    }
-    let done = false;
-    const finish = (v: { lat: number; lng: number }) => {
-      if (done) return;
-      done = true;
-      window.clearTimeout(timer);
-      resolve(v);
-    };
-    const timer = window.setTimeout(() => finish(ANNECY), GEOCODE_TIMEOUT_MS);
-    try {
-      new mk.Geocoder({ language: "fr-FR" }).lookup(
-        address,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (error: unknown, data: any) => {
-          const coord = data?.results?.[0]?.coordinate;
-          if (error || !coord) {
-            finish(ANNECY);
-            return;
-          }
-          finish({ lat: coord.latitude, lng: coord.longitude });
-        },
-      );
-    } catch {
-      finish(ANNECY);
-    }
-  });
+function hasCoords(c: Pick<Chantier, "lat" | "lng">): boolean {
+  const lat = Number(c.lat);
+  const lng = Number(c.lng);
+  return Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
 }
 
 function parseChantierDraftAddress(full: string): {
@@ -515,13 +232,15 @@ export const ChantierTopBar = forwardRef<HTMLDivElement>(
   function ChantierTopBar(_props, ref) {
     return (
       <header className="top-bar chantier-page__top-bar">
-        <h1 className="top-bar__title">Chantier</h1>
+        <h1 className="top-bar__title chantier-page__title">
+          <span className="chantier-page__title-capsule">Chantier</span>
+        </h1>
         <div ref={ref} className="top-bar__motion">
           <div className="top-bar__pill">
             <button
               type="button"
               className="top-bar__btn"
-              aria-label="Ajouter"
+              aria-label="Ajouter un chantier"
               data-tour="mission-chantier-add"
               onClick={(e) => {
                 e.stopPropagation();
@@ -577,20 +296,17 @@ function ChantierPageContent({
     beginOptimisticChantier,
     discardOptimisticChantier,
     commitChantierToStore,
-    refreshChantiersFromSupabase,
+    refreshChantiersIfStale,
   } = useChantiers();
   /** Liste masquée entre « Ajouter » et la montée de la fiche (jamais visible entre les deux). */
   const [createListHold, setCreateListHold] = useState(false);
   /** id réel → id provisoire : la fiche garde son contenu sans fondu quand l'id change. */
   const ficheSwapKeyRef = useRef(new Map<string, string>());
 
-  const [selectedChantierId, setSelectedChantierId] = useState<string | null>(
-    null,
-  );
-  const [fichePresent, setFichePresent] = useState(false);
-  const [ficheOpenTranslateY, setFicheOpenTranslateY] = useState(0);
-  const [ficheOpenSnap, setFicheOpenSnap] =
-    useState<ChantierFicheOpenSnap>("mid");
+  /** Chantier affiché dans la fiche (reste rempli pendant l'animation de fermeture). */
+  const [selectedChantierId, setSelectedChantierId] = useState<string | null>(null);
+  /** Fiche ouverte (false : elle glisse vers le bas, puis selectedChantierId repasse à null). */
+  const [ficheOpen, setFicheOpen] = useState(false);
   const pendingCreatedChantierRef = useRef<Chantier | null>(null);
 
   const selectedChantier = useMemo(() => {
@@ -605,9 +321,10 @@ function ChantierPageContent({
       : null;
   }, [chantiers, selectedChantierId]);
 
-  const listSheetRestYRef = useRef(0);
   const selectedChantierIdRef = useRef(selectedChantierId);
   selectedChantierIdRef.current = selectedChantierId;
+  const ficheOpenRef = useRef(ficheOpen);
+  ficheOpenRef.current = ficheOpen;
 
   const [newOpen, setNewOpen] = useState(false);
   const [newSeed, setNewSeed] = useState<NewChantierSeed | null>(null);
@@ -632,116 +349,174 @@ function ChantierPageContent({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [reglagesOpen, setReglagesOpen] = useState(false);
   const [topBarPill, setTopBarPill] = useState<HTMLElement | null>(null);
+  const [topBarEl, setTopBarEl] = useState<HTMLElement | null>(null);
   const [mapkitFailed, setMapkitFailed] = useState(false);
+  const [layer, setLayer] = useState<MapLayer>(() => readStoredMapLayer());
   const mapRef = useRef<MapApi>(null);
   const appleMapRef = useRef<AppleMapApi>(null);
   const mapRootRef = useRef<HTMLDivElement>(null);
   const ficheOpenedAtRef = useRef(0);
-  const reduceMotion = useReducedMotion() ?? false;
+  /** Haut de la fiche (px) sur son dernier cran visé. */
+  const ficheTopRef = useRef<number | null>(null);
 
   const handleMapkitUnavailable = useCallback(() => {
     setMapkitFailed(true);
   }, []);
 
-  /** Repères de la carte de secours (Leaflet) : les repères MapKit n'y sont pas. */
-  const fallbackMapItems = useMemo<MapItem[]>(
+  /** Repères : tous les chantiers non terminés et localisés (plus aucune restriction de zone). */
+  const mapItems = useMemo<MapItem[]>(
     () =>
-      mapkitFailed
-        ? chantiers
-            .filter((c) => {
-              const lat = Number(c.lat);
-              const lng = Number(c.lng);
-              return (
-                Number.isFinite(lat) &&
-                Number.isFinite(lng) &&
-                !(lat === 0 && lng === 0)
-              );
-            })
-            .map((c) => ({
-              id: c.id,
-              lat: Number(c.lat),
-              lng: Number(c.lng),
-              color: resolveChantierStatus(c).color,
-              label: c.title,
-            }))
-        : [],
-    [chantiers, mapkitFailed],
+      chantiers
+        .filter((c) => !c.id.startsWith("demo-") && hasCoords(c))
+        .filter((c) => !resolveChantierStatus(c).finished || c.id === selectedChantierId)
+        .map((c) => ({
+          id: c.id,
+          lat: Number(c.lat),
+          lng: Number(c.lng),
+          color: resolveChantierStatus(c).color,
+          label: c.title,
+        })),
+    [chantiers, selectedChantierId],
   );
+
+  /* ── Marges de la carte : zone visible entre la barre du haut et la feuille ── */
+  const topInset = useCallback((): number => {
+    const root = mapRootRef.current;
+    const header = topBarEl;
+    if (!root || !header) return 100;
+    return Math.max(0, header.getBoundingClientRect().bottom - root.getBoundingClientRect().top + 8);
+  }, [topBarEl]);
+
+  const insetsForSheetTop = useCallback(
+    (sheetTop: number): MapInsets => {
+      const h = mapRootRef.current?.offsetHeight || window.innerHeight;
+      const top = topInset();
+      const bottom = Math.min(Math.max(0, h - sheetTop), Math.max(0, h - top - 140));
+      return { top, bottom };
+    },
+    [topInset],
+  );
+
+  const listSheetTop = useCallback((): number => {
+    const root = mapRootRef.current;
+    const sheet = chantierListSheetEl();
+    const h = root?.offsetHeight || window.innerHeight;
+    if (!root || !sheet) return h * 0.65;
+    return sheet.getBoundingClientRect().top - root.getBoundingClientRect().top;
+  }, []);
+
+  const syncInsetsToList = useCallback(
+    (keepView = true) => {
+      if (ficheOpenRef.current) return;
+      appleMapRef.current?.setInsets(insetsForSheetTop(listSheetTop()), keepView);
+    },
+    [insetsForSheetTop, listSheetTop],
+  );
+
+  const ficheFocusInsets = useCallback((): MapInsets => {
+    const h = mapRootRef.current?.offsetHeight || window.innerHeight;
+    const mid = ficheSnapPositions(h).mid;
+    const cur = ficheTopRef.current;
+    const top = ficheOpenRef.current && cur != null && cur > h * 0.3 ? cur : mid;
+    return insetsForSheetTop(top);
+  }, [insetsForSheetTop]);
 
   const focusMapOnChantier = useCallback(
-    (chantier: Chantier, ficheTranslateY?: number) => {
+    (chantier: Chantier) => {
+      if (!hasCoords(chantier)) return;
       const lat = Number(chantier.lat);
       const lng = Number(chantier.lng);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-      if (lat === 0 && lng === 0) return;
       if (mapkitFailed) {
-        // Carte de secours (Leaflet) : centre le chantier au-dessus de la fiche.
-        const rootH = mapRootRef.current?.getBoundingClientRect().height ?? 0;
-        const visibleTop =
-          typeof ficheTranslateY === "number" && ficheTranslateY > 0
-            ? ficheTranslateY
-            : rootH * 0.55;
-        mapRef.current?.flyTo(lat, lng, {
-          zoom: 16,
-          offsetY: Math.max(0, rootH / 2 - visibleTop / 2),
-        });
+        mapRef.current?.flyTo(lat, lng, { zoom: 15 });
         return;
       }
-      const padding =
-        typeof ficheTranslateY === "number"
-          ? ficheTargetMapPadding(mapRootRef.current, ficheTranslateY)
-          : ficheMapFocusPadding(mapRootRef.current);
-      noteChantierFicheFocus(lat, lng, padding.bottom);
-      appleMapRef.current?.focusChantierForFiche(lat, lng, padding);
+      appleMapRef.current?.focus(lat, lng, { insets: ficheFocusInsets() });
     },
-    [mapkitFailed],
+    [ficheFocusInsets, mapkitFailed],
   );
-
-  const restoreListSheetPosition = useCallback(() => {
-    const listSheet = chantierListSheetEl();
-    if (listSheet) {
-      setListSheetTranslateInstant(listSheet, listSheetRestYRef.current);
-    }
-  }, []);
 
   const fitMapOverview = useCallback(() => {
     if (mapkitFailed) {
-      const pts = fallbackMapItems.map((it) => ({ lat: it.lat, lng: it.lng }));
+      const pts = mapItems.map((it) => ({ lat: it.lat, lng: it.lng }));
       if (pts.length > 0) mapRef.current?.fit(pts);
       return;
     }
-    const root = mapRootRef.current;
-    if (!root) return;
-    const rect = root.getBoundingClientRect();
-    fitAllVisibleChantiersOnMap(
-      visibleChantierMapPoints(chantiers),
-      chantierMapShowAllPadding(root),
-      { width: rect.width, height: rect.height },
-      true,
-    );
-  }, [chantiers, fallbackMapItems, mapkitFailed]);
+    appleMapRef.current?.fitAll(true);
+  }, [mapItems, mapkitFailed]);
 
+  /* ── Premier affichage : marges calées sur la liste, puis vue d'ensemble si aucune vue mémorisée ── */
+  const firstFrameDoneRef = useRef(false);
+  useLayoutEffect(() => {
+    if (mapkitFailed) return;
+    // La liste monte depuis le bas (animateIn) : on vise directement son cran de repos (65 %).
+    const h = mapRootRef.current?.offsetHeight || window.innerHeight;
+    appleMapRef.current?.setInsets(insetsForSheetTop(h * 0.65), false);
+  }, [insetsForSheetTop, mapkitFailed]);
+  useEffect(() => {
+    if (firstFrameDoneRef.current || mapkitFailed) return;
+    if (mapItems.length === 0) return;
+    firstFrameDoneRef.current = true;
+    if (!hasStoredMapRegion()) appleMapRef.current?.fitAll(false);
+  }, [mapItems.length, mapkitFailed]);
+
+  /* ── Feuille liste : haptique au changement de cran + marges de carte ── */
+  useEffect(() => {
+    const sheet = chantierListSheetEl();
+    if (!sheet) return undefined;
+    let lastTop: number | null = null;
+    const onEnd = (e: TransitionEvent) => {
+      if (e.target !== sheet || e.propertyName !== "transform") return;
+      const top = Math.round(sheet.getBoundingClientRect().top);
+      // La première fin de transition est l'entrée de la feuille : pas d'haptique.
+      if (lastTop != null && Math.abs(top - lastTop) > 24 && !ficheOpenRef.current) void hapticTap("light");
+      lastTop = top;
+      syncInsetsToList(true);
+    };
+    sheet.addEventListener("transitionend", onEnd);
+    return () => sheet.removeEventListener("transitionend", onEnd);
+  }, [syncInsetsToList]);
+
+  /* ── Fiche ── */
   const handleOpenChantierFiche = useCallback(
     (chantier: Chantier) => {
-      if (selectedChantierId === chantier.id) return;
-
-      if (selectedChantierId != null) {
-        ficheOpenedAtRef.current = performance.now();
-        setFichePresent(true);
-        setSelectedChantierId(chantier.id);
-        focusMapOnChantier(chantier);
-        return;
-      }
-
-      const { translateY, snap } = computeFicheOpenFromListSheet(listSheetRestYRef);
-      setFicheOpenTranslateY(translateY);
-      setFicheOpenSnap(snap);
+      if (ficheOpenRef.current && selectedChantierIdRef.current === chantier.id) return;
       ficheOpenedAtRef.current = performance.now();
-      setFichePresent(true);
       setSelectedChantierId(chantier.id);
-      focusMapOnChantier(chantier, translateY);
+      setFicheOpen(true);
+      setListSheetHidden(true);
+      focusMapOnChantier(chantier);
     },
-    [focusMapOnChantier, selectedChantierId],
+    [focusMapOnChantier],
+  );
+
+  const handleCloseChantierFiche = useCallback(() => {
+    pendingCreatedChantierRef.current = null;
+    // La liste réapparaît tout de suite sous la fiche qui descend ; la carte reste où elle est (comme Plans).
+    setFicheOpen(false);
+    setListSheetHidden(createFlowRef.current != null);
+    ficheTopRef.current = null;
+    syncInsetsToListSoon();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const syncInsetsToListRef = useRef(syncInsetsToList);
+  syncInsetsToListRef.current = syncInsetsToList;
+  function syncInsetsToListSoon() {
+    requestAnimationFrame(() => syncInsetsToListRef.current(true));
+  }
+
+  const handleFicheClosed = useCallback(() => {
+    if (ficheOpenRef.current) return;
+    setSelectedChantierId(null);
+  }, []);
+
+  const handleFicheSnapTarget = useCallback(
+    (snap: FicheSnap, topPx: number) => {
+      ficheTopRef.current = topPx;
+      if (snap === "top" || mapkitFailed) return;
+      appleMapRef.current?.setInsets(insetsForSheetTop(topPx), true);
+    },
+    [insetsForSheetTop, mapkitFailed],
   );
 
   useEffect(() => {
@@ -753,48 +528,29 @@ function ChantierPageContent({
     handleOpenChantierFiche(chantier);
   }, [chantiers, handleOpenChantierFiche]);
 
+  // Chantier supprimé pendant que sa fiche est ouverte : on la ferme.
   useEffect(() => {
-    if (selectedChantierId == null) return;
+    if (selectedChantierId == null || !ficheOpen) return;
     if (chantiers.some((c) => c.id === selectedChantierId)) return;
     if (pendingCreatedChantierRef.current?.id === selectedChantierId) return;
-    // id provisoire déjà remplacé par l'id réel (changement en cours).
     if ([...ficheSwapKeyRef.current.values()].includes(selectedChantierId)) return;
-    setFichePresent(false);
-    setSelectedChantierId(null);
-    restoreListSheetPosition();
-    fitMapOverview();
-  }, [chantiers, fitMapOverview, restoreListSheetPosition, selectedChantierId]);
-
-  const handleCloseChantierFiche = useCallback(() => {
-    pendingCreatedChantierRef.current = null;
-    // La liste réapparaît tout de suite sous la fiche qui descend (pas de trou),
-    // et la carte reste où elle est (comme Plans).
-    revealListSheetInstant(listSheetRestYRef.current);
-    setFichePresent(false);
-    setSelectedChantierId(null);
-  }, []);
+    handleCloseChantierFiche();
+  }, [chantiers, ficheOpen, handleCloseChantierFiche, selectedChantierId]);
 
   const handleChantierMarkerSelect = useCallback(
     (chantierId: string) => {
       const chantier = chantiers.find((c) => c.id === chantierId);
-      if (chantier) handleOpenChantierFiche(chantier);
+      if (!chantier) return;
+      void hapticTap("select");
+      handleOpenChantierFiche(chantier);
     },
     [chantiers, handleOpenChantierFiche],
   );
 
+  // Liste masquée pendant la fiche ou la création (fondu 150 ms, aucune position modifiée).
   useLayoutEffect(() => {
-    const listSheet = chantierListSheetEl();
-    const veil = chantierListSheetVeilEl();
-    const listHidden = selectedChantierId != null || createListHold;
-    listSheet?.classList.toggle(
-      "chantier-list-sheet--selection-hidden",
-      listHidden,
-    );
-    veil?.classList.toggle("chantier-list-sheet--selection-hidden", listHidden);
-    if (!listHidden) {
-      restoreListSheetPosition();
-    }
-  }, [createListHold, restoreListSheetPosition, selectedChantierId]);
+    setListSheetHidden(ficheOpen || createListHold);
+  }, [createListHold, ficheOpen]);
 
   const tryOpenNewChantier = useCallback(() => {
     if (plan === "lite") {
@@ -815,15 +571,14 @@ function ChantierPageContent({
   const tryOpenNewChantierRef = useRef(tryOpenNewChantier);
   tryOpenNewChantierRef.current = tryOpenNewChantier;
 
+  // Retour sur l'app : revalidation seulement si les données ont plus de 60 s.
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === "visible") {
-        void refreshChantiersFromSupabase();
-      }
+      if (document.visibilityState === "visible") void refreshChantiersIfStale();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [refreshChantiersFromSupabase]);
+  }, [refreshChantiersIfStale]);
 
   useEffect(() => {
     let alive = true;
@@ -854,9 +609,10 @@ function ChantierPageContent({
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const header = headerRef.current?.closest("header.top-bar");
-    if (!header) return;
+    if (!(header instanceof HTMLElement)) return;
+    setTopBarEl(header);
     const legacyBtn = header.querySelector('button[aria-label="Réglages"]');
     if (legacyBtn instanceof HTMLElement) legacyBtn.style.display = "none";
     const ellipsis = header.querySelector(".top-bar__pill")?.lastElementChild;
@@ -867,6 +623,7 @@ function ChantierPageContent({
       if (legacyBtn instanceof HTMLElement) legacyBtn.style.display = "";
       if (ellipsis instanceof HTMLElement) ellipsis.style.display = "";
       setTopBarPill(null);
+      setTopBarEl(null);
     };
   }, [headerRef]);
 
@@ -875,26 +632,22 @@ function ChantierPageContent({
 
   const openFicheForCreated = useCallback(
     (chantier: Chantier, flow: NonNullable<typeof createFlowRef.current>) => {
-      if (selectedChantierIdRef.current != null) {
+      if (ficheOpenRef.current) {
         // Une fiche est déjà ouverte : on bascule simplement sur la nouvelle.
         ficheOpenedAtRef.current = performance.now();
-        setFichePresent(true);
         setSelectedChantierId(chantier.id);
         setCreateListHold(false);
         focusMapOnChantier(chantier);
         return;
       }
-      const { translateY, snap } = computeFicheOpenFromListSheet(listSheetRestYRef);
-      setFicheOpenTranslateY(translateY);
-      setFicheOpenSnap(snap);
       // Un seul mouvement de caméra, lancé tout de suite, vers la position finale.
-      focusMapOnChantier(chantier, translateY);
+      focusMapOnChantier(chantier);
       const open = () => {
         if (flow.failed) return;
         const id = flow.currentId ?? chantier.id;
         ficheOpenedAtRef.current = performance.now();
-        setFichePresent(true);
         setSelectedChantierId(id);
+        setFicheOpen(true);
         setCreateListHold(false);
       };
       if (flow.optimistic && !flow.modalClosed) {
@@ -957,7 +710,7 @@ function ChantierPageContent({
       };
       createFlowRef.current = flow;
       // La liste ne doit jamais réapparaître entre le formulaire et la fiche.
-      hideListSheetNow();
+      setListSheetHidden(true);
       setCreateListHold(true);
       const t0 = performance.now();
       const {
@@ -967,14 +720,14 @@ function ChantierPageContent({
         lng: draftLng,
         ...input
       } = draft;
-      const hasCoords =
+      const draftHasCoords =
         typeof draftLat === "number" &&
         typeof draftLng === "number" &&
         Number.isFinite(draftLat) &&
         Number.isFinite(draftLng) &&
         !(draftLat === 0 && draftLng === 0);
 
-      if (hasCoords) {
+      if (draftHasCoords) {
         // Adresse déjà localisée : fiche ouverte tout de suite (id provisoire),
         // l'enregistrement Supabase la remplace sans changement visible.
         flow.optimistic = true;
@@ -994,7 +747,7 @@ function ChantierPageContent({
           );
           if (!result.ok) throw new Error(result.error);
           console.info(
-            `[chantier-create] total=${Math.round(performance.now() - t0)}ms`,
+            "[chantier-create] total=" + Math.round(performance.now() - t0) + "ms",
           );
           const real = result.chantier;
           ficheSwapKeyRef.current.set(real.id, temp.id);
@@ -1015,8 +768,7 @@ function ChantierPageContent({
           discardOptimisticChantier(temp.id);
           if (selectedChantierIdRef.current === temp.id) {
             pendingCreatedChantierRef.current = null;
-            revealListSheetInstant(listSheetRestYRef.current);
-            setFichePresent(false);
+            setFicheOpen(false);
             setSelectedChantierId(null);
           }
           if (createFlowRef.current === flow) {
@@ -1055,7 +807,7 @@ function ChantierPageContent({
           throw new Error(result.error);
         }
         console.info(
-          `[chantier-create] total=${Math.round(performance.now() - t0)}ms`,
+          "[chantier-create] total=" + Math.round(performance.now() - t0) + "ms",
         );
         if (createFlowRef.current !== flow) {
           commitChantierToStore(result.chantier);
@@ -1097,7 +849,7 @@ function ChantierPageContent({
         type="button"
         className="top-bar__btn"
         aria-label="Réglages"
-        onPointerUp={(e) => {
+        onClick={(e) => {
           e.stopPropagation();
           setReglagesOpen(true);
         }}
@@ -1114,7 +866,7 @@ function ChantierPageContent({
     setNewOpen(false);
     const flow = createFlowRef.current;
     if (!flow) {
-      if (selectedChantierIdRef.current == null) setCreateListHold(false);
+      if (!ficheOpenRef.current) setCreateListHold(false);
       return;
     }
     if (flow.modalClosed) return;
@@ -1129,8 +881,31 @@ function ChantierPageContent({
     createFlowRef.current?.releaseFiche?.();
   }, []);
 
-  const listVisible = selectedChantierId === null;
-  const ficheVisible = selectedChantierId !== null;
+  const toggleLayer = useCallback(() => {
+    void hapticTap("select");
+    setLayer((cur) => {
+      const next: MapLayer = cur === "sat" ? "plan" : "sat";
+      storeMapLayer(next);
+      return next;
+    });
+  }, []);
+
+  const showAll = useCallback(() => {
+    void hapticTap("light");
+    if (ficheOpenRef.current) handleCloseChantierFiche();
+    // Marges calées tout de suite sur la liste (le recalage différé devient sans effet) puis cadrage animé.
+    if (!mapkitFailed) appleMapRef.current?.setInsets(insetsForSheetTop(listSheetTop()), false);
+    fitMapOverview();
+  }, [fitMapOverview, handleCloseChantierFiche, insetsForSheetTop, listSheetTop, mapkitFailed]);
+
+  const fallbackInitial = useMemo(() => {
+    const first = mapItems[0];
+    return first ? { lat: first.lat, lng: first.lng, zoom: 11 } : FRANCE_VIEW;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapkitFailed]);
+
+  const listVisible = !ficheOpen && !createListHold;
+  const mapSelected = ficheOpen ? selectedChantierId : null;
 
   return (
     <>
@@ -1139,26 +914,28 @@ function ChantierPageContent({
       <div className="chantier-page__backdrop" aria-hidden>
         <div ref={mapRootRef} className="chantier-page__map chantier-map-root">
           {mapkitFailed ? (
-            <ChMap
-              ref={mapRef}
-              items={fallbackMapItems}
-              selected={selectedChantierId}
-              layer="sat"
-              me={null}
-              initial={{ lat: ANNECY.lat, lng: ANNECY.lng, zoom: 12 }}
-              onSelect={handleChantierMarkerSelect}
-            />
+            <Suspense fallback={null}>
+              <ChMap
+                ref={mapRef}
+                items={mapItems}
+                selected={mapSelected}
+                layer={layer}
+                me={null}
+                initial={fallbackInitial}
+                onSelect={handleChantierMarkerSelect}
+              />
+            </Suspense>
           ) : (
             <AppleMap
               ref={appleMapRef}
-              items={[]}
-              selected={null}
-              layer="sat"
+              items={mapItems}
+              selected={mapSelected}
+              layer={layer}
               me={null}
-              initial={{ lat: ANNECY.lat, lng: ANNECY.lng, zoom: 12 }}
+              initial={fallbackInitial}
               onSelect={handleChantierMarkerSelect}
               onBackgroundTap={
-                selectedChantierId != null
+                ficheOpen
                   ? () => {
                       if (performance.now() - ficheOpenedAtRef.current < 500) return;
                       handleCloseChantierFiche();
@@ -1169,39 +946,53 @@ function ChantierPageContent({
               active={tabActive}
             />
           )}
-          <ChantierMapMarkers
-            mapRootRef={mapRootRef}
-            chantiers={chantiers}
-            mapkitFailed={mapkitFailed}
-            selectedChantierId={selectedChantierId}
-            onChantierMarkerSelect={handleChantierMarkerSelect}
-            suspendOverviewFit={createListHold}
-          />
         </div>
-        <div className="chantier-page__map-gradient" aria-hidden />
       </div>
-      <AppleSheet title="Chantiers" headerRef={headerRef}>
+      <div className="chantier-map-controls" role="group" aria-label="Carte">
+        <button
+          type="button"
+          className="chantier-map-controls__btn"
+          aria-label={layer === "sat" ? "Afficher le plan" : "Afficher la vue satellite"}
+          onClick={toggleLayer}
+        >
+          {layer === "sat" ? (
+            <MapIcon size={19} strokeWidth={2.2} aria-hidden />
+          ) : (
+            <Satellite size={19} strokeWidth={2.2} aria-hidden />
+          )}
+        </button>
+        <span className="chantier-map-controls__sep" aria-hidden />
+        <button
+          type="button"
+          className="chantier-map-controls__btn"
+          aria-label="Afficher tous les chantiers"
+          disabled={mapItems.length === 0}
+          onClick={showAll}
+        >
+          <Scan size={19} strokeWidth={2.2} aria-hidden />
+        </button>
+      </div>
+      <AppleSheet title="Chantiers" headerRef={headerRef} animateIn>
         <ChantierList
           onSelect={handleOpenChantierFiche}
           listVisible={listVisible}
           rowMetaLine={clientCityLine}
         />
       </AppleSheet>
-      <AnimatePresence>
-        {fichePresent && ficheVisible && selectedChantier ? (
-          <ChantierFiche
-            key="chantier-fiche"
-            chantier={selectedChantier}
-            swapKey={
-              ficheSwapKeyRef.current.get(selectedChantier.id) ??
-              selectedChantier.id
-            }
-            openSnap={ficheOpenSnap}
-            openTranslateY={ficheOpenTranslateY}
-            onClose={handleCloseChantierFiche}
-          />
-        ) : null}
-      </AnimatePresence>
+      {selectedChantier ? (
+        <ChantierFiche
+          chantier={selectedChantier}
+          swapKey={
+            ficheSwapKeyRef.current.get(selectedChantier.id) ??
+            selectedChantier.id
+          }
+          open={ficheOpen}
+          topBar={topBarEl}
+          onClose={handleCloseChantierFiche}
+          onClosed={handleFicheClosed}
+          onSnapTarget={handleFicheSnapTarget}
+        />
+      ) : null}
       <ModalSheet
         open={newOpen}
         onClose={handleNewChantierModalClose}

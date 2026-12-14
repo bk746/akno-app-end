@@ -1,167 +1,127 @@
+/* AD-105 · Carte des chantiers : conteneur + repères MapKit (un seul système). */
 .chantier-map-root {
-  position: fixed;
-  inset: 0;
-  z-index: -2;
+  position: relative;
   overflow: hidden;
-  background: #e8e8ed;
+  background: #d9dce0;
 }
 
-.chantier-map__canvas {
-  width: 100%;
-  height: 100%;
-}
-
-.chantier-map__canvas .maplibregl-canvas {
-  outline: none;
-}
-
-.chantier-map__layers-btn {
-  position: fixed;
-  z-index: 2;
-  top: calc(env(safe-area-inset-top, 0px) + 6px + 44px + 8px);
-  right: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  margin: 0;
-  padding: 0;
-  border: none;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.8);
-  color: #000;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
-  cursor: pointer;
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-tap-highlight-color: transparent;
-}
-
-.chantier-map__layers-btn:active {
-  opacity: 0.85;
-}
-
-.chantier-map__attrib-btn {
-  position: fixed;
-  z-index: 0;
-  left: 16px;
-  bottom: calc(35% + 10px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  margin: 0;
-  padding: 0;
-  border: none;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.8);
-  color: rgba(60, 60, 67, 0.75);
-  font-size: 13px;
-  font-weight: 600;
-  font-style: italic;
-  font-family: inherit;
-  line-height: 1;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  pointer-events: auto;
-}
-
-.chantier-map__attrib-btn:active {
-  opacity: 0.75;
-}
-
-.chantier-map__attrib-panel {
-  position: fixed;
-  z-index: 0;
-  left: 16px;
-  bottom: calc(35% + 40px);
-  max-width: min(280px, calc(100vw - 32px));
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.4;
-  color: rgba(60, 60, 67, 0.9);
-  pointer-events: auto;
-}
-
-.chantier-pin {
+/* Repère : zone d'appui 56 × 56 (≥ 44 pt), pointe en bas au centre sur le chantier. */
+.ch-pin {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 34px;
-  margin: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
+  width: 56px;
+  height: 56px;
   cursor: pointer;
+  pointer-events: auto;
   -webkit-tap-highlight-color: transparent;
-  transform: scale(1);
-  transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
-  transform-origin: center bottom;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.chantier-pin--selected {
-  transform: scale(1.25);
-  z-index: 2;
-}
-
-.chantier-pin__drop {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  background: var(--pin-color, #ff9500);
-  border-radius: 50% 50% 50% 0;
-  transform: rotate(-45deg);
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.22);
-}
-
-.chantier-pin__drop svg {
-  transform: rotate(45deg);
-}
-
-.chantier-pin__shadow {
-  width: 14px;
-  height: 4px;
-  margin-top: 2px;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.22);
-  filter: blur(1px);
-  pointer-events: none;
-}
-
-.chantier-pin__pulse-dot {
+.ch-pin__body {
   position: absolute;
-  bottom: 6px;
-  left: 50%;
-  width: 6px;
-  height: 6px;
-  margin-left: -3px;
-  border-radius: 50%;
-  background: var(--pin-color, #ff9500);
-  opacity: 0.85;
-  animation: chantier-pin-dot-pulse 2.2s ease-in-out infinite;
-  pointer-events: none;
+  left: 10px;
+  bottom: 0;
+  width: 36px;
+  height: 45px;
+  transform-origin: 50% 100%;
+  transform: scale(0.86);
+  transition: transform 340ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  will-change: transform;
 }
 
-@keyframes chantier-pin-dot-pulse {
-  0%,
-  100% {
-    transform: scale(0.85);
-    opacity: 0.35;
+.ch-pin--selected .ch-pin__body {
+  transform: scale(1.18);
+}
+
+.ch-pin:active .ch-pin__body {
+  transform: scale(0.8);
+  transition-duration: 120ms;
+}
+
+.ch-pin--selected:active .ch-pin__body {
+  transform: scale(1.1);
+}
+
+.ch-pin__bubble {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  box-sizing: border-box;
+  border: 2.5px solid #fff;
+  border-radius: 50%;
+  background: var(--pin-color, #007aff);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+.ch-pin__tip {
+  position: absolute;
+  left: 12px;
+  top: 33px;
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 10px solid #fff;
+}
+
+.ch-pin__tip::after {
+  content: "";
+  position: absolute;
+  left: -3.5px;
+  top: -11px;
+  border-left: 3.5px solid transparent;
+  border-right: 3.5px solid transparent;
+  border-top: 6px solid var(--pin-color, #007aff);
+}
+
+.ch-pin__label {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 50%;
+  max-width: 120px;
+  transform: translateX(-50%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 15px;
+  color: #1c1c1e;
+  text-shadow:
+    0 0 2px #fff,
+    0 0 2px #fff,
+    0 0 3px #fff;
+  pointer-events: none;
+  opacity: 0.95;
+}
+
+.ch-pin--selected .ch-pin__label {
+  font-weight: 700;
+  top: calc(100% + 6px);
+}
+
+.ch-map--sat .ch-pin__label {
+  color: #fff;
+  text-shadow:
+    0 0 2px rgba(0, 0, 0, 0.9),
+    0 1px 3px rgba(0, 0, 0, 0.7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ch-pin__body {
+    transition: none;
   }
-  50% {
-    transform: scale(1.15);
-    opacity: 0.75;
-  }
+}
+
+/* Groupe de chantiers proches */
+.ch-pin--cluster .ch-pin__count {
+  color: #fff;
+  font: 700 15px/1 -apple-system, BlinkMacSystemFont, "SF Pro Rounded", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.2px;
 }

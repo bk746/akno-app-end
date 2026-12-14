@@ -74,52 +74,36 @@
   position: absolute;
   right: 0;
   bottom: 0;
-  left: 16px;
+  left: 20px;
   height: 0.5px;
   background: rgba(60, 60, 67, 0.18);
 }
 
 .chantier-list__row-body {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
-  padding: 10px 16px;
+  min-height: 76px;
+  padding: 11px 16px 11px 20px;
   box-sizing: border-box;
-}
-
-.chantier-list__dot {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  margin-top: 5px;
-  border-radius: 50%;
 }
 
 .chantier-list__main {
   flex: 1;
   min-width: 0;
-}
-
-.chantier-list__line-title {
   display: flex;
-  align-items: baseline;
-  gap: 12px;
-  min-width: 0;
+  flex-direction: column;
 }
 
 .chantier-list__title {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex: 1;
+  gap: 5px;
   min-width: 0;
   margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 17px;
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 22px;
   color: #000;
 }
 
@@ -128,62 +112,145 @@
 }
 
 .chantier-list__title-text {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.chantier-list__pct {
-  flex: none;
-  font-size: 15px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.25;
-  color: #000;
-}
-
-.chantier-list__line-meta {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  margin-top: 2px;
-}
-
 .chantier-list__meta {
-  flex: 1;
-  min-width: 0;
+  margin: 1px 0 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 15px;
   font-weight: 400;
-  line-height: 1.25;
+  line-height: 20px;
   color: rgba(60, 60, 67, 0.6);
 }
 
-.chantier-list__badge {
-  flex: none;
+.chantier-list__capsules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.chantier-list__capsule {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 11px;
   font-size: 13px;
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.chantier-list__track {
-  display: block;
-  width: 100%;
-  height: 4px;
-  margin-top: 8px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: rgba(120, 120, 128, 0.16);
+.chantier-list__capsule--late {
+  color: #ff3b30;
+  background: rgba(255, 59, 48, 0.12);
 }
 
-.chantier-list__fill {
-  display: block;
-  height: 100%;
-  border-radius: 2px;
+.chantier-list__trailing {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chantier-list__chevron {
+  flex: none;
+  color: rgba(60, 60, 67, 0.3);
+}
+
+/* Contrôle segmenté iOS : la pastille glisse (transform), rien d'autre ne bouge. */
+.chantier-seg {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  height: 32px;
+  margin: 2px 16px 6px;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgba(118, 118, 128, 0.12);
+  box-sizing: border-box;
+}
+
+.chantier-seg__thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / 3);
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 3px 1px rgba(0, 0, 0, 0.04);
+  transition: transform 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  will-change: transform;
+}
+
+.chantier-seg__btn {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   min-width: 0;
+  margin: 0;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  color: #000;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Zone d'appui ≥ 44 pt sans grossir le contrôle. */
+.chantier-seg__btn::before {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+
+.chantier-seg__btn--on {
+  font-weight: 600;
+}
+
+.chantier-seg__count {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(60, 60, 67, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+.chantier-list__empty--segment {
+  padding-top: 36px;
+}
+
+/* Squelette de chargement (opacité uniquement). */
+.chantier-skel {
+  display: block;
+  border-radius: 6px;
+  background: rgba(118, 118, 128, 0.14);
+  animation: chantier-skel-pulse 1.2s ease-in-out infinite;
+}
+
+.chantier-skel--title { width: 58%; height: 17px; }
+.chantier-skel--meta { width: 40%; height: 14px; margin-top: 8px; }
+.chantier-skel--pill { width: 92px; height: 20px; margin-top: 9px; border-radius: 10px; }
+
+@keyframes chantier-skel-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chantier-seg__thumb { transition: none; }
+  .chantier-skel { animation: none; }
 }

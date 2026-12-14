@@ -564,6 +564,8 @@ type ChantiersContextValue = {
   ) => void;
   /** Recharge depuis Supabase (source de vérité) et nettoie le cache local. */
   refreshChantiersFromSupabase: () => Promise<void>;
+  /** Recharge seulement si la dernière synchro a plus de 60 s. */
+  refreshChantiersIfStale: () => Promise<void>;
   /** Décale la date de fin (+N jours ou nouvelle date) et journalise. */
   extendChantier: (
     chantierId: string,
@@ -2026,10 +2028,23 @@ export async function prefetchChantiers(): Promise<void> {
   }
 }
 
+/** AD-105 · état partagé entre montages (changement d'onglet, Chantier ↔ Clients) : pas de relecture
+    du cache ni de nouvelle synchro Supabase à chaque retour sur l'onglet. */
+const CHANTIERS_STALE_MS = 60_000;
+let sharedChantiers: { uid: string; list: Chantier[] } | null = null;
+let lastRemoteSync = { uid: "", at: 0 };
+
+function chantiersAreFresh(): boolean {
+  const uid = peekSessionUserId();
+  return Boolean(uid) && lastRemoteSync.uid === uid && Date.now() - lastRemoteSync.at < CHANTIERS_STALE_MS;
+}
+
 function useChantiersState(): ChantiersContextValue {
-  const [rawChantiers, setChantiers] = useState<Chantier[]>(() =>
-    readStorage(),
-  );
+  const [rawChantiers, setChantiers] = useState<Chantier[]>(() => {
+    const uid = peekSessionUserId();
+    if (sharedChantiers && uid && sharedChantiers.uid === uid) return sharedChantiers.list;
+    return readStorage();
+  });
   const [chantiersLoaded, setChantiersLoaded] = useState(() => {
     const uid = peekSessionUserId();
     return Boolean(uid) && chantiersLoadedUid === uid;
@@ -2039,8 +2054,39 @@ function useChantiersState(): ChantiersContextValue {
   chantiersRef.current = rawChantiers;
 
   useEffect(() => {
-    writeStorage(dedupeChantiersById(rawChantiers));
+    sharedChantiers = { uid: peekSessionUserId(), list: rawChantiers };
+    // Écriture du cache appareil regroupée (évite un JSON.stringify complet à chaque modification).
+    const uid = peekSessionUserId();
+    pendingWriteRef.current = { uid };
+    const t = window.setTimeout(() => {
+      pendingWriteRef.current = null;
+      // Jamais d'écriture après une déconnexion (le cache a été vidé pour le compte suivant).
+      if (!uid || peekSessionUserId() === uid) writeStorage(dedupeChantiersById(rawChantiers));
+    }, 400);
+    return () => window.clearTimeout(t);
   }, [rawChantiers]);
+
+  const pendingWriteRef = useRef<{ uid: string } | null>(null);
+  useEffect(() => {
+    const flush = () => {
+      const pending = pendingWriteRef.current;
+      if (!pending) return;
+      pendingWriteRef.current = null;
+      if (!pending.uid || peekSessionUserId() === pending.uid) writeStorage(dedupeChantiersById(chantiersRef.current));
+    };
+    // App mise en arrière-plan : écriture en attente faite tout de suite.
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("pagehide", flush);
+      // Démontage (changement d'onglet) : idem.
+      flush();
+    };
+  }, []);
 
   const refreshChantiersFromSupabase = useCallback(async () => {
     try {
@@ -2051,6 +2097,7 @@ function useChantiersState(): ChantiersContextValue {
       // Erreur réseau / Supabase ou session absente : on ne touche ni à la
       // liste affichée ni au cache localStorage.
       if (!bundle) return;
+      lastRemoteSync = { uid: bundle.uid, at: Date.now() };
       setChantiers((prev) => reconcileWithBundle(bundle, prev));
     } catch (err) {
       console.warn("[chantiers] refresh", err);
@@ -2061,7 +2108,17 @@ function useChantiersState(): ChantiersContextValue {
   }, []);
 
   useEffect(() => {
+    if (chantiersAreFresh()) {
+      setChantiersLoaded(true);
+      return;
+    }
     void refreshChantiersFromSupabase();
+  }, [refreshChantiersFromSupabase]);
+
+  /** Revalidation silencieuse seulement si la dernière synchro a plus de 60 s. */
+  const refreshChantiersIfStale = useCallback(async () => {
+    if (chantiersAreFresh()) return;
+    await refreshChantiersFromSupabase();
   }, [refreshChantiersFromSupabase]);
 
   // Statut et progression : dates, sauf si le formulaire a choisi un statut.
@@ -2936,39 +2993,44 @@ function useChantiersState(): ChantiersContextValue {
     [],
   );
 
-  return {
-    chantiers,
-    chantiersLoaded,
-    saveError,
-    clearSaveError,
-    addPhotos,
-    addPhotosWithReport,
-    linkChantierDocument,
-    unlinkChantierDocument,
-    refreshChantierDocuments,
-    updatePhotoPhase,
-    addChantier,
-    addChantierAsync,
-    beginOptimisticChantier,
-    discardOptimisticChantier,
-    commitChantierToStore,
-    refreshChantiersFromSupabase,
-    extendChantier,
-    markChantierDone,
-    setChantierStatut,
-    noteRapportEnvoye,
-    updateChantier,
-    addJournalEntry,
-    deleteJournalEntry,
-    deleteChantier,
-    toggleChantierFavorite,
-    savePointage,
-    deletePointage,
-    seedChantierDefaultChecklist,
-    toggleChecklistItem,
-    addChecklistItem,
-    deleteChecklistItem,
-  };
+  return useMemo(
+    () => ({
+      chantiers,
+      chantiersLoaded,
+      saveError,
+      clearSaveError,
+      addPhotos,
+      addPhotosWithReport,
+      linkChantierDocument,
+      unlinkChantierDocument,
+      refreshChantierDocuments,
+      updatePhotoPhase,
+      addChantier,
+      addChantierAsync,
+      beginOptimisticChantier,
+      discardOptimisticChantier,
+      commitChantierToStore,
+      refreshChantiersFromSupabase,
+      extendChantier,
+      markChantierDone,
+      setChantierStatut,
+      noteRapportEnvoye,
+      updateChantier,
+      addJournalEntry,
+      deleteJournalEntry,
+      deleteChantier,
+      toggleChantierFavorite,
+      savePointage,
+      deletePointage,
+      seedChantierDefaultChecklist,
+      toggleChecklistItem,
+      addChecklistItem,
+      deleteChecklistItem,
+      refreshChantiersIfStale,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [chantiers, chantiersLoaded, saveError, clearSaveError, addPhotos, addPhotosWithReport, linkChantierDocument, unlinkChantierDocument, refreshChantierDocuments, updatePhotoPhase, addChantier, addChantierAsync, beginOptimisticChantier, discardOptimisticChantier, commitChantierToStore, refreshChantiersFromSupabase, extendChantier, markChantierDone, setChantierStatut, noteRapportEnvoye, updateChantier, addJournalEntry, deleteJournalEntry, deleteChantier, toggleChantierFavorite, savePointage, deletePointage, seedChantierDefaultChecklist, toggleChecklistItem, addChecklistItem, deleteChecklistItem, refreshChantiersIfStale],
+  );
 }
 
 export function ChantiersProvider({ children }: { children: ReactNode }) {

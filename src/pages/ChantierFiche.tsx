@@ -9,14 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import {
-  AnimatePresence,
-  animate,
-  motion,
-  usePresence,
-  useReducedMotion,
-} from "motion/react";
-import { MessageCircle, Navigation, Plus, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Camera, MessageCircle, Navigation, Phone, Plus, X } from "lucide-react";
 import {
   useChantierDocumentsUi,
   useItinerarySheet,
@@ -26,8 +20,8 @@ import {
   digitsFr,
   formatPhonePairs,
 } from "../components/ClientFiche/phone";
-import { useSheetGesture } from "../components/AppleSheet/useSheetGesture";
-import "../components/AppleSheet/AppleSheet.css";
+import { FicheSheet, type FicheSnap } from "../components/ChantierFiche/FicheSheet";
+import { ChantierWeatherCard } from "../components/ChantierWeather/ChantierWeather";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
 import {
   NewChantier,
@@ -70,7 +64,6 @@ import {
   useTeam,
   type TeamMember,
 } from "../store/team";
-import { syncChantierMapAfterFicheSheetSettled } from "./ChantierMapMarkers";
 import "../components/ui/PrimaryButton.css";
 import "./ChantierFiche.css";
 import { fmtDate } from "../lib/intlCache";
@@ -355,113 +348,7 @@ function geocodeAddressForEdit(
   });
 }
 
-const FICHE_SHEET_SPRING = {
-  type: "spring" as const,
-  stiffness: 500,
-  damping: 45,
-};
-
 const FICHE_CONTENT_CROSSFADE_S = 0.12;
-
-/** Durée max de sortie AnimatePresence (spring feuille en parallèle). */
-const FICHE_PRESENCE_EXIT_MS = 480;
-
-const CSS_LOW_TOP = 0.65;
-const HIGH_SNAP_TOLERANCE = 2;
-
-function readSafeAreaInsetTopPx(): number {
-  const probe = document.createElement("div");
-  probe.style.cssText =
-    "position:fixed;top:0;left:0;padding-top:env(safe-area-inset-top);visibility:hidden;pointer-events:none;";
-  document.body.appendChild(probe);
-  const top = parseFloat(getComputedStyle(probe).paddingTop) || 0;
-  probe.remove();
-  return top;
-}
-
-function readFicheSnapLimits(sheet: HTMLDivElement) {
-  const root = sheet.parentElement;
-  const height =
-    root instanceof HTMLElement && root.offsetHeight > 0
-      ? root.offsetHeight
-      : (root?.getBoundingClientRect().height ?? 0);
-  const cssTop = height * CSS_LOW_TOP;
-  const midTop = height * 0.2;
-  const highTop = readSafeAreaInsetTopPx() + 12;
-  const lowTop = height * CSS_LOW_TOP;
-  return {
-    minY: highTop - cssTop,
-    midY: midTop - cssTop,
-    maxY: lowTop - cssTop,
-  };
-}
-
-function isFicheAtHighSnap(sheet: HTMLDivElement, y: number) {
-  const { minY } = readFicheSnapLimits(sheet);
-  return Math.abs(y - minY) <= HIGH_SNAP_TOLERANCE;
-}
-
-/** Re-synchronise l’état gestuel après une animation (lecture seule du transform). */
-function nudgeSheetGestureSync(sheet: HTMLDivElement) {
-  const rect = sheet.getBoundingClientRect();
-  const clientX = rect.left + rect.width * 0.5;
-  const clientY = rect.top + 88;
-  const common = {
-    bubbles: true,
-    cancelable: true,
-    clientX,
-    clientY,
-    pointerType: "touch" as const,
-  };
-  sheet.dispatchEvent(
-    new PointerEvent("pointerdown", {
-      ...common,
-      pointerId: 9001,
-      buttons: 1,
-    }),
-  );
-  sheet.dispatchEvent(
-    new PointerEvent("pointerup", {
-      ...common,
-      pointerId: 9001,
-      buttons: 0,
-    }),
-  );
-}
-
-function readTranslateYFromTransform(transform: string): number | null {
-  if (!transform || transform === "none") return 0;
-  const match3d = transform.match(/^matrix3d\((.+)\)$/);
-  if (match3d) {
-    const parts = match3d[1].split(",").map((v) => parseFloat(v.trim()));
-    return Number.isFinite(parts[13]) ? parts[13] : null;
-  }
-  const match2d = transform.match(/^matrix\((.+)\)$/);
-  if (match2d) {
-    const parts = match2d[1].split(",").map((v) => parseFloat(v.trim()));
-    return Number.isFinite(parts[5]) ? parts[5] : null;
-  }
-  return null;
-}
-
-function readSheetMotionOffsets(sheet: HTMLDivElement) {
-  const root = sheet.parentElement;
-  const height =
-    root instanceof HTMLElement && root.offsetHeight > 0
-      ? root.offsetHeight
-      : (root?.getBoundingClientRect().height ?? 0);
-  const cssTop = height * CSS_LOW_TOP;
-  const midTop = height * 0.2;
-  return {
-    closedY: height * (1 - CSS_LOW_TOP),
-    midY: midTop - cssTop,
-  };
-}
-
-function setSheetTranslate(sheet: HTMLDivElement, y: number) {
-  sheet.style.transition = "none";
-  sheet.style.transform = `translate3d(0, ${y}px, 0)`;
-}
 
 function scrollNewChantierTeamSection() {
   requestAnimationFrame(() => {
@@ -477,79 +364,38 @@ function scrollNewChantierTeamSection() {
   });
 }
 
-export type ChantierFicheOpenSnap = "top" | "mid" | "bottom";
-
 export type ChantierFicheProps = {
   chantier: Chantier;
   /** Clé d'affichage stable (id provisoire conservé après enregistrement). */
   swapKey?: string;
-  openSnap: ChantierFicheOpenSnap;
-  openTranslateY: number;
+  /** false : la fiche glisse vers le bas puis appelle onClosed. */
+  open: boolean;
+  /** Barre du haut de la page (s'efface quand la fiche monte au cran du haut). */
+  topBar?: HTMLElement | null;
+  /** Fermeture demandée (croix, geste) : la page révèle la liste tout de suite. */
   onClose: () => void;
+  /** Animation de sortie terminée : la fiche peut être démontée. */
+  onClosed: () => void;
+  onSnapTarget?: (snap: FicheSnap, topPx: number, layerHeight: number) => void;
 };
 
 export function ChantierFiche({
   chantier,
   swapKey,
-  openSnap,
-  openTranslateY,
+  open,
+  topBar,
   onClose,
+  onClosed,
+  onSnapTarget,
 }: ChantierFicheProps) {
-  return (
-    <motion.div
-      className="chantier-fiche-presence"
-      initial={false}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 1 }}
-      transition={{ duration: FICHE_PRESENCE_EXIT_MS / 1000 }}
-    >
-      <ChantierFicheSurface
-        chantier={chantier}
-        swapKey={swapKey}
-        openSnap={openSnap}
-        openTranslateY={openTranslateY}
-        onClose={onClose}
-      />
-    </motion.div>
-  );
-}
-
-type ChantierFicheSurfaceProps = {
-  chantier: Chantier;
-  swapKey?: string;
-  openSnap: ChantierFicheOpenSnap;
-  openTranslateY: number;
-  onClose: () => void;
-};
-
-function ChantierFicheSurface({
-  chantier,
-  swapKey,
-  openSnap,
-  openTranslateY,
-  onClose,
-}: ChantierFicheSurfaceProps) {
-  const [isPresent, safeToRemove] = usePresence();
-  /** safeToRemove change d'identité à chaque rendu : on le lit via une ref. */
-  const safeToRemoveRef = useRef(safeToRemove);
-  safeToRemoveRef.current = safeToRemove;
   const reduceMotion = useReducedMotion();
-  /** Entrée de la fiche : décalage visuel (propriété CSS `translate`) qui revient à 0. */
-  const entryAnimRef = useRef<ReturnType<typeof animate> | null>(null);
-  const entryOffsetRef = useRef(0);
   const sheetRef = useRef<HTMLDivElement>(null);
-  const userDismissedRef = useRef(false);
-  const userTouchedRef = useRef(false);
-  const springAnimRef = useRef<ReturnType<typeof animate> | null>(null);
   const prevChantierIdRef = useRef<string | null>(null);
   const displayKey = swapKey ?? chantier.id;
   const contentCrossfade =
+    !reduceMotion &&
     prevChantierIdRef.current != null &&
     prevChantierIdRef.current !== displayKey;
-  const veilRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const sheetHeaderRef = useRef<HTMLElement>(null);
-  const topBarFallbackRef = useRef<HTMLElement>(null);
   const { members } = useTeam();
   const {
     chantiers,
@@ -839,23 +685,13 @@ function ChantierFicheSurface({
     void (async () => {
       const resolved = await resolveChantierPhotoDisplayUrls(photos);
       if (cancelled) return;
+      // AD-105 · URL d'affichage gardées localement : plus de réécriture du store à l'ouverture de la fiche.
       setPhotoSrcById(resolved);
-      const needsStorePatch = photos.some(
-        (p) => !p.dataUrl?.trim() && resolved[p.id],
-      );
-      if (needsStorePatch) {
-        updateChantier(liveChantier.id, {
-          photos: photos.map((p) => {
-            const url = resolved[p.id];
-            return url && !p.dataUrl?.trim() ? { ...p, dataUrl: url } : p;
-          }),
-        });
-      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [liveChantier.id, photos, updateChantier]);
+  }, [photos]);
 
   const visiblePhotos = useMemo(
     () => photos.filter((p) => chantierPhotoHasSource(p)),
@@ -865,319 +701,12 @@ function ChantierFicheSurface({
   const showPhotoStrip =
     visiblePhotos.length > 0 || pendingUploads.length > 0;
   const checklistCounts = checklistProgress(liveChantier.checklist ?? []);
-  const syncContentScrollLock = useCallback(() => {
-    const sheet = sheetRef.current;
-    const content = contentRef.current;
-    if (!sheet || !content) return;
-    const y =
-      readTranslateYFromTransform(getComputedStyle(sheet).transform) ??
-      openTranslateY;
-    const atHigh = isFicheAtHighSnap(sheet, y);
-    content.classList.toggle("sheet-content--locked", !atHigh);
-  }, [openTranslateY]);
-
-  useEffect(() => {
-    const sheet = sheetRef.current;
-    if (!sheet) return undefined;
-
-    const run = () => {
-      syncContentScrollLock();
-    };
-
-    sheet.addEventListener("pointerup", run);
-    sheet.addEventListener("pointercancel", run);
-    sheet.addEventListener("transitionend", run);
-    window.addEventListener("resize", run);
-    run();
-
-    return () => {
-      sheet.removeEventListener("pointerup", run);
-      sheet.removeEventListener("pointercancel", run);
-      sheet.removeEventListener("transitionend", run);
-      window.removeEventListener("resize", run);
-    };
-  }, [liveChantier.id, syncContentScrollLock]);
-
-  useLayoutEffect(() => {
-    const sheet = sheetRef.current;
-    const header = sheetHeaderRef.current;
-    if (!sheet || !header) return;
-
-    const syncHeaderHeight = () => {
-      sheet.style.setProperty(
-        "--sheet-header-height",
-        `${header.offsetHeight}px`,
-      );
-    };
-
-    syncHeaderHeight();
-    const observer = new ResizeObserver(syncHeaderHeight);
-    observer.observe(header);
-    return () => observer.disconnect();
-  }, [chantier.id]);
-
-  useSheetGesture({
-    sheetRef,
-    veilRef,
-    contentRef,
-    topBarRef: topBarFallbackRef,
-    initialSnap: openSnap,
-    openTop: CSS_LOW_TOP,
-    onDismiss: () => {
-      userDismissedRef.current = true;
-      onClose();
-    },
-  });
-
-  useEffect(() => {
-    if (!isPresent) return undefined;
-    const sheet = sheetRef.current;
-    if (!sheet) return undefined;
-
-    let settleRaf = 0;
-    const syncWhenSettled = () => {
-      // Attendre que la fiche ait fini de se caler sur son cran avant de
-      // recadrer : une seule correction, et aucune si le cran n'a pas changé.
-      cancelAnimationFrame(settleRaf);
-      let lastTop = Number.NaN;
-      let stable = 0;
-      const t0 = performance.now();
-      const tick = () => {
-        const top = sheet.getBoundingClientRect().top;
-        stable = Math.abs(top - lastTop) < 0.5 ? stable + 1 : 0;
-        lastTop = top;
-        if (stable < 4 && performance.now() - t0 < 1200) {
-          settleRaf = requestAnimationFrame(tick);
-          return;
-        }
-        const mapRoot = document.querySelector<HTMLDivElement>(".chantier-map-root");
-        if (!mapRoot || !sheet.isConnected) return;
-        const lat = Number(liveChantier.lat);
-        const lng = Number(liveChantier.lng);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-        syncChantierMapAfterFicheSheetSettled(
-          lat,
-          lng,
-          mapRoot.getBoundingClientRect(),
-          sheet.getBoundingClientRect(),
-        );
-      };
-      settleRaf = requestAnimationFrame(tick);
-    };
-    const onSheetGestureEnd = () => syncWhenSettled();
-
-    sheet.addEventListener("pointerup", onSheetGestureEnd);
-    sheet.addEventListener("pointercancel", onSheetGestureEnd);
-    return () => {
-      cancelAnimationFrame(settleRaf);
-      sheet.removeEventListener("pointerup", onSheetGestureEnd);
-      sheet.removeEventListener("pointercancel", onSheetGestureEnd);
-    };
-  }, [isPresent, liveChantier.id, liveChantier.lat, liveChantier.lng]);
-
-  const finishSheetMotion = useCallback(() => {
-    const sheet = sheetRef.current;
-    syncContentScrollLock();
-    if (sheet) {
-      requestAnimationFrame(() => nudgeSheetGestureSync(sheet));
-    }
-  }, [syncContentScrollLock]);
-
-  const readSheetTranslateY = useCallback((sheet: HTMLDivElement): number => {
-    return (
-      readTranslateYFromTransform(getComputedStyle(sheet).transform) ??
-      openTranslateY
-    );
-  }, [openTranslateY]);
-
-  const runSheetSpring = useCallback(
-    (
-      fromY: number,
-      toY: number,
-      onComplete?: () => void,
-    ) => {
-      const sheet = sheetRef.current;
-      if (!sheet) {
-        onComplete?.();
-        return;
-      }
-
-      if (reduceMotion) {
-        setSheetTranslate(sheet, toY);
-        onComplete?.();
-        return;
-      }
-
-      springAnimRef.current?.stop();
-      springAnimRef.current = animate(fromY, toY, {
-        ...FICHE_SHEET_SPRING,
-        onUpdate: (y) => setSheetTranslate(sheet, y),
-        onComplete: () => {
-          springAnimRef.current = null;
-          onComplete?.();
-        },
-      });
-    },
-    [reduceMotion],
-  );
-
   useLayoutEffect(() => {
     prevChantierIdRef.current = displayKey;
   }, [displayKey]);
 
-  /**
-   * Fige l'entrée en cours à sa position visuelle actuelle (le décalage
-   * `translate` est reporté dans `transform`), sans aucun saut.
-   */
-  const freezeEntry = useCallback(() => {
-    entryAnimRef.current?.stop();
-    entryAnimRef.current = null;
-    const sheet = sheetRef.current;
-    if (sheet && sheet.style.translate) {
-      const base =
-        readTranslateYFromTransform(getComputedStyle(sheet).transform) ?? 0;
-      setSheetTranslate(sheet, base + entryOffsetRef.current);
-      sheet.style.translate = "";
-    }
-    entryOffsetRef.current = 0;
-  }, []);
-
-  /** Un doigt posé pendant l'entrée reprend la main depuis la position visible. */
-  useEffect(() => {
-    if (!isPresent) return undefined;
-    const layer = sheetRef.current?.parentElement;
-    if (!layer) return undefined;
-    layer.addEventListener("pointerdown", freezeEntry, true);
-    return () => layer.removeEventListener("pointerdown", freezeEntry, true);
-  }, [isPresent, freezeEntry]);
-
-  const openedRef = useRef(false);
-
-  useLayoutEffect(() => {
-    if (!isPresent) return undefined;
-
-    const sheet = sheetRef.current;
-    if (!sheet) return undefined;
-
-    const { closedY } = readSheetMotionOffsets(sheet);
-    const targetY = openTranslateY;
-
-    const parkOpenIfStuckClosed = () => {
-      if (userDismissedRef.current || !sheet.isConnected) return;
-      const y =
-        readTranslateYFromTransform(getComputedStyle(sheet).transform) ?? targetY;
-      if (y > closedY - 24) setSheetTranslate(sheet, targetY);
-    };
-
-    if (!openedRef.current) {
-      openedRef.current = true;
-      // La feuille est posée tout de suite sur son cran final (transform) : le
-      // geste de feuille, qui repeint ce cran juste après le montage, ne peut
-      // plus la faire clignoter. L'entrée est un décalage `translate` animé
-      // du bas de l'écran vers 0 (un seul mouvement continu, sans flash).
-      setSheetTranslate(sheet, targetY);
-      const offset = closedY - targetY;
-      const done = () => {
-        entryAnimRef.current = null;
-        entryOffsetRef.current = 0;
-        sheet.style.translate = "";
-        finishSheetMotion();
-        parkOpenIfStuckClosed();
-      };
-      if (reduceMotion || offset <= 0) {
-        done();
-      } else {
-        entryOffsetRef.current = offset;
-        sheet.style.translate = `0 ${offset}px`;
-        entryAnimRef.current = animate(offset, 0, {
-          ...FICHE_SHEET_SPRING,
-          onUpdate: (v) => {
-            entryOffsetRef.current = v;
-            sheet.style.translate = `0 ${v}px`;
-          },
-          onComplete: done,
-        });
-      }
-    } else {
-      freezeEntry();
-      const currentY = readSheetTranslateY(sheet);
-      if (Math.abs(currentY - targetY) > 2) {
-        springAnimRef.current?.stop();
-        runSheetSpring(currentY, targetY, () => {
-          finishSheetMotion();
-          parkOpenIfStuckClosed();
-        });
-      }
-    }
-
-    return () => {
-      springAnimRef.current?.stop();
-      springAnimRef.current = null;
-      freezeEntry();
-      if (isPresent && !userDismissedRef.current) parkOpenIfStuckClosed();
-    };
-  }, [
-    isPresent,
-    openTranslateY,
-    finishSheetMotion,
-    freezeEntry,
-    readSheetTranslateY,
-    reduceMotion,
-    runSheetSpring,
-  ]);
-
-  useEffect(() => {
-    if (!isPresent) return undefined;
-    const sheet = sheetRef.current;
-    if (!sheet) return undefined;
-    const onDown = (event: PointerEvent) => {
-      if (event.isTrusted) userTouchedRef.current = true;
-    };
-    sheet.addEventListener("pointerdown", onDown);
-    const timer = window.setTimeout(() => {
-      if (userTouchedRef.current || userDismissedRef.current) return;
-      const { closedY } = readSheetMotionOffsets(sheet);
-      const y =
-        readTranslateYFromTransform(getComputedStyle(sheet).transform) ??
-        openTranslateY;
-      if (y > closedY - 24) setSheetTranslate(sheet, openTranslateY);
-    }, 700);
-    return () => {
-      window.clearTimeout(timer);
-      sheet.removeEventListener("pointerdown", onDown);
-    };
-  }, [isPresent, openTranslateY]);
-
-  useLayoutEffect(() => {
-    if (isPresent) return undefined;
-
-    const sheet = sheetRef.current;
-    if (!sheet) {
-      safeToRemoveRef.current?.();
-      return undefined;
-    }
-
-    // Sortie : la feuille redescend en spring, et n'est retirée qu'une fois
-    // arrivée en bas (AnimatePresence l'attend via safeToRemove). La liste est
-    // déjà révélée dessous, donc on la voit apparaître pendant la descente.
-    freezeEntry();
-    const { closedY } = readSheetMotionOffsets(sheet);
-    const currentY = readSheetTranslateY(sheet);
-    const fallback = window.setTimeout(() => safeToRemoveRef.current?.(), 900);
-    runSheetSpring(currentY, closedY, () => {
-      window.clearTimeout(fallback);
-      safeToRemoveRef.current?.();
-    });
-
-    return () => {
-      window.clearTimeout(fallback);
-      springAnimRef.current?.stop();
-      springAnimRef.current = null;
-    };
-  }, [freezeEntry, isPresent, readSheetTranslateY, runSheetSpring]);
-
   const requestDismiss = () => {
-    userDismissedRef.current = true;
+    void hapticTap("light");
     onClose();
   };
 
@@ -1253,15 +782,30 @@ function ChantierFicheSurface({
 
   return (
     <>
-    <div className="chantier-fiche-layer" style={{ pointerEvents: "none" }}>
-      <div ref={veilRef} className="sheet-veil chantier-fiche-layer__veil" />
-      <div ref={sheetRef} className="sheet chantier-fiche-sheet">
-        <header ref={sheetHeaderRef} className="sheet-header chantier-fiche-sheet__header">
-          <div className="sheet-grabber">
-            <div className="sheet-handle" />
+    <FicheSheet
+      open={open}
+      sheetRef={sheetRef}
+      topBar={topBar}
+      onRequestClose={onClose}
+      onClosed={onClosed}
+      onSnapTarget={onSnapTarget}
+      overlay={
+        doneHud ? (
+          <div
+            className="chantier-fiche__hud"
+            style={{ height: doneHud.height }}
+          >
+            <EnvoiSuccessView
+              kind="devis"
+              title="Chantier terminé"
+              subtitle={liveChantier.title}
+            />
           </div>
+        ) : null
+      }
+      header={
           <div className="chantier-fiche__head">
-            <AnimatePresence mode="sync" initial={false}>
+            <AnimatePresence mode="popLayout" initial={false}>
               <motion.div
                 key={`head-${displayKey}`}
                 className="chantier-fiche__head-text chantier-fiche__swap-layer"
@@ -1297,8 +841,8 @@ function ChantierFicheSurface({
             </AnimatePresence>
             <button
               type="button"
-              className="chantier-form__nav-btn chantier-form__nav-btn--save"
-              onPointerUp={(e) => {
+              className="chantier-form__nav-btn chantier-form__nav-btn--save chantier-fiche__edit"
+              onClick={(e) => {
                 e.stopPropagation();
                 setEditOpen(true);
               }}
@@ -1309,7 +853,7 @@ function ChantierFicheSurface({
               type="button"
               className="chantier-fiche__close"
               aria-label="Fermer la fiche"
-              onPointerUp={(e) => {
+              onClick={(e) => {
                 e.stopPropagation();
                 requestDismiss();
               }}
@@ -1319,7 +863,8 @@ function ChantierFicheSurface({
               </span>
             </button>
           </div>
-        </header>
+      }
+    >
         <input
           ref={photoInputRef}
           type="file"
@@ -1328,11 +873,7 @@ function ChantierFicheSurface({
           hidden
           onChange={(e) => void handlePhotoFiles(e.target.files)}
         />
-        <div
-          ref={contentRef}
-          className="sheet-content chantier-fiche-sheet__content"
-        >
-          <AnimatePresence mode="sync" initial={false}>
+          <AnimatePresence mode="popLayout" initial={false}>
             <motion.div
               key={`body-${displayKey}`}
               className="chantier-fiche__body chantier-fiche__swap-layer"
@@ -1341,7 +882,40 @@ function ChantierFicheSurface({
               exit={{ opacity: 0 }}
               transition={contentCrossfadeTransition}
             >
+            <div className="chantier-fiche__actions" role="group" aria-label="Actions rapides">
+              <FicheActionButton
+                label="Appeler"
+                disabled={!phoneDisplay}
+                onClick={() => callChantierPhone(liveChantier.phone)}
+              >
+                <Phone size={21} strokeWidth={2.2} aria-hidden />
+              </FicheActionButton>
+              <FicheActionButton
+                label="SMS"
+                disabled={!phoneDisplay}
+                onClick={() => openSms(liveChantier.phone)}
+              >
+                <MessageCircle size={21} strokeWidth={2.2} aria-hidden />
+              </FicheActionButton>
+              <FicheActionButton
+                label="Itinéraire"
+                disabled={!itineraryAvailable}
+                onClick={requestItinerary}
+              >
+                <Navigation size={20} strokeWidth={2.2} aria-hidden />
+              </FicheActionButton>
+              <FicheActionButton label="Photo" onClick={openPhotoPicker}>
+                <Camera size={21} strokeWidth={2.2} aria-hidden />
+              </FicheActionButton>
+            </div>
+
             <FicheProgressSection pct={pct} color={color} />
+
+            <ChantierWeatherCard
+              lat={liveChantier.lat}
+              lng={liveChantier.lng}
+              endDate={liveChantier.endDate}
+            />
 
             <FicheSection title="Adresse">
               <div className="chantier-fiche__group">
@@ -1368,33 +942,6 @@ function ChantierFicheSurface({
                     </span>
                   </button>
                 ) : null}
-                {phoneDisplay ? (
-                  <button
-                    type="button"
-                    className="chantier-fiche__row chantier-fiche__row--action"
-                    onClick={() => openSms(liveChantier.phone)}
-                  >
-                    <span className="chantier-fiche__action-label">
-                      <MessageCircle size={17} strokeWidth={2.2} aria-hidden />
-                      Envoyer un SMS
-                    </span>
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="chantier-fiche__row chantier-fiche__row--action"
-                  disabled={!itineraryAvailable}
-                  onClick={requestItinerary}
-                >
-                  <span className="chantier-fiche__action-label">
-                    <Navigation
-                      size={17}
-                      strokeWidth={2.2}
-                      aria-hidden
-                    />
-                    Itinéraire
-                  </span>
-                </button>
               </div>
             </FicheSection>
 
@@ -1676,21 +1223,7 @@ function ChantierFicheSurface({
             ) : null}
             </motion.div>
           </AnimatePresence>
-        </div>
-        {doneHud ? (
-          <div
-            className="chantier-fiche__hud"
-            style={{ height: doneHud.height }}
-          >
-            <EnvoiSuccessView
-              kind="devis"
-              title="Chantier terminé"
-              subtitle={liveChantier.title}
-            />
-          </div>
-        ) : null}
-      </div>
-    </div>
+    </FicheSheet>
     {phaseSheetOpen ? (
       <PhotoPhaseActionSheet
         onSelect={(phase) => {
@@ -1877,7 +1410,41 @@ function FicheSection({
   );
 }
 
+function FicheActionButton({
+  label,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string;
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className="chantier-fiche__action"
+      disabled={disabled}
+      aria-label={label}
+      onClick={() => {
+        void hapticTap("light");
+        onClick();
+      }}
+    >
+      <span className="chantier-fiche__action-disc">{children}</span>
+      <span className="chantier-fiche__action-text">{label}</span>
+    </button>
+  );
+}
+
+/** Barre d'avancement : part de 0 à l'ouverture puis suit la valeur (transform uniquement). */
 function FicheProgressSection({ pct, color }: { pct: number; color: string }) {
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setShown(pct));
+    return () => cancelAnimationFrame(raf);
+  }, [pct]);
   return (
     <section className="chantier-fiche__progress">
       <div className="chantier-fiche__group">
@@ -1896,7 +1463,7 @@ function FicheProgressSection({ pct, color }: { pct: number; color: string }) {
           >
             <span
               className="chantier-fiche__fill"
-              style={{ width: `${pct}%`, backgroundColor: color }}
+              style={{ transform: `scaleX(${shown / 100})`, backgroundColor: color }}
             />
           </div>
         </div>
