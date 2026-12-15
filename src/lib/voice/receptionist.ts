@@ -131,7 +131,8 @@ export const isReceptionEnabled = (raw: unknown) => normalizeConfig(raw).enabled
 const ACTIVITE: Record<string, string> = {
   "électricien": "électricité", "electricien": "électricité", "plombier": "plomberie", "chauffagiste": "chauffage", "serrurier": "serrurerie",
   "peintre": "peinture", "menuisier": "menuiserie", "maçon": "maçonnerie", "macon": "maçonnerie", "couvreur": "couverture", "carreleur": "carrelage",
-  "plaquiste": "plâtrerie et cloisons", "climaticien": "climatisation", "multiservice": "multi-services", "multiservices": "multi-services", "autre": "",
+  "plaquiste": "plâtrerie et cloisons", "climaticien": "climatisation", "multiservice": "multi-services", "multiservices": "multi-services", "multi-services": "multi-services", "autre": "",
+  "charpentier": "charpente", "vitrier": "vitrerie", "paysagiste": "paysagisme", "cuisiniste": "cuisines", "façadier": "façades", "facadier": "façades",
 }
 export function metierActivite(m?: string | null) {
   const t = (m || "").trim()
