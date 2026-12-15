@@ -101,7 +101,7 @@ const CARD_COMPLET: CSSProperties = {
 };
 const SECTION_TITLE_COMPLET: CSSProperties = {
   ...SECTION_TITLE,
-  margin: "24px 32px 7px",
+  margin: "20px 32px 7px",
   lineHeight: "18px",
 };
 const HISTORY_PREVIEW = 5;
@@ -783,7 +783,7 @@ export function ClientFicheScreen({
             display: "flex",
             flexDirection: "column",
             alignItems: "center",
-            padding: `${NAV_TOP} 16px 20px`,
+            padding: complet ? `${NAV_TOP} 16px 6px` : `${NAV_TOP} 16px 20px`,
             boxSizing: "border-box",
           }}
         >
@@ -793,12 +793,12 @@ export function ClientFicheScreen({
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              width: 88,
-              height: 88,
+              width: complet ? 60 : 88,
+              height: complet ? 60 : 88,
               borderRadius: "50%",
               background: "linear-gradient(145deg, #9aa8b5 0%, #5c7a99 100%)",
               color: "#fff",
-              fontSize: 28,
+              fontSize: complet ? 20 : 28,
               fontWeight: 600,
               letterSpacing: 0.02,
             }}
@@ -807,8 +807,8 @@ export function ClientFicheScreen({
           </span>
           <h1
             style={{
-              margin: "14px 0 18px",
-              fontSize: 28,
+              margin: complet ? "8px 0 12px" : "14px 0 18px",
+              fontSize: complet ? 22 : 28,
               fontWeight: 600,
               lineHeight: 1.15,
               textAlign: "center",
