@@ -3,6 +3,7 @@ import {
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
   formatDevisAmountTtc,
+  getDevisCurrency,
   getAllDevis,
   loadDevisFromSupabase,
   subscribeDevisStore,
@@ -24,7 +25,7 @@ function sortNewestFirst(items: readonly Devis[]): Devis[] {
 
 function devisToListItem(devis: Devis): DocListItem {
   const statusLabel = DEVIS_STATUS_LABEL[devis.status];
-  const amount = formatDevisAmountTtc(devis.amountTtc);
+  const amount = formatDevisAmountTtc(devis.amountTtc, getDevisCurrency(devis.id));
   return {
     id: devis.id,
     rowClassName: "facturation-devis-row",

@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
+import { withCurrency } from "./currency.js"
 
 export type Json = Record<string, unknown>
 const TZ = "Europe/Paris"
@@ -177,13 +178,13 @@ function mailButton(url: string, label: string, accent?: string) {
 type MailRow = [label: string, value: string | null | undefined, mono?: boolean]
 
 /** Encadré récapitulatif : montant mis en valeur + lignes Référence / Objet / date. */
-function mailSummary(o: { amountLabel?: string; amount?: number | null; rows?: MailRow[] }) {
+function mailSummary(o: { amountLabel?: string; amount?: number | null; rows?: MailRow[]; currency?: string }) {
   const hasAmount = typeof o.amount === "number" && Number.isFinite(o.amount) && o.amount > 0
   const rows = (o.rows || []).filter(([, v]) => !!(v && String(v).trim()))
   if (!hasAmount && !rows.length) return ""
   const amountBlock = hasAmount ? `<tr><td style="padding:18px 18px ${rows.length ? "14px" : "18px"}${rows.length ? ";border-bottom:1px solid #ECECEF" : ""}">
 <div style="font-family:${MAIL_FONT};font-size:12px;line-height:16px;font-weight:600;color:#86868B;text-transform:uppercase;letter-spacing:0.4px">${escapeHtml(o.amountLabel || "Montant TTC")}</div>
-<div style="margin-top:4px;font-family:${MAIL_FONT};font-size:30px;line-height:36px;font-weight:700;color:#1D1D1F;letter-spacing:-0.6px;font-variant-numeric:tabular-nums">${escapeHtml(euro(o.amount as number))}<span style="font-size:15px;font-weight:600;color:#6E6E73;letter-spacing:0">&nbsp;TTC</span></div>
+<div style="margin-top:4px;font-family:${MAIL_FONT};font-size:30px;line-height:36px;font-weight:700;color:#1D1D1F;letter-spacing:-0.6px;font-variant-numeric:tabular-nums">${escapeHtml(withCurrency(euro(o.amount as number), o.currency))}<span style="font-size:15px;font-weight:600;color:#6E6E73;letter-spacing:0">&nbsp;TTC</span></div>
 </td></tr>` : ""
   const rowsBlock = rows.length ? `<tr><td style="padding:${hasAmount ? "6px" : "8px"} 18px 8px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%">${rows.map(([a, b, mono], i) => `<tr>
@@ -255,7 +256,7 @@ ${mailNote("Le rapport PDF est joint à cet e-mail.")}`,
   })
 }
 
-export function devisEmailHtml(input: { client?: string; numero: string; objet?: string; company: string; acceptUrl: string; accent?: string; montant?: number; validUntil?: string | null }) {
+export function devisEmailHtml(input: { client?: string; numero: string; objet?: string; company: string; acceptUrl: string; accent?: string; montant?: number; validUntil?: string | null; currency?: string }) {
   const objet = (input.objet || "").trim()
   const numero = String(input.numero)
   const lead = objet
@@ -272,12 +273,12 @@ ${mailNote("Signature en ligne sécurisée · Le PDF est joint à cet e-mail.")}
     preheader: objet ? `Votre devis pour ${objet} est prêt.` : `Votre devis n° ${numero} est prêt.`,
     body: `${mailHello(input.client)}
 ${mailText(lead)}
-${mailSummary({ amountLabel: "Montant du devis", amount: input.montant, rows: [["Référence", `n° ${numero}`], ["Objet", objet], ["Valable jusqu'au", input.validUntil ? frDate(input.validUntil) : ""]] })}
+${mailSummary({ amountLabel: "Montant du devis", amount: input.montant, currency: input.currency, rows: [["Référence", `n° ${numero}`], ["Objet", objet], ["Valable jusqu'au", input.validUntil ? frDate(input.validUntil) : ""]] })}
 ${cta}`,
   })
 }
 
-export function reminderEmailHtml(input: { client?: string; numero: string; objet?: string; company: string; acceptUrl: string; wave?: number; last?: boolean; accent?: string; montant?: number; validUntil?: string | null }) {
+export function reminderEmailHtml(input: { client?: string; numero: string; objet?: string; company: string; acceptUrl: string; wave?: number; last?: boolean; accent?: string; montant?: number; validUntil?: string | null; currency?: string }) {
   const objet = (input.objet || "").trim()
   const numero = String(input.numero)
   const about = objet ? ` pour <strong>${escapeHtml(objet)}</strong>` : ""
@@ -295,7 +296,7 @@ ${mailNote("Signature en ligne sécurisée, depuis votre téléphone ou votre or
     preheader: `Rappel au sujet de votre devis n° ${numero}`,
     body: `${mailHello(input.client)}
 ${mailText(intro)}
-${mailSummary({ amountLabel: "Montant du devis", amount: input.montant, rows: [["Référence", `n° ${numero}`], ["Objet", objet], ["Valable jusqu'au", input.validUntil ? frDate(input.validUntil) : ""]] })}
+${mailSummary({ amountLabel: "Montant du devis", amount: input.montant, currency: input.currency, rows: [["Référence", `n° ${numero}`], ["Objet", objet], ["Valable jusqu'au", input.validUntil ? frDate(input.validUntil) : ""]] })}
 ${cta}
 ${mailNote("Si vous avez déjà répondu, merci de ne pas tenir compte de ce message.")}`,
   })
@@ -533,7 +534,7 @@ const euro = (n: number) => `${(Math.round(n * 100) / 100).toLocaleString("fr-FR
 export const formatEuro = euro
 export const frDate = (iso?: string | null) => iso ? new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso).toLocaleDateString("fr-FR", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric" }) : ""
 
-export function factureEmailHtml(input: { client?: string; numero: string; objet?: string; company: string; ttc: number; echeance?: string | null; iban?: string | null; bic?: string | null; avoir?: boolean; payUrl?: string; accent?: string; acompte?: boolean }) {
+export function factureEmailHtml(input: { client?: string; numero: string; objet?: string; company: string; ttc: number; echeance?: string | null; iban?: string | null; bic?: string | null; avoir?: boolean; payUrl?: string; accent?: string; acompte?: boolean; currency?: string }) {
   const objet = (input.objet || "").trim()
   const numero = String(input.numero)
   const kind = input.avoir ? "Avoir" : input.acompte ? "Facture d'acompte" : "Facture"
@@ -546,6 +547,7 @@ export function factureEmailHtml(input: { client?: string; numero: string; objet
     mailSummary({
       amountLabel: input.avoir ? "Montant de l'avoir" : "Montant à régler",
       amount: input.ttc,
+      currency: input.currency,
       rows: [["Référence", `n° ${numero}`], ["Objet", objet], ["Échéance", !input.avoir && input.echeance ? frDate(input.echeance) : ""]],
     })]
   if (!input.avoir) parts.push(mailBank({ iban: input.iban, bic: input.bic, ref: numero }))
@@ -568,7 +570,7 @@ export function factureEmailHtml(input: { client?: string; numero: string; objet
 }
 
 /** Modèles de relance d'impayé. Niveau 1 : rappel courtois · 2 : relance · 3 : relance ferme · 4 : mise en demeure. */
-export function impayeTemplate(input: { niveau: number; client?: string; numero: string; company: string; ttc: number; echeance?: string | null; pro: boolean; iban?: string | null; payUrl?: string }) {
+export function impayeTemplate(input: { niveau: number; client?: string; numero: string; company: string; ttc: number; echeance?: string | null; pro: boolean; iban?: string | null; payUrl?: string; currency?: string }) {
   const who = input.client ? ` ${input.client}` : ""
   const due = frDate(input.echeance)
   const penal = input.pro
@@ -576,7 +578,7 @@ export function impayeTemplate(input: { niveau: number; client?: string; numero:
     : ""
   const pay = (input.payUrl ? `\n\nPour consulter et régler la facture : ${input.payUrl}` : "") + (input.iban ? `\n\nRèglement possible par virement : IBAN ${input.iban} (référence : ${input.numero})` : "")
   const sign = `\n\nCordialement,\n${input.company}`
-  const amount = euro(input.ttc)
+  const amount = withCurrency(euro(input.ttc), input.currency)
   if (input.niveau <= 1) return {
     sujet: `Rappel — facture n° ${input.numero}`,
     corps: `Bonjour${who},\n\nSauf erreur de notre part, la facture n° ${input.numero} d'un montant de ${amount} TTC, arrivée à échéance le ${due}, reste à régler.\n\nSi le paiement a été effectué entre-temps, merci de ne pas tenir compte de ce message.${pay}${sign}`,

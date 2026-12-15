@@ -1,4 +1,6 @@
-import { formatFactureAmountTtc } from "./factures";
+import { formatFactureAmountTtc, getFactureCurrency } from "./factures";
+import { getDevisCurrency } from "./devis";
+import type { DocCurrency } from "../lib/currency";
 import { getAuthUser, supabase } from "../lib/supabase";
 import { fmtDate } from "../lib/intlCache";
 
@@ -61,6 +63,11 @@ export function relanceSubtitle(r: Relance): string {
 }
 
 export { formatFactureAmountTtc as formatRelanceAmount };
+
+/** AD-110 · Monnaie du document relancé (facture, sinon devis ; euro par défaut). */
+export function relanceCurrency(r: Pick<Relance, "devisId" | "factureId">): DocCurrency {
+  return r.factureId ? getFactureCurrency(r.factureId) : getDevisCurrency(r.devisId);
+}
 
 type RelanceDbRow = {
   id: string;
@@ -182,7 +189,7 @@ function messagePreviewFor(base: Relance): string {
   if (base.id === NEW_RELANCE_DRAFT_ID) return "";
   const who = firstName(base.clientName);
   if (base.docKind === "impaye") {
-    return `Bonjour${who}, sauf erreur de notre part, la facture n° ${base.documentNumber} d'un montant de ${formatFactureAmountTtc(base.amountTtc)} TTC reste à régler. Si le paiement a été effectué entre-temps, merci de ne pas tenir compte de ce message.`;
+    return `Bonjour${who}, sauf erreur de notre part, la facture n° ${base.documentNumber} d'un montant de ${formatFactureAmountTtc(base.amountTtc, relanceCurrency(base))} TTC reste à régler. Si le paiement a été effectué entre-temps, merci de ne pas tenir compte de ce message.`;
   }
   return `Bonjour${who}, nous nous permettons de revenir vers vous au sujet du devis n° ${base.documentNumber}. Avez-vous pu le consulter ? Vous pouvez le signer en ligne en quelques secondes.`;
 }

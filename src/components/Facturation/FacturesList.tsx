@@ -3,6 +3,7 @@ import {
   ensureFacturesLoaded,
   FACTURE_STATUS_COLOR,
   formatFactureAmountTtc,
+  getFactureCurrency,
   formatFactureDisplayNumber,
   getAllFactures,
   subscribeFacturePersistErrors,
@@ -95,7 +96,7 @@ function rightTextForFacture(facture: Facture): {
 }
 
 function factureToListItem(facture: Facture): DocListItem {
-  const amount = formatFactureAmountTtc(facture.amountTtc);
+  const amount = formatFactureAmountTtc(facture.amountTtc, getFactureCurrency(facture.id));
   const subtitle = `${formatFactureDisplayNumber(facture.number)} · ${facture.typeLabel} · ${facture.devisNumber}`;
   const right = rightTextForFacture(facture);
   return {

@@ -1,5 +1,6 @@
 import { nativeCors } from "./_lib/http.js"
 import { mintMapkitToken } from "./_lib/mapkitToken.js"
+import { fxRates } from "./_lib/fx.js"
 import { createClient } from "@supabase/supabase-js"
 import { can, loadEntitlements, upgradeError, voiceQuotaReached } from "./_lib/plans.js"
 import { consume, dayKey, monthKey, rateLimit, usage } from "./_lib/limits.js"
@@ -118,6 +119,15 @@ function mapkitAction(
   return req.method === "GET" && action === "mapkit"
 }
 
+/** AD-110 · GET /api/fx (réécrit vers /api/voice-token?action=fx) : taux de change publics, sans session. */
+function fxAction(
+  req: { method?: string; query?: Record<string, string | string[] | undefined> },
+): boolean {
+  const raw = req.query?.action
+  const action = Array.isArray(raw) ? raw[0] : raw
+  return req.method === "GET" && action === "fx"
+}
+
 export default async function handler(
   req: {
     method?: string
@@ -134,6 +144,12 @@ export default async function handler(
     res.setHeader("Content-Type", contentType)
     res.setHeader("Cache-Control", cacheControl)
     res.status(status).end(body)
+    return
+  }
+  if (fxAction(req)) {
+    const { status, body, cacheControl } = await fxRates()
+    res.setHeader("Cache-Control", cacheControl)
+    res.status(status).json(body)
     return
   }
   if (req.method !== "POST") {

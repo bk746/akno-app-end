@@ -1,6 +1,8 @@
 import {
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -11,6 +13,18 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import {
+  DEFAULT_DOC_CURRENCY,
+  DOC_CURRENCIES,
+  DOC_CURRENCY_LABEL,
+  DOC_CURRENCY_SHORT,
+  docCurrencySymbol,
+  formatDocMoney,
+  normalizeDocCurrency,
+  withDocCurrency,
+  type DocCurrency,
+} from "../../lib/currency";
+import { loadFxRates, peekFxRates, toEuro, type FxRates } from "../../lib/fx";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   MOTION_APPEAR_OFFSET_Y,
@@ -211,13 +225,28 @@ function storedLinesToLocal(
   }));
 }
 
-function formatMontantFr(amount: number): string {
+function formatMontantFr(amount: number, currency?: string): string {
+  return formatDocMoney(amount, currency);
+}
+
+/** AD-110 · Monnaie du document en cours d'édition (euro par défaut), lue par les lignes et sous-feuilles. */
+const DocCurrencyContext = createContext<DocCurrency>(DEFAULT_DOC_CURRENCY);
+
+function useFormatMontant(): (amount: number) => string {
+  const currency = useContext(DocCurrencyContext);
+  return useCallback((amount: number) => formatMontantFr(amount, currency), [currency]);
+}
+
+function formatFxRate(rate: number): string {
   return numberFormatter("fr-FR", {
-    style: "currency",
-    currency: "EUR",
     minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount);
+    maximumFractionDigits: rate >= 100 ? 2 : 4,
+  }).format(rate);
+}
+
+function formatFxDate(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  return m ? `${m[3]}/${m[2]}` : iso;
 }
 
 const DOC_PHOTO_MAX = 12;
@@ -984,6 +1013,23 @@ const STYLES = `
 .nouveau-doc__row-chevron {
   flex: none;
   color: rgba(60, 60, 67, 0.3);
+}
+
+/* AD-110 · Ligne d'information (convertisseur) : même ligne que les autres, sans état pressé. */
+.nouveau-doc__row--static {
+  cursor: default;
+}
+
+.nouveau-doc__row--static:active {
+  background: #fff;
+}
+
+.nouveau-doc__fx-note {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 18px;
+  color: rgba(60, 60, 67, 0.6);
 }
 
 .nouveau-doc__client-selected {
@@ -3295,6 +3341,8 @@ const SwipeableLine = memo(function SwipeableLine({
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const currency = useContext(DocCurrencyContext);
+  const fmtMontant = useFormatMontant();
   const [offset, setOffset] = useState(0);
   const startX = useRef(0);
   const dragging = useRef(false);
@@ -3353,11 +3401,11 @@ const SwipeableLine = memo(function SwipeableLine({
               {numberFormatter("fr-FR", { maximumFractionDigits: 2 }).format(
                 line.quantity,
               )}{" "}
-              × {formatPrixHt(line.unitPriceHt)} HT
+              × {withDocCurrency(formatPrixHt(line.unitPriceHt), currency)} HT
             </span>
           </div>
           <span className="nouveau-doc__line-total">
-            {formatMontantFr(lineHt(line))}
+            {fmtMontant(lineHt(line))}
           </span>
         </div>
       </div>
@@ -3907,6 +3955,8 @@ function LineEditor({
   designationFocusRef: RefObject<HTMLTextAreaElement | null>;
   onEditorState?: (state: { save: () => void; canSubmit: boolean }) => void;
 }) {
+  const currency = useContext(DocCurrencyContext);
+  const fmtMontant = useFormatMontant();
   const [designation, setDesignation] = useState(initial.designation);
   const [quantity, setQuantity] = useState(
     () => String(initial.quantity > 0 ? initial.quantity : 1),
@@ -4118,7 +4168,7 @@ function LineEditor({
                 }
                 aria-hidden
               >
-                {" €"}
+                {` ${docCurrencySymbol(currency)}`}
               </span>
             </span>
           </div>
@@ -4204,10 +4254,10 @@ function LineEditor({
         </div>
         <div data-keyboard-companion="totals" className="nouveau-doc__line-totals-outside">
           <p className="nouveau-doc__line-total-ht">
-            Total HT&nbsp;&nbsp;{formatMontantFr(totalHt)}
+            Total HT&nbsp;&nbsp;{fmtMontant(totalHt)}
           </p>
           <p className="nouveau-doc__line-total-ttc">
-            TTC {formatMontantFr(totalTtc)}
+            TTC {fmtMontant(totalTtc)}
           </p>
         </div>
       </div>
@@ -4279,6 +4329,7 @@ function RemiseEditor({
   remise: RemiseState;
   onChange: (next: RemiseState) => void;
 }) {
+  const currency = useContext(DocCurrencyContext);
   const scrollPad = useNouveauDocScrollPadding();
   const [mode, setMode] = useState(remise.mode);
   const [value, setValue] = useState(String(remise.value));
@@ -4301,7 +4352,7 @@ function RemiseEditor({
           </button>
           <div className="nouveau-doc__sep" />
           <button type="button" className="nouveau-doc__row" onClick={() => setMode("euro")}>
-            <span className="nouveau-doc__row-label">Montant (€)</span>
+            <span className="nouveau-doc__row-label">Montant ({docCurrencySymbol(currency)})</span>
             {mode === "euro" ? <span className="nouveau-doc__check">✓</span> : null}
           </button>
         </div>
@@ -4483,6 +4534,10 @@ export function NouveauDoc({
   onDevisCreateWillClose,
   onSaved,
 }: NouveauDocProps) {
+  /* AD-110 · Monnaie du document : symbole et format des montants (jamais de conversion des prix saisis). */
+  const [currency, setCurrency] = useState<DocCurrency>(DEFAULT_DOC_CURRENCY);
+  const [currencyOpen, setCurrencyOpen] = useState(false);
+  const fmtMontant = useCallback((n: number) => formatMontantFr(n, currency), [currency]);
   const title = useMemo(() => {
     if (mode === "edit") {
       return type === "devis" ? "Modifier le devis" : "Modifier la facture";
@@ -4698,6 +4753,23 @@ export function NouveauDoc({
     [lines, remise, acomptePercent, type, billingOptions],
   );
 
+  /* AD-110 · Convertisseur indicatif (non enregistré) : total TTC du devis en euros au taux du jour.
+     undefined = chargement, null = taux indisponibles. */
+  const [fx, setFx] = useState<FxRates | null | undefined>(() => peekFxRates() ?? undefined);
+  const needsFx = type === "devis" && currency !== DEFAULT_DOC_CURRENCY;
+  useEffect(() => {
+    if (!needsFx || fx !== undefined) return;
+    let alive = true;
+    void loadFxRates().then((rates) => {
+      if (alive) setFx(rates);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [needsFx, fx]);
+  const fxRate = needsFx ? fx?.rates[currency] : undefined;
+  const totalEuro = needsFx ? toEuro(totals.totalTtc, currency, fx ?? null) : null;
+
   const paymentConditionsForSave = useMemo(() => {
     let text = paymentConditionsText;
     if (
@@ -4739,6 +4811,7 @@ export function NouveauDoc({
     setTravauxDebut(seed.travaux?.debut ?? "");
     setTravauxDuree(seed.travaux?.duree ?? "");
     setDechets(seed.travaux?.dechets ?? emptyDechets());
+    setCurrency(normalizeDocCurrency(seed.currency));
   }, []);
 
   const applyFactureSeed = useCallback((seed: FactureNouveauDocSeed) => {
@@ -4766,6 +4839,7 @@ export function NouveauDoc({
     setDocPhotos(seed.docPhotos);
     setBillingOptions(seed.billingOptions ?? defaultBillingOptions());
     setFactureNature(seed.nature ?? "services");
+    setCurrency(normalizeDocCurrency(seed.currency));
     factureSourceDevisRef.current = {
       id: seed.sourceDevisId,
       number: seed.sourceDevisNumber,
@@ -4918,7 +4992,7 @@ export function NouveauDoc({
       ? "Aucune"
       : remise.mode === "percent"
         ? `${remise.value} %`
-        : formatMontantFr(remise.value);
+        : fmtMontant(remise.value);
 
   const addLinesFromArticles = useCallback(
     (articles: ArticlePrix[]) => {
@@ -5294,6 +5368,7 @@ export function NouveauDoc({
         editorSnapshot: buildDevisEditorSnapshot(),
         billingOptions,
         travaux: { debut: travauxDebut || undefined, duree: travauxDuree, dechets },
+        currency,
       };
       writeDechetsDefaults(dechets);
       if (mode === "edit" && sourceId) {
@@ -5343,6 +5418,7 @@ export function NouveauDoc({
         sourceDevisNumber: factureSourceDevisRef.current.number,
         billingOptions,
         nature: factureNature,
+        currency,
       };
       if (mode === "edit" && sourceId) {
         if (updateFactureFromDraft(sourceId, base)) {
@@ -5380,6 +5456,7 @@ export function NouveauDoc({
 
   return (
     <NouveauDocKeyboardHeightContext.Provider value={keyboardHeight}>
+    <DocCurrencyContext.Provider value={currency}>
     <>
       <style>{STYLES}</style>
       <div
@@ -5628,6 +5705,46 @@ export function NouveauDoc({
                   <ChevronRight size={20} className="nouveau-doc__row-chevron" />
                 </button>
                 <div className="nouveau-doc__sep" />
+                <button
+                  type="button"
+                  className="nouveau-doc__row"
+                  onClick={() => {
+                    blurActiveElement();
+                    setCurrencyOpen(true);
+                  }}
+                >
+                  <span className="nouveau-doc__row-label">Monnaie</span>
+                  <span className="nouveau-doc__row-value nouveau-doc__row-value--set">
+                    {DOC_CURRENCY_SHORT[currency]}
+                  </span>
+                  <ChevronRight size={20} className="nouveau-doc__row-chevron" />
+                </button>
+                {currency !== DEFAULT_DOC_CURRENCY ? (
+                  <>
+                    <div className="nouveau-doc__sep" />
+                    <div className="nouveau-doc__row nouveau-doc__row--static">
+                      <span className="nouveau-doc__row-label">
+                        ≈ en euros
+                        {fxRate ? (
+                          <span className="nouveau-doc__fx-note">
+                            1 € = {formatFxRate(fxRate)} {docCurrencySymbol(currency)} · taux du{" "}
+                            {formatFxDate(fx?.dates?.[currency] ?? fx?.date ?? "")}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span
+                        className={`nouveau-doc__row-value${totalEuro != null ? " nouveau-doc__row-value--set" : ""}`}
+                      >
+                        {fx === undefined
+                          ? "…"
+                          : totalEuro != null
+                            ? formatMontantFr(totalEuro)
+                            : "Taux indisponible"}
+                      </span>
+                    </div>
+                  </>
+                ) : null}
+                <div className="nouveau-doc__sep" />
                 <label className="nouveau-doc__row" style={{ position: "relative" }}>
                   <span className="nouveau-doc__row-label">Début des travaux</span>
                   <span
@@ -5830,7 +5947,7 @@ export function NouveauDoc({
                 key={`sub-${section.id}`}
                 className="nouveau-doc__section-sub nouveau-doc__section-sub--below-card"
               >
-                Sous-total HT {formatMontantFr(subtotalHt)}
+                Sous-total HT {fmtMontant(subtotalHt)}
               </div>
             ) : null,
           )}
@@ -6081,7 +6198,7 @@ export function NouveauDoc({
                   <span>Acompte demandé</span>
                   <span>
                     {acomptePercent > 0
-                      ? `${acomptePercent} % (${formatMontantFr(totals.acompteAmount)})`
+                      ? `${acomptePercent} % (${fmtMontant(totals.acompteAmount)})`
                       : "Aucun"}
                   </span>
                 </button>
@@ -6089,16 +6206,16 @@ export function NouveauDoc({
               <div className="nouveau-doc__sep" style={{ margin: "8px 0" }} />
               <div className="nouveau-doc__total-row">
                 <span>Total HT</span>
-                <span>{formatMontantFr(totals.totalHtBrut)}</span>
+                <span>{fmtMontant(totals.totalHtBrut)}</span>
               </div>
               <div className="nouveau-doc__total-row">
                 <span>HT après remise</span>
-                <span>{formatMontantFr(totals.totalHtNet)}</span>
+                <span>{fmtMontant(totals.totalHtNet)}</span>
               </div>
               {type === "devis" && billingOptions.autoliquidationTva ? (
                 <div className="nouveau-doc__total-row">
                   <span>TVA</span>
-                  <span>{formatMontantFr(0)}</span>
+                  <span>{fmtMontant(0)}</span>
                 </div>
               ) : (
                 (["20", "10", "5.5"] as const).map((rate) => {
@@ -6107,14 +6224,14 @@ export function NouveauDoc({
                   return (
                     <div key={rate} className="nouveau-doc__total-row">
                       <span>TVA {tvaLabel(rate)}</span>
-                      <span>{formatMontantFr(v)}</span>
+                      <span>{fmtMontant(v)}</span>
                     </div>
                   );
                 })
               )}
               <div className="nouveau-doc__total-row nouveau-doc__total-row--emph">
                 <span>Total TTC</span>
-                <span>{formatMontantFr(totals.totalTtc)}</span>
+                <span>{fmtMontant(totals.totalTtc)}</span>
               </div>
               {type === "devis" && billingOptions.autoliquidationTva ? (
                 <p
@@ -6138,14 +6255,14 @@ export function NouveauDoc({
                     %)
                   </span>
                   <span>
-                    − {formatMontantFr(totals.retenueGarantieAmount)}
+                    − {fmtMontant(totals.retenueGarantieAmount)}
                   </span>
                 </div>
               ) : null}
               {type === "devis" ? (
                 <div className="nouveau-doc__total-row nouveau-doc__total-row--emph">
                   <span>Net à payer</span>
-                  <span>{formatMontantFr(totals.netAPayer)}</span>
+                  <span>{fmtMontant(totals.netAPayer)}</span>
                 </div>
               ) : null}
             </div>
@@ -6298,6 +6415,7 @@ export function NouveauDoc({
                     photos={docPhotos}
                     billing={billingOptions}
                     travaux={{ debut: travauxDebut || undefined, duree: travauxDuree, dechets }}
+                    currency={currency}
                     nature={factureNature}
                     onRegisterShare={registerApercuShare}
                   />
@@ -6363,6 +6481,21 @@ export function NouveauDoc({
             onPick={(id) => {
               setValidityDays(Number(id));
               setValidityOpen(false);
+            }}
+          />
+        ) : null}
+      </ModalSheet>
+      </NouveauDocBodyPortal>
+
+      <NouveauDocBodyPortal>
+      <ModalSheet open={currencyOpen} onClose={() => setCurrencyOpen(false)} title="Monnaie" headerBackground="#F2F2F7">
+        {currencyOpen ? (
+          <OptionList<DocCurrency>
+            options={DOC_CURRENCIES.map((c) => ({ id: c, label: DOC_CURRENCY_LABEL[c] }))}
+            value={currency}
+            onPick={(id) => {
+              setCurrency(id);
+              setCurrencyOpen(false);
             }}
           />
         ) : null}
@@ -6493,6 +6626,7 @@ export function NouveauDoc({
         onHidden={() => setSuccessHud(null)}
       />
     </>
+    </DocCurrencyContext.Provider>
     </NouveauDocKeyboardHeightContext.Provider>
   );
 }

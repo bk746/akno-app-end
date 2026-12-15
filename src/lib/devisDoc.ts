@@ -11,6 +11,7 @@ import type { FactureDetail } from "../store/factures";
 import { computeFacture, type FLine } from "../../api/_lib/factureCalc";
 import { cleanSiren, isValidSiren } from "./clientPro";
 import { acompteTotalsFor, r2, remiseLinesFor } from "./docCalc";
+import { docCurrencySymbol, normalizeDocCurrency, type DocCurrency } from "./currency";
 import {
   DECHETS_MENTION_TITLE,
   cleanTravauxInfo,
@@ -292,6 +293,8 @@ export type DDoc = {
   travaux?: DevisTravauxInfo;
   /** Factures et avoirs : nature de l'opération. */
   nature?: FactureNature;
+  /** AD-110 · Monnaie du document (absente = euro). */
+  currency?: DocCurrency;
 };
 
 export const docNumberLabel = (d: DDoc) =>
@@ -340,7 +343,7 @@ export const docSituationTitle = (d: DDoc) =>
     ? `Facture de situation n°${d.situation.situationNumber}`
     : undefined;
 
-export const e2 = (n: number) => {
+export const e2 = (n: number, currency?: string | null) => {
   const sign = n < 0 ? "−" : "";
   const abs = Math.abs(n)
     .toLocaleString("fr-FR", {
@@ -348,7 +351,8 @@ export const e2 = (n: number) => {
       maximumFractionDigits: 2,
     })
     .replace(/[\u202f\u00a0]/g, " ");
-  return `${sign}${abs} €`;
+  const c = normalizeDocCurrency(currency);
+  return `${sign}${abs} ${c === "EUR" ? "€" : docCurrencySymbol(c)}`;
 };
 
 export const pct = (n: number) => String(n).replace(".", ",") + " %";
@@ -760,6 +764,9 @@ export function devisDetailToDDoc(d: DevisDetail): DDoc {
     billing,
     ...(travaux ? { travaux } : {}),
     ...(photos?.length ? { photos } : {}),
+    ...(form?.currency && normalizeDocCurrency(form.currency) !== "EUR"
+      ? { currency: normalizeDocCurrency(form.currency) }
+      : {}),
   };
 }
 
@@ -778,6 +785,7 @@ export function factureDetailToDDoc(f: FactureDetail): DDoc {
   const conditions =
     form?.mentions?.paymentConditions?.trim() || CO.conditions || DEFAULT_COND;
   const nature = f.nature ?? form?.nature ?? "services";
+  const cur = f.currency && f.currency !== "EUR" ? { currency: f.currency } : {};
 
   /* Lignes avec leur vrai taux et leur unité, sections comprises, puis la remise globale par taux. */
   const sectionTitles = new Map((form?.sections ?? []).map((s) => [s.id, s.title?.trim() ?? ""]));
@@ -831,6 +839,7 @@ export function factureDetailToDDoc(f: FactureDetail): DDoc {
       avoir: { sourceFactureNumber: f.avoir?.sourceFactureNumber || "—" },
       billing,
       nature,
+      ...cur,
       ...(photos?.length ? { photos } : {}),
     };
   }
@@ -873,6 +882,7 @@ export function factureDetailToDDoc(f: FactureDetail): DDoc {
       },
       billing,
       nature,
+      ...cur,
       ...(photos?.length ? { photos } : {}),
     };
   }
@@ -893,6 +903,7 @@ export function factureDetailToDDoc(f: FactureDetail): DDoc {
     acompte: 0,
     billing,
     nature,
+    ...cur,
     ...(photos?.length ? { photos } : {}),
   };
 }

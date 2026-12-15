@@ -19,11 +19,19 @@ import {
   type DevisClientSnapshot,
   type DocumentBillingOptions,
   getDevisDetail,
+  getDevisCurrency,
   getDevisNouveauDocSeed,
   markDevisInvoiced,
   recordDevisFactureCreated,
 } from "./devis";
 import { fmtDate, fmtTime } from "../lib/intlCache";
+import {
+  DEFAULT_DOC_CURRENCY,
+  formatCurrencyTotals,
+  normalizeDocCurrency,
+  withDocCurrency,
+  type DocCurrency,
+} from "../lib/currency";
 
 export type FactureStatus = "en_retard" | "a_encaisser" | "payee";
 
@@ -116,6 +124,8 @@ export type FactureDetail = Facture & {
   createdAt?: string;
   /** ISO 8601 — première ouverture de fiche. */
   seenAt?: string;
+  /** AD-110 · Monnaie résolue (la sienne, sinon facture d'origine ou devis ; euro par défaut). */
+  currency?: DocCurrency;
 };
 
 export type FactureRetenueGarantieState = {
@@ -270,6 +280,7 @@ export function getFactureDetail(id: string): FactureDetail | undefined {
     tva,
     createdAt: runtime?.createdAt ?? extra.createdAt,
     seenAt: runtime?.seenAt ?? extra.seenAt,
+    currency: getFactureCurrency(id),
   };
 }
 
@@ -322,12 +333,22 @@ export function markFactureSeen(id: string): boolean {
   return true;
 }
 
-export function formatFactureAmountTtc(amount: number): string {
+export function formatFactureAmountTtc(amount: number, currency?: string | null): string {
   const rounded = Math.round(amount);
   const sign = rounded < 0 ? "−" : "";
   const digits = Math.abs(rounded).toString();
   const spaced = digits.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-  return `${sign}${spaced} €`;
+  return withDocCurrency(`${sign}${spaced} €`, currency);
+}
+
+/** AD-110 · Monnaie d'une facture : la sienne, sinon celle de la facture d'origine (avoir) ou du devis. */
+export function getFactureCurrency(id: string | undefined | null, depth = 0): DocCurrency {
+  if (!id || depth > 3) return DEFAULT_DOC_CURRENCY;
+  const extra = USER_FACTURE_EXTRA[id];
+  if (!extra) return DEFAULT_DOC_CURRENCY;
+  if (extra.draftForm?.currency) return normalizeDocCurrency(extra.draftForm.currency);
+  if (extra.avoir?.sourceFactureId) return getFactureCurrency(extra.avoir.sourceFactureId, depth + 1);
+  return getDevisCurrency(extra.sourceDevisId);
 }
 
 const USER_FACTURES: Facture[] = [];
@@ -456,6 +477,8 @@ export type FactureNouveauDocSeed = {
   sourceDevisNumber?: string;
   billingOptions?: DocumentBillingOptions;
   nature?: FactureNature;
+  /** AD-110 · Monnaie reprise du devis (absente = euro). */
+  currency?: DocCurrency;
 };
 
 export type FactureDraftFormData = {
@@ -472,6 +495,8 @@ export type FactureDraftFormData = {
   docPhotos?: FactureDocPhotoStored[];
   billingOptions?: DocumentBillingOptions;
   nature?: FactureNature;
+  /** AD-110 · Monnaie, enregistrée dans lignes > meta.m.akno.draftForm (absente = euro). */
+  currency?: DocCurrency;
 };
 
 export type AddFactureDraftInput = {
@@ -491,6 +516,7 @@ export type AddFactureDraftInput = {
   sourceDevisNumber?: string;
   billingOptions?: DocumentBillingOptions;
   nature?: FactureNature;
+  currency?: DocCurrency;
 };
 
 function factureTypeFromKind(kind: FactureDocKind): {
@@ -575,6 +601,9 @@ function buildFactureDraftForm(
     docPhotos: input.editorSnapshot?.docPhotos,
     billingOptions: input.billingOptions,
     ...(input.nature ? { nature: input.nature } : {}),
+    ...(input.currency && input.currency !== DEFAULT_DOC_CURRENCY
+      ? { currency: input.currency }
+      : {}),
   };
 }
 
@@ -1647,6 +1676,7 @@ export function getFactureNouveauDocSeed(
     sourceDevisId: detail.sourceDevisId,
     billingOptions: form?.billingOptions ?? detail.billingOptions,
     nature: detail.nature,
+    currency: getFactureCurrency(id),
   };
 }
 
@@ -2047,6 +2077,7 @@ export function createSituationFactureFromDevis(
     sourceDevisId: devisId,
     sourceDevisNumber: devis.number,
     billingOptions,
+    currency: seed.currency,
     /* Les lignes enregistrées sont celles de la situation (jamais tout le devis). */
     editorSnapshot: {
       editorLines: preview.billLines.map((l, index) => ({
@@ -2175,6 +2206,7 @@ export function getFactureSeedFromDevis(
     sourceDevisId: devisId,
     sourceDevisNumber: devis.number,
     billingOptions,
+    currency: devisForm.currency,
   };
 
   if (mode === "solde") {
@@ -2339,6 +2371,7 @@ export function createRetenueGarantieReleaseFacture(
     billingOptions: source.billingOptions
       ? { ...source.billingOptions, retenueGarantieEnabled: false }
       : undefined,
+    currency: getFactureCurrency(source.id),
   });
 
   const listItem = USER_FACTURES.find((f) => f.id === id);
@@ -2617,6 +2650,9 @@ function addAvoirRecord(
       editorLines,
       billingOptions: source.billingOptions,
       nature: source.nature,
+      ...(getFactureCurrency(source.id) !== DEFAULT_DOC_CURRENCY
+        ? { currency: getFactureCurrency(source.id) }
+        : {}),
     },
     avoir: {
       sourceFactureId: source.id,
@@ -2774,6 +2810,25 @@ export function sumFacturesEmisesNonPayeesTtc(): number {
   }, 0);
 }
 
+/** AD-110 · Même somme, séparée par monnaie (jamais d'addition entre monnaies). */
+function sumByCurrency(factures: readonly Facture[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const f of factures) {
+    const ttc = USER_FACTURE_EXTRA[f.id]?.remainingToPay ?? (Number(f.amountTtc) || 0);
+    const c = getFactureCurrency(f.id);
+    out[c] = roundMoney((out[c] ?? 0) + ttc);
+  }
+  return out;
+}
+
+/** Bandeau « À encaisser » : « 1 200 € », ou « 1 200 € + 300 CHF » si plusieurs monnaies. */
+export function formatFacturesEmisesNonPayeesTtc(): string {
+  return formatCurrencyTotals(
+    sumByCurrency(getAllFactures().filter(isFactureEmiseNonPayeeForEncaissement)),
+    (n) => formatFactureAmountTtc(n),
+  );
+}
+
 export function resolveFactureClientContactId(
   detail: FactureDetail,
 ): string | undefined {
@@ -2835,6 +2890,22 @@ export function sumClientUnpaidTtc(contactId: string): number {
     );
 }
 
+/** AD-110 · Impayés d'un client, séparés par monnaie : « 1 200 € + 300 CHF ». */
+export function formatClientUnpaidTtc(contactId: string): string {
+  const needle = contactId.trim();
+  return formatCurrencyTotals(
+    sumByCurrency(
+      getAllFactures()
+        .filter(isFactureEmiseNonPayeeForEncaissement)
+        .filter((f) => {
+          const detail = getFactureDetail(f.id);
+          return detail && resolveFactureClientContactId(detail) === needle;
+        }),
+    ),
+    (n) => formatFactureAmountTtc(n),
+  );
+}
+
 function formatFactureHistoryStamp(d: Date): string {
   const date = fmtDate(d, "fr-FR", {
     day: "numeric",
@@ -2888,6 +2959,7 @@ export function createFactureFromDevis(
     sourceDevisId: seed.sourceDevisId,
     sourceDevisNumber: seed.sourceDevisNumber,
     billingOptions,
+    currency: seed.currency,
     editorSnapshot: {
       editorLines: seed.editorLines,
       paymentForm: seed.paymentForm,

@@ -25,6 +25,8 @@ export type SignatureSheetProps = {
   clientName: string;
   devisNumber: string;
   amountTtc: number;
+  /** AD-110 · Monnaie du devis (absente = euro). */
+  currency?: string;
   onClose: () => void;
   onValidate: (result: { nom: string; pngDataUrl: string }) => void;
 };
@@ -185,6 +187,7 @@ export function SignatureSheet({
   clientName,
   devisNumber,
   amountTtc,
+  currency,
   onClose,
   onValidate,
 }: SignatureSheetProps) {
@@ -339,7 +342,7 @@ export function SignatureSheet({
         >
           <p style={{ margin: 0, fontWeight: 600 }}>{clientName}</p>
           <p style={{ margin: "6px 0 0", color: "rgba(60, 60, 67, 0.75)" }}>
-            Devis {devisNumber} · {formatDevisAmountTtc(amountTtc)} TTC
+            Devis {devisNumber} · {formatDevisAmountTtc(amountTtc, currency)} TTC
           </p>
         </div>
 

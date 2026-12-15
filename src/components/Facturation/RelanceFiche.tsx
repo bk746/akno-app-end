@@ -4,6 +4,7 @@ import {
   RELANCE_BUCKET_COLOR,
   fetchRelancesForArtisan,
   formatRelanceAmount,
+  relanceCurrency,
   getRelanceDetail,
   type RelanceDetail,
 } from "../../store/relances";
@@ -555,7 +556,7 @@ export function RelanceFiche({ relanceId, onChanged }: RelanceFicheProps) {
               color: "#000",
             }}
           >
-            {formatRelanceAmount(relance.amountTtc)}
+            {formatRelanceAmount(relance.amountTtc, relanceCurrency(relance))}
           </p>
           <p
             style={{

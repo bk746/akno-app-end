@@ -1,4 +1,5 @@
 import { avoirsTtcOf, dueOf, payUrl } from "./_lib/chain.js"
+import { currencyFromLignes, factureCurrency, withCurrency } from "./_lib/currency.js"
 import { sendSmsMetered, smsConfigured, toE164 } from "./_lib/sms.js"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { adminClient, devisAcceptUrl, devisEmailHtml, devisValidUntil, emailShell, env, factureEmailHtml, looksLikeEmail, reminderDelays, replyToFor, scheduleDevisReminders, sendResend, textToHtml } from "./_lib/mail.js"
@@ -571,7 +572,7 @@ async function handleSend(supabase: SupabaseClient, userId: string, body: Json):
   const mailed = await sendResend({
     to: email,
     subject: `Devis n° ${devis.numero} — ${company}`,
-    html: devisEmailHtml({ client: devis.client_nom, numero: String(devis.numero), objet: devis.objet || undefined, company, acceptUrl, accent: artisan?.devis_couleur, montant: Number(devis.total_ttc) || 0, validUntil: devisValidUntil(devis) }),
+    html: devisEmailHtml({ client: devis.client_nom, numero: String(devis.numero), objet: devis.objet || undefined, company, acceptUrl, accent: artisan?.devis_couleur, montant: Number(devis.total_ttc) || 0, validUntil: devisValidUntil(devis), currency: currencyFromLignes(devis.lignes) }),
     replyTo: replyToFor(token, artisan?.entreprise_email || artisan?.email || undefined),
     company,
     attachments: [
@@ -794,7 +795,7 @@ async function factureSend(supabase: SupabaseClient, userId: string, body: Json)
   const mailed = await sendResend({
     to: email,
     subject: `${label} n° ${f.numero} — ${company}`,
-    html: factureEmailHtml({ payUrl: avoir || !f.token ? undefined : payUrl(String(f.token)), client: f.client_nom || undefined, numero: String(f.numero), objet: f.objet || undefined, company, ttc: avoir ? Math.abs(Number(f.total_ttc) || 0) : await dueOf(supabase, f), echeance: f.date_echeance, iban: artisan?.iban || null, bic: artisan?.bic || null, avoir, acompte, accent: artisan?.devis_couleur }),
+    html: factureEmailHtml({ currency: await factureCurrency(supabase, f), payUrl: avoir || !f.token ? undefined : payUrl(String(f.token)), client: f.client_nom || undefined, numero: String(f.numero), objet: f.objet || undefined, company, ttc: avoir ? Math.abs(Number(f.total_ttc) || 0) : await dueOf(supabase, f), echeance: f.date_echeance, iban: artisan?.iban || null, bic: artisan?.bic || null, avoir, acompte, accent: artisan?.devis_couleur }),
     replyTo: artisan?.entreprise_email || artisan?.email || undefined,
     company,
     attachments: [{ filename: `${label.replace(/[^A-Za-z]+/g, "-")}-${f.numero}.pdf`, content: pdf }],
@@ -861,7 +862,8 @@ async function factureSendSms(supabase: SupabaseClient, userId: string, body: Js
   if (!link && !avoir) return { status: 409, body: { error: "Lien de paiement indisponible." } }
   const company = artisanDisplayName(artisan)
   const what = f.type === "acompte" ? "la facture d'acompte" : "la facture"
-  const euros = (n: number) => `${n.toFixed(2).replace(".", ",")} €`
+  const currency = await factureCurrency(supabase, f)
+  const euros = (n: number) => withCurrency(`${n.toFixed(2).replace(".", ",")} €`, currency)
   const smsBody = avoir
     ? `Bonjour, ${company} a émis l'avoir n° ${f.numero} en votre faveur (${euros(Math.abs(Number(f.total_ttc) || 0))}). Il sera déduit de votre règlement.`
     : `Bonjour, voici ${what} n° ${f.numero} de ${company} (${euros(await dueOf(supabase, f))}). Consultez-la et réglez-la ici : ${link}`

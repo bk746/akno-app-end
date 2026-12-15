@@ -8,6 +8,10 @@
       "destination": "/api/voice-token?action=mapkit"
     },
     {
+      "source": "/api/fx",
+      "destination": "/api/voice-token?action=fx"
+    },
+    {
       "source": "/api/stripe-checkout",
       "destination": "/api/stripe?action=checkout"
     },

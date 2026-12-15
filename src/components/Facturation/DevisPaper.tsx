@@ -4,7 +4,7 @@ import {
   MENTIONS,
   contactLine,
   devisGratuitLabel,
-  e2,
+  e2 as e2Doc,
   legalLine,
   legalName,
   pct,
@@ -75,6 +75,8 @@ const PAPER_CSS = `
 .devis-paper-table .col-pu { width: 96px; }
 .devis-paper-table .col-tva { width: 56px; }
 .devis-paper-table .col-tot { width: 104px; }
+.devis-paper-table--fx .col-pu { width: 116px; }
+.devis-paper-table--fx .col-tot { width: 124px; }
 .devis-paper-sec td { padding-top: 16px; padding-bottom: 8px; font-size: 13px; font-weight: 600; border-bottom: 1px solid #ececf0; }
 .devis-paper-line-desc { margin-top: 2px; white-space: pre-line; font-size: 11px; line-height: 1.4; color: #6c6c74; }
 .devis-paper-totals-wrap { margin-top: 24px; display: grid; grid-template-columns: minmax(0,1fr) 320px; align-items: start; gap: 32px; font-size: 12px; }
@@ -119,6 +121,8 @@ export type DevisPaperProps = {
 };
 
 export function DevisPaper({ d, sig, forClient }: DevisPaperProps) {
+  /* AD-110 · Montants dans la monnaie du document (euro par défaut). */
+  const e2 = (n: number) => e2Doc(n, d.currency);
   const TEAL = /^#[0-9a-f]{6}$/i.test(CO.accent) ? CO.accent : "#0E8F8F";
   const wrap = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
@@ -310,7 +314,7 @@ export function DevisPaper({ d, sig, forClient }: DevisPaperProps) {
               </p>
             ) : null}
 
-            <table className="devis-paper-table">
+            <table className={`devis-paper-table${d.currency ? " devis-paper-table--fx" : ""}`}>
               <colgroup>
                 <col />
                 {!isSituation ? (

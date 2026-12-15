@@ -39,6 +39,7 @@ import {
   DEVIS_STATUS_LABEL,
   formatClientSnapshotAddress,
   formatDevisAmountTtc,
+  getDevisCurrency,
   getClientNotes,
   getClientSnapshotByContactId,
   listDevisForClientContact,
@@ -65,7 +66,8 @@ import {
   FACTURE_STATUS_COLOR,
   formatFactureAmountTtc,
   listFacturesForClientContact,
-  sumClientUnpaidTtc,
+  formatClientUnpaidTtc,
+  getFactureCurrency,
 } from "../../store/factures";
 import { DevisFiche } from "./DevisFiche";
 import { FactureFiche } from "./FactureFiche";
@@ -653,7 +655,7 @@ export function ClientFicheScreen({
   }, [contactId, docListTick]);
 
   const unpaidTotal = useMemo(
-    () => sumClientUnpaidTtc(contactId),
+    () => formatClientUnpaidTtc(contactId),
     [contactId, docListTick],
   );
 
@@ -864,7 +866,7 @@ export function ClientFicheScreen({
                 key={d.id}
                 title={d.number}
                 subtitle={d.subject}
-                amount={formatDevisAmountTtc(d.amountTtc)}
+                amount={formatDevisAmountTtc(d.amountTtc, getDevisCurrency(d.id))}
                 statusLabel={DEVIS_STATUS_LABEL[d.status]}
                 statusColor={DEVIS_STATUS_COLOR[d.status]}
                 pill={complet}
@@ -887,7 +889,7 @@ export function ClientFicheScreen({
         <section style={card} aria-label="Factures">
           <GroupedAction
             label="Reste à encaisser"
-            value={formatFactureAmountTtc(unpaidTotal)}
+            value={unpaidTotal}
             valueColor="#000"
           />
           {factureList.length === 0 ? (
@@ -898,7 +900,7 @@ export function ClientFicheScreen({
                 key={f.id}
                 title={f.number}
                 subtitle={f.label}
-                amount={formatFactureAmountTtc(f.amountTtc)}
+                amount={formatFactureAmountTtc(f.amountTtc, getFactureCurrency(f.id))}
                 statusLabel={
                   f.status === "payee"
                     ? "Payée"

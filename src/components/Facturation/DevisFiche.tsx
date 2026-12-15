@@ -42,6 +42,7 @@ import {
   formatClientSnapshotAddress,
   applyDevisEnvoiLocal,
   formatDevisAmountTtc,
+  getDevisCurrency,
   getDevisDetail,
   loadDevisFromSupabase,
   markDevisSeen,
@@ -638,9 +639,11 @@ const GroupedRow = memo(function GroupedRow({
 const LineRow = memo(function LineRow({
   line,
   last,
+  currency,
 }: {
   line: DevisLine;
   last?: boolean;
+  currency?: string;
 }) {
   const total = line.quantity * line.unitPriceHt;
   return (
@@ -683,7 +686,7 @@ const LineRow = memo(function LineRow({
             lineHeight: 1.25,
           }}
         >
-          {formatDevisAmountTtc(total)}
+          {formatDevisAmountTtc(total, currency)}
         </span>
       </div>
       <p
@@ -694,7 +697,7 @@ const LineRow = memo(function LineRow({
           lineHeight: 1.25,
         }}
       >
-        {line.quantity} × {formatDevisAmountTtc(line.unitPriceHt)}
+        {line.quantity} × {formatDevisAmountTtc(line.unitPriceHt, currency)}
       </p>
       {!last ? (
         <span
@@ -988,7 +991,7 @@ function SituationFactureEditor({
                         lineHeight: 1.2,
                       }}
                     >
-                      {formatDevisAmountTtc(base.htNet)} HT
+                      {formatDevisAmountTtc(base.htNet, getDevisCurrency(devisId))} HT
                     </p>
                   </div>
                   <input
@@ -1033,7 +1036,7 @@ function SituationFactureEditor({
             label="Cumul HT"
             value={
               preview
-                ? formatFactureAmountTtc(preview.cumulativeHt)
+                ? formatFactureAmountTtc(preview.cumulativeHt, getDevisCurrency(devisId))
                 : "—"
             }
           />
@@ -1041,7 +1044,7 @@ function SituationFactureEditor({
             label="Déjà facturé"
             value={
               preview
-                ? formatFactureAmountTtc(preview.alreadyInvoicedHt)
+                ? formatFactureAmountTtc(preview.alreadyInvoicedHt, getDevisCurrency(devisId))
                 : "—"
             }
           />
@@ -1049,7 +1052,7 @@ function SituationFactureEditor({
             label="Montant de cette situation HT"
             value={
               preview
-                ? formatFactureAmountTtc(preview.situationHt)
+                ? formatFactureAmountTtc(preview.situationHt, getDevisCurrency(devisId))
                 : "—"
             }
           />
@@ -1057,7 +1060,7 @@ function SituationFactureEditor({
             label="TVA"
             value={
               preview
-                ? formatFactureAmountTtc(preview.situationTva)
+                ? formatFactureAmountTtc(preview.situationTva, getDevisCurrency(devisId))
                 : "—"
             }
           />
@@ -1065,7 +1068,7 @@ function SituationFactureEditor({
             label="TTC"
             value={
               preview
-                ? formatFactureAmountTtc(preview.situationTtc)
+                ? formatFactureAmountTtc(preview.situationTtc, getDevisCurrency(devisId))
                 : "—"
             }
             last
@@ -1562,7 +1565,7 @@ export function DevisFiche({
               color: "#000",
             }}
           >
-            {formatDevisAmountTtc(devis.amountTtc)}
+            {formatDevisAmountTtc(devis.amountTtc, getDevisCurrency(devisId))}
           </p>
           <p
             style={{
@@ -1770,6 +1773,7 @@ export function DevisFiche({
               key={`${line.designation}-${i}`}
               line={line}
               last={i === devis.lines.length - 1}
+              currency={getDevisCurrency(devisId)}
             />
           ))}
         </section>
@@ -1778,15 +1782,15 @@ export function DevisFiche({
         <section style={CARD} aria-label="Totaux">
           <TotalRow
             label="Total HT"
-            value={formatDevisAmountTtc(devis.totalHt)}
+            value={formatDevisAmountTtc(devis.totalHt, getDevisCurrency(devisId))}
           />
           <TotalRow
             label="TVA"
-            value={formatDevisAmountTtc(totalsBreakdown.displayTva)}
+            value={formatDevisAmountTtc(totalsBreakdown.displayTva, getDevisCurrency(devisId))}
           />
           <TotalRow
             label="Total TTC"
-            value={formatDevisAmountTtc(totalsBreakdown.totalTtc)}
+            value={formatDevisAmountTtc(totalsBreakdown.totalTtc, getDevisCurrency(devisId))}
             strong={!totalsBreakdown.showRetenue}
             last={
               !totalsBreakdown.showAutoliquidation &&
@@ -1809,13 +1813,13 @@ export function DevisFiche({
           {totalsBreakdown.showRetenue ? (
             <TotalRow
               label={`Retenue de garantie (${totalsBreakdown.retenueRatePercent} %)`}
-              value={formatDevisAmountTtc(-totalsBreakdown.retenueAmount)}
+              value={formatDevisAmountTtc(-totalsBreakdown.retenueAmount, getDevisCurrency(devisId))}
             />
           ) : null}
           {totalsBreakdown.showRetenue ? (
             <TotalRow
               label="Net à payer"
-              value={formatDevisAmountTtc(totalsBreakdown.netAPayer)}
+              value={formatDevisAmountTtc(totalsBreakdown.netAPayer, getDevisCurrency(devisId))}
               strong
               last
             />
@@ -1919,6 +1923,7 @@ export function DevisFiche({
         clientName={devis.clientName}
         devisNumber={devis.number}
         amountTtc={devis.amountTtc}
+        currency={getDevisCurrency(devisId)}
         onClose={() => setSignatureOpen(false)}
         onValidate={({ nom, pngDataUrl }) => {
           const scrollEl = scrollRef.current;

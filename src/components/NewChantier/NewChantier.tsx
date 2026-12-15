@@ -30,6 +30,7 @@ import {
   DEVIS_STATUS_LABEL,
   formatClientSnapshotAddress,
   formatDevisAmountTtc,
+  getDevisCurrency,
   getClientSnapshotByContactId,
   appendUserContactRow,
   getDevisDetail,
@@ -464,7 +465,7 @@ function DevisPickerBody({
                   {d.subject}
                 </span>
                 <span className="chantier-form-picker__row-sub">
-                  {formatDevisAmountTtc(d.amountTtc)}
+                  {formatDevisAmountTtc(d.amountTtc, getDevisCurrency(d.id))}
                 </span>
               </span>
               {selectedId === d.id ? (

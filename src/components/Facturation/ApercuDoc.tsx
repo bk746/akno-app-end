@@ -23,6 +23,7 @@ import { PushPage } from "../StablePushPage";
 import { Share } from "lucide-react";
 import { cleanTravauxInfo, type DevisTravauxInfo, type FactureNature } from "../../lib/conformite";
 import { fmtDate } from "../../lib/intlCache";
+import { normalizeDocCurrency } from "../../lib/currency";
 
 export type ApercuDocType = "devis" | "facture";
 
@@ -93,6 +94,8 @@ export type ApercuDocProps = {
   travaux?: DevisTravauxInfo;
   /** Facture : nature de l'opération. */
   nature?: FactureNature;
+  /** AD-110 · Monnaie du document (absente = euro). */
+  currency?: string;
   onRegisterShare?: (share: (() => void) | null) => void;
 };
 
@@ -297,6 +300,9 @@ export function buildDDocFromProps(props: ApercuDocProps): DDoc {
   };
   if (props.photos.length > 0) {
     doc.photos = props.photos;
+  }
+  if (props.currency && props.currency !== "EUR") {
+    doc.currency = normalizeDocCurrency(props.currency);
   }
   if (props.type === "devis") {
     const travaux = cleanTravauxInfo(props.travaux);

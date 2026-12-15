@@ -87,6 +87,7 @@ import {
   duplicateDevisDirect,
   countDevisEnAttente,
   formatDevisAmountTtc,
+  getDevisCurrency,
   getAllDevis,
   getDevisDetail,
   isDevisRemoteLoaded,
@@ -103,10 +104,11 @@ import {
   ensureFacturesLoaded,
   isFacturesRemoteLoaded,
   formatFactureAmountTtc,
+  formatFacturesEmisesNonPayeesTtc,
+  getFactureCurrency,
   getAllFactures,
   getFactureDetail,
   subscribeUserFactures,
-  sumFacturesEmisesNonPayeesTtc,
   type Facture,
   type FactureStatus,
 } from "../store/factures";
@@ -611,7 +613,7 @@ function devisToListItem(
   exitingDevisId: string | null,
 ): DevisHomeListItem {
   const statusLabel = DEVIS_STATUS_LABEL[devis.status];
-  const amount = formatDevisAmountTtc(devis.amountTtc);
+  const amount = formatDevisAmountTtc(devis.amountTtc, getDevisCurrency(devis.id));
   return {
     id: devis.id,
     rowClassName:
@@ -1221,7 +1223,7 @@ function rightTextForFacture(facture: Facture): {
 }
 
 function factureToListItem(facture: Facture): DocListItem {
-  const amount = formatFactureAmountTtc(facture.amountTtc);
+  const amount = formatFactureAmountTtc(facture.amountTtc, getFactureCurrency(facture.id));
   const subtitle = `${facture.typeLabel} · ${facture.devisNumber}`;
   const right = rightTextForFacture(facture);
   return {
@@ -1971,7 +1973,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
     }
     if (segment === 1) {
       return {
-        value: formatFactureAmountTtc(sumFacturesEmisesNonPayeesTtc()),
+        value: formatFacturesEmisesNonPayeesTtc(),
         caption: FACTURATION_METRIC_CAPTIONS[1],
       };
     }

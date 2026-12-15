@@ -50,9 +50,11 @@ const pdfSafe = (s: string) =>
     .replace(/[\u2265]/g, ">=")
 
 /** Montant pour le PDF : « -360,00 € » (signe compatible avec la police du PDF). */
-const e2 = (n: number) => pdfSafe(e2Doc(n))
+const e2For = (currency?: string) => (n: number) => pdfSafe(e2Doc(n, currency))
 
 export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
+  /* AD-110 · Montants dans la monnaie du document (euro par défaut). */
+  const e2 = e2For(d.currency)
   const onsite = !sig ? resolveOnSiteSignForDDoc(d) : null
   const sigInk: SignProof | undefined =
     sig ??

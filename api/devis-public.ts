@@ -5,6 +5,7 @@ import { clientIp, header, sha256Hex, type Headers } from "./_lib/http.js"
 import { publicRate } from "./_lib/limits.js"
 import { devisHash, logEvent } from "./_lib/signature.js"
 import { afterSign, avoirsTtcOf, checkoutForFacture, connectAccount, connectEnabled, dueOf, payUrl } from "./_lib/chain.js"
+import { factureCurrency } from "./_lib/currency.js"
 
 type Json = Record<string, unknown>
 type ApiResult = { status: number; body: Json }
@@ -230,6 +231,8 @@ async function handleFacturePublic(method: string | undefined, token: string, bo
   const due = await dueOf(sb, f)
   let online = false
   if (connectEnabled()) { const acc = await connectAccount(sb, String(f.artisan_id)); online = !!acc.id && acc.charges }
+  /* AD-110 · Monnaie de la facture (meta retirée des lignes ci-dessous), sinon celle du devis d'origine. */
+  const currency = await factureCurrency(sb, f)
   return { status: 200, body: {
     ok: true, numero: f.numero, type: f.type, objet: f.objet, client_nom: f.client_nom,
     /* Lignes affichées au client : sans la ligne technique « meta » (brouillon de l'app). */
@@ -237,7 +240,7 @@ async function handleFacturePublic(method: string | undefined, token: string, bo
     total_ht: f.total_ht, total_tva: f.total_tva, total_ttc: f.total_ttc, acompte_deduit: f.acompte_deduit || 0,
     reste: due, avoirs: avoirsTtc, retenue_garantie_pct: Number(f.retenue_garantie_pct) || 0, autoliquidation: !!f.autoliquidation, date_emission: f.date_emission, date_echeance: f.date_echeance, payee: f.statut === "payee", payee_le: f.payee_le || null,
     company: a?.entreprise_nom || a?.nom_entreprise || "Votre artisan", siret: a?.entreprise_siret || "",
-    iban: a?.iban || "", bic: a?.bic || "", reference: f.numero, online,
+    iban: a?.iban || "", bic: a?.bic || "", reference: f.numero, online, currency,
   } }
 }
 

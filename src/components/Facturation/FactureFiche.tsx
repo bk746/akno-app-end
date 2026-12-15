@@ -57,6 +57,7 @@ import {
   deleteFacture,
   factureDeletionBlockedReason,
   formatFactureAmountTtc,
+  getFactureCurrency,
   formatFactureDisplayNumber,
   getAvoirBillableLinesForFacture,
   getFactureDetail,
@@ -659,7 +660,7 @@ function PartialAvoirEditor({
                         color: "#8e8e93",
                       }}
                     >
-                      Max {formatFactureAmountTtc(line.maxUnitPriceHt)} HT
+                      Max {formatFactureAmountTtc(line.maxUnitPriceHt, getFactureCurrency(factureId))} HT
                     </p>
                   </div>
                   <input
@@ -694,21 +695,21 @@ function PartialAvoirEditor({
             label="Total HT"
             value={
               preview
-                ? formatFactureAmountTtc(preview.totalHt)
+                ? formatFactureAmountTtc(preview.totalHt, getFactureCurrency(factureId))
                 : "—"
             }
           />
           <GroupedRow
             label="TVA"
             value={
-              preview ? formatFactureAmountTtc(preview.tva) : "—"
+              preview ? formatFactureAmountTtc(preview.tva, getFactureCurrency(factureId)) : "—"
             }
           />
           <GroupedRow
             label="Total TTC"
             value={
               preview
-                ? formatFactureAmountTtc(preview.totalTtc)
+                ? formatFactureAmountTtc(preview.totalTtc, getFactureCurrency(factureId))
                 : "—"
             }
             last
@@ -1004,9 +1005,11 @@ const GroupedRow = memo(function GroupedRow({
 const LineRow = memo(function LineRow({
   line,
   last,
+  currency,
 }: {
   line: FactureLine;
   last?: boolean;
+  currency?: string;
 }) {
   const total = line.quantity * line.unitPriceHt;
   return (
@@ -1049,7 +1052,7 @@ const LineRow = memo(function LineRow({
             lineHeight: 1.25,
           }}
         >
-          {formatFactureAmountTtc(total)}
+          {formatFactureAmountTtc(total, currency)}
         </span>
       </div>
       <p
@@ -1060,7 +1063,7 @@ const LineRow = memo(function LineRow({
           lineHeight: 1.25,
         }}
       >
-        {line.quantity} × {formatFactureAmountTtc(line.unitPriceHt)}
+        {line.quantity} × {formatFactureAmountTtc(line.unitPriceHt, currency)}
       </p>
       {!last ? (
         <span
@@ -1657,7 +1660,7 @@ export function FactureFiche({
               color: "#000",
             }}
           >
-            {formatFactureAmountTtc(facture.amountTtc)}
+            {formatFactureAmountTtc(facture.amountTtc, facture?.currency)}
           </p>
           {isAvoir ? (
             <p
@@ -1817,7 +1820,7 @@ export function FactureFiche({
           {facture.retenueGarantie ? (
             <GroupedRow
               label="Retenue de garantie"
-              value={formatFactureAmountTtc(facture.retenueGarantie.amount)}
+              value={formatFactureAmountTtc(facture.retenueGarantie.amount, facture?.currency)}
             />
           ) : null}
           {facture.retenueGarantie ? (
@@ -1934,7 +1937,7 @@ export function FactureFiche({
                         color: "#000",
                       }}
                     >
-                      {formatFactureAmountTtc(line.lineHt)}
+                      {formatFactureAmountTtc(line.lineHt, facture?.currency)}
                     </span>
                   </div>
                   <p
@@ -1969,23 +1972,23 @@ export function FactureFiche({
             <section style={CARD} aria-label="Récapitulatif situation">
               <TotalRow
                 label="Cumul HT"
-                value={formatFactureAmountTtc(situation.cumulativeHt)}
+                value={formatFactureAmountTtc(situation.cumulativeHt, facture?.currency)}
               />
               <TotalRow
                 label="Déjà facturé"
-                value={formatFactureAmountTtc(situation.alreadyInvoicedHt)}
+                value={formatFactureAmountTtc(situation.alreadyInvoicedHt, facture?.currency)}
               />
               <TotalRow
                 label="Montant de la situation HT"
-                value={formatFactureAmountTtc(situation.situationHt)}
+                value={formatFactureAmountTtc(situation.situationHt, facture?.currency)}
               />
               <TotalRow
                 label="TVA"
-                value={formatFactureAmountTtc(situation.situationTva)}
+                value={formatFactureAmountTtc(situation.situationTva, facture?.currency)}
               />
               <TotalRow
                 label="Total TTC"
-                value={formatFactureAmountTtc(situation.situationTtc)}
+                value={formatFactureAmountTtc(situation.situationTtc, facture?.currency)}
                 strong
                 last
               />
@@ -2000,6 +2003,7 @@ export function FactureFiche({
                   key={`${line.designation}-${i}`}
                   line={line}
                   last={i === facture.lines.length - 1}
+                  currency={facture.currency}
                 />
               ))}
             </section>
@@ -2008,15 +2012,15 @@ export function FactureFiche({
             <section style={CARD} aria-label="Totaux">
               <TotalRow
                 label="Total HT"
-                value={formatFactureAmountTtc(facture.totalHt)}
+                value={formatFactureAmountTtc(facture.totalHt, facture?.currency)}
               />
               <TotalRow
                 label="TVA"
-                value={formatFactureAmountTtc(totalsBreakdown.displayTva)}
+                value={formatFactureAmountTtc(totalsBreakdown.displayTva, facture?.currency)}
               />
               <TotalRow
                 label="Total TTC"
-                value={formatFactureAmountTtc(totalsBreakdown.totalTtc)}
+                value={formatFactureAmountTtc(totalsBreakdown.totalTtc, facture?.currency)}
                 strong={
                   !totalsBreakdown.showRetenue && !facture.retenueGarantie
                 }
@@ -2037,23 +2041,23 @@ export function FactureFiche({
               {totalsBreakdown.showRetenue ? (
                 <TotalRow
                   label={`Retenue de garantie (${totalsBreakdown.retenueRatePercent} %)`}
-                  value={formatFactureAmountTtc(-totalsBreakdown.retenueAmount)}
+                  value={formatFactureAmountTtc(-totalsBreakdown.retenueAmount, facture?.currency)}
                 />
               ) : null}
               {totalsBreakdown.showRetenue ? (
                 <TotalRow
                   label="Net à payer"
-                  value={formatFactureAmountTtc(totalsBreakdown.netAPayer)}
+                  value={formatFactureAmountTtc(totalsBreakdown.netAPayer, facture?.currency)}
                   strong
                 />
               ) : null}
               <TotalRow
                 label="Déjà payé"
-                value={formatFactureAmountTtc(facture.alreadyPaid)}
+                value={formatFactureAmountTtc(facture.alreadyPaid, facture?.currency)}
               />
               <TotalRow
                 label="Reste à payer"
-                value={formatFactureAmountTtc(facture.remainingToPay)}
+                value={formatFactureAmountTtc(facture.remainingToPay, facture?.currency)}
                 strong
                 last
               />
@@ -2151,7 +2155,7 @@ export function FactureFiche({
 
       <PaymentModeActionSheet
         open={paidSheetOpen}
-        amountLabel={facture ? formatFactureAmountTtc(facture.remainingToPay > 0 ? facture.remainingToPay : facture.amountTtc) : ""}
+        amountLabel={facture ? formatFactureAmountTtc(facture.remainingToPay > 0 ? facture.remainingToPay : facture.amountTtc, facture?.currency) : ""}
         onPick={handlePaymentMode}
         onCancel={() => setPaidSheetOpen(false)}
       />

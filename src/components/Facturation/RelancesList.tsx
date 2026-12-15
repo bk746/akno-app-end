@@ -4,6 +4,7 @@ import {
   fetchRelancesForArtisan,
   peekRelancesCache,
   formatRelanceAmount,
+  relanceCurrency,
   relanceSubtitle,
   type Relance,
   type RelanceBucket,
@@ -20,7 +21,7 @@ const SECTION_COLOR: Record<RelanceBucket, string> = {
 };
 
 function relanceToListItem(relance: Relance): DocListItem {
-  const amount = formatRelanceAmount(relance.amountTtc);
+  const amount = formatRelanceAmount(relance.amountTtc, relanceCurrency(relance));
   const subtitle = relanceSubtitle(relance);
   return {
     id: relance.id,

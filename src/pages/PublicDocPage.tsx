@@ -341,7 +341,7 @@ export function PublicDevisPage({ token }: { token: string }) {
           <p className="pdoc__company">{data.company}</p>
           <h1 className="pdoc__title">Devis n° {String(data.numero ?? "")}</h1>
           {data.objet ? <p className="pdoc__secondary">{data.objet}</p> : null}
-          <p className="pdoc__amount">{e2(Number(data.total_ttc) || 0)} <span>TTC</span></p>
+          <p className="pdoc__amount">{e2(Number(data.total_ttc) || 0, doc?.currency)} <span>TTC</span></p>
         </header>
 
         {statut === "val" ? (
@@ -458,6 +458,8 @@ type FacturePublic = {
   bic?: string;
   reference?: string;
   online?: boolean;
+  /** AD-110 · Monnaie de la facture (absente = euro). */
+  currency?: string;
 };
 
 function CopyRow({ label, value }: { label: string; value: string }) {
@@ -491,6 +493,8 @@ export function PublicFacturePage({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const justPaid = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("paye") === "1";
+  /* AD-110 · Montants dans la monnaie de la facture (euro par défaut). */
+  const money = (n: number) => e2(n, data?.currency);
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -575,7 +579,7 @@ export function PublicFacturePage({ token }: { token: string }) {
           <p className="pdoc__company">{data.company}</p>
           <h1 className="pdoc__title">{label} n° {data.numero}</h1>
           {data.objet ? <p className="pdoc__secondary">{data.objet}</p> : null}
-          <p className="pdoc__amount">{e2(data.payee ? Number(data.total_ttc) || 0 : reste)} <span>{data.payee ? "TTC" : "à régler"}</span></p>
+          <p className="pdoc__amount">{money(data.payee ? Number(data.total_ttc) || 0 : reste)} <span>{data.payee ? "TTC" : "à régler"}</span></p>
           {!data.payee && data.date_echeance ? <p className="pdoc__secondary">Échéance le {frDate(data.date_echeance)}</p> : null}
         </header>
 
@@ -622,35 +626,35 @@ export function PublicFacturePage({ token }: { token: string }) {
                   <span className="pdoc-row__value">{String(l.l).split("\n")[0]}</span>
                   <span className="pdoc-row__label">Quantité {String(l.q ?? 1).replace(".", ",")}</span>
                 </div>
-                <span className="pdoc-row__amount">{e2(Math.round((Number(l.q) || 0) * (Number(l.pu) || 0) * 100) / 100)} HT</span>
+                <span className="pdoc-row__amount">{money(Math.round((Number(l.q) || 0) * (Number(l.pu) || 0) * 100) / 100)} HT</span>
               </div>
             ))}
             <div className="pdoc-row pdoc-row--total">
               <span>Total TTC</span>
-              <span>{e2(Number(data.total_ttc) || 0)}</span>
+              <span>{money(Number(data.total_ttc) || 0)}</span>
             </div>
             {Number(data.acompte_deduit) > 0 ? (
               <div className="pdoc-row">
                 <span>Acompte déjà réglé</span>
-                <span className="pdoc-row__amount">−{e2(Number(data.acompte_deduit))}</span>
+                <span className="pdoc-row__amount">−{money(Number(data.acompte_deduit))}</span>
               </div>
             ) : null}
             {retenue > 0.004 ? (
               <div className="pdoc-row">
                 <span>Retenue de garantie</span>
-                <span className="pdoc-row__amount">−{e2(retenue)}</span>
+                <span className="pdoc-row__amount">−{money(retenue)}</span>
               </div>
             ) : null}
             {avoirs > 0.004 ? (
               <div className="pdoc-row">
                 <span>Avoir déduit</span>
-                <span className="pdoc-row__amount">−{e2(avoirs)}</span>
+                <span className="pdoc-row__amount">−{money(avoirs)}</span>
               </div>
             ) : null}
             {!data.payee && Math.abs(reste - (Number(data.total_ttc) || 0)) > 0.004 ? (
               <div className="pdoc-row pdoc-row--total">
                 <span>Reste à régler</span>
-                <span>{e2(reste)}</span>
+                <span>{money(reste)}</span>
               </div>
             ) : null}
           </section>

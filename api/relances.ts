@@ -14,6 +14,7 @@ import { reportError } from "./_lib/monitoring.js"
 import { sweepPhoneNumbers, twilioNumbers } from "./_lib/phoneProvision.js"
 import { authed, isResult, parseBody, type Session } from "./_lib/http.js"
 import { dueOf } from "./_lib/chain.js"
+import { currencyFromLignes, factureCurrency, withCurrency } from "./_lib/currency.js"
 
 type Json = Record<string, unknown>
 type ApiResult = { status: number; body: Json }
@@ -166,7 +167,7 @@ async function processDueReminders(sb: SupabaseClient, ctx: Ctx, now: Date) {
       const mailed = await sendResend({
         to: email,
         subject: `Rappel — devis n° ${devis.numero} — ${company}`,
-        html: reminderEmailHtml({ client: devis.client_nom, numero: devis.numero, objet: devis.objet || undefined, company, acceptUrl, wave, last, accent: artisan?.devis_couleur || undefined, montant: Number(devis.total_ttc) || 0, validUntil: devisValidUntil(devis) }),
+        html: reminderEmailHtml({ client: devis.client_nom, numero: devis.numero, objet: devis.objet || undefined, company, acceptUrl, wave, last, accent: artisan?.devis_couleur || undefined, montant: Number(devis.total_ttc) || 0, validUntil: devisValidUntil(devis), currency: currencyFromLignes((devis as { lignes?: unknown }).lignes) }),
         replyTo: replyToFor(devis.token, artisan?.entreprise_email || artisan?.email || undefined),
         company,
       })
@@ -391,7 +392,7 @@ async function upsertImpayeRelanceRow(sb: SupabaseClient, f: { id: string; artis
 export async function prepareFactureRelances(sb: SupabaseClient, ctx: Ctx, now: Date) {
   const today = parisYmd(now)
   const { data: due } = await sb.from("factures")
-    .select("id, artisan_id, numero, statut, client_nom, client_pro, client_email, client_telephone, total_ttc, acompte_deduit, retenue_garantie_pct, date_echeance, type, token")
+    .select("id, artisan_id, numero, statut, client_nom, client_pro, client_email, client_telephone, total_ttc, acompte_deduit, retenue_garantie_pct, date_echeance, type, token, lignes, devis_id")
     .in("statut", ["emise", "envoyee"])
     .eq("relances_off", false)
     .neq("type", "avoir")
@@ -413,11 +414,12 @@ export async function prepareFactureRelances(sb: SupabaseClient, ctx: Ctx, now: 
     const artisan = await ctx.artisan(f.artisan_id)
     const company = companyOf(artisan)
     const link = f.token && appUrl() ? `${appUrl()}/payer/${f.token}` : undefined
-    const tpl = impayeTemplate({ niveau: next.niveau, client: f.client_nom || undefined, numero: f.numero, company, ttc, echeance: f.date_echeance, pro: !!f.client_pro, iban: artisan?.iban, payUrl: link })
+    const currency = await factureCurrency(sb, f)
+    const tpl = impayeTemplate({ niveau: next.niveau, client: f.client_nom || undefined, numero: f.numero, company, ttc, currency, echeance: f.date_echeance, pro: !!f.client_pro, iban: artisan?.iban, payUrl: link })
     // update71 : envoi automatique des 3 premières relances (jamais la mise en demeure)
     if (artisan?.relances_auto === true && next.niveau < 4 && f.client_email && !await ctx.isLite(f.artisan_id)) {
       const mailed = await sendResend({ to: f.client_email, subject: tpl.sujet, html: emailShell(textToHtml(tpl.corps)), replyTo: artisan.entreprise_email || artisan.email || undefined, company })
-      const sms = await trySms(sb, ctx, f.artisan_id, f.client_telephone, `${company} : rappel, la facture n° ${f.numero} (${formatEuro(ttc)}) reste à régler.${link ? ` ${link}` : ""}`, "relance_facture")
+      const sms = await trySms(sb, ctx, f.artisan_id, f.client_telephone, `${company} : rappel, la facture n° ${f.numero} (${withCurrency(formatEuro(ttc), currency)}) reste à régler.${link ? ` ${link}` : ""}`, "relance_facture")
       if (mailed.ok || sms) {
         const canal = mailed.ok && sms ? "E-mail + SMS" : mailed.ok ? "E-mail" : "SMS"
         const { error } = await sb.from("facture_relances").insert({ artisan_id: f.artisan_id, facture_id: f.id, niveau: next.niveau, statut: "envoyee", canal, sujet: tpl.sujet, corps: tpl.corps, sent_at: now.toISOString() })
@@ -434,7 +436,7 @@ export async function prepareFactureRelances(sb: SupabaseClient, ctx: Ctx, now: 
     prepared++
     await notifyArtisan(f.artisan_id, {
       title: next.niveau === 4 ? "Mise en demeure à valider" : "Relance d'impayé à valider",
-      body: `Facture ${f.numero} · ${f.client_nom || "Client"} · ${formatEuro(ttc)} · ${late} j de retard`,
+      body: `Facture ${f.numero} · ${f.client_nom || "Client"} · ${withCurrency(formatEuro(ttc), currency)} · ${late} j de retard`,
       url: "/factures",
       tag: `impaye-${f.id}`,
       kind: "relance",
@@ -607,6 +609,7 @@ async function executeDevisRelanceSend(
         accent: artisan?.devis_couleur || undefined,
         montant: Number(devis.total_ttc) || 0,
         validUntil: devisValidUntil(devis),
+        currency: currencyFromLignes((devis as { lignes?: unknown }).lignes),
       }),
       replyTo: replyToFor(devis.token, artisan?.entreprise_email || artisan?.email || undefined),
       company,
@@ -727,7 +730,7 @@ async function manualFactureRelance(
   const { data: f } = await sb
     .from("factures")
     .select(
-      "id, artisan_id, numero, client_nom, client_pro, client_email, client_telephone, total_ttc, acompte_deduit, retenue_garantie_pct, date_echeance, type, token, statut, relances_off",
+      "id, artisan_id, numero, client_nom, client_pro, client_email, client_telephone, total_ttc, acompte_deduit, retenue_garantie_pct, date_echeance, type, token, statut, relances_off, lignes, devis_id",
     )
     .eq("id", factureId)
     .eq("artisan_id", artisanId)
@@ -774,12 +777,14 @@ async function manualFactureRelance(
   const artisan = await ctx.artisan(f.artisan_id)
   const company = companyOf(artisan)
   const link = f.token && appUrl() ? `${appUrl()}/payer/${f.token}` : undefined
+  const currency = await factureCurrency(sb, f)
   const tpl = impayeTemplate({
     niveau: next.niveau,
     client: f.client_nom || undefined,
     numero: f.numero,
     company,
     ttc,
+    currency,
     echeance: f.date_echeance,
     pro: !!f.client_pro,
     iban: artisan?.iban,
@@ -805,7 +810,7 @@ async function manualFactureRelance(
     ctx,
     f.artisan_id,
     f.client_telephone,
-    `${company} : rappel, la facture n° ${f.numero} (${formatEuro(ttc)}) reste à régler.${link ? ` ${link}` : ""}`,
+    `${company} : rappel, la facture n° ${f.numero} (${withCurrency(formatEuro(ttc), currency)}) reste à régler.${link ? ` ${link}` : ""}`,
     "relance_facture",
   )
   if (sms) { ok = true; canal = canal ? "E-mail + SMS" : "SMS" }

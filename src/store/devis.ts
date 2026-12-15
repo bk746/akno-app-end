@@ -9,6 +9,12 @@ import { cleanTravauxInfo, type DevisTravauxInfo } from "../lib/conformite";
 import { getAuthUser, supabase } from "../lib/supabase";
 import { peekSessionUserId } from "../lib/sessionUser";
 import { fmtDate, fmtTime } from "../lib/intlCache";
+import {
+  DEFAULT_DOC_CURRENCY,
+  normalizeDocCurrency,
+  withDocCurrency,
+  type DocCurrency,
+} from "../lib/currency";
 
 const AKNO_USER_CONTACTS_KEY = "akno-user-contacts";
 const AKNO_CLIENT_PROFILES_KEY = "akno.client.profiles.v1";
@@ -642,6 +648,8 @@ export type DevisNouveauDocSeed = {
   docPhotos: DevisDocPhotoStored[];
   billingOptions?: DocumentBillingOptions;
   travaux?: DevisTravauxInfo;
+  /** AD-110 · Monnaie du devis (absente = euro). */
+  currency?: DocCurrency;
 };
 
 export type DevisDetail = Devis & {
@@ -917,12 +925,18 @@ export function resolveOnSiteSignForDDoc(d: {
   return null;
 }
 
-export function formatDevisAmountTtc(amount: number): string {
+export function formatDevisAmountTtc(amount: number, currency?: string | null): string {
   const rounded = Math.round(amount);
   const sign = rounded < 0 ? "−" : "";
   const digits = Math.abs(rounded).toString();
   const spaced = digits.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-  return `${sign}${spaced} €`;
+  return withDocCurrency(`${sign}${spaced} €`, currency);
+}
+
+/** AD-110 · Monnaie d'un devis (absente = euro). */
+export function getDevisCurrency(id: string | undefined | null): DocCurrency {
+  if (!id) return DEFAULT_DOC_CURRENCY;
+  return normalizeDocCurrency(getDevisDetail(id)?.draftForm?.currency);
 }
 
 export function devisBySection(section: DevisSection): Devis[] {
@@ -1670,6 +1684,8 @@ export type DevisDraftFormData = {
   billingOptions?: DocumentBillingOptions;
   /** Début prévu, durée estimée et gestion des déchets (loi AGEC) : stockés dans le devis signé (empreinte SHA-256). */
   travaux?: DevisTravauxInfo;
+  /** AD-110 · Monnaie du devis, enregistrée dans lignes > meta.m.akno.draftForm (absente = euro). */
+  currency?: DocCurrency;
 };
 
 export type AddDevisDraftInput = {
@@ -1687,6 +1703,7 @@ export type AddDevisDraftInput = {
   editorSnapshot?: DevisEditorSnapshot;
   billingOptions?: DocumentBillingOptions;
   travaux?: DevisTravauxInfo;
+  currency?: DocCurrency;
 };
 
 function amountTtcFromDraftLines(
@@ -1722,6 +1739,9 @@ function buildDevisDraftForm(input: AddDevisDraftInput, subject: string): DevisD
     docPhotos: input.editorSnapshot?.docPhotos,
     billingOptions: input.billingOptions,
     ...(travaux ? { travaux } : {}),
+    ...(input.currency && input.currency !== DEFAULT_DOC_CURRENCY
+      ? { currency: input.currency }
+      : {}),
   };
 }
 
@@ -1776,6 +1796,7 @@ export function getDevisNouveauDocSeed(id: string): DevisNouveauDocSeed | undefi
     docPhotos: Array.isArray(form?.docPhotos) ? [...form.docPhotos] : [],
     billingOptions: form?.billingOptions,
     travaux: cleanTravauxInfo(form?.travaux),
+    currency: normalizeDocCurrency(form?.currency),
   };
 }
 
@@ -1966,6 +1987,7 @@ export function duplicateDevisDirect(sourceId: string): string | null {
     },
     /* Durée et déchets repris ; la date de début est propre à chaque chantier. */
     travaux: seed.travaux ? { ...seed.travaux, debut: undefined } : undefined,
+    currency: seed.currency,
   });
 }
 

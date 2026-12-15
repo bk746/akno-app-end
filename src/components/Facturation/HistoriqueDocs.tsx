@@ -19,6 +19,7 @@ import {
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
   formatDevisAmountTtc,
+  getDevisCurrency,
   getAllDevis,
   isDevisUnread,
   type Devis,
@@ -29,6 +30,7 @@ import {
   FACTURE_STATUS_COLOR,
   FACTURE_STATUS_LABEL,
   formatFactureAmountTtc,
+  getFactureCurrency,
   getAllFactures,
   type Facture,
 } from "../../store/factures";
@@ -625,7 +627,7 @@ export function HistoriqueDocs({
         clientName: d.clientName,
         number: d.number,
         dateLabel: d.dateShort,
-        amountLabel: formatDevisAmountTtc(d.amountTtc),
+        amountLabel: formatDevisAmountTtc(d.amountTtc, getDevisCurrency(d.id)),
         statusLabel: DEVIS_STATUS_LABEL[d.status],
         statusColor: DEVIS_STATUS_COLOR[d.status],
         sortDate: emissionDateFromLabel(d.dateShort),
@@ -647,7 +649,7 @@ export function HistoriqueDocs({
           clientName: f.clientName,
           number: f.number,
           dateLabel: factureDateLabel(f),
-          amountLabel: formatFactureAmountTtc(f.amountTtc),
+          amountLabel: formatFactureAmountTtc(f.amountTtc, getFactureCurrency(f.id)),
           statusLabel: isAvoir
             ? FACTURE_AVOIR_STATUS_LABEL
             : FACTURE_STATUS_LABEL[f.status],
