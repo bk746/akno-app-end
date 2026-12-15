@@ -20,6 +20,16 @@ import { ensureDefaultPaymentMethod, syncSubscription } from "./_lib/stripeSync.
 import { AKNO_CHECKOUT_PRICES, planFromPrices, stripe as stripeRest } from "./_lib/stripe.js"
 import { notifyArtisan } from "./_lib/push.js"
 import { reportError } from "./_lib/monitoring.js"
+import { aknoPriceIds } from "./_lib/stripe.js"
+import {
+  buildAdminAccounts,
+  isAdminEmail,
+  LIVE_STATUSES,
+  summarizeStripeSub,
+  type AdminArtisanIn,
+  type AdminSubRowIn,
+  type AdminUserIn,
+} from "./_lib/admin.js"
 
 export const config = { api: { bodyParser: false } }
 
@@ -320,29 +330,52 @@ async function onOnboardingCheckoutCompleted(
   }
 }
 
-async function onOnboardingSubscriptionUpdated(
-  sub: Stripe.Subscription,
-): Promise<void> {
-  const userId = subscriptionUserId(sub)
-  if (!userId) return
-  const meta = (sub.metadata || {}) as Record<string, string>
-  if (!isOnboardingMeta(meta)) return
+/** AD-35 · Relit l'abonnement chez Stripe : un événement ancien, reçu en retard ou dans le désordre, ne peut plus
+    écraser un changement plus récent (portail Stripe ou tableau de bord admin). Repli sur l'objet de l'événement. */
+async function freshSubscription(sub: Stripe.Subscription): Promise<Stripe.Subscription> {
+  try {
+    const r = await stripeRest("GET", `/subscriptions/${encodeURIComponent(sub.id)}`)
+    if (r.ok && r.data.id) return r.data as unknown as Stripe.Subscription
+  } catch {
+    /* repli : objet de l'événement */
+  }
+  return sub
+}
 
+/** Forfait affiché dans l'app (user_metadata) déduit de l'état Stripe réel de l'abonnement. */
+function metadataPatchFromSubscription(sub: Stripe.Subscription): UserMetadata {
   const patch: UserMetadata = {
     plan_statut: planStatutFromSubscriptionStatus(sub.status),
   }
+  if (sub.status === "canceled" || sub.status === "incomplete_expired") {
+    patch.plan = "lite"
+    patch.plan_fin = null
+    return patch
+  }
   // AD-51 · Changement Standard ↔ Pro fait dans le portail Stripe : le forfait affiché suit le prix réel.
   const prices = (sub.items?.data || []).map((i) => String(i.price?.id || ""))
-  const fromPrices = planFromPrices(prices).plan
-  if (fromPrices) patch.plan = fromPrices === "clients" ? "pro" : "standard"
+  const fromPrices = planFromPrices(prices)
+  if (fromPrices.plan) patch.plan = fromPrices.plan === "clients" ? "pro" : "standard"
+  if (fromPrices.interval) patch.plan_periode = fromPrices.interval === "year" ? "annuel" : "mensuel"
   const endIso = periodEndIso(sub.current_period_end)
   if (sub.cancel_at_period_end && endIso) {
     patch.plan_fin = endIso
   } else if (!sub.cancel_at_period_end) {
     patch.plan_fin = null
   }
+  return patch
+}
 
-  await mergeUserMetadata(userId, patch)
+async function onOnboardingSubscriptionUpdated(
+  eventSub: Stripe.Subscription,
+): Promise<void> {
+  const sub = await freshSubscription(eventSub)
+  const userId = subscriptionUserId(sub)
+  if (!userId) return
+  const meta = (sub.metadata || {}) as Record<string, string>
+  if (!isOnboardingMeta(meta)) return
+
+  await mergeUserMetadata(userId, metadataPatchFromSubscription(sub))
 }
 
 async function onOnboardingSubscriptionDeleted(
@@ -606,6 +639,242 @@ export async function handleStripeWebhook(
   }
 }
 
+/* ─── AD-35 · Tableau de bord admin (/api/admin) ─── */
+
+type Obj = Record<string, unknown>
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Accès admin : jeton Supabase valide ET e-mail du compte admin (vérifié ici, jamais côté navigateur). */
+async function adminSession(authorization: string | undefined) {
+  const session = await authed(authorization)
+  if (isResult(session)) return session
+  if (!isAdminEmail(session.email)) {
+    return { status: 403, body: { error: "Accès réservé à l'administrateur." } } satisfies ApiResult
+  }
+  return session
+}
+
+function stripeMode(): "live" | "test" | null {
+  const k = stripeKey()
+  if (!k) return null
+  return /_live_/.test(k) ? "live" : "test"
+}
+
+function stripeErrorMessage(data: Obj): string {
+  const err = (data.error || {}) as Obj
+  return safeStripeError(new Error(String(err.message || "Erreur Stripe.")))
+}
+
+/** Tous les abonnements Stripe (en cours et terminés), lus en direct. */
+async function listAllStripeSubscriptions(): Promise<{ ok: boolean; list: Obj[]; error?: string }> {
+  const list: Obj[] = []
+  let after = ""
+  for (let page = 0; page < 30; page++) {
+    const r = await stripeRest("GET", "/subscriptions", { status: "all", limit: 100, ...(after ? { starting_after: after } : {}) })
+    if (!r.ok) return { ok: false, list, error: stripeErrorMessage(r.data) }
+    const data = (Array.isArray(r.data.data) ? r.data.data : []) as Obj[]
+    list.push(...data)
+    if (!r.data.has_more || !data.length) break
+    after = String(data[data.length - 1].id || "")
+  }
+  return { ok: true, list }
+}
+
+const planOfPrices = (ids: string[]) => {
+  const p = planFromPrices(ids)
+  return { plan: p.plan, interval: p.interval }
+}
+
+export async function handleAdminOverview(authorization: string | undefined): Promise<ApiResult> {
+  const session = await adminSession(authorization)
+  if (isResult(session)) return session
+  let admin: ReturnType<typeof adminClient>
+  try {
+    admin = adminClient()
+  } catch {
+    return { status: 503, body: { error: "Base indisponible." } }
+  }
+  const users: AdminUserIn[] = []
+  for (let page = 1; page <= 50; page++) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 })
+    if (error) return { status: 500, body: { error: "Lecture des comptes impossible." } }
+    for (const u of data.users) {
+      users.push({ id: u.id, email: u.email, created_at: u.created_at, last_sign_in_at: u.last_sign_in_at, user_metadata: u.user_metadata })
+    }
+    if (data.users.length < 1000) break
+  }
+  const [artisansRes, subsRes, stripeRes] = await Promise.all([
+    admin.from("artisans").select("id, prenom, nom_entreprise, entreprise_nom, entreprise_metier, onboarding_done, created_at"),
+    admin.from("subscriptions").select("artisan_id, stripe_customer_id, stripe_subscription_id, plan, status, plan_override, cancel_at_period_end, current_period_end"),
+    stripeKey() ? listAllStripeSubscriptions() : Promise.resolve({ ok: false, list: [] as Obj[], error: "Clé Stripe absente sur le serveur." }),
+  ])
+  if (artisansRes.error || subsRes.error) return { status: 500, body: { error: "Lecture de la base impossible." } }
+  const stripeSubs = stripeRes.list.map((raw) => {
+    const meta = (raw.metadata || {}) as Record<string, string>
+    return { summary: summarizeStripeSub(raw, planOfPrices), userHint: String(meta.user_id || meta.artisan_id || "") }
+  })
+  const accounts = buildAdminAccounts({
+    users,
+    artisans: (artisansRes.data || []) as AdminArtisanIn[],
+    subRows: (subsRes.data || []) as AdminSubRowIn[],
+    stripeSubs,
+  })
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      accounts,
+      stripe: {
+        ok: stripeRes.ok,
+        error: stripeRes.error || null,
+        mode: stripeMode(),
+        subscriptions: stripeRes.list.length,
+        fetchedAt: new Date().toISOString(),
+      },
+    },
+  }
+}
+
+/** Abonnement Stripe en cours d'un compte : celui de la base, puis ceux de son client Stripe, puis recherche par metadata. */
+async function findLiveStripeSubscription(userId: string, row: AdminSubRowIn | null, meta: Obj): Promise<Obj | null> {
+  const found = new Map<string, Obj>()
+  const subId = String(row?.stripe_subscription_id || "").trim()
+  if (subId) {
+    const r = await stripeRest("GET", `/subscriptions/${encodeURIComponent(subId)}`)
+    if (r.ok && r.data.id) found.set(String(r.data.id), r.data)
+  }
+  const customers = [...new Set([String(row?.stripe_customer_id || ""), String(meta.stripe_customer_id || "")].map((c) => c.trim()).filter(Boolean))]
+  for (const customer of customers) {
+    const r = await stripeRest("GET", "/subscriptions", { customer, status: "all", limit: 20 })
+    if (r.ok && Array.isArray(r.data.data)) for (const s of r.data.data as Obj[]) found.set(String(s.id), s)
+  }
+  try {
+    const r = await stripeRest("GET", "/subscriptions/search", { query: `metadata['user_id']:'${userId}'`, limit: 20 })
+    if (r.ok && Array.isArray(r.data.data)) for (const s of r.data.data as Obj[]) found.set(String(s.id), s)
+  } catch {
+    /* recherche indisponible : on garde les autres sources */
+  }
+  const live = [...found.values()].filter((s) => LIVE_STATUSES.includes(String(s.status || "")))
+  live.sort((a, b) => Number(b.created || 0) - Number(a.created || 0))
+  return live[0] || null
+}
+
+type AdminTarget = "lite" | "standard" | "pro"
+
+/** Changement de forfait en 1 clic depuis l'admin.
+    - Abonnement Stripe en cours : l'abonnement Stripe est modifié (prix Standard / Pro du même intervalle, sans prorata,
+      ou résiliation pour Lite), puis la base et l'app sont resynchronisées tout de suite depuis Stripe.
+    - Pas d'abonnement Stripe : rien n'est facturé, le forfait est offert dans l'app (plan_override). */
+export async function handleAdminSetPlan(authorization: string | undefined, body: unknown): Promise<ApiResult> {
+  const session = await adminSession(authorization)
+  if (isResult(session)) return session
+  const input = parseBody(body)
+  const userId = typeof input.userId === "string" ? input.userId.trim() : ""
+  const target = input.plan
+  const when = input.when === "now" ? "now" : "period_end"
+  if (!UUID_RE.test(userId) || (target !== "lite" && target !== "standard" && target !== "pro")) {
+    return { status: 400, body: { error: "Compte ou forfait invalide." } }
+  }
+  const plan = target as AdminTarget
+  let admin: ReturnType<typeof adminClient>
+  try {
+    admin = adminClient()
+  } catch {
+    return { status: 503, body: { error: "Base indisponible." } }
+  }
+  const { data: u, error: uErr } = await admin.auth.admin.getUserById(userId)
+  if (uErr || !u?.user) return { status: 404, body: { error: "Compte introuvable." } }
+  const meta = (u.user.user_metadata || {}) as Obj
+  const { data: rowData } = await admin
+    .from("subscriptions")
+    .select("artisan_id, stripe_customer_id, stripe_subscription_id, plan, status, plan_override, cancel_at_period_end, current_period_end")
+    .eq("artisan_id", userId)
+    .maybeSingle()
+  const row = (rowData || null) as AdminSubRowIn | null
+
+  let live: Obj | null = null
+  if (stripeKey()) {
+    try {
+      live = await findLiveStripeSubscription(userId, row, meta)
+    } catch (e) {
+      return { status: 502, body: { error: `Lecture Stripe impossible : ${safeStripeError(e)}` } }
+    }
+  }
+
+  if (live) {
+    const subId = String(live.id)
+    const items = (((live.items as Obj | undefined)?.data as Obj[] | undefined) || [])
+    let r: { ok: boolean; data: Obj }
+    let done: string
+    if (plan === "lite") {
+      if (when === "now") {
+        r = await stripeRest("DELETE", `/subscriptions/${encodeURIComponent(subId)}`)
+        done = "stripe_canceled_now"
+      } else {
+        r = await stripeRest("POST", `/subscriptions/${encodeURIComponent(subId)}`, { cancel_at_period_end: true })
+        done = "stripe_cancel_at_period_end"
+      }
+    } else {
+      const priceIdsNow = items.map((i) => String(((i.price || {}) as Obj).id || ""))
+      const annual = planFromPrices(priceIdsNow).interval === "year"
+        || items.some((i) => (((i.price || {}) as Obj).recurring as Obj | undefined)?.interval === "year")
+      const ids = aknoPriceIds()
+      const priceId = plan === "pro" ? (annual ? ids.pro_annual : ids.pro) : (annual ? ids.standard_annual : ids.standard)
+      const samePrice = priceIdsNow.length === 1 && priceIdsNow[0] === priceId
+      const params: Obj = {
+        cancel_at_period_end: false,
+        metadata: { user_id: userId, plan, periode: annual ? "annuel" : "mensuel" },
+      }
+      if (!samePrice && items.length) {
+        params.items = [
+          { id: String(items[0].id), price: priceId, quantity: 1 },
+          ...items.slice(1).map((i) => ({ id: String(i.id), deleted: true })),
+        ]
+        // Pas de prorata : aucun prélèvement ni avoir immédiat, le nouveau prix s'applique au prochain renouvellement.
+        params.proration_behavior = "none"
+      }
+      r = await stripeRest("POST", `/subscriptions/${encodeURIComponent(subId)}`, params)
+      done = samePrice ? "stripe_kept" : "stripe_price_changed"
+    }
+    if (!r.ok) return { status: 502, body: { error: `Stripe a refusé le changement : ${stripeErrorMessage(r.data)}` } }
+    // Stripe fait foi : un ancien forfait offert ne doit plus masquer l'abonnement payant.
+    if (row?.plan_override) {
+      await admin.from("subscriptions").update({ plan_override: null, updated_at: new Date().toISOString() }).eq("artisan_id", userId)
+    }
+    try {
+      await syncSubscription(subId, userId)
+      const fresh = await freshSubscription({ id: subId } as Stripe.Subscription)
+      if (fresh && (fresh as unknown as Obj).status) await mergeUserMetadata(userId, metadataPatchFromSubscription(fresh))
+    } catch (e) {
+      await reportError(e, { route: "stripe-admin", action: "sync" })
+      return { status: 200, body: { ok: true, done, warning: "Stripe est à jour, la synchronisation de l'app se fera au prochain webhook." } }
+    }
+    return { status: 200, body: { ok: true, done } }
+  }
+
+  // Pas d'abonnement Stripe en cours : aucun moyen de paiement, donc rien n'est facturé. Accès offert dans l'app.
+  const override = plan === "lite" ? null : plan === "pro" ? "clients" : "bureau"
+  const { error: upErr } = await admin
+    .from("subscriptions")
+    .upsert({ artisan_id: userId, plan_override: override, updated_at: new Date().toISOString() }, { onConflict: "artisan_id" })
+  if (upErr) return { status: 500, body: { error: "Enregistrement impossible." } }
+  // Forfait affiché pendant l'inscription / au démarrage (seulement si le compte a déjà choisi un forfait).
+  if (typeof meta.plan === "string" && meta.plan) {
+    try {
+      await mergeUserMetadata(userId, { plan, plan_statut: "actif", plan_fin: null })
+    } catch {
+      /* la base (plan_override) reste la référence de l'app */
+    }
+  }
+  return { status: 200, body: { ok: true, done: override ? "override_set" : "override_cleared" } }
+}
+
+async function routeAdmin(raw: string, authorization: string | undefined): Promise<ApiResult> {
+  const parsed = raw.trim() ? parseBody(raw) : {}
+  if (parsed.op === "set_plan") return handleAdminSetPlan(authorization, parsed)
+  return handleAdminOverview(authorization)
+}
+
 /* ─── Handler unique ─── */
 
 function actionOf(req: {
@@ -709,6 +978,20 @@ export default async function handler(req: Req, res: Res) {
     await routeConfirm(raw, req, res)
     return
   }
+  if (action === "admin") {
+    nativeCors(req.headers, res)
+    if (req.method === "OPTIONS") {
+      res.status(204).end()
+      return
+    }
+    if (req.method !== "POST") {
+      res.status(405).json({ error: "Méthode non autorisée." })
+      return
+    }
+    const { status, body } = await routeAdmin(raw, bearer(req.headers))
+    res.status(status).json(body)
+    return
+  }
   res.status(404).json({ error: "Action inconnue." })
 }
 
@@ -740,6 +1023,10 @@ export async function POST(request: Request) {
       header(headers, "authorization") || undefined,
       parsed,
     )
+    return jsonResponse(status, body)
+  }
+  if (action === "admin") {
+    const { status, body } = await routeAdmin(raw, header(headers, "authorization") || undefined)
     return jsonResponse(status, body)
   }
   return jsonResponse(404, { error: "Action inconnue." })

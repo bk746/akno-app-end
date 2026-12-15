@@ -1,0 +1,876 @@
+/* AD-35 · Tableau de bord admin. Reprend les valeurs de Clients (grand titre, recherche, liste) et de Compte
+   (cartes blanches 26 px, lignes 56 px, notes 13 px) : même langage visuel que le reste de l'app. */
+
+.admin-page {
+  --admin-nav-h: calc(env(safe-area-inset-top, 0px) + 56px);
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #f2f2f7;
+  color: #000;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Barre de navigation : transparente sous le grand titre, floutée avec un filet une fois le titre passé. */
+.admin-page__nav {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 3;
+  height: var(--admin-nav-h);
+  border-bottom: 0.5px solid transparent;
+  background: rgba(242, 242, 247, 0);
+  pointer-events: none;
+  transition: background-color 200ms ease, border-color 200ms ease;
+}
+
+.admin-page__nav--collapsed {
+  border-bottom-color: rgba(60, 60, 67, 0.18);
+  background: rgba(242, 242, 247, 0.82);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+
+.admin-page__nav-title {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 6px);
+  right: 76px;
+  left: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.admin-page__nav--collapsed .admin-page__nav-title {
+  opacity: 1;
+}
+
+/* Boutons ronds en verre : identiques au bouton + de Clients. */
+.admin-page__glass {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0.5px solid rgba(255, 255, 255, 0.5);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.6);
+  -webkit-backdrop-filter: blur(30px) saturate(200%);
+  backdrop-filter: blur(30px) saturate(200%);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  color: #1c1c1e;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 150ms ease;
+}
+
+.admin-page__glass--left {
+  left: 16px;
+}
+
+.admin-page__glass--right {
+  right: 16px;
+}
+
+.admin-page__glass:active:not(:disabled) {
+  opacity: 0.5;
+  transition: opacity 0s;
+}
+
+.admin-page__glass--spinning svg {
+  animation: admin-spin 0.8s linear infinite;
+}
+
+.admin-page__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 0 calc(env(safe-area-inset-bottom, 0px) + 40px);
+}
+
+.admin-page__scroll--nav {
+  padding-top: var(--admin-nav-h);
+}
+
+.admin-page__title {
+  margin: 0;
+  padding: 0 16px 2px;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 41px;
+  letter-spacing: -0.02em;
+}
+
+.admin-page__subtitle {
+  margin: 0 16px 14px;
+  font-size: 15px;
+  line-height: 20px;
+  color: #8e8e93;
+}
+
+.admin-page__segmented {
+  margin: 0 16px 4px;
+}
+
+/* Cartes (mêmes valeurs que Compte) */
+.admin-page__group {
+  margin: 20px 16px 0;
+}
+
+.admin-page__group-title {
+  margin: 0 0 7px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+  letter-spacing: -0.01em;
+  color: #8e8e93;
+  text-transform: uppercase;
+}
+
+.admin-page__card {
+  overflow: hidden;
+  border-radius: 26px;
+  background: #fff;
+}
+
+.admin-page__footnote {
+  margin: 8px 16px 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #8e8e93;
+}
+
+.admin-page__card-empty {
+  margin: 0;
+  padding: 18px 16px;
+  font-size: 15px;
+  line-height: 20px;
+  color: #8e8e93;
+}
+
+.admin-page__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  margin: 0;
+  padding: 8px 16px;
+  border: none;
+  background: transparent;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 17px;
+  line-height: 22px;
+  color: #000;
+  text-align: left;
+}
+
+.admin-page__row:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 16px;
+  height: 0.5px;
+  background: #c6c6c8;
+}
+
+.admin-page__row--pressable {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.3s ease-out;
+}
+
+.admin-page__row--pressable:active:not(:disabled) {
+  background: #d1d1d6;
+  transition: none;
+}
+
+.admin-page__row--pressable:disabled {
+  cursor: default;
+}
+
+.admin-page__row-label {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.admin-page__row-label--dot {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-page__row-sub {
+  font-size: 15px;
+  line-height: 20px;
+  color: #8e8e93;
+}
+
+.admin-page__row-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 62%;
+  overflow: hidden;
+  color: #8e8e93;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-page__row-value--mono {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 15px;
+}
+
+.admin-page__check {
+  flex: none;
+  color: #007aff;
+}
+
+.admin-page__ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #248a3d;
+}
+
+.admin-page__danger {
+  color: #ff3b30;
+}
+
+/* Interrupteur iOS */
+.admin-page__switch {
+  position: relative;
+  flex: none;
+  width: 51px;
+  height: 31px;
+  cursor: pointer;
+}
+
+.admin-page__switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.admin-page__switch-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 31px;
+  background: rgba(120, 120, 128, 0.16);
+  transition: background-color 200ms ease;
+  pointer-events: none;
+}
+
+.admin-page__switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15), 0 3px 1px rgba(0, 0, 0, 0.06);
+  transition: transform 200ms ease;
+}
+
+.admin-page__switch input:checked + .admin-page__switch-track {
+  background: #34c759;
+}
+
+.admin-page__switch input:checked + .admin-page__switch-track::after {
+  transform: translateX(20px);
+}
+
+/* Aperçu */
+.admin-page__hero {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 20px 16px 0;
+  padding: 18px 20px;
+  border-radius: 26px;
+  background: #fff;
+}
+
+.admin-page__hero-label {
+  font-size: 15px;
+  line-height: 20px;
+  color: #8e8e93;
+}
+
+.admin-page__hero-value {
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 41px;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-page__hero-sub {
+  font-size: 13px;
+  line-height: 18px;
+  color: #8e8e93;
+}
+
+.admin-page__stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 16px 0;
+}
+
+.admin-page__stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 22px;
+  background: #fff;
+}
+
+.admin-page__stat-value {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 34px;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-page__stat-value--accent {
+  color: #007aff;
+}
+
+.admin-page__stat-value--danger {
+  color: #ff3b30;
+}
+
+.admin-page__stat-label {
+  font-size: 13px;
+  line-height: 18px;
+  color: #6e6e73;
+}
+
+.admin-page__bar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin: 16px 16px 4px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: rgba(118, 118, 128, 0.12);
+}
+
+.admin-page__bar-seg {
+  flex-basis: 0;
+  min-width: 4px;
+}
+
+.admin-page__bar-seg--lite,
+.admin-page__dot--lite {
+  background: #aeaeb2;
+}
+
+.admin-page__bar-seg--standard,
+.admin-page__dot--standard {
+  background: #007aff;
+}
+
+.admin-page__bar-seg--pro,
+.admin-page__dot--pro {
+  background: #5856d6;
+}
+
+.admin-page__dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+/* Recherche (identique à Clients) */
+.admin-page__search-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 0 16px;
+}
+
+.admin-page__search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 0 0 8px;
+  border-radius: 10px;
+  background: rgba(118, 118, 128, 0.12);
+  box-sizing: border-box;
+  cursor: text;
+}
+
+.admin-page__search-icon {
+  flex: none;
+  color: rgba(60, 60, 67, 0.6);
+}
+
+.admin-page__search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 17px;
+  line-height: 22px;
+  color: #000;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.admin-page__search-input::placeholder {
+  color: rgba(60, 60, 67, 0.6);
+  opacity: 1;
+}
+
+.admin-page__search-input::-webkit-search-decoration,
+.admin-page__search-input::-webkit-search-cancel-button {
+  display: none;
+  -webkit-appearance: none;
+}
+
+.admin-page__search-clear {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.admin-page__search-clear > svg {
+  box-sizing: content-box;
+  padding: 3.5px;
+  border-radius: 50%;
+  background: rgba(60, 60, 67, 0.3);
+  color: #fff;
+}
+
+.admin-page__search-cancel {
+  flex: none;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 17px;
+  color: #007aff;
+  cursor: pointer;
+}
+
+.admin-page__empty {
+  margin: 24px 32px 0;
+  font-size: 15px;
+  line-height: 20px;
+  color: #8e8e93;
+  text-align: center;
+}
+
+/* Liste des comptes (identique à la liste Clients) */
+.admin-page__section {
+  margin: 22px 16px 0;
+}
+
+.admin-page__list {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 26px;
+  background: #fff;
+  list-style: none;
+}
+
+.admin-page__item {
+  margin: 0;
+  padding: 0;
+}
+
+.admin-page__account {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  margin: 0;
+  padding: 8px 16px;
+  border: none;
+  background: transparent;
+  box-sizing: border-box;
+  font: inherit;
+  text-align: left;
+  color: #000;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.3s ease-out;
+}
+
+.admin-page__account:active {
+  background: #d1d1d6;
+  transition: none;
+}
+
+.admin-page__item:not(:last-child) .admin-page__account::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 68px;
+  height: 0.5px;
+  background: #c6c6c8;
+}
+
+.admin-page__avatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #a5abb8 0%, #858994 100%);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.admin-page__avatar--large {
+  width: 60px;
+  height: 60px;
+  font-size: 22px;
+}
+
+.admin-page__account-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.admin-page__account-name,
+.admin-page__account-detail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.admin-page__account-name {
+  font-size: 17px;
+  line-height: 22px;
+  letter-spacing: -0.01em;
+}
+
+.admin-page__account-detail {
+  font-size: 15px;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+  color: #8e8e93;
+}
+
+.admin-page__chevron {
+  flex: none;
+  color: #c6c6c8;
+}
+
+.admin-page__pill {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.admin-page__pill--lite {
+  background: rgba(118, 118, 128, 0.12);
+  color: #3c3c43;
+}
+
+.admin-page__pill--standard {
+  background: rgba(0, 122, 255, 0.12);
+  color: #007aff;
+}
+
+.admin-page__pill--pro {
+  background: rgba(88, 86, 214, 0.12);
+  color: #5856d6;
+}
+
+/* Intro */
+.admin-page__lead {
+  margin: 20px 32px 0;
+  font-size: 15px;
+  line-height: 20px;
+  color: #6e6e73;
+}
+
+.admin-page__answer {
+  position: relative;
+  padding: 12px 16px 13px;
+}
+
+.admin-page__answer:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 16px;
+  height: 0.5px;
+  background: #c6c6c8;
+}
+
+.admin-page__answer-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.admin-page__answer-label {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 17px;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-page__answer-value {
+  flex: none;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-page__answer-count {
+  font-size: 15px;
+  font-weight: 400;
+  color: #8e8e93;
+}
+
+.admin-page__answer-track {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(118, 118, 128, 0.12);
+}
+
+.admin-page__answer-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: #007aff;
+}
+
+/* Fiche d'un compte : écran poussé depuis la droite, comme une fiche client. */
+.admin-page__fiche {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  background: #f2f2f7;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.08);
+  animation: admin-push-in 350ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.admin-page__fiche--leaving {
+  animation: admin-push-out 260ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@keyframes admin-push-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes admin-push-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-page__fiche,
+  .admin-page__fiche--leaving {
+    animation: none;
+  }
+}
+
+.admin-page__fiche-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 16px 0;
+  text-align: center;
+}
+
+.admin-page__fiche-name {
+  max-width: 100%;
+  margin: 10px 0 2px;
+  overflow: hidden;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-page__fiche-sub {
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 20px;
+  color: #8e8e93;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.admin-page__actions {
+  margin: 24px 16px 0;
+}
+
+/* États : chargement, accès refusé */
+.admin-page__loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-top: 80px;
+  font-size: 15px;
+  color: #8e8e93;
+}
+
+.admin-page__spinner {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 2px solid rgba(0, 122, 255, 0.25);
+  border-top-color: #007aff;
+  border-radius: 50%;
+  animation: admin-spin 0.7s linear infinite;
+}
+
+@keyframes admin-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.admin-page__blocked {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 48px 16px 0;
+  padding: 28px 20px 20px;
+  border-radius: 26px;
+  background: #fff;
+  text-align: center;
+}
+
+.admin-page__blocked .admin-page__actions {
+  align-self: stretch;
+  margin: 20px 0 0;
+}
+
+.admin-page__blocked-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(118, 118, 128, 0.12);
+  color: #3c3c43;
+}
+
+.admin-page__blocked-title {
+  margin: 14px 0 4px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 25px;
+}
+
+.admin-page__blocked-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 20px;
+  color: #6e6e73;
+}

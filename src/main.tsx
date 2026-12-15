@@ -12,6 +12,8 @@ const PublicDevisPage = lazy(() =>
 const PublicFacturePage = lazy(() =>
   import("./pages/PublicDocPage").then((m) => ({ default: m.PublicFacturePage })),
 );
+// AD-35 · tableau de bord admin (/admin), chargé à la demande ; accès vérifié côté serveur (/api/admin).
+const AdminPage = lazy(() => import("./pages/AdminPage"));
 import { PremiersPasProvider } from "./components/onboarding/PremiersPas";
 import { GuidedMissionHost, GuidedTourHost } from "./components/tour/GuidedTour";
 import { LEGAL_DOC_BY_PATH } from "./lib/legal";
@@ -67,7 +69,20 @@ function publicDocFromPathname(
   return null;
 }
 
+function isAdminPathname(pathname: string): boolean {
+  return (pathname.replace(/\/$/, "") || "/") === "/admin";
+}
+
 function Root() {
+  if (isAdminPathname(window.location.pathname))
+    return (
+      <LockGate>
+        <Suspense fallback={null}>
+          <AdminPage />
+        </Suspense>
+        <AppToastHost />
+      </LockGate>
+    );
   const publicDoc = publicDocFromPathname(window.location.pathname);
   if (publicDoc)
     return (

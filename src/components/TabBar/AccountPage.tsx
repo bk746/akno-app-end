@@ -10,6 +10,7 @@ import { signOutAndCleanup } from "../../lib/sessionCleanup";
 import { useArtisanIdentity } from "../../lib/artisanIdentity";
 import { AbonnementScreen, PLAN_NAME } from "../Abonnement/AbonnementScreen";
 import { ReceptionLockSheet } from "../Abonnement/ReceptionLock";
+import { isAdminEmail } from "../../lib/adminApi";
 import { isLitePlan } from "../../lib/receptionLock";
 import { DeleteAccountScreen, exportMyData } from "./AccountDataScreens";
 import {
@@ -320,6 +321,17 @@ export function AccountPage(_props: AccountPageProps) {
                 Forfait, usage du mois, paiement et factures Akno.
               </p>
             </div>
+
+            {isAdminEmail(authEmail) ? (
+              <div className="account-page__group">
+                <section className="account-page__card" aria-label="Administration">
+                  <SettingsRow
+                    label="Tableau de bord admin"
+                    onClick={() => window.location.assign("/admin")}
+                  />
+                </section>
+              </div>
+            ) : null}
 
             <div className="account-page__group">
               <section className="account-page__card" aria-label="Organisation">
