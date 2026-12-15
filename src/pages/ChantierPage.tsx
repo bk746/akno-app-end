@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { History, Map as MapIcon, Satellite, Scan } from "lucide-react";
+import { HardHat, History, Map as MapIcon, Satellite, Scan } from "lucide-react";
 import { AppleSheet } from "../components/AppleSheet/AppleSheet";
 import type { MapApi, MapItem, MapLayer } from "../components/ChantierMap/ChMap";
 import { ChantierSaveErrorToast } from "../components/ChantierFiche/ChantierFicheExtras";
@@ -25,6 +25,7 @@ import AppleMap, {
 } from "../components/ChantierMap/AppleMap";
 import { ChantierHistory } from "../components/ChantierHistory/ChantierHistory";
 import { ModalSheet } from "../components/ModalSheet/ModalSheet";
+import { PlanLimitSheet } from "../components/Abonnement/PlanLimitSheet";
 import {
   NewChantier,
   type NewChantierDraft,
@@ -80,43 +81,6 @@ function liteChantierLimitTitle(): string {
   const suffix = n === 1 ? "chantier actif" : "chantiers actifs";
   return `Le forfait Lite inclut ${n} ${suffix}`;
 }
-
-function LiteUpgradeSheetBody({
-  kind,
-  onClose,
-}: {
-  kind: LiteUpgradeSheetKind;
-  onClose: () => void;
-}) {
-  const message =
-    kind === "chantier_actif"
-      ? "Passe en Standard pour suivre tous tes chantiers en même temps."
-      : "";
-
-  return (
-    <div className="chantier-lite-limit-sheet">
-      <p className="chantier-lite-limit-sheet__message">{message}</p>
-      <button
-        type="button"
-        className="chantier-lite-limit-sheet__primary"
-        onClick={() => {
-          void openAknoForfaits();
-          onClose();
-        }}
-      >
-        Passer en Standard
-      </button>
-      <button
-        type="button"
-        className="chantier-lite-limit-sheet__secondary"
-        onClick={onClose}
-      >
-        Plus tard
-      </button>
-    </div>
-  );
-}
-
 
 bootstrapMapkitEarly();
 
@@ -1030,21 +994,16 @@ function ChantierPageContent({
       >
         {reglagesOpen ? <ReglagesChantier /> : null}
       </PushPage>
-      <ModalSheet
+      <PlanLimitSheet
         open={liteUpgradeSheet != null}
         onClose={() => setLiteUpgradeSheet(null)}
-        title={
-          liteUpgradeSheet === "chantier_actif" ? liteChantierLimitTitle() : ""
-        }
-        headerBackground="#F2F2F7"
-      >
-        {liteUpgradeSheet ? (
-          <LiteUpgradeSheetBody
-            kind={liteUpgradeSheet}
-            onClose={() => setLiteUpgradeSheet(null)}
-          />
-        ) : null}
-      </ModalSheet>
+        headerTitle="Forfait Lite"
+        icon={<HardHat size={28} strokeWidth={2.2} />}
+        title={liteChantierLimitTitle()}
+        message="Passe en Standard pour suivre tous tes chantiers en même temps."
+        ctaLabel="Passer en Standard"
+        onCta={() => void openAknoForfaits()}
+      />
     </>
   );
 }

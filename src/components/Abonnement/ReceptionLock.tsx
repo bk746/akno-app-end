@@ -1,5 +1,5 @@
 import { Lock } from "lucide-react";
-import { ModalSheet } from "../ModalSheet/ModalSheet";
+import { PlanLimitSheet } from "./PlanLimitSheet";
 import { openAbonnement } from "../../lib/accountApi";
 import "./ReceptionLock.css";
 
@@ -12,37 +12,16 @@ export function ReceptionLockSheet({
   onClose: () => void;
 }) {
   return (
-    <ModalSheet open={open} onClose={onClose} title="Réceptionniste IA">
-      <div className="reception-lock-sheet">
-        <div className="reception-lock-sheet__icon" aria-hidden>
-          <Lock size={28} strokeWidth={2.2} />
-        </div>
-        <h3 className="reception-lock-sheet__title">
-          Incluse dès le forfait Standard
-        </h3>
-        <p className="reception-lock-sheet__message">
-          La réceptionniste IA répond à tes appels 24h/24 et prend les messages
-          à ta place. Passe en Standard (89 €/mois) ou en Pro pour l&apos;activer.
-        </p>
-        <button
-          type="button"
-          className="reception-lock-sheet__primary"
-          onClick={() => {
-            openAbonnement();
-            onClose();
-          }}
-        >
-          Passer à Standard ou Pro
-        </button>
-        <button
-          type="button"
-          className="reception-lock-sheet__secondary"
-          onClick={onClose}
-        >
-          Plus tard
-        </button>
-      </div>
-    </ModalSheet>
+    <PlanLimitSheet
+      open={open}
+      onClose={onClose}
+      headerTitle="Réceptionniste IA"
+      icon={<Lock size={28} strokeWidth={2.2} />}
+      title="Incluse dès le forfait Standard"
+      message="La réceptionniste IA répond à tes appels 24h/24 et prend les messages à ta place. Passe en Standard (89 €/mois) ou en Pro pour l'activer."
+      ctaLabel="Passer à Standard ou Pro"
+      onCta={openAbonnement}
+    />
   );
 }
 

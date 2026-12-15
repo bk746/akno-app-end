@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import { Send } from "lucide-react";
 import { ModalSheet } from "./ModalSheet/ModalSheet";
+import { PlanLimitSheet } from "./Abonnement/PlanLimitSheet";
 import { supabase } from "../lib/supabase";
 import { useKeyboardInset } from "../hooks/useKeyboardInset";
 import { openAbonnement } from "../lib/accountApi";
@@ -416,31 +418,16 @@ function LiteEnvoisLimitSheet({
   const resolvedLimit = limit ?? PLAN_LIMITS.lite.envoisParMois ?? null;
 
   return (
-    <ModalSheet open={open} onClose={onClose} title={envoisLimitTitle(resolvedLimit)}>
-      <div className="envoi-sheet envoi-sheet--lite-limit akno-lite-envois-limit">
-        <p className="akno-lite-envois-limit__message">
-          Passe en Standard pour continuer à envoyer tes devis et factures par
-          e-mail ou SMS.
-        </p>
-        <button
-          type="button"
-          className="akno-lite-envois-limit__primary"
-          onClick={() => {
-            void openAknoForfaits();
-            onClose();
-          }}
-        >
-          Passer en Standard
-        </button>
-        <button
-          type="button"
-          className="akno-lite-envois-limit__secondary"
-          onClick={onClose}
-        >
-          Plus tard
-        </button>
-      </div>
-    </ModalSheet>
+    <PlanLimitSheet
+      open={open}
+      onClose={onClose}
+      headerTitle="Forfait Lite"
+      icon={<Send size={28} strokeWidth={2.2} />}
+      title={envoisLimitTitle(resolvedLimit)}
+      message="Passe en Standard pour continuer à envoyer tes devis et factures par e-mail ou SMS."
+      ctaLabel="Passer en Standard"
+      onCta={() => void openAknoForfaits()}
+    />
   );
 }
 

@@ -1,0 +1,58 @@
+/* AD-108 · Cartes de limite de forfait (Lite) : chantier actif, envois, réceptionniste IA. */
+
+/* Carte compacte en bas d'écran (ne s'étire pas sur toute la hauteur), sans toucher ModalSheet. */
+.modal-sheet:has(.plan-limit-sheet) {
+  top: auto;
+  height: auto;
+  max-height: min(92vh, calc(100vh - env(safe-area-inset-top, 0px) - 10px));
+}
+
+.modal-sheet:has(.plan-limit-sheet) .modal-sheet-content {
+  flex: 0 1 auto;
+  overflow: visible;
+}
+
+.plan-limit-sheet {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 8px 20px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+}
+
+.plan-limit-sheet__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: 64px;
+  height: 64px;
+  margin: 4px 0 16px;
+  border-radius: 50%;
+  background: #f2f2f7;
+  color: #8e8e93;
+}
+
+.plan-limit-sheet__title {
+  margin: 0 0 8px;
+  color: #000;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.plan-limit-sheet__message {
+  margin: 0 0 24px;
+  color: #6c6c70;
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: pretty;
+}
+
+.plan-limit-sheet__later {
+  margin-top: 8px;
+}
