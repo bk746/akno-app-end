@@ -1,5 +1,6 @@
 import { avoirsTtcOf, dueOf, payUrl } from "./_lib/chain.js"
-import { currencyFromLignes, factureCurrency, withCurrency } from "./_lib/currency.js"
+import { currencyFromLignes, factureCurrency, withCurrency, withFxEmission } from "./_lib/currency.js"
+import { fxRateFor } from "./_lib/fx.js"
 import { sendSmsMetered, smsConfigured, toE164 } from "./_lib/sms.js"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { adminClient, devisAcceptUrl, devisEmailHtml, devisValidUntil, emailShell, env, factureEmailHtml, looksLikeEmail, reminderDelays, replyToFor, scheduleDevisReminders, sendResend, textToHtml } from "./_lib/mail.js"
@@ -713,10 +714,22 @@ async function factureFromDevis(supabase: SupabaseClient, userId: string, body: 
   return { status: 200, body: { ok: true, facture_id: inserted.id } }
 }
 
+/** AD-110 · Repli si le service de taux ne répond pas : derniers taux connus de l'app (10 jours au plus). */
+function appFxFallback(raw: unknown, currency: string): { rate: number; date: string; source: string } | null {
+  if (!raw || typeof raw !== "object") return null
+  const o = raw as { rates?: Record<string, unknown>; date?: unknown; dates?: Record<string, unknown> }
+  const rate = Number(o.rates?.[currency])
+  const date = String(o.dates?.[currency] || o.date || "")
+  if (!Number.isFinite(rate) || rate <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null
+  const age = Date.now() - Date.parse(date + "T00:00:00Z")
+  if (!(age >= -2 * 86400e3 && age <= 10 * 86400e3)) return null
+  return { rate, date, source: "app" }
+}
+
 async function factureEmit(supabase: SupabaseClient, body: Json): Promise<ApiResult> {
   const id = String(body.facture_id || "").trim()
   if (!id) return { status: 400, body: { error: "facture_id manquant." } }
-  const { data: f } = await supabase.from("factures").select("id, artisan_id, lignes, numero, type, statut, facture_origine_id, total_ht, total_tva, total_ttc, autoliquidation, client_pro, client_siren").eq("id", id).maybeSingle()
+  const { data: f } = await supabase.from("factures").select("id, artisan_id, lignes, numero, type, statut, facture_origine_id, total_ht, total_tva, total_ttc, autoliquidation, client_pro, client_siren, devis_id").eq("id", id).maybeSingle()
   if (!f) return { status: 404, body: { error: "Facture introuvable." } }
   if (!f.numero) {
     const lines = cleanLines(f.lignes)
@@ -746,6 +759,17 @@ async function factureEmit(supabase: SupabaseClient, body: Json): Promise<ApiRes
         if (Math.abs(totals.total_ttc) > left + 0.005) {
           return { status: 409, body: { error: `L'avoir dépasse le reste à créditer de la facture ${orig.numero} (${left.toFixed(2).replace(".", ",")} €).` } }
         }
+      }
+    }
+    /* AD-110 · Facture ou avoir hors euro : TVA convertie en euros au taux du jour de l'émission, figée dans les lignes
+       avant l'attribution du numéro (elle entre dans l'empreinte et ne peut plus changer). Sans taux, l'émission continue. */
+    const currency = await factureCurrency(supabase, f)
+    if (currency !== "EUR") {
+      const fx = (await fxRateFor(currency)) ?? appFxFallback(body.fx_fallback, currency)
+      if (fx) {
+        const fxEmission = { currency, rate: fx.rate, date: fx.date, tvaEur: r2(totals.total_tva / fx.rate), source: fx.source }
+        const { error: fxErr } = await supabase.from("factures").update({ lignes: withFxEmission(f.lignes, fxEmission) }).eq("id", id).is("numero", null)
+        if (fxErr) await reportError(fxErr, { route: "devis", action: "facture_emit_fx" })
       }
     }
   }

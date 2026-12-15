@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { acompteLines, computeFacture, devisToFactureLines, r2 } from "./factureCalc.js"
 import { appUrl, env } from "./mail.js"
 import { stripe } from "./stripe.js"
+import { factureCurrency, stripeSupports, stripeUnitAmount } from "./currency.js"
 
 type Json = Record<string, unknown>
 export const connectEnabled = () => env("STRIPE_CONNECT_ENABLED") === "1" && !!env("STRIPE_SECRET_KEY")
@@ -214,15 +215,20 @@ export async function checkoutForFacture(sb: SupabaseClient, f: Json, returnBase
   if (f.statut === "annulee") return { status: 409, body: { error: "Cette facture a été annulée." } }
   const due = await dueOf(sb, f)
   if (due <= 0 || f.statut === "payee") return { status: 409, body: { error: "Cette facture est déjà réglée." } }
+  /* AD-110 · Encaissement dans la monnaie de la facture (jamais le même chiffre en euros).
+     Euro : inchangé (CB + SEPA, centimes). Hors euro : carte seule (SEPA = euro uniquement), unité Stripe de la monnaie. */
+  const currency = await factureCurrency(sb, f)
+  const isEur = currency === "EUR"
+  if (!stripeSupports(currency)) return { status: 409, body: { error: "Paiement en ligne indisponible dans cette monnaie : réglez par virement." } }
   const r = await stripe("POST", "/checkout/sessions", {
-    mode: "payment", payment_method_types: ["card", "sepa_debit"], locale: "fr",
-    line_items: [{ quantity: 1, price_data: { currency: "eur", unit_amount: Math.round(due * 100), product_data: { name: `${f.type === "acompte" ? "Acompte" : "Facture"} n° ${f.numero}` } } }],
+    mode: "payment", payment_method_types: isEur ? ["card", "sepa_debit"] : ["card"], locale: "fr",
+    line_items: [{ quantity: 1, price_data: { currency: currency.toLowerCase(), unit_amount: stripeUnitAmount(due, currency), product_data: { name: `${f.type === "acompte" ? "Acompte" : "Facture"} n° ${f.numero}` } } }],
     customer_email: f.client_email || undefined,
     payment_intent_data: { description: `Facture ${f.numero}`, metadata: { akno_facture_id: String(f.id), akno_artisan_id: String(f.artisan_id) } },
     metadata: { akno_facture_id: String(f.id), akno_artisan_id: String(f.artisan_id) },
     success_url: `${returnBase}?paye=1`, cancel_url: returnBase,
   }, "2024-06-20", acc.id)
-  if (!r.ok) return { status: 502, body: { error: "Paiement indisponible pour le moment." } }
+  if (!r.ok) return { status: 502, body: { error: isEur ? "Paiement indisponible pour le moment." : "Paiement en ligne indisponible dans cette monnaie : réglez par virement." } }
   return { status: 200, body: { ok: true, url: String(r.data.url) } }
 }
 
@@ -231,8 +237,10 @@ export async function markPaidFromStripe(sb: SupabaseClient, obj: Json, account?
   const meta = (obj.metadata || {}) as Record<string, string>
   const id = meta.akno_facture_id
   if (!id) return { ignored: true }
-  const { data: f } = await sb.from("factures").select("id, artisan_id, statut, numero, type").eq("id", id).maybeSingle()
+  const { data: f } = await sb.from("factures").select("id, artisan_id, statut, numero, type, lignes, devis_id").eq("id", id).maybeSingle()
   if (!f || !f.numero || f.type === "avoir" || f.statut === "annulee") return { ignored: true }
+  /* AD-110 · Le paiement doit être dans la monnaie de la facture (session créée par checkoutForFacture). */
+  if (typeof obj.currency === "string" && obj.currency.toUpperCase() !== await factureCurrency(sb, f)) return { ignored: true }
   if (account) { const acc = await connectAccount(sb, String(f.artisan_id)); if (acc.id && acc.id !== account) return { ignored: true } }
   if (f.statut === "payee") return { already: true }
   const pm = Array.isArray(obj.payment_method_types) ? String(obj.payment_method_types[0]) : ""

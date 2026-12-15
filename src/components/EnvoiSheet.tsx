@@ -10,6 +10,7 @@ import { checkFactureClientPro, flushFacturePersist, refreshFactureFromSupabase 
 import { ensureDocumentCoFromArtisans } from "../store/facturationSettings";
 import { PLAN_LIMITS, normalizePlanId, type PlanId } from "../onboarding/plans";
 import "./EnvoiSheet.css";
+import { lastKnownFxRates } from "../lib/fx";
 
 export type EnvoisQuota = {
   used: number;
@@ -580,9 +581,11 @@ export function EnvoiSheet({
           setSendPhase("idle");
           return;
         }
+        const fxFallback = lastKnownFxRates();
         const emitResult = await postDevisApi({
           action: "facture_emit",
           facture_id: documentId,
+          ...(fxFallback ? { fx_fallback: fxFallback } : {}),
         });
         if (!emitResult.ok) {
           setError(emitResult.error || "Émission impossible.");

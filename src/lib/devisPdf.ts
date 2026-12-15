@@ -13,6 +13,7 @@ import {
   docSituationTitle,
   docSiteAddress,
   e2 as e2Doc,
+  fxTvaMention,
   legalLine,
   legalName,
   pct,
@@ -182,6 +183,9 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
   const rateRows = t.billingActive && t.showAutoliquidation
     ? ([["TVA", e2(0)]] as [string, string][])
     : (t.billingActive ? t.displayRates : t.rates).map((r) => [`TVA ${pct(r.r)} sur ${e2(r.base)}`, e2(r.tva)] as [string, string])
+  /* AD-110 · Facture hors euro : montant de la TVA en euros (taux figé à l'émission), discret, sous les lignes de TVA. */
+  const fxMention = d.fxTva ? pdfSafe(fxTvaMention(d)) : ""
+  const fxTvaRow: [string, string] | null = d.fxTva && Math.abs(d.fxTva.tvaEur) > 0.004 ? ["TVA en euros", e2For()(d.fxTva.tvaEur)] : null
   const situationHtRows: [string, string][] =
     isSituation && t.situation
       ? [
@@ -194,6 +198,7 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
     ...(t.remise > 0.004 ? [["Total HT avant remise", e2(t.brut)], ["Remise", `- ${e2(t.remise)}`]] as [string, string][] : []),
     ...situationHtRows,
     ...(CO.tvaNA ? [] : rateRows),
+    ...(fxTvaRow ? [fxTvaRow] : []),
     ["Total TTC", e2(t.ttc), 1],
     ...(t.billingActive && t.showRetenue
       ? [[`Retenue de garantie (${String(t.retenueRatePercent).replace(".", ",")} %)`, e2(-t.retenueAmount), 2] as [string, string, number]]
@@ -204,7 +209,7 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
     ...(d.acompte > 0 ? [[`Acompte à la signature (${String(d.acompte).replace(".", ",")} %)`, e2(t.acompte), 2]] as [string, string, number][] : []),
   ]
   const TW = 82, tx = W - M - TW, condW = CW - TW - 10, cond = wrap(conditionsText(d), condW, 8), notes = d.notes ? wrap(d.notes, condW, 8) : []
-  const autoMentionH = t.billingActive && t.showAutoliquidation ? lh(7) * wrap(AUTO_LIQUIDATION_DOC_MENTION, TW - 8, 7).length + 2 : 0
+  const autoMentionH = (t.billingActive && t.showAutoliquidation ? lh(7) * wrap(AUTO_LIQUIDATION_DOC_MENTION, TW - 8, 7).length + 2 : 0) + (fxTvaRow ? lh(7) * wrap(fxMention, TW - 8, 7).length + 2 : 0)
   const totH = rows.reduce((h, r) => h + (r[2] === 1 ? 11 : r[2] === 3 ? 10 : 6), 0) + 2 + autoMentionH, leftH = 6 + cond.length * lh(8) + (notes.length ? 8 + notes.length * lh(8) : 0)
   ensure(Math.max(totH, leftH) + 2)
   let ty = y + 1
@@ -222,7 +227,12 @@ export function makePdf(d: DDoc, sig?: SignProof): jsPDF {
   if (t.billingActive && t.showAutoliquidation) {
     ty += 1
     txt(wrap(AUTO_LIQUIDATION_DOC_MENTION, TW - 8, 7), tx + 4, ty + 2, { sz: 7, c: MUT, w: TW - 8 })
-    ty += autoMentionH
+    ty += lh(7) * wrap(AUTO_LIQUIDATION_DOC_MENTION, TW - 8, 7).length + 2
+  }
+  if (fxTvaRow) {
+    ty += 1
+    txt(wrap(fxMention, TW - 8, 7), tx + 4, ty + 2, { sz: 7, c: MUT, w: TW - 8 })
+    ty += lh(7) * wrap(fxMention, TW - 8, 7).length + 2
   }
   let ly = y + 4; cap("Conditions de paiement", M, ly); ly += 4.6; ly += txt(cond, M, ly, { sz: 8, c: INK })
   if (notes.length) { ly += 3; cap("Remarques", M, ly); ly += 4.6; ly += txt(notes, M, ly, { sz: 8 }) }

@@ -6,6 +6,7 @@ import { supabase } from "../lib/supabase";
 import { CO, docSiteAddress, type DDoc } from "../lib/devisDoc";
 import { normalizeFactureNature, type FactureNature } from "../lib/conformite";
 import { api } from "../lib/accountApi";
+import { lastKnownFxRates } from "../lib/fx";
 import { cleanSiren, clientProProblem } from "../lib/clientPro";
 import { docTotals, remiseLinesFor, r2 } from "../lib/docCalc";
 import {
@@ -126,7 +127,20 @@ export type FactureDetail = Facture & {
   seenAt?: string;
   /** AD-110 · Monnaie résolue (la sienne, sinon facture d'origine ou devis ; euro par défaut). */
   currency?: DocCurrency;
+  /** AD-110 · Hors euro : TVA en euros figée à l'émission (lignes > meta.m.akno.fxEmission). */
+  fxEmission?: FactureFxEmission;
 };
+
+export type FactureFxEmission = { currency: DocCurrency; rate: number; date: string; tvaEur: number; source: string };
+
+function parseFxEmission(raw: unknown): FactureFxEmission | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const o = raw as Record<string, unknown>;
+  const rate = Number(o.rate);
+  const tvaEur = Number(o.tvaEur);
+  if (!Number.isFinite(rate) || rate <= 0 || !Number.isFinite(tvaEur) || typeof o.date !== "string") return undefined;
+  return { currency: normalizeDocCurrency(o.currency), rate, date: o.date, tvaEur, source: String(o.source ?? "") };
+}
 
 export type FactureRetenueGarantieState = {
   ratePercent: number;
@@ -1247,6 +1261,7 @@ function applyDbRowToLocal(row: FactureDbRow): void {
     lines,
     history,
     sourceDevisId: row.devis_id ?? (typeof akno.sourceDevisId === "string" ? akno.sourceDevisId : undefined),
+    fxEmission: parseFxEmission(akno.fxEmission),
     client: (() => {
       const stored = akno.client as DevisClientSnapshot | undefined;
       if (!stored) return clientFromDbRow(row);
@@ -2676,7 +2691,8 @@ function addAvoirRecord(
      déjà émise, n'est jamais réécrite depuis l'app. */
   void queuePersistFacture(id, "insert").then(async (saved) => {
     if (!saved) return;
-    const res = await api("/api/devis", { action: "facture_emit", facture_id: id });
+    const fxFallback = lastKnownFxRates();
+    const res = await api("/api/devis", { action: "facture_emit", facture_id: id, ...(fxFallback ? { fx_fallback: fxFallback } : {}) });
     if (!res.ok) {
       reportPersistError(
         (res as { error?: string }).error || "L'avoir est enregistré mais n'a pas pu être émis. Réessaie depuis sa fiche.",

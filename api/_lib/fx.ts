@@ -9,6 +9,21 @@ const TTL_MS = 12 * 60 * 60 * 1000
 type FxBody = { base: "EUR"; date: string; rates: Record<string, number>; dates: Record<string, string>; source: string }
 let cache: { at: number; body: FxBody } | null = null
 
+/** AD-110 · Taux d'une monnaie (1 EUR = rate unités) et sa date, ou null si indisponible. */
+export async function fxRateFor(currency: string): Promise<{ rate: number; date: string; source: string } | null> {
+  /* Francs CFA et CFP : parité fixe avec l'euro (1 € = 655,957 F CFA ; 1 000 F CFP = 8,38 €), plus juste qu'un taux de marché. */
+  const peg = FIXED_PARITY[currency]
+  if (peg) return { rate: peg, date: new Date().toISOString().slice(0, 10), source: "parité fixe" }
+  const r = await fxRates()
+  if (r.status !== 200) return null
+  const b = r.body as FxBody
+  const rate = Number(b.rates?.[currency])
+  if (!Number.isFinite(rate) || rate <= 0) return null
+  return { rate, date: b.dates?.[currency] || b.date, source: "Frankfurter" }
+}
+
+const FIXED_PARITY: Record<string, number> = { XOF: 655.957, XPF: 1000 / 8.38 }
+
 export async function fxRates(): Promise<{ status: number; body: unknown; cacheControl: string }> {
   if (cache && Date.now() - cache.at < TTL_MS) {
     return { status: 200, body: cache.body, cacheControl: "public, max-age=3600, s-maxage=43200, stale-while-revalidate=86400" }

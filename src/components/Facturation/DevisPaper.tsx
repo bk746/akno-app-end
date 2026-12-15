@@ -5,6 +5,7 @@ import {
   contactLine,
   devisGratuitLabel,
   e2 as e2Doc,
+  fxTvaMention,
   legalLine,
   legalName,
   pct,
@@ -491,6 +492,12 @@ export function DevisPaper({ d, sig, forClient }: DevisPaperProps) {
                           <span>{e2(r.tva)}</span>
                         </div>
                       )))}
+                {d.fxTva && Math.abs(d.fxTva.tvaEur) > 0.004 ? (
+                  <div className="devis-paper-tot-row devis-paper-mut">
+                    <span>TVA en euros</span>
+                    <span>{e2Doc(d.fxTva.tvaEur)}</span>
+                  </div>
+                ) : null}
                 <div
                   className="devis-paper-ttc"
                   style={{ background: TEAL }}
@@ -502,6 +509,9 @@ export function DevisPaper({ d, sig, forClient }: DevisPaperProps) {
                   <p className="devis-paper-auto-mention">
                     {AUTO_LIQUIDATION_DOC_MENTION}
                   </p>
+                ) : null}
+                {d.fxTva && Math.abs(d.fxTva.tvaEur) > 0.004 ? (
+                  <p className="devis-paper-auto-mention">{fxTvaMention(d)}</p>
                 ) : null}
                 {t.billingActive && t.showRetenue ? (
                   <div className="devis-paper-tot-row devis-paper-mut">

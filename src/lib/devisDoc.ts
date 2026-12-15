@@ -295,6 +295,17 @@ export type DDoc = {
   nature?: FactureNature;
   /** AD-110 · Monnaie du document (absente = euro). */
   currency?: DocCurrency;
+  /** AD-110 · Facture ou avoir hors euro : TVA en euros figée à l'émission (taux et date du taux). */
+  fxTva?: { rate: number; date: string; tvaEur: number };
+};
+
+/** AD-110 · Mention de la TVA en euros (facture hors euro) : « Taux de change du 15/12/2026 : 1 € = 0,93058 CHF ». */
+export const fxTvaMention = (d: DDoc) => {
+  if (!d.fxTva || !d.currency) return "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d.fxTva.date);
+  const date = m ? `${m[3]}/${m[2]}/${m[1]}` : d.fxTva.date;
+  const rate = d.fxTva.rate.toLocaleString("fr-FR", { maximumFractionDigits: 5 }).replace(/[\u202f\u00a0]/g, " ");
+  return `Taux de change du ${date} : 1 € = ${rate} ${docCurrencySymbol(d.currency)}`;
 };
 
 export const docNumberLabel = (d: DDoc) =>
@@ -785,7 +796,15 @@ export function factureDetailToDDoc(f: FactureDetail): DDoc {
   const conditions =
     form?.mentions?.paymentConditions?.trim() || CO.conditions || DEFAULT_COND;
   const nature = f.nature ?? form?.nature ?? "services";
-  const cur = f.currency && f.currency !== "EUR" ? { currency: f.currency } : {};
+  const cur =
+    f.currency && f.currency !== "EUR"
+      ? {
+          currency: f.currency,
+          ...(f.fxEmission && f.fxEmission.currency === f.currency
+            ? { fxTva: { rate: f.fxEmission.rate, date: f.fxEmission.date, tvaEur: f.fxEmission.tvaEur } }
+            : {}),
+        }
+      : {};
 
   /* Lignes avec leur vrai taux et leur unité, sections comprises, puis la remise globale par taux. */
   const sectionTitles = new Map((form?.sections ?? []).map((s) => [s.id, s.title?.trim() ?? ""]));

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { DevisPaper } from "../components/Facturation/DevisPaper";
 import { CO, devisDetailToDDoc, e2, setCO, type DDoc } from "../lib/devisDoc";
+import { docCurrencySymbol } from "../lib/currency";
 import type { SignProof } from "../lib/devisPdf";
 import { loadDevisPdf, loadMakePdf } from "../lib/loadDevisPdf";
 import { devisDetailFromPublicRow } from "../store/devis";
@@ -460,6 +461,8 @@ type FacturePublic = {
   online?: boolean;
   /** AD-110 · Monnaie de la facture (absente = euro). */
   currency?: string;
+  /** AD-110 · Hors euro : TVA en euros figée à l'émission. */
+  fx_tva?: { rate: number; date: string; tva_eur: number };
 };
 
 function CopyRow({ label, value }: { label: string; value: string }) {
@@ -612,7 +615,7 @@ export function PublicFacturePage({ token }: { token: string }) {
 
         {!data.payee && data.online ? (
           <button type="button" className="pdoc-btn pdoc-btn--primary" disabled={busy} onClick={() => void payOnline()}>
-            {busy ? "Ouverture…" : "Payer par carte ou prélèvement"}
+            {busy ? "Ouverture…" : data.currency && data.currency !== "EUR" ? "Payer par carte" : "Payer par carte ou prélèvement"}
           </button>
         ) : null}
         {error ? <p className="pdoc-error" role="alert">{error}</p> : null}
@@ -633,6 +636,18 @@ export function PublicFacturePage({ token }: { token: string }) {
               <span>Total TTC</span>
               <span>{money(Number(data.total_ttc) || 0)}</span>
             </div>
+            {data.fx_tva && Math.abs(data.fx_tva.tva_eur) > 0.004 ? (
+              <div className="pdoc-row">
+                <div className="pdoc-row__text">
+                  <span>TVA en euros</span>
+                  <span className="pdoc-row__label">
+                    1 € = {data.fx_tva.rate.toLocaleString("fr-FR", { maximumFractionDigits: 5 })} {docCurrencySymbol(data.currency)} · taux du{" "}
+                    {data.fx_tva.date.split("-").reverse().join("/")}
+                  </span>
+                </div>
+                <span className="pdoc-row__amount">{e2(data.fx_tva.tva_eur)}</span>
+              </div>
+            ) : null}
             {Number(data.acompte_deduit) > 0 ? (
               <div className="pdoc-row">
                 <span>Acompte déjà réglé</span>

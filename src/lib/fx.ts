@@ -79,6 +79,11 @@ export function loadFxRates(): Promise<FxRates | null> {
   return pending;
 }
 
+/** AD-110 · Derniers taux connus, même anciens (repli envoyé à l'émission d'une facture hors euro). */
+export function lastKnownFxRates(): FxRates | null {
+  return (memo ?? readStored())?.data ?? null;
+}
+
 /** Montant en euros d'un montant exprimé dans `currency`, ou null sans taux. */
 export function toEuro(amount: number, currency: string, fx: FxRates | null): number | null {
   if (currency === "EUR") return amount;
