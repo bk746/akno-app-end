@@ -65,9 +65,17 @@ export async function pushApi(body: Record<string, unknown>, accessToken?: strin
 const APNS_TOKEN_KEY = "akno-apns-token"
 const NATIVE_NAV_KEY = "akno-pending-nav-native"
 
-const isNativeIos = (): boolean => isNative() && Capacitor.getPlatform() === "ios"
+const isNativeIos = (): boolean => {
+  if (isNative() && Capacitor.getPlatform() === "ios") return true
+  // La webview native expose le pont iOS même si la détection Capacitor répond « web ».
+  try {
+    return !!(window as Window & { webkit?: { messageHandlers?: { bridge?: unknown } } }).webkit?.messageHandlers?.bridge
+  } catch {
+    return false
+  }
+}
 
-type NativePerm = "prompt" | "denied" | "granted"
+type NativePerm = "prompt" | "denied" | "granted" | "unknown"
 
 async function nativePlugin() {
   return (await import("@capacitor/push-notifications")).PushNotifications
@@ -76,9 +84,13 @@ async function nativePlugin() {
 async function nativePermission(): Promise<NativePerm> {
   try {
     const r = await (await nativePlugin()).checkPermissions()
-    return r.receive === "granted" ? "granted" : r.receive === "denied" ? "denied" : "prompt"
+    if (r.receive === "granted") return "granted"
+    if (r.receive === "denied") return "denied"
+    if (r.receive === "prompt" || r.receive === "prompt-with-rationale") return "prompt"
+    return "unknown"
   } catch {
-    return "denied"
+    // Un échec du module n'est pas un refus iOS. Ne pas afficher « Notifications refusées ».
+    return "unknown"
   }
 }
 
@@ -177,16 +189,28 @@ async function enableNativePush(): Promise<PushActionResult> {
   try {
     const user = await withTimeout(getAuthUser(), 8000, null)
     if (!user) return { ok: false, error: "Connecte-toi pour activer les notifications." }
-    let perm = await withTimeout(nativePermission(), 8000, "denied" as NativePerm)
-    if (perm === "prompt") {
+    let perm = await withTimeout(nativePermission(), 8000, "unknown" as NativePerm)
+    if (perm === "prompt" || perm === "unknown") {
       const plugin = await withTimeout(nativePlugin(), 4000, null)
-      if (!plugin) return { ok: false, error: "Activation des notifications impossible." }
-      const r = await withTimeout(plugin.requestPermissions(), 60000, { receive: "denied" })
-      perm = r.receive === "granted" ? "granted" : "denied"
+      if (plugin) {
+        const r = await withTimeout(
+          plugin.requestPermissions().then(
+            (value) => value,
+            () => ({ receive: "unknown" }),
+          ),
+          60000,
+          { receive: "unknown" },
+        )
+        if (r.receive === "granted") perm = "granted"
+        else if (r.receive === "denied" && perm === "prompt") perm = "denied"
+        else perm = "unknown"
+      }
     }
-    if (perm !== "granted") {
+    if (perm === "denied") {
       return { ok: false, error: "Notifications refusées. Autorise-les dans Réglages iPhone › Notifications › Akno." }
     }
+    // Autorisé, ou contrôle impossible : on demande quand même le jeton Apple.
+    // Les réglages iPhone peuvent être activés alors que ce contrôle a échoué.
     return await registerNative()
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Activation push impossible." }
@@ -252,7 +276,7 @@ export type PushDeviceState = {
 export async function pushDeviceState(): Promise<PushDeviceState> {
   if (isNativeIos()) {
     const perm = await nativePermission()
-    return { supported: true, permission: perm === "granted" ? "granted" : perm === "denied" ? "denied" : "default", subscribed: perm === "granted" && !!storedApnsToken() }
+    return { supported: true, permission: perm === "granted" ? "granted" : perm === "denied" ? "denied" : "default", subscribed: (perm === "granted" || perm === "unknown") && !!storedApnsToken() }
   }
   if (typeof window === "undefined" || !("PushManager" in window) || !("Notification" in window) || !("serviceWorker" in navigator)) {
     return { supported: false, permission: "unsupported", subscribed: false }
