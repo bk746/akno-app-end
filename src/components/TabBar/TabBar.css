@@ -99,12 +99,27 @@
   box-shadow: none;
   pointer-events: none;
   opacity: 1;
+  transform-origin: 50% 50%;
 }
 
-/* Lentille Liquid Glass (iOS 26) : pendant le changement d'onglet, la pastille devient une bulle de verre
-   bombée, plus haute que la barre, qui glisse et s'étire ; les onglets dessous grossissent (TabMagnifier).
-   Toute la lentille (corps, reflet, liseré) est SOUS les icônes et libellés (z-index 0 < onglets) : elle ne
-   peut jamais en masquer ni en couper une partie. */
+/* Appui : la pastille devient un verre plus clair (reflet fin en haut), toujours dans la barre. */
+.tab-bar__capsule-glass {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.7) 0%, rgba(246, 246, 248, 0.55) 100%);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.1),
+    inset 0 1px 1px rgba(255, 255, 255, 0.95),
+    0 1px 4px rgba(0, 0, 0, 0.1);
+}
+
+/* Lentille Liquid Glass (iOS 26) : pendant le déplacement, la pastille devient un verre transparent à peine
+   plus grand qu'elle, qui glisse et s'étire un peu ; les onglets dessous grossissent légèrement (TabMagnifier).
+   Contenue dans la barre (hauteur ≤ 54 px pour 58 px, bornée aux extrémités), sans ombre portée ni voile
+   laiteux. Toute la lentille est SOUS les icônes et libellés (z-index 0 < onglets). */
 .tab-bar__lens {
   position: absolute;
   top: 50%;
@@ -115,38 +130,34 @@
   pointer-events: none;
   opacity: 0;
   background:
-    radial-gradient(44% 22% at 30% 13%, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0) 100%),
-    radial-gradient(60% 24% at 62% 91%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 100%),
-    radial-gradient(100% 100% at 50% 45%, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.03) 62%, rgba(180, 195, 235, 0.2) 100%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.35) 0%, rgba(255, 255, 255, 0.06) 40%, rgba(255, 255, 255, 0.06) 70%, rgba(255, 255, 255, 0.28) 100%);
   box-shadow:
-    0 14px 26px -4px rgba(0, 0, 0, 0.26),
-    0 4px 10px rgba(0, 0, 0, 0.12),
-    inset 0 0 0 0.75px rgba(255, 255, 255, 0.9),
-    inset 0 2px 2px rgba(255, 255, 255, 0.75),
-    inset 0 -5px 10px -2px rgba(255, 255, 255, 0.6),
-    inset 0 0 12px rgba(255, 255, 255, 0.35);
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.16),
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.85),
+    inset 0 2px 3px rgba(255, 255, 255, 0.7),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.05),
+    0 2px 6px rgba(0, 0, 0, 0.12);
   will-change: transform, opacity, width, height;
 }
 
-/* Liseré irisé fin (réfraction sur le bord du verre). */
-.tab-bar__lens::after,
-.tab-bar__lens::before {
+/* Liseré irisé très discret (réfraction sur le bord du verre). */
+.tab-bar__lens::after {
   content: "";
   position: absolute;
   inset: 0;
+  padding: 1.5px;
   border-radius: inherit;
   pointer-events: none;
+  opacity: 0.4;
   background: conic-gradient(
     from 200deg,
-    rgba(255, 255, 255, 0.6),
-    rgba(255, 90, 175, 0.7),
-    rgba(255, 210, 90, 0.55),
-    rgba(255, 255, 255, 0.6),
-    rgba(80, 220, 255, 0.7),
-    rgba(90, 120, 255, 0.7),
-    rgba(255, 255, 255, 0.6),
-    rgba(205, 100, 255, 0.65),
-    rgba(255, 255, 255, 0.6)
+    rgba(255, 255, 255, 0.9),
+    rgba(255, 150, 200, 0.8),
+    rgba(255, 255, 255, 0.9),
+    rgba(140, 210, 255, 0.8),
+    rgba(255, 255, 255, 0.9),
+    rgba(200, 160, 255, 0.8),
+    rgba(255, 255, 255, 0.9)
   );
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,
@@ -155,16 +166,6 @@
   mask:
     linear-gradient(#000 0 0) content-box exclude,
     linear-gradient(#000 0 0);
-}
-
-.tab-bar__lens::after {
-  padding: 1px;
-}
-
-.tab-bar__lens::before {
-  padding: 3.5px;
-  opacity: 0.3;
-  filter: blur(2px);
 }
 
 /* Contenu d'un onglet (icône + libellé), mis à l'échelle sous la lentille. */
@@ -272,6 +273,11 @@ html.native .tab-bar {
 html.native .tab-bar__capsule {
   height: 54px;
   border-radius: 27px;
+}
+
+/* App native : piste de 54 px dans une barre de 62 px, la lentille garde la même marge. */
+html.native .tab-bar__lens {
+  max-height: 58px;
 }
 
 html.native .tab-bar__btn {

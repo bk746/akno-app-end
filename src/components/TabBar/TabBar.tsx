@@ -58,14 +58,20 @@ export type TabBarProps = {
 /** Identique à `FacturationSegmented` (SEG_SPRING). */
 const TAB_SPRING = { stiffness: 400, damping: 32 };
 const TAP_SLOP_PX = 8;
-/* Pastille iOS 26 : un peu plus large qu'un onglet (entoure icône + libellé, comme l'app Téléphone). */
-const PILL_GROW = 1.16;
-/* Lentille de verre pendant le changement d'onglet : grossit, s'étire avec la vitesse, puis se repose. */
-/* Bulle de verre : plus large (×1,55) et plus haute (×1,4 : déborde de la capsule) que la pastille. */
-const LENS_W = 1.55;
-const LENS_H = 1.4;
-/* Effet loupe : les onglets sous la lentille grossissent (au centre jusqu'à ×1,14), sans copie ni découpe. */
-const LENS_MAGNIFY = 0.42;
+/* Pastille iOS 26 : capsule horizontale nettement plus large qu'un onglet (entoure icône + libellé, comme
+   l'app Téléphone), toujours contenue dans la barre (bornée aux extrémités). */
+const PILL_GROW = 1.26;
+/* Appui (doigt posé) : la pastille grossit légèrement et s'éclaircit (verre), sans quitter la barre. */
+const PRESS_GROW = 0.08;
+const PRESS_SPRING = { stiffness: 520, damping: 36 };
+/* Lentille de verre pendant le déplacement : à peine plus grande que la pastille et contenue dans la barre
+   (hauteur max 54 px pour une piste de 50 px dans une barre de 58 px). */
+const LENS_W = 1.12;
+const LENS_H = 1.08;
+/* Débordement max de la lentille sur la marge intérieure de la barre (4 px), aux extrémités. */
+const LENS_EDGE_PX = 2;
+/* Effet loupe discret : les onglets sous la lentille grossissent au centre jusqu'à ×1,12. */
+const LENS_MAGNIFY = 0.12;
 const LENS_RADIUS_SEGS = 0.9;
 const LENS_AMOUNT_SPRING = { stiffness: 420, damping: 42 };
 
@@ -179,19 +185,25 @@ export function TabBar({ active, onChange }: TabBarProps) {
     return x.on("change", syncPill);
   }, [syncPill, x]);
   const lensAmount = useSpring(0, LENS_AMOUNT_SPRING);
+  const pressAmount = useSpring(0, PRESS_SPRING);
   const velocity = useVelocity(x);
-  /* Une seule valeur pilote tout : lentille, grossissement des onglets et pastille grise restent synchronisés. */
-  const lensOpacity = useTransform(lensAmount, (k) => Math.max(0, Math.min(1, k * 1.6)));
-  const capsuleOpacity = useTransform(lensAmount, (k) => 1 - Math.max(0, Math.min(1, k * 1.6)));
+  /* Une seule valeur pilote tout : lentille, grossissement des onglets et pastille grise restent synchronisés.
+     En dessous de 6 % la lentille est totalement invisible (aucun reste de liseré ni d'ombre au repos). */
+  const lensVisible = (k: number) => Math.max(0, Math.min(1, (k - 0.06) / 0.5));
+  const lensOpacity = useTransform(lensAmount, lensVisible);
+  const capsuleOpacity = useTransform(lensAmount, (k) => 1 - lensVisible(k));
+  const capsuleScale = useTransform(pressAmount, (p) => 1 + PRESS_GROW * p);
   const lensWidth = useTransform([lensAmount, velocity], ([k, v]) => {
-    const stretch = 1 + Math.min(Math.abs(v as number) / 2600, 0.24);
+    const stretch = 1 + Math.min(Math.abs(v as number) / 3000, 0.12);
     return pillWidth(geomRef.current) * (1 + (LENS_W - 1) * (k as number)) * stretch;
   });
-  const lensX = useTransform([pillX, lensWidth], ([px, w]) =>
-    (px as number) + (pillWidth(geomRef.current) - (w as number)) / 2,
-  );
+  const lensX = useTransform([pillX, lensWidth], ([px, w]) => {
+    const g = geomRef.current;
+    const lx = (px as number) + (pillWidth(g) - (w as number)) / 2;
+    return Math.max(-LENS_EDGE_PX, Math.min(lx, g.track - (w as number) + LENS_EDGE_PX));
+  });
   const lensHeight = useTransform([lensAmount, velocity], ([k, v]) => {
-    const squash = 1 - Math.min(Math.abs(v as number) / 7000, 0.07);
+    const squash = 1 - Math.min(Math.abs(v as number) / 9000, 0.05);
     return `${(1 + (LENS_H - 1) * (k as number)) * squash * 100}%`;
   });
   const [lensOn, setLensOn] = useState(false);
@@ -224,12 +236,21 @@ export function TabBar({ active, onChange }: TabBarProps) {
     });
   }, [lensOff, lensOn, x]);
   useLayoutEffect(() => () => window.clearTimeout(lensTimerRef.current), []);
-  const lensStart = () => {
+  /* La lentille n'apparaît que quand la pastille se déplace (glisser, ou toucher d'un autre onglet). */
+  const lensStart = (released = false) => {
     if (reduceMotion) return;
     window.clearTimeout(lensTimerRef.current);
-    lensReleasedRef.current = false;
+    lensReleasedRef.current = released;
     lensAmount.set(1);
     setLensOn(true);
+  };
+  const pressStart = () => {
+    if (reduceMotion) return;
+    pressAmount.set(1);
+  };
+  const pressEnd = () => {
+    if (reduceMotion) pressAmount.jump(0);
+    else pressAmount.set(0);
   };
 
   const targetX = useCallback(
@@ -324,7 +345,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
       pendingTab: (btn?.dataset.tabId as TabId | undefined) ?? null,
     };
     track.setPointerCapture(e.pointerId);
-    lensStart();
+    pressStart();
   };
 
   const onTrackPointerMove = (e: React.PointerEvent) => {
@@ -337,6 +358,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
       if (Math.abs(dx) < TAP_SLOP_PX) return;
       drag.dragging = true;
       drag.pendingTab = null;
+      lensStart();
     }
 
     const max = segmentRef.current * LAST_TAB_INDEX;
@@ -354,8 +376,15 @@ export function TabBar({ active, onChange }: TabBarProps) {
       /* ignore */
     }
 
+    pressEnd();
     if (!drag.dragging && drag.pendingTab) {
+      const from = x.get();
       selectIndex(indexOfTab(drag.pendingTab));
+      /* Toucher d'un autre onglet : la pastille part en lentille pendant le trajet, puis se repose. */
+      if (!reduceMotion && Math.abs(lensTargetRef.current - from) >= LENS_ARRIVED_PX) {
+        lensStart(true);
+        armLensSettle();
+      }
     } else if (drag.dragging) {
       const nearest = Math.round(
         x.get() / Math.max(segmentRef.current, 1),
@@ -370,7 +399,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
       startOffset: 0,
       pendingTab: null,
     };
-    if (lensOn || !lensReleasedRef.current) {
+    if (!lensReleasedRef.current) {
       lensReleasedRef.current = true;
       armLensSettle();
     }
@@ -421,9 +450,13 @@ export function TabBar({ active, onChange }: TabBarProps) {
           style={{
             width: pillW || `${100 / TABS.length}%`,
             x: pillX,
+            scale: capsuleScale,
             opacity: capsuleOpacity,
           }}
-        />
+        >
+          {/* Appui : voile de verre clair qui apparaît tant que le doigt est posé. */}
+          <motion.span className="tab-bar__capsule-glass" style={{ opacity: pressAmount }} />
+        </motion.div>
         {TABS.map((tab, index) => {
           const isActive = tab.id === visualActive;
           const locked = tab.id === "reception" && receptionLocked;
