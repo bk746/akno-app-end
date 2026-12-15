@@ -971,7 +971,7 @@ function ChantierPageContent({
           <Scan size={20} strokeWidth={2.2} aria-hidden />
         </button>
       </div>
-      <AppleSheet title="Chantiers" headerRef={headerRef} animateIn>
+      <AppleSheet title="Chantiers" headerRef={headerRef}>
         <ChantierList
           onSelect={handleOpenChantierFiche}
           listVisible={listVisible}
