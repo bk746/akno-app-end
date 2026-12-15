@@ -216,8 +216,11 @@
   transition: color 200ms ease-out;
 }
 
+/* Pastille centrée aux extrémités : la piste a une marge intérieure, les onglets sont un peu plus étroits.
+   Le libellé n'est plus rogné à la largeur de l'onglet : un libellé long (« Facturation » en gras) déborde
+   de 1 à 2 pt de chaque côté, sur l'espace libre des onglets voisins, au lieu d'être coupé. */
 .tab-bar__label {
-  max-width: 100%;
+  max-width: none;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: clip;

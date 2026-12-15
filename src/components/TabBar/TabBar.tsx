@@ -61,6 +61,11 @@ const TAP_SLOP_PX = 8;
 /* Pastille iOS 26 : capsule horizontale nettement plus large qu'un onglet (entoure icône + libellé, comme
    l'app Téléphone), toujours contenue dans la barre (bornée aux extrémités). */
 const PILL_GROW = 1.26;
+/* Marge intérieure de la piste (de chaque côté) pour que la pastille, plus large qu'un onglet, reste centrée
+   sur l'icône et le libellé même aux extrémités (Réception, Compte) sans sortir de la barre :
+   marge = (pastille − onglet) / 2. */
+const trackInset = (track: number) =>
+  (track * (PILL_GROW - 1)) / (2 * TABS.length + 2 * (PILL_GROW - 1));
 /* Appui (doigt posé) : la pastille grossit légèrement et s'éclaircit (verre), sans quitter la barre. */
 const PRESS_GROW = 0.08;
 const PRESS_SPRING = { stiffness: 520, damping: 36 };
@@ -80,6 +85,7 @@ type MotionNum = ReturnType<typeof useMotionValue<number>>;
 function TabMagnifier({
   index,
   seg,
+  inset,
   pillW,
   pillX,
   amount,
@@ -87,6 +93,7 @@ function TabMagnifier({
 }: {
   index: number;
   seg: number;
+  inset: number;
   pillW: number;
   pillX: MotionNum;
   amount: MotionNum;
@@ -95,7 +102,7 @@ function TabMagnifier({
   const scale = useTransform([pillX, amount], ([px, a]) => {
     const k = a as number;
     if (k <= 0.001 || seg <= 0) return 1;
-    const center = (index + 0.5) * seg;
+    const center = inset + (index + 0.5) * seg;
     const lensCenter = (px as number) + pillW / 2;
     const d = Math.abs(center - lensCenter) / (seg * LENS_RADIUS_SEGS);
     const falloff = d >= 1 ? 0 : 0.5 + 0.5 * Math.cos(Math.PI * d);
@@ -166,7 +173,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
   });
 
   const x = useSpring(0, TAB_SPRING);
-  const [geom, setGeom] = useState({ seg: 0, track: 0 });
+  const [geom, setGeom] = useState({ seg: 0, track: 0, inset: 0 });
   const geomRef = useRef(geom);
   const pillX = useMotionValue(0);
   const pillWidth = (g: { seg: number; track: number }) =>
@@ -176,7 +183,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
       const g = geomRef.current;
       const w = pillWidth(g);
       const extra = w - g.seg;
-      pillX.set(Math.max(0, Math.min(v - extra / 2, g.track - w)));
+      pillX.set(Math.max(0, Math.min(g.inset + v - extra / 2, g.track - w)));
     },
     [pillX],
   );
@@ -273,8 +280,9 @@ export function TabBar({ active, onChange }: TabBarProps) {
   const measureSegmentWidth = useCallback(() => {
     const track = trackRef.current;
     if (!track) return;
-    segmentRef.current = track.clientWidth / TABS.length;
-    const g = { seg: segmentRef.current, track: track.clientWidth };
+    const inset = trackInset(track.clientWidth);
+    segmentRef.current = (track.clientWidth - 2 * inset) / TABS.length;
+    const g = { seg: segmentRef.current, track: track.clientWidth, inset };
     if (g.seg !== geomRef.current.seg || g.track !== geomRef.current.track) {
       geomRef.current = g;
       setGeom(g);
@@ -444,6 +452,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
         onPointerMove={onTrackPointerMove}
         onPointerUp={onTrackPointerUp}
         onPointerCancel={onTrackPointerUp}
+        style={{ paddingInline: geom.inset }}
       >
         <motion.div
           className="tab-bar__capsule"
@@ -481,6 +490,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
               <TabMagnifier
                 index={index}
                 seg={geom.seg}
+                inset={geom.inset}
                 pillW={pillW}
                 pillX={pillX}
                 amount={lensAmount}
