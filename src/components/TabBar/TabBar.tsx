@@ -7,7 +7,14 @@ import {
   type ComponentType,
 } from "react";
 import { useArtisanIdentity } from "../../lib/artisanIdentity";
-import { motion, useReducedMotion, useSpring } from "motion/react";
+import {
+  motion,
+  useMotionValue,
+  useReducedMotion,
+  useSpring,
+  useTransform,
+  useVelocity,
+} from "motion/react";
 import { Calendar, FileText, HardHat, Lock, Phone, Users } from "lucide-react";
 import { useReceptionLocked } from "../../lib/receptionLock";
 import {
@@ -51,6 +58,52 @@ export type TabBarProps = {
 /** Identique à `FacturationSegmented` (SEG_SPRING). */
 const TAB_SPRING = { stiffness: 400, damping: 32 };
 const TAP_SLOP_PX = 8;
+/* Pastille iOS 26 : un peu plus large qu'un onglet (entoure icône + libellé, comme l'app Téléphone). */
+const PILL_GROW = 1.16;
+/* Lentille de verre pendant le changement d'onglet : grossit, s'étire avec la vitesse, puis se repose. */
+/* Bulle de verre : plus large (×1,55) et plus haute (×1,4 : déborde de la capsule) que la pastille. */
+const LENS_W = 1.55;
+const LENS_H = 1.4;
+/* Effet loupe : les onglets sous la lentille grossissent (au centre jusqu'à ×1,14), sans copie ni découpe. */
+const LENS_MAGNIFY = 0.42;
+const LENS_RADIUS_SEGS = 0.9;
+const LENS_AMOUNT_SPRING = { stiffness: 420, damping: 42 };
+
+type MotionNum = ReturnType<typeof useMotionValue<number>>;
+
+function TabMagnifier({
+  index,
+  seg,
+  pillW,
+  pillX,
+  amount,
+  children,
+}: {
+  index: number;
+  seg: number;
+  pillW: number;
+  pillX: MotionNum;
+  amount: MotionNum;
+  children: React.ReactNode;
+}) {
+  const scale = useTransform([pillX, amount], ([px, a]) => {
+    const k = a as number;
+    if (k <= 0.001 || seg <= 0) return 1;
+    const center = (index + 0.5) * seg;
+    const lensCenter = (px as number) + pillW / 2;
+    const d = Math.abs(center - lensCenter) / (seg * LENS_RADIUS_SEGS);
+    const falloff = d >= 1 ? 0 : 0.5 + 0.5 * Math.cos(Math.PI * d);
+    return 1 + LENS_MAGNIFY * k * falloff;
+  });
+  return (
+    <motion.span className="tab-bar__mag" style={{ scale }}>
+      {children}
+    </motion.span>
+  );
+}
+/* La lentille redevient pastille dès qu'elle est posée (à 1,5 px de l'onglet), sinon au plus tard après ce délai. */
+const LENS_ARRIVED_PX = 1.5;
+const LENS_MAX_MS = 700;
 function artisanInitials(
   prenom?: string | null,
   entreprise?: string | null,
@@ -107,6 +160,77 @@ export function TabBar({ active, onChange }: TabBarProps) {
   });
 
   const x = useSpring(0, TAB_SPRING);
+  const [geom, setGeom] = useState({ seg: 0, track: 0 });
+  const geomRef = useRef(geom);
+  const pillX = useMotionValue(0);
+  const pillWidth = (g: { seg: number; track: number }) =>
+    Math.min(g.seg * PILL_GROW, g.track);
+  const syncPill = useCallback(
+    (v: number) => {
+      const g = geomRef.current;
+      const w = pillWidth(g);
+      const extra = w - g.seg;
+      pillX.set(Math.max(0, Math.min(v - extra / 2, g.track - w)));
+    },
+    [pillX],
+  );
+  useLayoutEffect(() => {
+    syncPill(x.get());
+    return x.on("change", syncPill);
+  }, [syncPill, x]);
+  const lensAmount = useSpring(0, LENS_AMOUNT_SPRING);
+  const velocity = useVelocity(x);
+  /* Une seule valeur pilote tout : lentille, grossissement des onglets et pastille grise restent synchronisés. */
+  const lensOpacity = useTransform(lensAmount, (k) => Math.max(0, Math.min(1, k * 1.6)));
+  const capsuleOpacity = useTransform(lensAmount, (k) => 1 - Math.max(0, Math.min(1, k * 1.6)));
+  const lensWidth = useTransform([lensAmount, velocity], ([k, v]) => {
+    const stretch = 1 + Math.min(Math.abs(v as number) / 2600, 0.24);
+    return pillWidth(geomRef.current) * (1 + (LENS_W - 1) * (k as number)) * stretch;
+  });
+  const lensX = useTransform([pillX, lensWidth], ([px, w]) =>
+    (px as number) + (pillWidth(geomRef.current) - (w as number)) / 2,
+  );
+  const lensHeight = useTransform([lensAmount, velocity], ([k, v]) => {
+    const squash = 1 - Math.min(Math.abs(v as number) / 7000, 0.07);
+    return `${(1 + (LENS_H - 1) * (k as number)) * squash * 100}%`;
+  });
+  const [lensOn, setLensOn] = useState(false);
+  const lensReleasedRef = useRef(true);
+  const lensTimerRef = useRef<number | undefined>(undefined);
+  const lensOff = useCallback(() => {
+    window.clearTimeout(lensTimerRef.current);
+    lensAmount.set(0);
+    setLensOn(false);
+  }, [lensAmount]);
+  const lensTargetRef = useRef(0);
+  const armLensSettle = useCallback(() => {
+    window.clearTimeout(lensTimerRef.current);
+    if (Math.abs(x.get() - lensTargetRef.current) < LENS_ARRIVED_PX) {
+      lensTimerRef.current = window.setTimeout(lensOff, 60);
+    } else {
+      lensTimerRef.current = window.setTimeout(lensOff, LENS_MAX_MS);
+    }
+  }, [lensOff, x]);
+  useLayoutEffect(() => {
+    if (!lensOn) return;
+    return x.on("change", (v) => {
+      if (
+        lensReleasedRef.current &&
+        Math.abs(v - lensTargetRef.current) < LENS_ARRIVED_PX
+      ) {
+        window.clearTimeout(lensTimerRef.current);
+        lensOff();
+      }
+    });
+  }, [lensOff, lensOn, x]);
+  useLayoutEffect(() => () => window.clearTimeout(lensTimerRef.current), []);
+  const lensStart = () => {
+    if (reduceMotion) return;
+    window.clearTimeout(lensTimerRef.current);
+    lensReleasedRef.current = false;
+    lensAmount.set(1);
+    setLensOn(true);
+  };
 
   const targetX = useCallback(
     (index: number) => index * segmentRef.current,
@@ -115,6 +239,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
 
   const goToX = useCallback(
     (value: number, instant: boolean) => {
+      lensTargetRef.current = value;
       if (instant || reduceMotion) {
         x.jump(value);
       } else {
@@ -128,7 +253,13 @@ export function TabBar({ active, onChange }: TabBarProps) {
     const track = trackRef.current;
     if (!track) return;
     segmentRef.current = track.clientWidth / TABS.length;
-  }, []);
+    const g = { seg: segmentRef.current, track: track.clientWidth };
+    if (g.seg !== geomRef.current.seg || g.track !== geomRef.current.track) {
+      geomRef.current = g;
+      setGeom(g);
+      syncPill(x.get());
+    }
+  }, [syncPill, x]);
 
   useLayoutEffect(() => {
     measureSegmentWidth();
@@ -193,6 +324,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
       pendingTab: (btn?.dataset.tabId as TabId | undefined) ?? null,
     };
     track.setPointerCapture(e.pointerId);
+    lensStart();
   };
 
   const onTrackPointerMove = (e: React.PointerEvent) => {
@@ -238,9 +370,37 @@ export function TabBar({ active, onChange }: TabBarProps) {
       startOffset: 0,
       pendingTab: null,
     };
+    if (lensOn || !lensReleasedRef.current) {
+      lensReleasedRef.current = true;
+      armLensSettle();
+    }
   };
 
-  const seg = segmentRef.current;
+  const pillW = pillWidth(geom);
+
+  const renderTabContent = (tab: TabEntry, locked: boolean) => {
+    const Icon = tab.Icon;
+    return (
+      <>
+        <span className="tab-bar__icon" aria-hidden>
+          {tab.accountAvatar ? (
+            <span className="tab-bar__avatar">{avatarInitials}</span>
+          ) : Icon ? (
+            <Icon size={21} strokeWidth={2} />
+          ) : null}
+          {locked ? (
+            <span className="tab-bar__lock" aria-hidden>
+              <Lock size={8} strokeWidth={3} />
+            </span>
+          ) : null}
+        </span>
+        <span className="tab-bar__label">{tab.label}</span>
+      </>
+    );
+  };
+
+  const tabClass = (tab: TabEntry, isActive: boolean, locked: boolean) =>
+    `tab-bar__btn${isActive ? " tab-bar__btn--active" : ""}${tab.accountAvatar ? " tab-bar__btn--account" : ""}${locked ? " tab-bar__btn--locked" : ""}`;
 
   return (
     <>
@@ -259,13 +419,13 @@ export function TabBar({ active, onChange }: TabBarProps) {
         <motion.div
           className="tab-bar__capsule"
           style={{
-            width: seg || `${100 / TABS.length}%`,
-            x,
+            width: pillW || `${100 / TABS.length}%`,
+            x: pillX,
+            opacity: capsuleOpacity,
           }}
         />
-        {TABS.map((tab) => {
+        {TABS.map((tab, index) => {
           const isActive = tab.id === visualActive;
-          const Icon = tab.Icon;
           const locked = tab.id === "reception" && receptionLocked;
           return (
             <button
@@ -281,26 +441,31 @@ export function TabBar({ active, onChange }: TabBarProps) {
                   ? tab.id
                   : undefined
               }
-              className={`tab-bar__btn${isActive ? " tab-bar__btn--active" : ""}${tab.accountAvatar ? " tab-bar__btn--account" : ""}${locked ? " tab-bar__btn--locked" : ""}`}
+              className={tabClass(tab, isActive, locked)}
               aria-current={isActive ? "page" : undefined}
               aria-label={locked ? "Réception, verrouillée (forfait Standard ou Pro)" : undefined}
             >
-              <span className="tab-bar__icon" aria-hidden>
-                {tab.accountAvatar ? (
-                  <span className="tab-bar__avatar">{avatarInitials}</span>
-                ) : Icon ? (
-                  <Icon size={21} strokeWidth={2} />
-                ) : null}
-                {locked ? (
-                  <span className="tab-bar__lock" aria-hidden>
-                    <Lock size={8} strokeWidth={3} />
-                  </span>
-                ) : null}
-              </span>
-              <span className="tab-bar__label">{tab.label}</span>
+              <TabMagnifier
+                index={index}
+                seg={geom.seg}
+                pillW={pillW}
+                pillX={pillX}
+                amount={lensAmount}
+              >
+                {renderTabContent(tab, locked)}
+              </TabMagnifier>
             </button>
           );
         })}
+        {/* Lentille Liquid Glass : bulle de verre transparente, entièrement SOUS les icônes et libellés
+            (rien ne les masque) ; les onglets dessous grossissent (TabMagnifier). */}
+        {pillW > 0 ? (
+          <motion.div
+            className="tab-bar__lens"
+            aria-hidden
+            style={{ width: lensWidth, height: lensHeight, x: lensX, opacity: lensOpacity }}
+          />
+        ) : null}
       </div>
     </nav>
     <ReceptionLockSheet

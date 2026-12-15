@@ -101,6 +101,84 @@
   opacity: 1;
 }
 
+/* Lentille Liquid Glass (iOS 26) : pendant le changement d'onglet, la pastille devient une bulle de verre
+   bombée, plus haute que la barre, qui glisse et s'étire ; les onglets dessous grossissent (TabMagnifier).
+   Toute la lentille (corps, reflet, liseré) est SOUS les icônes et libellés (z-index 0 < onglets) : elle ne
+   peut jamais en masquer ni en couper une partie. */
+.tab-bar__lens {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  z-index: 0;
+  translate: 0 -50%;
+  border-radius: 999px;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(44% 22% at 30% 13%, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0) 100%),
+    radial-gradient(60% 24% at 62% 91%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 100%),
+    radial-gradient(100% 100% at 50% 45%, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.03) 62%, rgba(180, 195, 235, 0.2) 100%);
+  box-shadow:
+    0 14px 26px -4px rgba(0, 0, 0, 0.26),
+    0 4px 10px rgba(0, 0, 0, 0.12),
+    inset 0 0 0 0.75px rgba(255, 255, 255, 0.9),
+    inset 0 2px 2px rgba(255, 255, 255, 0.75),
+    inset 0 -5px 10px -2px rgba(255, 255, 255, 0.6),
+    inset 0 0 12px rgba(255, 255, 255, 0.35);
+  will-change: transform, opacity, width, height;
+}
+
+/* Liseré irisé fin (réfraction sur le bord du verre). */
+.tab-bar__lens::after,
+.tab-bar__lens::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(
+    from 200deg,
+    rgba(255, 255, 255, 0.6),
+    rgba(255, 90, 175, 0.7),
+    rgba(255, 210, 90, 0.55),
+    rgba(255, 255, 255, 0.6),
+    rgba(80, 220, 255, 0.7),
+    rgba(90, 120, 255, 0.7),
+    rgba(255, 255, 255, 0.6),
+    rgba(205, 100, 255, 0.65),
+    rgba(255, 255, 255, 0.6)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+.tab-bar__lens::after {
+  padding: 1px;
+}
+
+.tab-bar__lens::before {
+  padding: 3.5px;
+  opacity: 0.3;
+  filter: blur(2px);
+}
+
+/* Contenu d'un onglet (icône + libellé), mis à l'échelle sous la lentille. */
+.tab-bar__mag {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+  width: 100%;
+  min-width: 0;
+  transform-origin: 50% 50%;
+}
+
 .tab-bar__btn {
   position: relative;
   z-index: 1;
@@ -206,6 +284,10 @@ html.native .tab-bar__btn {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .tab-bar__lens {
+    display: none;
+  }
+
   .tab-bar__btn,
   .tab-bar__icon,
   .tab-bar__label {
