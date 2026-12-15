@@ -20,19 +20,37 @@ function vapidPublicKey(): string | null {
   return key || null
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => resolve(fallback), ms)
+    promise.then(
+      (value) => { window.clearTimeout(timer); resolve(value) },
+      () => { window.clearTimeout(timer); resolve(fallback) },
+    )
+  })
+}
+
 export async function pushApi(body: Record<string, unknown>, accessToken?: string): Promise<{ ok: boolean; error?: string }> {
   let token = accessToken
   if (!token) {
-    const { data: { session } } = await supabase.auth.getSession()
+    const session = await withTimeout(
+      supabase.auth.getSession().then((r) => r.data.session),
+      8000,
+      null,
+    )
     token = session?.access_token
   }
   if (!token) return { ok: false, error: "Connecte-toi pour gérer les notifications." }
   try {
+    const ctrl = new AbortController()
+    const timer = window.setTimeout(() => ctrl.abort(), 12000)
     const res = await fetch("/api/notify", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      signal: ctrl.signal,
     })
+    window.clearTimeout(timer)
     const payload = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
     if (!res.ok || payload.ok === false) return { ok: false, error: payload.error || "Service de notifications indisponible." }
     return { ok: true }
@@ -116,14 +134,16 @@ function ensureNativeListeners(): Promise<void> {
   if (!nativeListeners) {
     nativeListeners = (async () => {
       const P = await nativePlugin()
-      await P.addListener("registration", (t) => { void onNativeToken(t.value) })
-      await P.addListener("registrationError", () => {
+      // Capacitor : si addListener échoue, la promesse renvoyée ne se termine jamais.
+      // Sans délai, l'activation reste bloquée et le bouton reste sur « Envoi… ».
+      await withTimeout(P.addListener("registration", (t) => { void onNativeToken(t.value) }).then(() => undefined), 4000, undefined)
+      await withTimeout(P.addListener("registrationError", () => {
         settleTokenWaiters({ ok: false, error: "Cet iPhone n'a pas pu être enregistré pour les notifications. Réessaie dans un instant." })
-      })
-      await P.addListener("pushNotificationActionPerformed", (action) => {
+      }).then(() => undefined), 4000, undefined)
+      await withTimeout(P.addListener("pushNotificationActionPerformed", (action) => {
         const url = (action.notification?.data as { url?: unknown } | undefined)?.url
         if (typeof url === "string" && url) stashNativeNav(url)
-      })
+      }).then(() => undefined), 4000, undefined)
     })().catch((e) => { nativeListeners = null; console.warn("[push] écouteurs natifs", e) })
   }
   return nativeListeners
@@ -131,26 +151,37 @@ function ensureNativeListeners(): Promise<void> {
 
 /** Demande à iOS le jeton APNs et attend son enregistrement côté serveur. */
 async function registerNative(): Promise<PushActionResult> {
-  await ensureNativeListeners()
-  const P = await nativePlugin()
+  const P = await withTimeout(nativePlugin(), 4000, null)
+  if (!P) return { ok: false, error: "Activation des notifications impossible." }
   return new Promise<PushActionResult>((resolve) => {
-    const timer = window.setTimeout(() => {
+    let finished = false
+    const done = (r: PushActionResult) => {
+      if (finished) return
+      finished = true
+      window.clearTimeout(timer)
       tokenWaiters = tokenWaiters.filter((w) => w !== done)
-      resolve({ ok: false, error: "Apple n'a pas répondu. Vérifie ta connexion et réessaie." })
+      resolve(r)
+    }
+    const timer = window.setTimeout(() => {
+      done({ ok: false, error: "Apple n'a pas répondu. Vérifie ta connexion et réessaie." })
     }, 15000)
-    const done = (r: PushActionResult) => { window.clearTimeout(timer); resolve(r) }
-    tokenWaiters.push(done)
-    P.register().catch(() => done({ ok: false, error: "Activation des notifications impossible." }))
+    void withTimeout(ensureNativeListeners(), 5000, undefined).then(() => {
+      if (finished) return
+      tokenWaiters.push(done)
+      P.register().catch(() => done({ ok: false, error: "Activation des notifications impossible." }))
+    })
   })
 }
 
 async function enableNativePush(): Promise<PushActionResult> {
   try {
-    const user = await getAuthUser()
+    const user = await withTimeout(getAuthUser(), 8000, null)
     if (!user) return { ok: false, error: "Connecte-toi pour activer les notifications." }
-    let perm = await nativePermission()
+    let perm = await withTimeout(nativePermission(), 8000, "denied" as NativePerm)
     if (perm === "prompt") {
-      const r = await (await nativePlugin()).requestPermissions()
+      const plugin = await withTimeout(nativePlugin(), 4000, null)
+      if (!plugin) return { ok: false, error: "Activation des notifications impossible." }
+      const r = await withTimeout(plugin.requestPermissions(), 60000, { receive: "denied" })
       perm = r.receive === "granted" ? "granted" : "denied"
     }
     if (perm !== "granted") {
@@ -367,7 +398,10 @@ async function completePushSubscription(): Promise<PushActionResult> {
 }
 
 export async function enablePush(): Promise<PushActionResult> {
-  if (isNativeIos()) return enableNativePush()
+  if (isNativeIos()) {
+    // Garde-fou : même si un appel natif ne répond jamais, l'écran ne reste pas sur « Envoi… ».
+    return withTimeout(enableNativePush(), 90000, { ok: false, error: "L'activation des notifications n'a pas abouti. Réessaie." })
+  }
   try {
     if (!("PushManager" in window) || !("Notification" in window)) {
       return { ok: false, error: "Sur iPhone, ajoute Akno à l'écran d'accueil depuis Safari pour recevoir les notifications." }

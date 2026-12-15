@@ -137,17 +137,21 @@ export function NotificationsScreen() {
     }
     void (async () => {
       setBusy(true);
-      if (!pushOnDevice) {
-        const res = await enablePush();
-        if (!res.ok) {
-          setBusy(false);
-          setMsg({ text: res.error || "Activation impossible.", error: true });
-          return;
+      try {
+        if (!pushOnDevice) {
+          const res = await enablePush();
+          if (!res.ok) {
+            setMsg({ text: res.error || "Activation impossible.", error: true });
+            return;
+          }
+          setPushOnDevice(true);
         }
-        setPushOnDevice(true);
+        commit({ ...prefsRef.current, [key]: true });
+      } catch {
+        setMsg({ text: "Activation impossible.", error: true });
+      } finally {
+        setBusy(false);
       }
-      setBusy(false);
-      commit({ ...prefsRef.current, [key]: true });
     })();
   };
 
@@ -159,10 +163,16 @@ export function NotificationsScreen() {
       return;
     }
     setBusy(true);
-    void sendTestPush().then((r) => {
-      setBusy(false);
-      setMsg(r.ok ? { text: "Notification envoyée : elle arrive dans quelques secondes." } : { text: r.error || "Échec de l'envoi.", error: true });
-    });
+    void sendTestPush()
+      .then((r) => {
+        setMsg(r.ok ? { text: "Notification envoyée : elle arrive dans quelques secondes." } : { text: r.error || "Échec de l'envoi.", error: true });
+      })
+      .catch(() => {
+        setMsg({ text: "Échec de l'envoi.", error: true });
+      })
+      .finally(() => {
+        setBusy(false);
+      });
   };
 
   const groups = GROUPS.filter((g) => (g.receptionOnly ? !receptionLocked : g.title !== "Rendez-vous" || receptionLocked));
