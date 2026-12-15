@@ -719,6 +719,72 @@ const DEVIS_NEW_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const DEVIS_RUNTIME: Record<string, DevisRuntimePatch> = {};
 const DEVIS_DELETED = new Set<string>();
 
+/* AD-109 · Devis vus (point bleu « nouveau ») conservés dans localStorage, une clé par compte
+   (« akno.devis.seen.v1:<uid> »). Avant, seenAt ne vivait qu'en mémoire : le point revenait à chaque
+   relancement de l'app. La clé contient l'uid, donc la purge de sessionCleanup la garde tant que le
+   même compte reste connecté et la supprime à la déconnexion. */
+const DEVIS_SEEN_STORAGE_PREFIX = "akno.devis.seen.v1:";
+
+/** Compte dont les devis sont chargés (posé par loadDevisFromSupabase avant l'hydratation). */
+let devisSeenUid = "";
+
+function devisSeenAccountUid(): string {
+  return devisSeenUid || peekSessionUserId();
+}
+
+/** Lit { id: seenAt } du compte et retire les entrées vues il y a plus de 24 h (inutiles : le point
+    n'est affiché que pour les devis créés il y a moins de 24 h, donc vus il y a moins de 24 h). */
+function readDevisSeenLocal(nowMs = Date.now()): Record<string, string> {
+  const uid = devisSeenAccountUid();
+  if (!uid) return {};
+  try {
+    const raw = globalThis.localStorage?.getItem(DEVIS_SEEN_STORAGE_PREFIX + uid);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const entries = Object.entries(parsed as Record<string, unknown>);
+    const out: Record<string, string> = {};
+    for (const [id, seenAt] of entries) {
+      if (typeof seenAt !== "string") continue;
+      const t = Date.parse(seenAt);
+      if (Number.isNaN(t) || nowMs - t >= DEVIS_NEW_MAX_AGE_MS) continue;
+      out[id] = seenAt;
+    }
+    if (Object.keys(out).length !== entries.length) {
+      try {
+        globalThis.localStorage?.setItem(
+          DEVIS_SEEN_STORAGE_PREFIX + uid,
+          JSON.stringify(out),
+        );
+      } catch {
+        /* purge impossible : sans effet sur l'affichage */
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function seenLocal(id: string): string | undefined {
+  return readDevisSeenLocal()[id];
+}
+
+function saveDevisSeenLocal(id: string, seenAt: string): void {
+  const uid = devisSeenAccountUid();
+  if (!uid) return;
+  try {
+    const map = readDevisSeenLocal();
+    map[id] = seenAt;
+    globalThis.localStorage?.setItem(
+      DEVIS_SEEN_STORAGE_PREFIX + uid,
+      JSON.stringify(map),
+    );
+  } catch {
+    /* stockage indisponible : le marquage reste en mémoire pour cette session */
+  }
+}
+
 export function getDevisDetail(id: string): DevisDetail | undefined {
   if (DEVIS_DELETED.has(id)) return undefined;
   const base = USER_DEVIS.find((d) => d.id === id);
@@ -783,6 +849,7 @@ export function markDevisSeen(id: string): boolean {
   if (USER_DEVIS_EXTRA[id]) {
     USER_DEVIS_EXTRA[id] = { ...USER_DEVIS_EXTRA[id]!, seenAt };
   }
+  saveDevisSeenLocal(id, seenAt);
   return true;
 }
 
@@ -1205,7 +1272,7 @@ function hydrateDevisFromRow(row: DevisDbRow): void {
     draftForm,
     onSiteSignature: patch?.onSiteSignature ?? onSiteSignature,
     createdAt: row.created_at ?? created.toISOString(),
-    seenAt: patch?.seenAt,
+    seenAt: patch?.seenAt ?? seenLocal(row.id),
   };
 }
 
@@ -1438,6 +1505,7 @@ export async function loadDevisFromSupabase(force = false): Promise<void> {
     notifyDevisStoreListeners();
     return;
   }
+  devisSeenUid = artisanId;
   const { data, error } = await supabase
     .from("devis")
     .select(
