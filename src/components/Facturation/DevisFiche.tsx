@@ -44,6 +44,7 @@ import {
   formatDevisAmountTtc,
   getDevisCurrency,
   getDevisDetail,
+  devisDeletionBlockedReason,
   loadDevisFromSupabase,
   markDevisSeen,
   resolveDocumentClientContactId,
@@ -1445,7 +1446,9 @@ export function DevisFiche({
 
   const statusColor = DEVIS_STATUS_COLOR[devis.status];
   /* Devis signé ou déjà facturé : conservé comme preuve, la base refuse sa suppression. */
-  const deleteBlocked = devis.status === "signe" || devis.status === "facture";
+  const deleteBlockedReason = devisDeletionBlockedReason(devisId);
+  const deleteBlocked =
+    devis.status === "signe" || devis.status === "facture" || deleteBlockedReason != null;
   const statusLabel = sendPatch?.statusLabel ?? DEVIS_STATUS_LABEL[devis.status];
   const totalsBreakdown = documentTotalsBreakdown({
     totalHt: devis.totalHt,
@@ -2013,7 +2016,8 @@ export function DevisFiche({
         title={deleteBlocked ? "Suppression impossible" : "Supprimer ce devis ?"}
         message={
           deleteBlocked
-            ? "Un devis signé est conservé comme preuve : il ne peut pas être supprimé."
+            ? (deleteBlockedReason ??
+              "Un devis signé est conservé comme preuve : il ne peut pas être supprimé.")
             : "Cette action est irréversible."
         }
         confirmLabel={deleteBlocked ? "OK" : "Supprimer"}

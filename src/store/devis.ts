@@ -7,6 +7,7 @@ import {
 } from "../lib/numerotation";
 import { cleanTravauxInfo, type DevisTravauxInfo } from "../lib/conformite";
 import { getAuthUser, supabase } from "../lib/supabase";
+import { showToast } from "../components/AppToast";
 import { peekSessionUserId } from "../lib/sessionUser";
 import { fmtDate, fmtTime } from "../lib/intlCache";
 import {
@@ -727,6 +728,76 @@ const DEVIS_NEW_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const DEVIS_RUNTIME: Record<string, DevisRuntimePatch> = {};
 const DEVIS_DELETED = new Set<string>();
 
+/* Devis facturés · le statut « Facturé » n'était posé qu'en mémoire (markDevisInvoiced) : la base n'a pas de
+   statut « facture » (devis_statut_check), donc après rechargement le devis reprenait son ancien statut
+   (brouillon, en attente…). On le déduit ici des factures liées, sans rien écrire en base.
+   - DEVIS_FINAL_FACTURE : devis dont la facture de solde, la facture simple ou la dernière situation (100 %)
+     est émise (numérotée) et non annulée → affiché « Facturé ».
+   - DEVIS_ISSUED_LINK : devis auquel une facture émise est rattachée par factures.devis_id (acompte compris) :
+     la base refuse sa suppression (la clé étrangère remettrait devis_id à NULL sur une facture émise). */
+const DEVIS_FINAL_FACTURE = new Map<string, string>();
+const DEVIS_ISSUED_LINK = new Map<string, string>();
+let devisFacturesLinksLoaded = false;
+
+export type DevisLinkedFacture = {
+  id: string;
+  /** Numéro officiel ; vide tant que la facture est un brouillon. */
+  number: string;
+  /** Lien réel factures.devis_id (celui que la base détache à la suppression du devis). */
+  devisId: string | null;
+  /** Devis d'origine (devis_id, sinon sourceDevisId enregistré dans la facture). */
+  sourceDevisId?: string;
+  factureType: string;
+  typeLabel: string;
+  statusHeader: string;
+  situationPercents?: readonly number[];
+};
+
+/** Appelé par le store des factures après chaque chargement ou mise à jour des factures. */
+export function syncDevisFactureLinks(factures: readonly DevisLinkedFacture[]): void {
+  DEVIS_FINAL_FACTURE.clear();
+  DEVIS_ISSUED_LINK.clear();
+  for (const f of factures) {
+    const issued = Boolean(f.number?.trim()) && f.statusHeader !== "Brouillon";
+    if (!issued) continue;
+    if (f.devisId && !DEVIS_ISSUED_LINK.has(f.devisId)) {
+      DEVIS_ISSUED_LINK.set(f.devisId, f.number.trim());
+    }
+    if (f.statusHeader === "Annulée") continue;
+    const devisId = f.devisId || f.sourceDevisId;
+    if (!devisId) continue;
+    let final = false;
+    if (f.factureType === "solde" || f.typeLabel === "Facture simple") {
+      final = true;
+    } else if (f.factureType === "situation") {
+      const pcts = f.situationPercents ?? [];
+      final = pcts.length > 0 && pcts.every((p) => p >= 99.999);
+    }
+    if (final && !DEVIS_FINAL_FACTURE.has(devisId)) {
+      DEVIS_FINAL_FACTURE.set(devisId, f.id);
+    }
+  }
+  devisFacturesLinksLoaded = true;
+  notifyDevisStoreListeners();
+}
+
+function resolvedDevisStatus(
+  id: string,
+  baseStatus: DevisStatus,
+  patchStatus: DevisStatus | undefined,
+): DevisStatus {
+  if (DEVIS_FINAL_FACTURE.has(id)) return "facture";
+  const s = patchStatus ?? baseStatus;
+  /* « Facturé » posé en mémoire à la création d'un brouillon de facture de solde : tant que la facture
+     n'est pas émise, le devis garde son statut enregistré. */
+  if (s === "facture" && devisFacturesLinksLoaded) return baseStatus;
+  return s;
+}
+
+function resolvedLinkedFactureId(id: string, patchLinked: string | undefined): string | undefined {
+  return DEVIS_FINAL_FACTURE.get(id) ?? (devisFacturesLinksLoaded ? undefined : patchLinked);
+}
+
 /* AD-109 · Devis vus (point bleu « nouveau ») conservés dans localStorage, une clé par compte
    (« akno.devis.seen.v1:<uid> »). Avant, seenAt ne vivait qu'en mémoire : le point revenait à chaque
    relancement de l'app. La clé contient l'uid, donc la purge de sessionCleanup la garde tant que le
@@ -802,7 +873,7 @@ export function getDevisDetail(id: string): DevisDetail | undefined {
   const totalHt = sumLinesHt(extra.lines);
   const tva = Math.max(0, base.amountTtc - totalHt);
   const history = patch?.history ?? extra.history;
-  const status = patch?.status ?? base.status;
+  const status = resolvedDevisStatus(id, base.status, patch?.status);
   const onSiteSignature =
     patch?.onSiteSignature ?? extra.onSiteSignature;
   const lines = patch?.lines ?? extra.lines;
@@ -834,7 +905,7 @@ export function getDevisDetail(id: string): DevisDetail | undefined {
     validUntil,
     totalHt: totalHtPatched,
     tva: tvaPatched,
-    linkedFactureId: patch?.linkedFactureId,
+    linkedFactureId: resolvedLinkedFactureId(id, patch?.linkedFactureId),
     createdAt: patch?.createdAt ?? extra.createdAt,
     seenAt: patch?.seenAt ?? extra.seenAt,
   };
@@ -1998,15 +2069,45 @@ export function getUserDevis(): readonly Devis[] {
 export function getAllDevis(): Devis[] {
   return USER_DEVIS.map((d) => {
     const patch = DEVIS_RUNTIME[d.id];
-    if (!patch) return d;
+    if (!patch) {
+      const status = resolvedDevisStatus(d.id, d.status, undefined);
+      return status === d.status ? d : { ...d, status };
+    }
     return {
       ...d,
-      status: patch.status ?? d.status,
+      status: resolvedDevisStatus(d.id, d.status, patch.status),
       clientName: patch.clientName ?? d.clientName,
       subject: patch.subject ?? d.subject,
       amountTtc: patch.amountTtc ?? d.amountTtc,
     };
   });
+}
+
+/** Raison pour laquelle la base refusera la suppression du devis, ou null si elle est possible. */
+export function devisDeletionBlockedReason(id: string): string | null {
+  const linked = DEVIS_ISSUED_LINK.get(id);
+  const detail = getDevisDetail(id);
+  if (linked || detail?.status === "facture") {
+    return linked
+      ? `Ce devis est lié à la facture ${linked} déjà émise : il ne peut pas être supprimé.`
+      : "Ce devis est lié à une facture déjà émise : il ne peut pas être supprimé.";
+  }
+  if (detail?.status === "signe") {
+    return "Un devis signé est conservé comme preuve : il ne peut pas être supprimé.";
+  }
+  return null;
+}
+
+function devisDeleteFailureMessage(dbMessage: string | undefined): string {
+  const m = dbMessage ?? "";
+  const facture = m.match(/Facture\s+(\S+)\s+émise/);
+  if (facture) {
+    return `Ce devis est lié à la facture ${facture[1]} déjà émise : il ne peut pas être supprimé.`;
+  }
+  if (/signé électroniquement/i.test(m)) {
+    return "Un devis signé est conservé comme preuve : il ne peut pas être supprimé.";
+  }
+  return "Suppression impossible : le devis n'a pas été supprimé. Réessaie.";
 }
 
 export function deleteDevis(id: string): boolean {
@@ -2038,9 +2139,10 @@ export function deleteDevis(id: string): boolean {
       const artisanId = await resolveArtisanId();
       if (!artisanId) {
         restore();
+        showToast("Suppression impossible : le devis n'a pas été supprimé. Réessaie.", "error");
         return;
       }
-      const { error } = await supabase
+      const { data: deletedRows, error } = await supabase
         .from("devis")
         .delete()
         .eq("id", id)
@@ -2049,6 +2151,12 @@ export function deleteDevis(id: string): boolean {
       if (error) {
         console.warn("[devis] delete", error.message);
         restore();
+        /* Avant : le devis revenait dans la liste sans aucune explication. */
+        showToast(devisDeleteFailureMessage(error.message), "error");
+      } else if (!deletedRows?.length) {
+        /* La base n'a rien supprimé (ligne introuvable ou refus silencieux) : on remet le devis et on le dit. */
+        restore();
+        showToast("Suppression impossible : le devis n'a pas été supprimé. Réessaie.", "error");
       }
     })();
     notifyDevisStoreListeners();

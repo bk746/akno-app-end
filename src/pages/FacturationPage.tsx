@@ -84,6 +84,7 @@ import {
   DEVIS_STATUS_COLOR,
   DEVIS_STATUS_LABEL,
   deleteDevis,
+  devisDeletionBlockedReason,
   duplicateDevisDirect,
   countDevisEnAttente,
   formatDevisAmountTtc,
@@ -2378,9 +2379,11 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
         destructive: true,
         icon: <Trash2 size={20} strokeWidth={2} aria-hidden />,
         onSelect: () => {
-          if (locked) {
+          const blockedReason = devisDeletionBlockedReason(id);
+          if (locked || blockedReason) {
             showToast(
-              "Un devis signé est conservé comme preuve : il ne peut pas être supprimé.",
+              blockedReason ??
+                "Un devis signé est conservé comme preuve : il ne peut pas être supprimé.",
               "error",
             );
             return;
@@ -2504,6 +2507,11 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
     setCtxDelete(null);
     if (!target) return;
     if (target.doc === "devis") {
+      const blockedReason = devisDeletionBlockedReason(target.id);
+      if (blockedReason) {
+        showToast(blockedReason, "error");
+        return;
+      }
       /* Même sortie animée que la suppression depuis la fiche. */
       setExitingDevisId(target.id);
       refreshLists();

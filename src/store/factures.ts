@@ -24,6 +24,7 @@ import {
   getDevisNouveauDocSeed,
   markDevisInvoiced,
   recordDevisFactureCreated,
+  syncDevisFactureLinks,
 } from "./devis";
 import { fmtDate, fmtTime } from "../lib/intlCache";
 import {
@@ -671,6 +672,30 @@ export function isFacturesRemoteLoaded(userId: string): boolean {
 
 function notifyFactureStore() {
   factureStoreListeners.forEach((fn) => fn());
+}
+
+/* Devis facturés · transmet au store des devis les factures liées, pour afficher « Facturé » après
+   rechargement et bloquer la suppression d'un devis lié à une facture émise. */
+function syncDevisLinksFromFactures(): void {
+  try {
+    syncDevisFactureLinks(
+      USER_FACTURES.map((f) => {
+        const extra = USER_FACTURE_EXTRA[f.id];
+        return {
+          id: f.id,
+          number: f.number,
+          devisId: extra?.sourceDevisId ?? null,
+          sourceDevisId: extra?.sourceDevisId,
+          factureType: f.factureType,
+          typeLabel: f.typeLabel,
+          statusHeader: extra?.statusHeader ?? "",
+          situationPercents: extra?.situation?.lines?.map((l) => l.cumulativePercent),
+        };
+      }),
+    );
+  } catch (err) {
+    console.error("[factures] liens devis", err);
+  }
 }
 
 export function formatFactureDisplayNumber(
@@ -1352,6 +1377,7 @@ async function loadFacturesFromSupabase(): Promise<void> {
       delete USER_FACTURE_EXTRA[key];
     }
     notifyFactureStore();
+    syncDevisLinksFromFactures();
     return;
   }
   const { data, error } = await supabase
@@ -1385,6 +1411,7 @@ async function loadFacturesFromSupabase(): Promise<void> {
   seedNumerotationFromExisting(USER_FACTURES.map((f) => f.number));
   facturesLoadedUid = uid;
   notifyFactureStore();
+  syncDevisLinksFromFactures();
 }
 
 function buildSupabasePayload(
@@ -1556,6 +1583,7 @@ export async function refreshFactureFromSupabase(
     applyDbRowToLocal(data as FactureDbRow);
     relinkAvoirsAfterLoad();
     notifyFactureStore();
+    syncDevisLinksFromFactures();
   }
 }
 
@@ -2800,6 +2828,7 @@ export async function deleteFacture(id: string): Promise<boolean> {
   delete USER_FACTURE_EXTRA[id];
   delete FACTURE_RUNTIME[id];
   notifyFactureStore();
+  syncDevisLinksFromFactures();
   return true;
 }
 
