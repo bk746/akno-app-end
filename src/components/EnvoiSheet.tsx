@@ -5,6 +5,8 @@ import { ModalSheet } from "./ModalSheet/ModalSheet";
 import { PlanLimitSheet } from "./Abonnement/PlanLimitSheet";
 import { supabase } from "../lib/supabase";
 import { useKeyboardInset } from "../hooks/useKeyboardInset";
+import { keyboardHeight as nativeKeyboardHeight, onKeyboardChange } from "../lib/keyboard";
+import { isNative } from "../lib/native";
 import { openAbonnement } from "../lib/accountApi";
 import { checkFactureClientPro, flushFacturePersist, refreshFactureFromSupabase } from "../store/factures";
 import { ensureDocumentCoFromArtisans } from "../store/facturationSettings";
@@ -68,6 +70,20 @@ function useEnvoiSheetBodyFlag(active: boolean) {
   }, [active]);
 }
 
+/** AD-114 · Hauteur du clavier natif (événements Capacitor), 0 hors app native ou feuille fermée. */
+function useNativeKeyboardHeight(active: boolean): number {
+  const [height, setHeight] = useState(() => (active && isNative() ? nativeKeyboardHeight() : 0));
+  useEffect(() => {
+    if (!active || !isNative()) {
+      setHeight(0);
+      return;
+    }
+    setHeight(nativeKeyboardHeight());
+    return onKeyboardChange((h) => setHeight(h));
+  }, [active]);
+  return height;
+}
+
 /**
  * Clavier iOS (PWA) : le clavier se superpose à la page sans la redimensionner et iOS fait « monter »
  * le document pour montrer le champ, ce qui découvrait le fond noir de html sous la feuille et cachait le
@@ -80,7 +96,12 @@ function useEnvoiKeyboardLift(
   active: boolean,
   rootRef: { current: HTMLDivElement | null },
 ): number {
-  const keyboardHeight = useKeyboardInset(active);
+  const viewportKeyboardHeight = useKeyboardInset(active);
+  /* AD-114 · App native (Keyboard.resize = "none") : la webview n'est pas redimensionnée et visualViewport
+     ne voit pas le clavier, donc la feuille restait sous le clavier. En natif, on prend la hauteur publiée
+     par les événements Capacitor (lib/keyboard.ts). Sur le web / PWA, rien ne change. */
+  const nativeKb = useNativeKeyboardHeight(active);
+  const keyboardHeight = isNative() ? Math.max(viewportKeyboardHeight, nativeKb) : viewportKeyboardHeight;
   const appliedRef = useRef(0);
 
   useEffect(() => {
