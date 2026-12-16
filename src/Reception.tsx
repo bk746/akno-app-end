@@ -8,6 +8,7 @@ import {
 } from "react";
 import { motion, useSpring } from "motion/react";
 import { createPortal } from "react-dom";
+import { hapticTap } from "./components/ClientFiche/haptics";
 import "./pages/AgendaPage.css";
 import EllipsisIcon from "./assets/icons/ellipsis.svg?react";
 import { AppleSheet } from "./components/AppleSheet/AppleSheet";
@@ -86,7 +87,10 @@ function ReceptionSegmented({
               role="tab"
               aria-selected={isActive}
               className={`agenda-seg__btn${isActive ? " agenda-seg__btn--active" : ""}`}
-              onClick={() => onChange(index)}
+              onClick={() => {
+                if (index !== active) void hapticTap("select");
+                onChange(index);
+              }}
             >
               {label}
             </button>

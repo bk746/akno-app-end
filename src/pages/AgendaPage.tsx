@@ -40,6 +40,7 @@ import {
   type IosContextMenuItem,
   type LongPressMenuConfig,
 } from "../components/ui/IosContextMenu";
+import { hapticTap } from "../components/ClientFiche/haptics";
 import "./AgendaPage.css";
 
 const SEGMENTS = ["Jour", "Mois", "Équipe"] as const;
@@ -295,7 +296,10 @@ function AgendaSegmented({
               role="tab"
               aria-selected={isActive}
               className={`agenda-seg__btn${isActive ? " agenda-seg__btn--active" : ""}`}
-              onClick={() => onChange(index)}
+              onClick={() => {
+                if (index !== active) void hapticTap("select");
+                onChange(index);
+              }}
             >
               {label}
             </button>
