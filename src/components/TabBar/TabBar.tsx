@@ -60,7 +60,7 @@ const TAB_SPRING = { stiffness: 400, damping: 32 };
 const TAP_SLOP_PX = 8;
 /* Pastille iOS 26 : capsule horizontale nettement plus large qu'un onglet (entoure icône + libellé, comme
    l'app Téléphone), toujours contenue dans la barre (bornée aux extrémités). */
-const PILL_GROW = 1.26;
+const PILL_GROW = 1;
 /* Marge intérieure de la piste (de chaque côté) pour que la pastille, plus large qu'un onglet, reste centrée
    sur l'icône et le libellé même aux extrémités (Réception, Compte) sans sortir de la barre :
    marge = (pastille − onglet) / 2. */
