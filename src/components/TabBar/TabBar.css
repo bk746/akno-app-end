@@ -42,10 +42,12 @@
   bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) - 4px));
   z-index: 30000;
   pointer-events: auto;
-  height: 58px;
+  /* Icônes seules (sans libellé) : barre plus basse et compacte, icône centrée verticalement.
+     Piste intérieure ≥ 45 pt : zone tactile toujours ≥ 44 pt (HIG). */
+  height: 54px;
   padding: 4px;
   box-sizing: border-box;
-  border-radius: 29px;
+  border-radius: 27px;
   border: 0.5px solid rgba(255, 255, 255, 0.5);
   background: rgba(255, 255, 255, 0.6);
   -webkit-backdrop-filter: blur(30px) saturate(200%);
@@ -93,8 +95,8 @@
   position: absolute;
   top: 0;
   left: 0;
-  height: 50px;
-  border-radius: 25px;
+  height: 46px;
+  border-radius: 23px;
   background: rgba(118, 118, 128, 0.12);
   box-shadow: none;
   pointer-events: none;
@@ -188,7 +190,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 0;
   min-width: 0;
   margin: 0;
   /* AD-102 · 6 onglets : marge intérieure réduite pour que « Facturation » tienne sur un iPhone de 393 pt. */
@@ -210,38 +212,16 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 21px;
-  height: 21px;
+  /* Icônes seules : un peu plus grandes (24 pt) pour rester lisibles sans libellé. */
+  width: 24px;
+  height: 24px;
   color: inherit;
   transition: color 200ms ease-out;
 }
 
-/* Pastille centrée aux extrémités : la piste a une marge intérieure, les onglets sont un peu plus étroits.
-   Le libellé n'est plus rogné à la largeur de l'onglet : un libellé long (« Facturation » en gras) déborde
-   de 1 à 2 pt de chaque côté, sur l'espace libre des onglets voisins, au lieu d'être coupé. */
-.tab-bar__label {
-  max-width: none;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: clip;
-  font-size: 10px;
-  font-weight: 500;
-  line-height: 1.1;
-  letter-spacing: -0.01em;
-  color: #1c1c1e;
-  transition: color 200ms ease-out;
-}
-
-.tab-bar__btn--active .tab-bar__label {
-  color: #007aff;
-  font-weight: 600;
-}
-
 /* Forfait Lite : onglet Réception grisé + petit cadenas (réceptionniste IA verrouillée). */
 .tab-bar__btn--locked,
-.tab-bar__btn--locked .tab-bar__label,
-.tab-bar__btn--locked.tab-bar__btn--active,
-.tab-bar__btn--locked.tab-bar__btn--active .tab-bar__label {
+.tab-bar__btn--locked.tab-bar__btn--active {
   color: #8e8e93;
 }
 
@@ -268,23 +248,19 @@
    de l'indicateur d'accueil, même si la zone sûre du bas n'est pas encore connue au premier rendu.
    La PWA garde ses mesures validées. */
 html.native .tab-bar {
-  height: 62px;
-  border-radius: 31px;
+  height: 58px;
+  border-radius: 29px;
   bottom: max(12px, calc(env(safe-area-inset-bottom, 0px) - 4px));
 }
 
 html.native .tab-bar__capsule {
-  height: 54px;
-  border-radius: 27px;
+  height: 50px;
+  border-radius: 25px;
 }
 
-/* App native : piste de 54 px dans une barre de 62 px, la lentille garde la même marge. */
+/* App native : piste de 50 px dans une barre de 58 px, la lentille garde la même marge. */
 html.native .tab-bar__lens {
-  max-height: 58px;
-}
-
-html.native .tab-bar__btn {
-  gap: 3px;
+  max-height: 54px;
 }
 
 /* Pas d'atténuation au toucher sur les onglets (la capsule fait le retour visuel). */
@@ -298,8 +274,7 @@ html.native .tab-bar__btn {
   }
 
   .tab-bar__btn,
-  .tab-bar__icon,
-  .tab-bar__label {
+  .tab-bar__icon {
     transition: none;
   }
 }

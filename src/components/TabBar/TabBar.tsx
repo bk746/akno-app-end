@@ -423,7 +423,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
           {tab.accountAvatar ? (
             <span className="tab-bar__avatar">{avatarInitials}</span>
           ) : Icon ? (
-            <Icon size={21} strokeWidth={2} />
+            <Icon size={24} strokeWidth={2} />
           ) : null}
           {locked ? (
             <span className="tab-bar__lock" aria-hidden>
@@ -431,7 +431,6 @@ export function TabBar({ active, onChange }: TabBarProps) {
             </span>
           ) : null}
         </span>
-        <span className="tab-bar__label">{tab.label}</span>
       </>
     );
   };
@@ -485,7 +484,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
               }
               className={tabClass(tab, isActive, locked)}
               aria-current={isActive ? "page" : undefined}
-              aria-label={locked ? "Réception, verrouillée (forfait Standard ou Pro)" : undefined}
+              aria-label={locked ? "Réception, verrouillée (forfait Standard ou Pro)" : tab.label}
             >
               <TabMagnifier
                 index={index}
