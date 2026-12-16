@@ -1,0 +1,271 @@
+/* Fiche client (onglet Clients) — même rendu que la fiche appel Réception (ClientFiche.css). */
+
+.client-fiche .cfd-cap {
+  padding: 12px 16px 2px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--cf-label);
+}
+
+.cfd-row {
+  position: relative;
+  display: flex;
+  min-height: 58px;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px 9px 16px;
+  text-align: left;
+  background: none;
+  border: none;
+  box-sizing: border-box;
+  color: #fff;
+}
+
+.cfd-row--static {
+  padding-right: 16px;
+  cursor: default;
+}
+
+.cfd-row--icon {
+  padding-left: 16px;
+}
+
+.cfd-row:not(.cfd-row--first)::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 0;
+  top: 0;
+  height: 0.5px;
+  background: var(--cf-sep);
+}
+
+.cfd-row--icon:not(.cfd-row--first)::before {
+  left: 60px;
+}
+
+.cfd-row-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.cfd-row-label {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--cf-label);
+}
+
+.cfd-row-value {
+  display: block;
+  margin-top: 1px;
+  font-size: 16px;
+  line-height: 21px;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+
+.cfd-row-value--muted {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.cfd-row-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  line-height: 21px;
+  color: #fff;
+}
+
+.cfd-row-sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 18px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.cfd-row-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.cfd-row-amount {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 21px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.cfd-row-trail {
+  flex: none;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.cfd-pill {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.cfd-chevron {
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.cfd-action {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 13px 16px;
+  border: none;
+  background: none;
+  color: var(--cf-link);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 21px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.cfd-action:not(.cfd-row--first)::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 0.5px;
+  background: var(--cf-sep);
+}
+
+.cfd-notes-input {
+  display: block;
+  width: 100%;
+  margin: 2px 0 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  resize: none;
+  min-height: 63px;
+  box-sizing: border-box;
+  background: transparent;
+  font: inherit;
+  font-size: 16px;
+  line-height: 21px;
+  color: #fff;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.cfd-notes-input::placeholder {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.cfd-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 16px;
+  box-sizing: border-box;
+}
+
+.cfd-switch-label {
+  font-size: 16px;
+  line-height: 21px;
+  color: #fff;
+}
+
+.cfd-siren-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 16px;
+  box-sizing: border-box;
+}
+
+.cfd-siren-row::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 0;
+  top: 0;
+  height: 0.5px;
+  background: var(--cf-sep);
+}
+
+.cfd-siren-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  text-align: right;
+  font: inherit;
+  font-size: 16px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.cfd-siren-input::placeholder {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.cfd-siren-input.is-error {
+  color: #ff6961;
+}
+
+.cfd-help {
+  margin: 7px 16px 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.cfd-help.is-error {
+  color: #ff6961;
+}
+
+/* Place pour la barre d'onglets flottante (comme l'ancienne fiche complète). */
+.client-fiche--clients .cf-foot {
+  height: calc(58px + max(8px, calc(env(safe-area-inset-bottom, 0px) - 4px)) + 32px);
+}
+
+/* Défilement : quand la barre d'actions + sélecteur est collée en haut, fond opaque reprenant
+   exactement le fond de la fiche (même dégradés, calés sur l'écran), pour que les cartes qui
+   passent dessous ne transparaissent plus. Portée limitée à la fiche Clients. */
+.client-fiche--clients .cf-sticky-tools-bg {
+  background-color: #0b0c10;
+  background-image:
+    radial-gradient(ellipse 120% 55% at 50% 0%, rgba(92, 98, 168, 0.16), transparent 70%),
+    radial-gradient(ellipse 95% 60% at 6% 100%, rgba(88, 76, 170, 0.22), transparent 62%),
+    linear-gradient(180deg, #1d2030 0%, #14151f 48%, #0b0c10 100%);
+  background-repeat: no-repeat;
+  background-size: 100% 100vh;
+  background-size: 100% 100dvh;
+  background-position: 0 0;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+

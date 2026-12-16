@@ -72,6 +72,8 @@ import {
 import { DevisFiche } from "./DevisFiche";
 import { FactureFiche } from "./FactureFiche";
 import { NouveauDoc } from "./NouveauDoc";
+import { ClientFicheDark } from "./ClientFicheDark";
+import { MapsChooser } from "../ClientFiche/MapsChooser";
 
 const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
 const VALUE_GRAY = "#8e8e93";
@@ -549,6 +551,7 @@ export function ClientFicheScreen({
   const [calls, setCalls] = useState<ClientCallSummary[]>([]);
   const [callDetail, setCallDetail] = useState<ClientCallSummary | null>(null);
   const [docListTick, setDocListTick] = useState(0);
+  const [mapsOpen, setMapsOpen] = useState(false);
 
   useEffect(() => {
     setNotes(getClientNotes(contactId));
@@ -753,6 +756,196 @@ export function ClientFicheScreen({
 
     </>
   );
+
+  const overlays = (
+    <>
+      <PushPage
+        open={devisFicheId != null}
+        onClose={() => setDevisFicheId(null)}
+        title=""
+        transparentHeader
+      >
+        {devisFicheId ? (
+          <DevisFiche
+            devisId={devisFicheId}
+            onEditDevis={() => setNouveauDevisId(devisFicheId)}
+            onDuplicateDevis={() => {}}
+            onFacturerSolde={() => {}}
+            onFacturerAcompte={() => {}}
+            onDevisSigned={() => setDocListTick((t) => t + 1)}
+            onOpenFacture={() => {}}
+            onDevisDeleted={() => {
+              setDevisFicheId(null);
+              setDocListTick((t) => t + 1);
+            }}
+            onDocumentsChanged={() => setDocListTick((t) => t + 1)}
+          />
+        ) : null}
+      </PushPage>
+
+      <PushPage
+        open={factureFicheId != null}
+        onClose={() => setFactureFicheId(null)}
+        title=""
+        transparentHeader
+      >
+        {factureFicheId ? (
+          <FactureFiche
+            factureId={factureFicheId}
+            onOpenNouveauDoc={() => {}}
+            onOpenDevis={() => {}}
+            onFactureDeleted={() => {
+              setFactureFicheId(null);
+              setDocListTick((t) => t + 1);
+            }}
+            onDocumentsChanged={() => setDocListTick((t) => t + 1)}
+          />
+        ) : null}
+      </PushPage>
+
+      <PushPage
+        open={chantierId != null}
+        onClose={() => setChantierId(null)}
+        title=""
+        transparentHeader
+      >
+        {selectedChantier ? (
+          <ChantierFiche
+            chantier={selectedChantier}
+            onOpenEmployee={() => {}}
+            onClose={() => setChantierId(null)}
+          />
+        ) : null}
+      </PushPage>
+
+      <PushPage
+        open={nouveauDevisId != null}
+        onClose={() => setNouveauDevisId(null)}
+        title=""
+        transparentHeader
+      >
+        {nouveauDevisId ? (
+          <NouveauDoc
+            type="devis"
+            mode="edit"
+            sourceId={nouveauDevisId}
+            onClose={() => setNouveauDevisId(null)}
+            onSaved={() => {
+              setNouveauDevisId(null);
+              setDocListTick((t) => t + 1);
+            }}
+            onCreated={(id) => {
+              setNouveauDevisId(null);
+              setDevisFicheId(id);
+              setDocListTick((t) => t + 1);
+            }}
+          />
+        ) : null}
+      </PushPage>
+
+      <PushPage
+        open={callDetail != null}
+        onClose={() => setCallDetail(null)}
+        title=""
+        transparentHeader
+      >
+        {callDetail ? (
+          <LegacyClientFiche
+            {...clientFromRow({
+              name: callDetail.name,
+              motif: callDetail.motif,
+              time: callDetail.time,
+            })}
+            showBack={false}
+          />
+        ) : null}
+      </PushPage>
+      <MapsChooser address={address || ""} open={mapsOpen} onClose={() => setMapsOpen(false)} />
+    </>
+  );
+
+  if (complet && profile) {
+    return (
+      <>
+        <ClientFicheDark
+          name={name}
+          phone={phone}
+          phoneDisplay={phoneDisplay || undefined}
+          email={email}
+          address={address || undefined}
+          tel={tel}
+          sms={sms}
+          mail={mail}
+          devis={devisList.map((d) => ({
+            id: d.id,
+            title: d.number,
+            subtitle: d.subject,
+            amount: formatDevisAmountTtc(d.amountTtc, getDevisCurrency(d.id)),
+            statusLabel: DEVIS_STATUS_LABEL[d.status],
+            statusColor: DEVIS_STATUS_COLOR[d.status],
+          }))}
+          factures={factureList.map((f) => ({
+            id: f.id,
+            title: f.number,
+            subtitle: f.label,
+            amount: formatFactureAmountTtc(f.amountTtc, getFactureCurrency(f.id)),
+            statusLabel:
+              f.status === "payee"
+                ? "Payée"
+                : f.status === "en_retard"
+                  ? "En retard"
+                  : "À encaisser",
+            statusColor: FACTURE_STATUS_COLOR[f.status],
+          }))}
+          unpaidTotal={unpaidTotal}
+          chantiers={chantiers.map((c) => ({
+            id: c.id,
+            title: c.title || "Chantier",
+            subtitle: (c.adresse || c.address || "").trim() || undefined,
+            status: c.status,
+            statusColor: CHANTIER_STATUS_COLOR[c.status] ?? VALUE_GRAY,
+          }))}
+          rdvs={rdvs.map((a) => ({
+            id: a.id,
+            title: a.subject.trim() || appointmentCardTypeLabel(a.type, a.bookingSource),
+            subtitle: rdvDateLabel(a),
+            upcoming: a.date + "T" + a.end >= localNowKey(),
+          }))}
+          history={history.map((h, i) => ({
+            key: h.kind + "-" + h.at + "-" + i,
+            Icon: HISTORY_ICON[h.kind],
+            title: h.t,
+            subtitle: h.d || undefined,
+            onPress:
+              h.kind === "phone"
+                ? () => setCallDetail({ name, motif: h.t, time: h.d })
+                : undefined,
+          }))}
+          notes={notes}
+          onNotes={persistNotes}
+          pro={pro}
+          siren={siren}
+          sirenDisplay={formatSiren(siren)}
+          proError={proError}
+          onProChange={(on) => {
+            setPro(on);
+            void savePro(on, siren);
+          }}
+          onSirenChange={(v) => {
+            setSiren(cleanSiren(v));
+            setProError(null);
+          }}
+          onSirenBlur={() => void savePro(true, siren)}
+          onItineraire={() => setMapsOpen(true)}
+          onNewDevis={openNewDevis}
+          onOpenDevis={(id) => setDevisFicheId(id)}
+          onOpenFacture={(id) => setFactureFicheId(id)}
+          onOpenChantier={(id) => setChantierId(id)}
+        />
+        {overlays}
+      </>
+    );
+  }
 
   if (!profile) {
     return (
@@ -1060,107 +1253,7 @@ export function ClientFicheScreen({
         {complet ? proBlock : null}
       </div>
 
-      <PushPage
-        open={devisFicheId != null}
-        onClose={() => setDevisFicheId(null)}
-        title=""
-        transparentHeader
-      >
-        {devisFicheId ? (
-          <DevisFiche
-            devisId={devisFicheId}
-            onEditDevis={() => setNouveauDevisId(devisFicheId)}
-            onDuplicateDevis={() => {}}
-            onFacturerSolde={() => {}}
-            onFacturerAcompte={() => {}}
-            onDevisSigned={() => setDocListTick((t) => t + 1)}
-            onOpenFacture={() => {}}
-            onDevisDeleted={() => {
-              setDevisFicheId(null);
-              setDocListTick((t) => t + 1);
-            }}
-            onDocumentsChanged={() => setDocListTick((t) => t + 1)}
-          />
-        ) : null}
-      </PushPage>
-
-      <PushPage
-        open={factureFicheId != null}
-        onClose={() => setFactureFicheId(null)}
-        title=""
-        transparentHeader
-      >
-        {factureFicheId ? (
-          <FactureFiche
-            factureId={factureFicheId}
-            onOpenNouveauDoc={() => {}}
-            onOpenDevis={() => {}}
-            onFactureDeleted={() => {
-              setFactureFicheId(null);
-              setDocListTick((t) => t + 1);
-            }}
-            onDocumentsChanged={() => setDocListTick((t) => t + 1)}
-          />
-        ) : null}
-      </PushPage>
-
-      <PushPage
-        open={chantierId != null}
-        onClose={() => setChantierId(null)}
-        title=""
-        transparentHeader
-      >
-        {selectedChantier ? (
-          <ChantierFiche
-            chantier={selectedChantier}
-            onOpenEmployee={() => {}}
-            onClose={() => setChantierId(null)}
-          />
-        ) : null}
-      </PushPage>
-
-      <PushPage
-        open={nouveauDevisId != null}
-        onClose={() => setNouveauDevisId(null)}
-        title=""
-        transparentHeader
-      >
-        {nouveauDevisId ? (
-          <NouveauDoc
-            type="devis"
-            mode="edit"
-            sourceId={nouveauDevisId}
-            onClose={() => setNouveauDevisId(null)}
-            onSaved={() => {
-              setNouveauDevisId(null);
-              setDocListTick((t) => t + 1);
-            }}
-            onCreated={(id) => {
-              setNouveauDevisId(null);
-              setDevisFicheId(id);
-              setDocListTick((t) => t + 1);
-            }}
-          />
-        ) : null}
-      </PushPage>
-
-      <PushPage
-        open={callDetail != null}
-        onClose={() => setCallDetail(null)}
-        title=""
-        transparentHeader
-      >
-        {callDetail ? (
-          <LegacyClientFiche
-            {...clientFromRow({
-              name: callDetail.name,
-              motif: callDetail.motif,
-              time: callDetail.time,
-            })}
-            showBack={false}
-          />
-        ) : null}
-      </PushPage>
+      {overlays}
     </>
   );
 }
