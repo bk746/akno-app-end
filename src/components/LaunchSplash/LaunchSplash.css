@@ -1,4 +1,13 @@
-/* AD-59 · Écran de lancement Akno (fond noir uni = icône / theme-color de l'app). */
+/* Intro motion design Akno · fond noir uni (icône / theme-color), grand « akn » + bot réceptionniste.
+   Chorégraphie (~1,85 s) :
+   0–420 ms    phase 1 : le bot arrive seul au centre (ressort), halo ambiant qui s'allume.
+   420–720 ms  le bot regarde vers la gauche.
+   720–1320 ms phase 2 : le bot glisse à la place du « o » ; « a », « k », « n » se révèlent en cascade (55 ms).
+   1240–1560   phase 3 : clignement + onde lumineuse discrète.
+   1560–1880   sortie : léger zoom 1,05 + fondu + flou (320 ms).
+   Animé uniquement sur transform, opacity, clip-path et filter. */
+
+
 .launch-splash {
   position: fixed;
   inset: 0;
@@ -12,58 +21,387 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-  opacity: 1;
-  transition: opacity 250ms ease-out;
+  overflow: hidden;
 }
 
+.launch-splash__stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0);
+  transition:
+    opacity 320ms cubic-bezier(0.4, 0, 0.2, 1),
+    transform 320ms cubic-bezier(0.4, 0, 0.2, 1),
+    filter 320ms cubic-bezier(0.4, 0, 0.2, 1);
+  will-change: transform, opacity, filter;
+}
+
+/* Sortie cinématique façon ouverture d'app iOS. */
 .launch-splash--out {
-  opacity: 0;
   pointer-events: none;
+}
+.launch-splash--out .launch-splash__stage {
+  opacity: 0;
+  transform: scale(1.05);
+  filter: blur(6px);
 }
 
 .launch-splash__logo {
+  position: relative;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
-  font-size: 56px;
+  font-size: clamp(58px, 16.5vw, 76px);
   line-height: 1;
   font-weight: 700;
   letter-spacing: -0.04em;
   color: #fff;
   -webkit-font-smoothing: antialiased;
   text-rendering: geometricPrecision;
+  white-space: nowrap;
 }
 
-.launch-splash__spinner {
+.launch-splash__word {
+  display: inline-block;
+}
+
+/* Lettres « a », « k », « n » : inline-block sans marge ni padding, pour garder exactement la même chasse
+   que le texte « akno ». Le masque (clip-path, débordant largement sur les côtés et en haut) révèle la lettre
+   du bas vers le haut sans couper le flou ni les jambages. */
+.launch-splash__clip {
+  display: inline-block;
+  position: relative;
+  vertical-align: baseline;
+  clip-path: inset(-0.4em -0.3em 110% -0.3em);
+  -webkit-clip-path: inset(-0.4em -0.3em 110% -0.3em);
+}
+
+.launch-splash__letter {
+  display: inline-block;
+  opacity: 0;
+  transform: translate3d(0, 0.42em, 0);
+  filter: blur(8px);
+  will-change: transform, opacity, filter;
+}
+
+.launch-splash--ready .launch-splash__letter {
+  animation: intro-letter-in 560ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.launch-splash--ready .launch-splash__clip {
+  animation: intro-clip-open 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.launch-splash--ready .launch-splash__clip--1 .launch-splash__letter,
+.launch-splash--ready .launch-splash__clip--1 {
+  animation-delay: 760ms;
+}
+.launch-splash--ready .launch-splash__clip--2 .launch-splash__letter,
+.launch-splash--ready .launch-splash__clip--2 {
+  animation-delay: 810ms;
+}
+.launch-splash--ready .launch-splash__clip--3 .launch-splash__letter,
+.launch-splash--ready .launch-splash__clip--3 {
+  animation-delay: 860ms;
+}
+
+/* Le « o » garde sa place dans le mot mais n'est jamais visible : le bot occupe sa place. */
+.launch-splash__o {
+  opacity: 0;
+}
+
+/* Sonde de ligne de base (inline-block vide), invisible et sans largeur. */
+.launch-splash__probe {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  vertical-align: baseline;
+}
+
+/* Bot : placé sur le « o », décalé de (--dx, --dy) pour être au centre de l'écran au départ. */
+.launch-splash__mover {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  transform: translate3d(var(--dx, 0px), var(--dy, 0px), 0);
+  will-change: transform;
+}
+.launch-splash--ready .launch-splash__mover {
+  animation: intro-bot-slide 600ms cubic-bezier(0.65, 0, 0.2, 1) 720ms both;
+}
+
+.launch-splash__pop {
+  position: absolute;
+  inset: 0;
+  display: block;
+  opacity: 0;
+  transform: scale(0.42);
+  will-change: transform, opacity;
+}
+.launch-splash--ready .launch-splash__pop {
+  animation:
+    intro-bot-pop 640ms cubic-bezier(0.22, 1.18, 0.36, 1) both,
+    intro-bot-breathe 2400ms ease-in-out 1340ms infinite;
+}
+
+.launch-splash__bot .intro-bot,
+.launch-splash__pop .intro-bot {
+  display: block;
+  vertical-align: top;
+  box-shadow: none;
+}
+
+/* Halo ambiant (derrière tout le logo), diffus violet / pêche. */
+.launch-splash__mover--halo {
+  z-index: -1;
+}
+.launch-splash__halo {
   position: absolute;
   left: 50%;
-  bottom: calc(18% + env(safe-area-inset-bottom, 0px));
-  margin-left: -13px;
+  top: 50%;
+  width: 520%;
+  height: 520%;
+  transform: translate(-50%, -50%) scale(0.8);
+  border-radius: 50%;
   opacity: 0;
+  background: radial-gradient(
+    circle,
+    rgba(214, 186, 255, 0.26) 0%,
+    rgba(236, 196, 214, 0.14) 28%,
+    rgba(248, 214, 190, 0.07) 46%,
+    rgba(0, 0, 0, 0) 70%
+  );
+  will-change: transform, opacity;
+}
+.launch-splash--ready .launch-splash__halo {
   animation:
-    launch-splash-fade 200ms ease-out 150ms forwards,
-    launch-splash-spin 0.85s linear infinite;
+    intro-halo-in 900ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both,
+    intro-halo-drift 900ms cubic-bezier(0.65, 0, 0.2, 1) 720ms forwards;
 }
 
-.launch-splash__spinner path {
-  stroke-linecap: round;
+/* Onde lumineuse proche du bot, au moment du clignement. */
+.launch-splash__halo-near {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240%;
+  height: 240%;
+  transform: translate(-50%, -50%) scale(0.6);
+  border-radius: 50%;
+  opacity: 0;
+  background: radial-gradient(
+    circle,
+    rgba(226, 206, 255, 0.2) 0%,
+    rgba(226, 206, 255, 0.13) 38%,
+    rgba(248, 214, 196, 0.06) 56%,
+    rgba(0, 0, 0, 0) 72%
+  );
+  will-change: transform, opacity;
+}
+.launch-splash--ready .launch-splash__halo-near {
+  animation: intro-halo-pulse 620ms cubic-bezier(0.22, 1, 0.36, 1) 1220ms both;
 }
 
-@keyframes launch-splash-fade {
+/* Regard : petit coup d'œil vers la gauche, puis retour. */
+.intro-bot__look {
+  animation: none;
+}
+.launch-splash--ready .intro-bot__look {
+  animation: intro-bot-look 520ms cubic-bezier(0.45, 0, 0.2, 1) 440ms both;
+}
+
+.intro-bot__eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.launch-splash--ready .intro-bot__eyes {
+  animation: intro-bot-blink 340ms ease-in-out 1240ms both;
+}
+
+@keyframes intro-bot-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.42);
+  }
+  45% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes intro-bot-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.02);
+  }
+}
+
+@keyframes intro-bot-slide {
+  from {
+    transform: translate3d(var(--dx, 0px), var(--dy, 0px), 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes intro-halo-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes intro-halo-drift {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.62;
+  }
+}
+
+@keyframes intro-halo-pulse {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.7);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.35);
+  }
+}
+
+@keyframes intro-bot-look {
+  0% {
+    transform: translate(0, 0);
+  }
+  40%,
+  70% {
+    transform: translate(-13px, 1px);
+  }
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes intro-bot-blink {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  38%,
+  52% {
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes intro-clip-open {
+  from {
+    clip-path: inset(-0.4em -0.3em 110% -0.3em);
+    -webkit-clip-path: inset(-0.4em -0.3em 110% -0.3em);
+  }
+  to {
+    clip-path: inset(-0.4em -0.3em -25% -0.3em);
+    -webkit-clip-path: inset(-0.4em -0.3em -25% -0.3em);
+  }
+}
+
+@keyframes intro-letter-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0.42em, 0);
+    filter: blur(8px);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    filter: blur(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launch-splash__stage {
+    transition: opacity 160ms ease-out;
+  }
+  .launch-splash--out .launch-splash__stage {
+    opacity: 0;
+    transform: none;
+    filter: none;
+  }
+  /* Réduire les animations : grand « akn » + bot affiché en fondu simple, sans déplacement. */
+  .launch-splash__clip,
+  .launch-splash--ready .launch-splash__clip {
+    animation: none;
+    clip-path: none;
+    -webkit-clip-path: none;
+  }
+  .launch-splash__letter,
+  .launch-splash--ready .launch-splash__letter,
+  .launch-splash--ready .launch-splash__clip--1 .launch-splash__letter,
+  .launch-splash--ready .launch-splash__clip--2 .launch-splash__letter,
+  .launch-splash--ready .launch-splash__clip--3 .launch-splash__letter {
+    animation: intro-simple-fade 260ms ease-out both;
+    animation-delay: 0ms;
+    transform: none;
+    filter: none;
+  }
+  .launch-splash__mover,
+  .launch-splash--ready .launch-splash__mover {
+    animation: none;
+    transform: none;
+  }
+  .launch-splash__pop,
+  .launch-splash--ready .launch-splash__pop {
+    animation: intro-simple-fade 260ms ease-out both;
+    transform: none;
+  }
+  .launch-splash__halo,
+  .launch-splash--ready .launch-splash__halo {
+    animation: intro-halo-fade 300ms ease-out both;
+    transform: translate(-50%, -50%);
+  }
+  .launch-splash__halo-near,
+  .launch-splash--ready .launch-splash__halo-near {
+    animation: none;
+    opacity: 0;
+  }
+  .launch-splash--ready .intro-bot__look,
+  .launch-splash--ready .intro-bot__eyes {
+    animation: none;
+  }
+}
+
+@keyframes intro-simple-fade {
+  from {
+    opacity: 0;
+  }
   to {
     opacity: 1;
   }
 }
 
-@keyframes launch-splash-spin {
+@keyframes intro-halo-fade {
+  from {
+    opacity: 0;
+  }
   to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .launch-splash {
-    transition-duration: 120ms;
-  }
-  .launch-splash__spinner {
-    animation: launch-splash-fade 200ms ease-out 150ms forwards;
+    opacity: 0.62;
   }
 }
