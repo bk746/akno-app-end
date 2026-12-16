@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { supabase } from "./supabase"
+import { PROD_ORIGIN } from "./native"
 
 /* update45 · appels authentifiés aux fonctions serveur (compte, abonnement, factures). */
 export type ApiRes = { ok: boolean; status: number; error?: string; [k: string]: unknown }
@@ -12,7 +13,8 @@ export async function api(path: "/api/account" | "/api/devis" | "/api/booking" |
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), timeoutMs)
   try {
-    const res = await fetch(path, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: ctrl.signal })
+    const apiUrl = /^https?:$/.test(window.location.protocol) ? path : `${PROD_ORIGIN}${path}`
+    const res = await fetch(apiUrl, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: ctrl.signal })
     const payload = await res.json().catch(() => ({})) as Record<string, unknown>
     return { ...payload, ok: res.ok && payload.ok !== false, status: res.status, error: typeof payload.error === "string" ? payload.error : res.ok ? undefined : `Service indisponible (erreur ${res.status}).` }
   } catch (e) {

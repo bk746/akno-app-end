@@ -1,7 +1,7 @@
 import { Capacitor } from "@capacitor/core"
 import { getAuthUser, supabase } from "./supabase"
 import { peekSessionUserId } from "./sessionUser"
-import { isNative } from "./native"
+import { isNative, PROD_ORIGIN } from "./native"
 import { isOnboardingPending } from "../onboarding/onboardingPending"
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
@@ -44,7 +44,10 @@ export async function pushApi(body: Record<string, unknown>, accessToken?: strin
   try {
     const ctrl = new AbortController()
     const timer = window.setTimeout(() => ctrl.abort(), 12000)
-    const res = await fetch("/api/notify", {
+    // L'app de test locale est servie sur capacitor://localhost : /api/notify n'y existe pas.
+    // On appelle alors le serveur en ligne. Sur le site https, l'appel reste relatif.
+    const notifyUrl = /^https?:$/.test(window.location.protocol) ? "/api/notify" : `${PROD_ORIGIN}/api/notify`
+    const res = await fetch(notifyUrl, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -185,7 +188,62 @@ async function registerNative(): Promise<PushActionResult> {
   })
 }
 
+type NativePushDetail = { permission?: string; token?: string; error?: string }
+
+function nativePushHandler(): { postMessage: (value: string) => void } | null {
+  try {
+    const handler = (window as Window & { webkit?: { messageHandlers?: { aknoPush?: { postMessage: (value: string) => void } } } }).webkit?.messageHandlers?.aknoPush
+    return handler ?? null
+  } catch {
+    return null
+  }
+}
+
+/** Demande l'autorisation Apple par le pont natif, pour que la fenêtre « Autoriser » s'affiche même si le module JS ne répond pas. */
+function enableViaNativeBridge(): Promise<PushActionResult> | null {
+  const handler = nativePushHandler()
+  if (!handler) return null
+  return new Promise((resolve) => {
+    let finished = false
+    const done = (r: PushActionResult) => {
+      if (finished) return
+      finished = true
+      window.clearTimeout(timer)
+      window.removeEventListener("akno-native-push", onEvent as EventListener)
+      resolve(r)
+    }
+    const timer = window.setTimeout(() => {
+      done({ ok: false, error: "Apple n'a pas répondu. Vérifie ta connexion et réessaie." })
+    }, 60000)
+    const onEvent = (event: Event) => {
+      const detail = (event as CustomEvent<NativePushDetail>).detail || {}
+      if (detail.error) {
+        done({ ok: false, error: "Cet iPhone n'a pas pu être enregistré pour les notifications. Réessaie dans un instant." })
+        return
+      }
+      if (detail.permission === "denied") {
+        done({ ok: false, error: "Notifications refusées. Autorise-les dans Réglages iPhone › Notifications › Akno." })
+        return
+      }
+      if (detail.token) {
+        void onNativeToken(detail.token).then(() => {
+          if (storedApnsToken()) done({ ok: true })
+          else done({ ok: false, error: "Inscription aux notifications impossible." })
+        })
+      }
+    }
+    window.addEventListener("akno-native-push", onEvent as EventListener)
+    try {
+      handler.postMessage("enable")
+    } catch {
+      done({ ok: false, error: "Activation des notifications impossible." })
+    }
+  })
+}
+
 async function enableNativePush(): Promise<PushActionResult> {
+  const bridged = enableViaNativeBridge()
+  if (bridged) return bridged
   try {
     const user = await withTimeout(getAuthUser(), 8000, null)
     if (!user) return { ok: false, error: "Connecte-toi pour activer les notifications." }
@@ -273,10 +331,17 @@ export type PushDeviceState = {
 }
 
 /** État réel de l'appareil : notifications supportées, permission iOS, abonnement actif. */
+/** App native : le jeton APNs déjà reçu suffit à savoir que cet iPhone peut recevoir les notifications.
+    Lecture synchrone, pour que les interrupteurs ne restent pas gris si le contrôle du module ne répond pas. */
+export function nativePushAlreadyOn(): boolean {
+  return isNativeIos() && !!storedApnsToken()
+}
+
 export async function pushDeviceState(): Promise<PushDeviceState> {
   if (isNativeIos()) {
-    const perm = await nativePermission()
-    return { supported: true, permission: perm === "granted" ? "granted" : perm === "denied" ? "denied" : "default", subscribed: (perm === "granted" || perm === "unknown") && !!storedApnsToken() }
+    const perm = await withTimeout(nativePermission(), 2500, "unknown" as NativePerm)
+    const token = storedApnsToken()
+    return { supported: true, permission: perm === "granted" ? "granted" : perm === "denied" ? "denied" : "default", subscribed: perm !== "denied" && !!token }
   }
   if (typeof window === "undefined" || !("PushManager" in window) || !("Notification" in window) || !("serviceWorker" in navigator)) {
     return { supported: false, permission: "unsupported", subscribed: false }

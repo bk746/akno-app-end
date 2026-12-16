@@ -16,7 +16,7 @@ import {
   SHELL,
   useReglagesScroll,
 } from "../Facturation/ReglageChamp";
-import { enablePush, pushDeviceState, sendTestPush } from "../../lib/push";
+import { enablePush, nativePushAlreadyOn, pushDeviceState, sendTestPush } from "../../lib/push";
 import { useReceptionLocked } from "../../lib/receptionLock";
 import { supabase } from "../../lib/supabase";
 import { withArtisanWriteLock } from "../../lib/syncedSave";
@@ -102,8 +102,9 @@ export function NotificationsScreen() {
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
   // AD-51 · un interrupteur n'est « activé » que si la préférence est on ET que cet appareil reçoit vraiment les notifications.
-  const [pushOnDevice, setPushOnDevice] = useState<boolean | null>(null);
+  const [pushOnDevice, setPushOnDevice] = useState<boolean | null>(() => (nativePushAlreadyOn() ? true : null));
   const [busy, setBusy] = useState(false);
+  const [activating, setActivating] = useState(false);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
 
   useEffect(() => {
@@ -129,16 +130,16 @@ export function NotificationsScreen() {
   };
 
   const toggle = (key: NotifKey, next: boolean) => {
-    if (busy) return;
+    if (busy || activating) return;
     setMsg(null);
     if (!next) {
       commit({ ...prefsRef.current, [key]: false });
       return;
     }
     void (async () => {
-      setBusy(true);
+      setActivating(true);
       try {
-        if (!pushOnDevice) {
+        if (!pushOnDevice && !nativePushAlreadyOn()) {
           const res = await enablePush();
           if (!res.ok) {
             setMsg({ text: res.error || "Activation impossible.", error: true });
@@ -150,15 +151,15 @@ export function NotificationsScreen() {
       } catch {
         setMsg({ text: "Activation impossible.", error: true });
       } finally {
-        setBusy(false);
+        setActivating(false);
       }
     })();
   };
 
   const testPush = () => {
-    if (busy) return;
+    if (busy || activating) return;
     setMsg(null);
-    if (!pushOnDevice) {
+    if (!pushOnDevice && !nativePushAlreadyOn()) {
       setMsg({ text: "Active d'abord une notification ci-dessus sur cet appareil.", error: true });
       return;
     }
