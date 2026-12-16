@@ -70,6 +70,12 @@ import {
   motionTransitionStandard,
 } from "../../lib/motion";
 import { fmtDate, fmtTime } from "../../lib/intlCache";
+import { keyboardHeight as currentKeyboardHeight, onKeyboardChange } from "../../lib/keyboard";
+import {
+  NOUVEAU_DOC_KEYBOARD_SCROLL,
+  onNouveauDocFieldFocusCapture,
+  scrollFieldInNouveauDocContainer,
+} from "../../hooks/useKeyboardInset";
 
 const RELANCE_TOAST_STYLE: CSSProperties = {
   position: "fixed",
@@ -405,6 +411,7 @@ function TopNav({
   menuOpen,
   menuBtnRef,
   onMenuToggle,
+  hidden = false,
 }: {
   clientName: string;
   scrollProgress: number;
@@ -412,9 +419,12 @@ function TopNav({
   menuOpen: boolean;
   menuBtnRef: RefObject<HTMLButtonElement | null>;
   onMenuToggle: () => void;
+  /** AD-116 · Page « Situation » ouverte par-dessus : la barre de la fiche (« … ») s'efface. */
+  hidden?: boolean;
 }) {
   return (
     <header
+      aria-hidden={hidden || undefined}
       style={{
         position: "absolute",
         insetInline: 0,
@@ -422,6 +432,11 @@ function TopNav({
         zIndex: NAV_Z,
         paddingTop: NAV_TOP,
         pointerEvents: "none",
+        opacity: hidden ? 0 : 1,
+        visibility: hidden ? "hidden" : "visible",
+        transition: hidden
+          ? "opacity 200ms ease, visibility 0s linear 200ms"
+          : "opacity 200ms ease",
       }}
     >
       <div
@@ -479,7 +494,9 @@ function TopNav({
             {clientName}
           </span>
         </div>
-        <div style={{ position: "relative", pointerEvents: "auto" }}>
+        <div
+          style={{ position: "relative", pointerEvents: hidden ? "none" : "auto" }}
+        >
           <button
             ref={menuBtnRef}
             type="button"
@@ -763,6 +780,21 @@ const TotalRow = memo(function TotalRow({
   );
 });
 
+/** AD-116 · Saisie d'un pourcentage : chiffres et une virgule (2 décimales max), « . » devient « , ». */
+function sanitizePercentInput(raw: string): string {
+  const cleaned = raw.replace(/\./g, ",").replace(/[^0-9,]/g, "");
+  const comma = cleaned.indexOf(",");
+  if (comma < 0) return cleaned.slice(0, 3);
+  const int = cleaned.slice(0, comma).slice(0, 3);
+  const dec = cleaned.slice(comma + 1).replace(/,/g, "").slice(0, 2);
+  return `${int},${dec}`;
+}
+
+function formatPercentValue(n: number): string {
+  if (!Number.isFinite(n)) return "";
+  return String(Math.round(n * 100) / 100).replace(".", ",");
+}
+
 function SituationFactureEditor({
   devisId,
   onBack,
@@ -786,6 +818,24 @@ function SituationFactureEditor({
     return out;
   });
   const [bulkPercent, setBulkPercent] = useState("");
+  /* AD-116 · Texte en cours de saisie par ligne (le champ ne repart plus d'un « 0 » collé devant). */
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [kbHeight, setKbHeight] = useState(() => currentKeyboardHeight());
+  /* AD-116 · Barre floutée sous le titre dès que le contenu défile (comme la barre de la fiche). */
+  const [navElevated, setNavElevated] = useState(false);
+
+  useEffect(() => onKeyboardChange((h) => setKbHeight(h)), []);
+
+  /* AD-116 · Une fois la marge du clavier appliquée, le champ actif (et le récapitulatif s'il tient) remonte. */
+  useEffect(() => {
+    if (kbHeight <= 0) return;
+    const active = document.activeElement;
+    const scrollEl = scrollRef.current;
+    if (!(active instanceof HTMLInputElement) || !scrollEl?.contains(active)) return;
+    const raf = requestAnimationFrame(() => scrollFieldInNouveauDocContainer(active));
+    return () => cancelAnimationFrame(raf);
+  }, [kbHeight]);
 
   const preview = useMemo(
     () => previewSituationInvoice(devisId, percents),
@@ -802,6 +852,7 @@ function SituationFactureEditor({
     const n = Number.parseFloat(bulkPercent.replace(",", "."));
     if (!Number.isFinite(n)) return;
     const clamped = Math.min(100, Math.max(0, n));
+    setDrafts({});
     setPercents((prev) => {
       const next = { ...prev };
       for (const base of bases) {
@@ -828,7 +879,8 @@ function SituationFactureEditor({
   };
 
   return (
-    <div style={SHELL}>
+    /* AD-116 · Comme AD-85 : l'app est en color-scheme: dark (index.html), le texte sans couleur était blanc. */
+    <div style={{ ...SHELL, color: "#000", colorScheme: "light" }}>
       <header
         style={{
           position: "absolute",
@@ -843,6 +895,26 @@ function SituationFactureEditor({
           boxSizing: "border-box",
         }}
       >
+        <div
+          aria-hidden
+          style={{
+            position: "absolute",
+            top: `calc(-1 * ${NAV_TOP})`,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            zIndex: -1,
+            background: "rgba(242, 242, 247, 0.8)",
+            WebkitBackdropFilter: "saturate(180%) blur(20px)",
+            backdropFilter: "saturate(180%) blur(20px)",
+            borderBottom: navElevated
+              ? "0.5px solid #c6c6c8"
+              : "0.5px solid transparent",
+            opacity: navElevated ? 1 : 0,
+            transition: `opacity ${NAV_BAR_FADE_MS}ms ease, border-color ${NAV_BAR_FADE_MS}ms ease`,
+            pointerEvents: "none",
+          }}
+        />
         <button
           type="button"
           aria-label="Retour"
@@ -884,9 +956,17 @@ function SituationFactureEditor({
       </header>
 
       <div
+        ref={scrollRef}
+        className={NOUVEAU_DOC_KEYBOARD_SCROLL}
+        onFocusCapture={onNouveauDocFieldFocusCapture}
+        onScroll={(e) => {
+          const elevated = e.currentTarget.scrollTop > NAV_SCROLL_THRESHOLD_PX;
+          setNavElevated((prev) => (prev === elevated ? prev : elevated));
+        }}
         style={{
           ...SCROLL,
           paddingTop: `calc(${NAV_TOP} + ${NAV_H}px + 16px)`,
+          paddingBottom: kbHeight > 0 ? kbHeight + 16 : SCROLL_PAD_BOTTOM,
         }}
       >
         <div style={{ ...CARD, marginTop: 0 }}>
@@ -903,13 +983,13 @@ function SituationFactureEditor({
               Tout à
             </span>
             <input
-              type="number"
+              type="text"
               inputMode="decimal"
-              min={0}
-              max={100}
+              autoComplete="off"
+              enterKeyHint="done"
               value={bulkPercent}
-              onChange={(e) => setBulkPercent(e.target.value)}
-              placeholder="%"
+              onChange={(e) => setBulkPercent(sanitizePercentInput(e.target.value))}
+              placeholder="0"
               style={{
                 width: 56,
                 margin: 0,
@@ -996,12 +1076,34 @@ function SituationFactureEditor({
                     </p>
                   </div>
                   <input
-                    type="number"
+                    type="text"
                     inputMode="decimal"
-                    min={0}
-                    max={100}
-                    value={Number.isFinite(pct) ? pct : ""}
-                    onChange={(e) => setLinePercent(base.lineId, e.target.value)}
+                    autoComplete="off"
+                    enterKeyHint="done"
+                    placeholder="0"
+                    value={drafts[base.lineId] ?? formatPercentValue(pct)}
+                    onFocus={(e) => {
+                      const el = e.currentTarget;
+                      const text = pct === 0 ? "" : formatPercentValue(pct);
+                      setDrafts((prev) => ({ ...prev, [base.lineId]: text }));
+                      requestAnimationFrame(() => {
+                        if (document.activeElement === el && el.value) {
+                          el.setSelectionRange(0, el.value.length);
+                        }
+                      });
+                    }}
+                    onChange={(e) => {
+                      const text = sanitizePercentInput(e.target.value);
+                      setDrafts((prev) => ({ ...prev, [base.lineId]: text }));
+                      setLinePercent(base.lineId, text);
+                    }}
+                    onBlur={() =>
+                      setDrafts((prev) => {
+                        const next = { ...prev };
+                        delete next[base.lineId];
+                        return next;
+                      })
+                    }
                     aria-label={`Avancement ${base.designation}`}
                     style={{
                       width: 52,
@@ -1032,7 +1134,11 @@ function SituationFactureEditor({
         </section>
 
         <p style={SECTION_TITLE}>Récapitulatif</p>
-        <section style={CARD} aria-label="Récapitulatif situation">
+        <section
+          style={CARD}
+          aria-label="Récapitulatif situation"
+          data-keyboard-companion
+        >
           <GroupedRow
             label="Cumul HT"
             value={
@@ -1117,6 +1223,9 @@ function AcomptePercentAlert({
           borderRadius: 14,
           background: "rgba(255, 255, 255, 0.96)",
           overflow: "hidden",
+          /* AD-116 · Comme AD-85 : sans couleur explicite, titre et « 30 % » héritaient du blanc (color-scheme: dark). */
+          color: "#000",
+          colorScheme: "light",
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -1474,6 +1583,7 @@ export function DevisFiche({
         menuOpen={menuOpen}
         menuBtnRef={menuBtnRef}
         onMenuToggle={() => setMenuOpen((v) => !v)}
+        hidden={situationEditorOpen}
       />
       <MorphMenu
         variant="light"

@@ -22,6 +22,31 @@ import {
 
 /* Données d'entreprise : remplies depuis le profil artisan (table artisans) au chargement.
    update44 : plus aucune donnée de démonstration ; seules les mentions renseignées s'impriment. */
+/* Couleur du modèle de document : CO vit en mémoire et repart du turquoise par défaut à chaque
+   chargement de l'app, puis la ligne artisans arrive du serveur ~2 s plus tard. On garde la dernière
+   couleur connue en local pour que l'aperçu s'affiche dès le départ avec le thème choisi. */
+const DOC_ACCENT_CACHE_KEY = "akno.devis.couleur.v1";
+const DEFAULT_DOC_ACCENT = "#0E8F8F";
+
+function readCachedDocAccent(): string {
+  try {
+    if (typeof localStorage === "undefined") return DEFAULT_DOC_ACCENT;
+    const v = localStorage.getItem(DOC_ACCENT_CACHE_KEY) || "";
+    return /^#[0-9a-f]{6}$/i.test(v) ? v : DEFAULT_DOC_ACCENT;
+  } catch {
+    return DEFAULT_DOC_ACCENT;
+  }
+}
+
+function cacheDocAccent(v: string): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (/^#[0-9a-f]{6}$/i.test(v)) localStorage.setItem(DOC_ACCENT_CACHE_KEY, v);
+  } catch {
+    /* stockage indisponible */
+  }
+}
+
 export const CO = {
   name: "",
   owner: "",
@@ -49,7 +74,7 @@ export const CO = {
   ins: { by: "", pol: "", zone: "", addr: "" },
   bic: "",
   tvaDebits: false,
-  accent: "#0E8F8F",
+  accent: readCachedDocAccent(),
   pied: "",
 };
 
@@ -141,6 +166,7 @@ export function setCO(a: Record<string, any>) {
     },
     "devis_couleur",
   );
+  if ("devis_couleur" in a) cacheDocAccent(CO.accent);
   set({ pied: typeof a.devis_pied === "string" ? a.devis_pied.trim() : "" }, "devis_pied");
   if ("assurance_nom" in a) CO.ins.by = a.assurance_nom || "";
   if ("assurance_numero" in a) CO.ins.pol = a.assurance_numero || "";
