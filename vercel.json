@@ -24,6 +24,14 @@
       "destination": "/api/stripe?action=confirm"
     },
     {
+      "source": "/api/apple-verify",
+      "destination": "/api/stripe?action=apple-verify"
+    },
+    {
+      "source": "/api/apple-notifications",
+      "destination": "/api/stripe?action=apple-notify"
+    },
+    {
       "source": "/api/admin",
       "destination": "/api/stripe?action=admin"
     },

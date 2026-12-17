@@ -19,6 +19,7 @@ import { installIosDocumentScrollLock } from "./iosDocumentScrollLock";
 import { computeKeyboardInset, revealFocusedField } from "./keyboardInset";
 import { keyboardHeight, moveWithKeyboard, onKeyboardChange } from "../lib/keyboard";
 import { isNative } from "../lib/native";
+import { iapAvailable } from "../lib/iap";
 import {
   ONBOARDING_PHONE_STORAGE_KEY,
   isOnboardingPending,
@@ -1893,8 +1894,9 @@ export function OnboardingApp({
 
   // App Store 3.1.1 · app native iOS : pas d'écran de choix de forfait (prix, paiement Stripe).
   // Dès que l'inscription arrive à l'étape forfait, elle se termine directement en Lite (gratuit).
+  // App Store · avec l'achat Apple intégré, l'écran des forfaits s'affiche (prix App Store, paiement Apple).
   useEffect(() => {
-    if (!isNative()) return;
+    if (!isNative() || iapAvailable()) return;
     if (phase !== "flow" || screen !== "forfaits" || forfaitsGate !== "open") return;
     onConfirmForfaits("lite");
   }, [phase, screen, forfaitsGate, onConfirmForfaits]);
@@ -2194,7 +2196,7 @@ export function OnboardingApp({
       }
 
       case "forfaits":
-        if (forfaitsGate !== "open" || isNative()) {
+        if (forfaitsGate !== "open" || (isNative() && !iapAvailable())) {
           return <div className="ob-checkout-wait" aria-busy="true" />;
         }
         return (

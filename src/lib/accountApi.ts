@@ -5,7 +5,7 @@ import { PROD_ORIGIN } from "./native"
 /* update45 · appels authentifiés aux fonctions serveur (compte, abonnement, factures). */
 export type ApiRes = { ok: boolean; status: number; error?: string; [k: string]: unknown }
 
-export async function api(path: "/api/account" | "/api/devis" | "/api/booking" | "/api/notify", body: Record<string, unknown>, timeoutMs = 30000): Promise<ApiRes> {
+export async function api(path: "/api/account" | "/api/devis" | "/api/booking" | "/api/notify" | "/api/apple-verify", body: Record<string, unknown>, timeoutMs = 30000): Promise<ApiRes> {
   const { data: { session } } = await supabase.auth.getSession()
   const token = session?.access_token
   if (!token) return { ok: false, status: 401, error: "Non authentifié." }
@@ -47,6 +47,8 @@ export type AccountStatus = {
   usage: { voice_minutes: number; devis_drafts: number; sms: number; voice_sessions_today: number; envois: number; chantiers_actifs: number }
   billing: {
     enabled: boolean; plan: AknoPlan; statut: BillingStatut; period_end: string | null; cancel_at_period_end: boolean
+    /** App Store · origine de l'abonnement : web (Stripe) ou app iPhone (Apple). */
+    provider?: "stripe" | "apple" | null
     limits: { envois: number | null; chantiers_actifs: number | null; voice_minutes: number }
   }
   integrations: { calcom: boolean; calcom_global: boolean; sms: boolean; resend: boolean; twilio_number: string; forward_to: string; twilio_number_pending?: boolean; regulatory_per_artisan?: boolean; regulatory_status?: string }

@@ -1,6 +1,7 @@
 import { Lock } from "lucide-react";
 import { NATIVE_RECEPTION_TEXT, PlanLimitSheet } from "./PlanLimitSheet";
 import { isNative } from "../../lib/native";
+import { iapAvailable } from "../../lib/iap";
 import { openAbonnement } from "../../lib/accountApi";
 import "./ReceptionLock.css";
 
@@ -29,7 +30,8 @@ export function ReceptionLockSheet({
 
 /** Voile grisé + cadenas sur toute la page Réception (forfait Lite). Un tap ouvre la carte de déblocage. */
 export function ReceptionLockedOverlay({ onOpen }: { onOpen: () => void }) {
-  const native = isNative();
+  // App Store · « Débloquer » reste visible dans l'app iPhone quand l'achat Apple est disponible.
+  const native = isNative() && !iapAvailable();
   return (
     <div
       className="reception-lock-overlay"

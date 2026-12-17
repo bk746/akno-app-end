@@ -22,6 +22,7 @@ import { ensureDefaultPaymentMethod, syncSubscription } from "./_lib/stripeSync.
 import { AKNO_CHECKOUT_PRICES, planFromPrices, stripe as stripeRest } from "./_lib/stripe.js"
 import { notifyArtisan } from "./_lib/push.js"
 import { reportError } from "./_lib/monitoring.js"
+import { defaultAppleDeps, handleAppleNotification, handleAppleVerify } from "./_lib/apple.js"
 import { aknoPriceIds } from "./_lib/stripe.js"
 import {
   buildAdminAccounts,
@@ -144,6 +145,19 @@ export async function handleStripeCheckout(
     return {
       status: 409,
       body: { error: "Tu as déjà un abonnement actif. Change de forfait depuis le portail Stripe (Compte › Abonnement).", portal: true },
+    }
+  }
+  // App Store · abonnement pris dans l'app iPhone (paiement Apple) encore en cours : pas de second abonnement Stripe.
+  const { data: appleSub, error: appleErr } = await admin
+    .from("subscriptions")
+    .select("provider, status")
+    .eq("artisan_id", userId)
+    .maybeSingle()
+  const appleRow = (appleErr ? null : appleSub) as { provider?: string | null; status?: string | null } | null
+  if (appleRow?.provider === "apple" && ["active", "trialing", "past_due"].includes(String(appleRow.status || ""))) {
+    return {
+      status: 409,
+      body: { error: "Ton abonnement a été souscrit dans l'app iPhone. Gérez votre abonnement sur la plateforme où vous l'avez souscrit." },
     }
   }
 
@@ -992,6 +1006,25 @@ async function routeWebhook(raw: string, req: Req, res: Res): Promise<void> {
   res.status(status).json(body)
 }
 
+/* App Store · achats dans l'app iPhone (/api/apple-verify) et notifications serveur Apple (/api/apple-notifications). */
+const appleDeps = () => defaultAppleDeps((artisanId) => provisionNumberAfterPayment(artisanId, 8_000))
+
+async function routeApple(action: string, raw: string, req: Req, res: Res): Promise<void> {
+  if (action === "apple-verify") nativeCors(req.headers, res)
+  if (req.method === "OPTIONS") {
+    res.status(204).end()
+    return
+  }
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "Méthode non autorisée." })
+    return
+  }
+  const { status, body } = action === "apple-verify"
+    ? await handleAppleVerify(bearer(req.headers), raw.trim() ? parseBody(raw) : {}, appleDeps())
+    : await handleAppleNotification(raw, appleDeps())
+  res.status(status).json(body)
+}
+
 export default async function handler(req: Req, res: Res) {
   res.setHeader("Cache-Control", "no-store")
   const action = actionOf(req)
@@ -1007,6 +1040,10 @@ export default async function handler(req: Req, res: Res) {
   }
   if (action === "confirm") {
     await routeConfirm(raw, req, res)
+    return
+  }
+  if (action === "apple-verify" || action === "apple-notify") {
+    await routeApple(action, raw, req, res)
     return
   }
   if (action === "admin") {
@@ -1058,6 +1095,14 @@ export async function POST(request: Request) {
   }
   if (action === "admin") {
     const { status, body } = await routeAdmin(raw, header(headers, "authorization") || undefined)
+    return jsonResponse(status, body)
+  }
+  if (action === "apple-verify") {
+    const { status, body } = await handleAppleVerify(header(headers, "authorization") || undefined, raw.trim() ? parseBody(raw) : {}, appleDeps())
+    return jsonResponse(status, body)
+  }
+  if (action === "apple-notify") {
+    const { status, body } = await handleAppleNotification(raw, appleDeps())
     return jsonResponse(status, body)
   }
   return jsonResponse(404, { error: "Action inconnue." })

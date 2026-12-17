@@ -70,6 +70,14 @@ export function billingStatut(plan: string, stripeStatus: string, cancelAtPeriod
   return cancelAtPeriodEnd ? "resiliation" : "actif"
 }
 
+/** App Store · origine de l'abonnement : « stripe » (web) ou « apple » (achat dans l'app iPhone), null sinon. */
+export function billingProvider(row: { status?: string | null; provider?: string | null; stripe_subscription_id?: string | null } | null): "stripe" | "apple" | null {
+  if (!row) return null
+  if (row.stripe_subscription_id && ["active", "trialing", "past_due", "unpaid", "incomplete"].includes(String(row.status || ""))) return "stripe"
+  if (row.provider === "apple") return "apple"
+  return row.stripe_subscription_id ? "stripe" : null
+}
+
 /** Chantiers actifs (non terminés) comptés en base. */
 export async function countActiveChantiers(sb: import("@supabase/supabase-js").SupabaseClient, userId: string): Promise<number> {
   const { count, error } = await sb.from("chantiers").select("id", { count: "exact", head: true }).eq("artisan_id", userId).neq("status", "done")
@@ -95,8 +103,10 @@ async function status(sb: import("@supabase/supabase-js").SupabaseClient, userId
   const get = (m: string, p: string) => Number((counters || []).find(c => c.metric === m && c.period === p)?.count || 0)
   let calcom = false, twilioNumber = "", forwardTo = "", pendingNumber = false, bundleStatus = ""
   const activeChantiers = await countActiveChantiers(sb, userId)
-  const { data: subRow } = await sb.from("subscriptions").select("status").eq("artisan_id", userId).maybeSingle()
+  let { data: subRow, error: subRowErr } = await sb.from("subscriptions").select("status, provider, stripe_subscription_id").eq("artisan_id", userId).maybeSingle()
+  if (subRowErr) ({ data: subRow } = await sb.from("subscriptions").select("status").eq("artisan_id", userId).maybeSingle())
   const subStatut = billingStatut(ent.aknoPlan, String((subRow as { status?: string } | null)?.status || ""), ent.cancelAtPeriodEnd)
+  const provider = billingProvider(subRow as { status?: string | null; provider?: string | null; stripe_subscription_id?: string | null } | null)
   try {
     const { data } = await adminClient().from("artisan_secrets").select("calcom_api_key, twilio_number, forward_to").eq("artisan_id", userId).maybeSingle()
     calcom = !!(data as { calcom_api_key?: string } | null)?.calcom_api_key
@@ -129,6 +139,7 @@ async function status(sb: import("@supabase/supabase-js").SupabaseClient, userId
         statut: subStatut,
         period_end: ent.periodEnd,
         cancel_at_period_end: ent.cancelAtPeriodEnd,
+        provider,
         limits: {
           envois: ent.aknoPlan === "lite" ? PLAN_LIMITS.lite.envoisParMois : null,
           chantiers_actifs: ent.aknoPlan === "lite" ? PLAN_LIMITS.lite.chantiersActifs : null,

@@ -11,6 +11,8 @@ import "../TabBar/AccountPage.css";
 import "./AbonnementPlans.css";
 import { fmtDate, numberFormatter } from "../../lib/intlCache";
 import { isNative } from "../../lib/native";
+import { IAP_DISCLOSURE, IAP_ELSEWHERE_TEXT, iapAvailable, manageIap, purchaseIap, restoreIap, useIapPrices, type IapPrices } from "../../lib/iap";
+import { openLegalDoc } from "../../onboarding/Welcome";
 
 export const PLAN_NAME: Record<AknoPlan, string> = { lite: "Lite", standard: "Standard", pro: "Pro" };
 
@@ -186,21 +188,23 @@ export function AbonnementScreen() {
       </div>
     );
   }
-  // App Store 3.1.1 · app native iOS : forfait actuel et usage seulement, sans prix, sans choix de forfait,
-  // sans « Passer en … » ni « Gérer mon abonnement ». Le web garde l'écran complet.
-  if (isNative()) return <AbonnementNativeContent a={a} />;
+  // App Store · app iPhone avec l'achat Apple intégré : forfaits, prix App Store et paiement Apple (comme Grok).
+  // Ancienne version de l'app (sans module d'achat) : forfait actuel et usage seulement, sans prix ni bouton.
+  if (isNative()) return iapAvailable() ? <AbonnementAppleScreen a={a} /> : <AbonnementNativeContent a={a} />;
+  // Web · abonnement souscrit dans l'app iPhone : géré par Apple, pas de portail Stripe ni de second abonnement.
+  if (a.billing?.provider === "apple" && (a.billing.plan ?? "lite") !== "lite") return <AbonnementNativeContent a={a} note={IAP_ELSEWHERE_TEXT} />;
   return <AbonnementContent a={a} annuel={annuel} setAnnuel={setAnnuel} busy={busy} err={err} onChoose={choose} onPortal={openPortal} />;
 }
 
-export function AbonnementNativeContent({ a }: { a: AccountStatus }) {
+export function AbonnementNativeContent({ a, note, embedded }: { a: AccountStatus; note?: string; embedded?: boolean }) {
   const b = a.billing;
   const u = a.usage;
   const plan = b?.plan ?? a.entitlements.aknoPlan ?? "lite";
   const statut = b?.statut ?? (plan === "lite" ? "gratuit" : "actif");
   const lite = plan === "lite";
   const end = shortDate(b?.period_end ?? null);
-  return (
-    <div className="abo-page" style={{ display: "flex", flexDirection: "column", gap: 32 }}>
+  const groups = (
+    <>
       <div className="account-page__group">
         <section className="account-page__card" aria-label="Forfait">
           <InfoRow label="Forfait" detail={PLAN_NAME[plan]} />
@@ -212,6 +216,7 @@ export function AbonnementNativeContent({ a }: { a: AccountStatus }) {
             Ton dernier paiement a échoué.
           </p>
         ) : null}
+        {note ? <p className="account-page__footnote">{note}</p> : null}
       </div>
 
       <div className="account-page__group">
@@ -225,6 +230,172 @@ export function AbonnementNativeContent({ a }: { a: AccountStatus }) {
           )}
         </section>
         <p className="account-page__footnote">Compteurs du mois en cours, remis à zéro le 1er.</p>
+      </div>
+    </>
+  );
+  // App Store · intégré à l'écran d'achat Apple : mêmes blocs, sans second conteneur de page.
+  if (embedded) return groups;
+  return (
+    <div className="abo-page" style={{ display: "flex", flexDirection: "column", gap: 32 }}>
+      {groups}
+    </div>
+  );
+}
+
+/** App Store · prix d'une carte depuis StoreKit (jamais écrit en dur dans l'app iPhone). */
+function storePrice(plan: AknoPlan, prices: IapPrices | null | undefined): { amount: string; suffix: string; note: string } {
+  if (plan === "lite") return planPrice("lite", false);
+  // Sur iPhone (paiement Apple), uniquement des abonnements mensuels.
+  const amount = prices?.[plan]?.mensuel;
+  return {
+    amount: amount ?? (prices === undefined ? "…" : "—"),
+    suffix: "/ mois",
+    note: amount
+      ? "Renouvelé chaque mois, sans engagement"
+      : prices === undefined ? "Chargement des prix App Store…" : "Prix App Store indisponibles pour le moment",
+  };
+}
+
+function AbonnementAppleScreen({ a }: { a: AccountStatus }) {
+  const prices = useIapPrices();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  const buy = useCallback(async (plan: "standard" | "pro") => {
+    setErr(null);
+    setInfo(null);
+    setBusy(true);
+    const r = await purchaseIap(plan, "mensuel");
+    setBusy(false);
+    if (!r.ok && !r.cancelled) setErr(r.error || "L'achat n'a pas pu aboutir. Réessaie.");
+  }, []);
+
+  const restore = useCallback(async () => {
+    setErr(null);
+    setInfo(null);
+    setBusy(true);
+    const r = await restoreIap();
+    setBusy(false);
+    if (!r.ok) {
+      if (!r.cancelled) setErr(r.error || "Restauration impossible. Réessaie.");
+      return;
+    }
+    setInfo(r.restored ? "Achats restaurés." : "Aucun abonnement App Store à restaurer.");
+  }, []);
+
+  return <AbonnementAppleContent a={a} prices={prices} busy={busy} err={err} info={info} onBuy={buy} onRestore={restore} onManage={() => void manageIap()} />;
+}
+
+/** App Store · écran Abonnement de l'app iPhone : mêmes cartes et styles que le web, prix StoreKit, achat Apple,
+    « Restaurer les achats », mentions d'abonnement et liens légaux. Abonnement web (Stripe) : forfait seulement. */
+export function AbonnementAppleContent({
+  a,
+  prices,
+  busy,
+  err,
+  info,
+  onBuy,
+  onRestore,
+  onManage,
+}: {
+  a: AccountStatus;
+  prices: IapPrices | null | undefined;
+  busy: boolean;
+  err: string | null;
+  info: string | null;
+  onBuy: (p: "standard" | "pro") => void;
+  onRestore: () => void;
+  onManage: () => void;
+}) {
+  const b = a.billing;
+  const plan = b?.plan ?? a.entitlements.aknoPlan ?? "lite";
+  const lite = plan === "lite";
+  // Abonnement web (Stripe) ou forfait offert : aucun achat Apple proposé (pas de double facturation).
+  if (!lite && (b?.provider === "stripe" || a.entitlements.override)) {
+    return <AbonnementNativeContent a={a} note={b?.provider === "stripe" ? IAP_ELSEWHERE_TEXT : undefined} />;
+  }
+  return (
+    <div className="abo-page" style={{ display: "flex", flexDirection: "column", gap: 32 }}>
+      <AbonnementNativeContent a={a} embedded />
+
+      <div className="account-page__group">
+        <div className="abo-plans">
+          {PLAN_CARDS.map((card) => {
+            const current = card.id === plan;
+            const highlight = current || (lite && card.id === "standard");
+            const target = card.id;
+            const pr = storePrice(card.id, prices);
+            let cta: { label: string; onClick?: () => void; kind: "primary" | "secondary" | "none" };
+            if (current) {
+              cta = lite ? { label: "Forfait actuel", kind: "none" } : { label: "Gérer mon abonnement", onClick: onManage, kind: "secondary" };
+            } else if (target === "lite") {
+              cta = { label: "Inclus gratuitement", kind: "none" };
+            } else {
+              cta = {
+                label: busy ? "Ouverture…" : `Passer en ${PLAN_NAME[target]}`,
+                onClick: prices?.[target]?.mensuel ? () => onBuy(target) : undefined,
+                kind: lite ? "primary" : "secondary",
+              };
+            }
+            return (
+              <section
+                key={card.id}
+                className={`abo-plan${highlight ? " abo-plan--highlight" : ""}`}
+                aria-label={`Forfait ${PLAN_NAME[card.id]}`}
+              >
+                <div className="abo-plan__head">
+                  <h3 className="abo-plan__name">{PLAN_NAME[card.id]}</h3>
+                  {current ? (
+                    <span className="abo-plan__badge abo-plan__badge--current">Forfait actuel</span>
+                  ) : lite && card.id === "standard" ? (
+                    <span className="abo-plan__badge">Populaire</span>
+                  ) : null}
+                </div>
+                <p className="abo-plan__price">
+                  <span className="abo-plan__amount">{pr.amount}</span>
+                  <span className="abo-plan__suffix">{pr.suffix}</span>
+                </p>
+                <p className="abo-plan__billing">{pr.note}</p>
+                <ul className="abo-plan__features">
+                  {card.features.map((f) => (
+                    <li key={f} className="abo-plan__feature">
+                      <Check className="abo-plan__check" size={16} strokeWidth={2.6} aria-hidden />
+                      <span>{f}</span>
+                    </li>
+                  ))}
+                </ul>
+                {cta.kind === "none" ? (
+                  <div className="abo-plan__cta abo-plan__cta--static" aria-disabled="true">{cta.label}</div>
+                ) : (
+                  <button
+                    type="button"
+                    className={`abo-plan__cta abo-plan__cta--${cta.kind}`}
+                    onClick={cta.onClick}
+                    disabled={busy || !cta.onClick}
+                  >
+                    {cta.label}
+                  </button>
+                )}
+              </section>
+            );
+          })}
+        </div>
+        <p className="account-page__footnote">{IAP_DISCLOSURE}</p>
+      </div>
+
+      <div className="account-page__group">
+        <section className="account-page__card" aria-label="App Store">
+          <ActionRow label="Restaurer les achats" onClick={onRestore} disabled={busy} />
+          <ActionRow label="Conditions d'utilisation" onClick={() => openLegalDoc("/cgv")} />
+          <ActionRow label="Politique de confidentialité" onClick={() => openLegalDoc("/confidentialite")} />
+        </section>
+        {info ? <p className="account-page__footnote" role="status">{info}</p> : null}
+        {err ? (
+          <p className="account-page__footnote" role="alert" style={{ color: "#ff3b30" }}>
+            {err}
+          </p>
+        ) : null}
       </div>
     </div>
   );

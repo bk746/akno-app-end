@@ -320,21 +320,36 @@ export async function sidForRelease(twilio: TwilioNumbers | null, row: { phone_n
   return await twilio.findSid(row.phone_number)
 }
 
-type SubCandidate = { artisan_id: string; plan?: string | null; status?: string | null; stripe_subscription_id?: string | null }
+type SubCandidate = {
+  artisan_id: string; plan?: string | null; status?: string | null; stripe_subscription_id?: string | null
+  provider?: string | null; apple_original_transaction_id?: string | null; apple_environment?: string | null
+}
+const SUB_PAY_COLS = "artisan_id, plan, status, stripe_subscription_id"
+const SUB_PAY_COLS_APPLE = "artisan_id, plan, status, stripe_subscription_id, provider, apple_original_transaction_id, apple_environment"
 
-/** Numéro auto · abonnement réellement payant avec réceptionniste : statut « active » ET abonnement Stripe.
-    Exclut les essais (« trialing »), les comptes offerts / démo (plan_override sans abonnement Stripe) et « past_due ». */
-export function isPayingReceptionSub(row: Pick<SubCandidate, "plan" | "status" | "stripe_subscription_id">) {
+/** App Store · abonnement Apple réel (Production) ; le Sandbox (validation Apple, TestFlight) n'achète pas de numéro
+    sauf APPLE_SANDBOX_PROVISION=1. */
+function isPaidAppleSub(row: Pick<SubCandidate, "provider" | "apple_original_transaction_id" | "apple_environment">) {
+  if (row.provider !== "apple" || !String(row.apple_original_transaction_id || "").trim()) return false
+  return row.apple_environment === "Production" || (env("APPLE_SANDBOX_PROVISION") || "").trim() === "1"
+}
+
+/** Numéro auto · abonnement réellement payant avec réceptionniste : statut « active » ET abonnement Stripe ou Apple.
+    Exclut les essais (« trialing »), les comptes offerts / démo (plan_override sans abonnement payant) et « past_due ». */
+export function isPayingReceptionSub(row: Pick<SubCandidate, "plan" | "status" | "stripe_subscription_id"> & Partial<Pick<SubCandidate, "provider" | "apple_original_transaction_id" | "apple_environment">>) {
   const plan = String(row.plan || "").trim().toLowerCase()
   const paid = plan === "standard" || plan === "bureau" || plan === "pro" || plan === "clients"
-  return paid && String(row.status || "") === "active" && !!String(row.stripe_subscription_id || "").trim()
+  return paid && String(row.status || "") === "active" && (!!String(row.stripe_subscription_id || "").trim() || isPaidAppleSub(row))
 }
 
 /** Numéro auto · comptes à pourvoir : abonnement payant actif, aucun numéro actif/en grâce, verrou absent, « done »
     (numéro libéré) ou « failed » hors délai / sous le plafond. Au plus max comptes. */
 export async function retryCandidates(sb: SupabaseClient, now: Date, max = SWEEP_RETRY_MAX): Promise<string[]> {
-  const { data: subs } = await sb.from("subscriptions").select("artisan_id, plan, status, stripe_subscription_id").eq("status", "active").not("stripe_subscription_id", "is", null)
-  const ids = ((subs || []) as SubCandidate[]).filter(isPayingReceptionSub).map(r => String(r.artisan_id))
+  const { data: subs } = await sb.from("subscriptions").select(SUB_PAY_COLS).eq("status", "active").not("stripe_subscription_id", "is", null)
+  // App Store · abonnements Apple actifs (colonnes absentes tant que la migration n'est pas passée : ignorés).
+  const { data: appleSubs, error: appleErr } = await sb.from("subscriptions").select(SUB_PAY_COLS_APPLE).eq("status", "active").eq("provider", "apple")
+  const all = [...((subs || []) as SubCandidate[]), ...(appleErr ? [] : ((appleSubs || []) as SubCandidate[]))]
+  const ids = [...new Set(all.filter(isPayingReceptionSub).map(r => String(r.artisan_id)))]
   if (!ids.length) return []
   const { data: nums } = await sb.from("artisan_phone_numbers").select("artisan_id").in("artisan_id", ids).in("status", liveStatuses())
   const hasNumber = new Set(((nums || []) as { artisan_id: string }[]).map(r => String(r.artisan_id)))
@@ -361,7 +376,9 @@ export async function retryCandidates(sb: SupabaseClient, now: Date, max = SWEEP
 /** Numéro auto · attribution côté serveur après paiement (webhook Stripe, retour de paiement). Jamais bloquant. */
 export async function provisionAfterPayment(sb: SupabaseClient, artisanId: string, opts: { twilio?: TwilioNumbers | null; notify?: NotifyFn; now?: Date } = {}): Promise<ProvisionResult | { ok: false; skipped: string }> {
   try {
-    const { data: sub } = await sb.from("subscriptions").select("artisan_id, plan, status, stripe_subscription_id").eq("artisan_id", artisanId).maybeSingle()
+    let { data: sub, error: subErr } = await sb.from("subscriptions").select(SUB_PAY_COLS_APPLE).eq("artisan_id", artisanId).maybeSingle()
+    // Colonnes App Store absentes (migration non passée) : relecture des seules colonnes Stripe.
+    if (subErr) ({ data: sub } = await sb.from("subscriptions").select(SUB_PAY_COLS).eq("artisan_id", artisanId).maybeSingle())
     const row = (sub || null) as SubCandidate | null
     // Seulement un abonnement payant actif : un essai ou un compte offert garde le bouton manuel.
     if (!row || !isPayingReceptionSub(row)) return { ok: false, skipped: "pas d'abonnement payant actif" }

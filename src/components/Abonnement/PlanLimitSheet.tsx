@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { PrimaryButton } from "../ui/PrimaryButton";
 import { isNative } from "../../lib/native";
+import { iapAvailable } from "../../lib/iap";
 import "./PlanLimitSheet.css";
 
 /** App Store 3.1.1 · app native iOS : aucun bouton ni texte qui pousse à changer de forfait.
@@ -38,6 +39,8 @@ export function PlanLimitSheet({
   nativeMessage?: string;
 }) {
   const native = isNative();
+  // App Store · avec l'achat Apple intégré, le bouton ouvre les forfaits de l'app (prix App Store) ; sans lui, aucun bouton.
+  const iap = native && iapAvailable();
   return (
     <ModalSheet open={open} onClose={onClose} title={headerTitle}>
       <div className="plan-limit-sheet">
@@ -46,18 +49,18 @@ export function PlanLimitSheet({
         </div>
         <h3 className="plan-limit-sheet__title">{title}</h3>
         <p className="plan-limit-sheet__message">{native ? nativeMessage ?? NATIVE_LIMIT_TEXT : message}</p>
-        {native ? null : (
+        {native && !iap ? null : (
         <PrimaryButton
           onClick={() => {
             onCta();
             onClose();
           }}
         >
-          {ctaLabel}
+          {iap ? "Voir les forfaits" : ctaLabel}
         </PrimaryButton>
         )}
         <PrimaryButton variant="plain" className="plan-limit-sheet__later" onClick={onClose}>
-          {native ? "Fermer" : "Plus tard"}
+          {native && !iap ? "Fermer" : "Plus tard"}
         </PrimaryButton>
       </div>
     </ModalSheet>

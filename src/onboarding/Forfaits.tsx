@@ -30,6 +30,8 @@ import {
 } from "./onboardingMotion";
 import { ObScrollWrapAs } from "./scrollFade";
 import { isNative } from "../lib/native";
+import { IAP_DISCLOSURE, iapAvailable, purchaseIap, useIapPrices, type IapPrices } from "../lib/iap";
+import { openLegalDoc } from "./Welcome";
 import "./Forfaits.css";
 
 const FORFAITS_STAGGER_S = 0.04;
@@ -161,17 +163,22 @@ function PlanCardPrice({
   billing,
   reduceMotion,
   billingChangeCount,
+  storePrices,
 }: {
   planId: PlanId;
   billing: PlanPeriode;
   reduceMotion: boolean;
   billingChangeCount: number;
+  /** App Store · prix localisés StoreKit (app iPhone) ; undefined sur le web. */
+  storePrices?: IapPrices | null;
 }) {
   if (planId === "lite") {
     return <p className="forfaits__price-lite">Gratuit</p>;
   }
 
-  const view = planPriceDisplay(planId, billing);
+  const view = storePrices !== undefined
+    ? { price: storePrices?.[planId]?.mensuel ?? "…", priceSuffix: "/ mois", billedAnnual: undefined }
+    : planPriceDisplay(planId, billing);
   const animateEntry = billingChangeCount > 0;
   const priceMotion = reduceMotion
     ? {
@@ -249,6 +256,11 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const d = direction >= 0 ? 1 : -1;
   const submitBusy = busy || checkoutLoading;
+  // App Store · app iPhone : prix App Store et paiement Apple (Face ID) au lieu de Stripe.
+  const iap = iapAvailable();
+  const iapPrices = useIapPrices();
+  // Sur iPhone (paiement Apple), uniquement des abonnements mensuels : pas de sélecteur de période.
+  const periode: PlanPeriode = iap ? "mensuel" : billing;
 
   useLayoutEffect(() => {
     if (initialPlanId) setSelected(resolveInitialPlan(initialPlanId));
@@ -280,7 +292,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
     if (submitBusy) return;
     void (async () => {
       setCheckoutError(null);
-      const planPeriode = planPeriodeForSelection(selected, billing);
+      const planPeriode = planPeriodeForSelection(selected, periode);
       const planMeta = {
         plan: selected,
         plan_periode: planPeriode,
@@ -309,6 +321,14 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
         });
         if (metaErr) {
           setCheckoutError(checkoutErrorMessage(metaErr));
+          return;
+        }
+
+        if (iapAvailable()) {
+          const r = await purchaseIap(selected, "mensuel");
+          // Achat vérifié par le serveur : fin d'inscription comme après un paiement.
+          if (r.ok) onAlreadySubscribed?.();
+          else if (!r.cancelled) setCheckoutError(r.error || "L'achat n'a pas pu aboutir. Réessaie.");
           return;
         }
 
@@ -398,6 +418,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
                 {cancelHint}
               </motion.p>
             ) : null}
+            {iap ? null : (
             <motion.div
               variants={blockVariants(2, d, reduceMotion)}
               initial="hidden"
@@ -409,6 +430,7 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
                 reduceMotion={reduceMotion}
               />
             </motion.div>
+            )}
             <ObScrollWrapAs
               as="ul"
               className="forfaits__list"
@@ -448,9 +470,10 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
                       </motion.div>
                       <PlanCardPrice
                         planId={plan.id}
-                        billing={billing}
+                        billing={periode}
                         reduceMotion={reduceMotion}
                         billingChangeCount={billingChangeCount}
+                        storePrices={iap ? iapPrices ?? null : undefined}
                       />
                       <div className="forfaits__card-divider" aria-hidden />
                       <ul className="forfaits__features">
@@ -512,7 +535,16 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
                 ctaLabelForPlan(selected)
               )}
             </button>
-            <p className="forfaits__legal">{FORFAITS_LEGAL_NOTICE}</p>
+            {iap ? (
+              <p className="forfaits__legal">
+                {IAP_DISCLOSURE}{" "}
+                <a href="/cgv" style={{ color: "inherit", textDecoration: "underline" }} onClick={(e) => { e.preventDefault(); openLegalDoc("/cgv"); }}>Conditions d&apos;utilisation</a>
+                {" · "}
+                <a href="/confidentialite" style={{ color: "inherit", textDecoration: "underline" }} onClick={(e) => { e.preventDefault(); openLegalDoc("/confidentialite"); }}>Politique de confidentialité</a>
+              </p>
+            ) : (
+              <p className="forfaits__legal">{FORFAITS_LEGAL_NOTICE}</p>
+            )}
           </motion.div>
         </form>
       </div>
