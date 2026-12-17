@@ -1067,17 +1067,20 @@ const FacturationDevisList = memo(function FacturationDevisList({
     void listTick;
     void exitingDevisId;
     const all = getAllDevis();
-    // AD-95 · rangement par étape du parcours : brouillons, en attente de signature, signés,
-    // puis refusés/expirés (et tout autre statut, pour ne jamais perdre un devis).
+    // AD-95 · rangement par étape du parcours. Devis signés à facturer en tête, puis brouillons,
+    // en attente de signature, facturés, puis refusés/expirés (et tout autre statut, pour ne jamais perdre un devis).
+    const signesAFacturer = sortDevisNewestFirst(
+      all.filter((d) => d.status === "signe"),
+    );
     const brouillons = sortDevisNewestFirst(
       all.filter((d) => d.status === "brouillon"),
     );
     const enAttente = sortDevisNewestFirst(
       all.filter((d) => d.status === "en_attente"),
     );
-    // « facture » = devis signé puis facturé : il reste dans Signés.
-    const signes = sortDevisNewestFirst(
-      all.filter((d) => d.status === "signe" || d.status === "facture"),
+    // « facture » = devis signé puis facturé : section à part, sous En attente.
+    const factures = sortDevisNewestFirst(
+      all.filter((d) => d.status === "facture"),
     );
     const refusesExpires = sortDevisNewestFirst(
       all.filter(
@@ -1089,6 +1092,12 @@ const FacturationDevisList = memo(function FacturationDevisList({
       ),
     );
     const out: DocListSection[] = [];
+    if (signesAFacturer.length > 0) {
+      out.push({
+        title: `Signés · à facturer (${signesAFacturer.length})`,
+        items: signesAFacturer.map((d) => devisToListItem(d, exitingDevisId)),
+      });
+    }
     if (brouillons.length > 0) {
       out.push({
         title: `Brouillons (${brouillons.length})`,
@@ -1101,10 +1110,10 @@ const FacturationDevisList = memo(function FacturationDevisList({
         items: enAttente.map((d) => devisToListItem(d, exitingDevisId)),
       });
     }
-    if (signes.length > 0) {
+    if (factures.length > 0) {
       out.push({
-        title: "Signés",
-        items: signes.map((d) => devisToListItem(d, exitingDevisId)),
+        title: `Facturés (${factures.length})`,
+        items: factures.map((d) => devisToListItem(d, exitingDevisId)),
       });
     }
     if (refusesExpires.length > 0) {
