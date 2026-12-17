@@ -627,6 +627,52 @@ async function appointmentCountByDay(db: SupabaseClient, userId: string, fromIso
 export const SLOT_TAKEN_MESSAGE = "Ce créneau vient d'être réservé, veuillez en choisir un autre."
 export const BOOK_SAVE_ERROR_MESSAGE = "Le rendez-vous n'a pas pu être enregistré. Veuillez réessayer."
 
+/** Idempotence (relais téléphonique) : même créneau, même client = même réservation. */
+const IDEM_WINDOW_MS = 30 * 60_000
+const digitsOf = (v: unknown) => String(v ?? "").replace(/\D/g, "")
+/** Deux numéros désignent la même ligne si leurs 9 derniers chiffres coïncident (06… = +336…). */
+function samePhone(a: unknown, b: unknown) {
+  const x = digitsOf(a), y = digitsOf(b)
+  return x.length >= 9 && y.length >= 9 && x.slice(-9) === y.slice(-9)
+}
+const normName = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim()
+
+/**
+ * Réservation déjà enregistrée pour ce client sur ce créneau, créée pendant cet appel (30 min au plus) :
+ * une nouvelle tentative après un délai dépassé retrouve ainsi le RDV créé par la première, au lieu de « créneau pris ».
+ */
+async function findSameClientBooking(db: SupabaseClient, artisanId: string, input: BookInput, start: Date) {
+  const { data, error } = await db
+    .from("appointments")
+    .select("id, start, end, status, client, telephone_client, created_at")
+    .eq("artisan_id", artisanId)
+    .gte("start", new Date(start.getTime() - 60_000).toISOString())
+    .lte("start", new Date(start.getTime() + 60_000).toISOString())
+    .gte("created_at", new Date(Date.now() - IDEM_WINDOW_MS).toISOString())
+    .limit(20)
+  if (error || !Array.isArray(data)) return null
+  const name = normName(input.client)
+  const rows = (data as { id: string; start: string; end?: string | null; status?: string | null; client?: string | null; telephone_client?: string | null }[])
+    .filter(isActiveAppointment)
+    .filter(r => samePhone(r.telephone_client, input.telephone) || (!!name && name !== "client" && normName(r.client) === name))
+    .sort((a, b) => String(a.id) < String(b.id) ? -1 : 1)
+  return rows[0] || null
+}
+
+function idempotentOk(existing: { id: string; start: string; end?: string | null }, name: string) {
+  return {
+    ok: true,
+    confirmation: `Rendez-vous confirmé ${formatParisLabel(existing.start)} pour ${name}.`,
+    start: existing.start,
+    end: existing.end || existing.start,
+    label: formatParisLabel(existing.start),
+    provider: "akno",
+    appointment_id: existing.id,
+    idempotent: true,
+    reason: undefined as string | undefined,
+  }
+}
+
 /**
  * Anti-double réservation sans contrainte en base : après l'insertion, on relit les RDV actifs
  * qui chevauchent (trajet compris). Le plus ancien (created_at, puis id) garde le créneau ;
@@ -725,6 +771,13 @@ export async function internalBook(db: SupabaseClient, userId: string, input: Bo
     busy,
     apptCountByDay,
   }
+  const name = (input.client || "Client").trim()
+  const source = (input as BookInput & { source?: string }).source || "akno"
+  // Idempotence : nouvelle tentative de la réceptionniste après un délai dépassé → le RDV déjà créé par cet appel est renvoyé.
+  if (source === "reception") {
+    const existing = await findSameClientBooking(db, userId, input, start)
+    if (existing) return idempotentOk(existing, name)
+  }
   const ok = slotIsAvailable(ctx, ymd, start, end)
   if (ok !== true) {
     const alts = await internalSlots(db, userId, { date_from: input.date, date_to: addDaysYmd(input.date || todayParis(), 7), duree_minutes: rules.duree })
@@ -734,14 +787,17 @@ export async function internalBook(db: SupabaseClient, userId: string, input: Bo
   if (start.getTime() < Date.now()) {
     return { ok: false, reason: "invalid", error: "Ce créneau est déjà passé.", alternatives: [] }
   }
-  const name = (input.client || "Client").trim()
-  const source = (input as BookInput & { source?: string }).source || "akno"
   const saved = await insertAppointmentRow(db, userId, input, start, end, source)
   if (!saved.id) {
     console.error("[booking] insertion RDV refusée", saved.error)
     return { ok: false, reason: "error", error: BOOK_SAVE_ERROR_MESSAGE, alternatives: [] }
   }
   if (!(await keepsSlotAfterInsert(db, userId, saved.id, start, end, rules.trajet))) {
+    // Notre insertion a été retirée au profit d'une autre : si c'était la même demande du même client, elle est confirmée.
+    if (source === "reception") {
+      const existing = await findSameClientBooking(db, userId, input, start)
+      if (existing) return idempotentOk(existing, name)
+    }
     const alts = await internalSlots(db, userId, { date_from: input.date, date_to: addDaysYmd(input.date || todayParis(), 7), duree_minutes: rules.duree })
     return { ok: false, reason: "taken", error: SLOT_TAKEN_MESSAGE, alternatives: alts.slots.slice(0, 4) }
   }
@@ -1211,7 +1267,15 @@ export async function handleBooking(authorization: string | undefined, body: unk
       return { status: result.ok ? 200 : 502, body: result }
     }
     if (input.action === "book") {
-      const result = await providerBook(cfg, input)
+      let result = await providerBook(cfg, input)
+      // Idempotence (relais téléphonique) : Cal.com refuse un créneau déjà réservé par la première tentative du même client.
+      if (!result.ok && bridgeId && "reason" in result && result.reason === "taken") {
+        const parsed = parseBookStart(input as BookInput)
+        if (!("error" in parsed)) {
+          const existing = await findSameClientBooking(db, user.id, input as BookInput, parsed.start)
+          if (existing) result = { ...idempotentOk(existing, (input.client || "Client").trim()), provider: "calcom" } as unknown as typeof result
+        }
+      }
       if (result.ok && "start" in result && result.start) {
         try {
           await persistAppointment(db, user.id, { ...input, source: "calcom" } as BookInput, new Date(String(result.start)), new Date(String(result.end || result.start)), "calcom")
