@@ -29,6 +29,7 @@ import {
   lightHaptic,
 } from "./onboardingMotion";
 import { ObScrollWrapAs } from "./scrollFade";
+import { isNative } from "../lib/native";
 import "./Forfaits.css";
 
 const FORFAITS_STAGGER_S = 0.04;
@@ -342,6 +343,11 @@ export const ForfaitsScreen = memo(function ForfaitsScreen({
               ? payload.error
               : "Impossible d'ouvrir le paiement.",
           );
+          return;
+        }
+        // App Store 3.1.1 · jamais de redirection vers Stripe depuis l'app native.
+        if (isNative()) {
+          setCheckoutError("Paiement indisponible dans l'app.");
           return;
         }
         // AD-52 · on garde le bouton occupé pendant l'ouverture de Stripe (pas de deuxième session au double appui).

@@ -4,6 +4,7 @@ import {
   type MissionStepDef,
 } from "./missionTypes";
 import { MISSION_PREREQUISITES } from "./missionPrerequisites";
+import { isNative } from "../../lib/native";
 
 const W = MISSION_TARGET_WAIT_MS;
 
@@ -353,3 +354,10 @@ export const GERER_ABONNEMENT_MISSION: MissionDef = {
     "Le portail Stripe ou le choix de forfait s’ouvre ensuite hors mission (pas d’envoi e-mail ici).",
   steps: GERER_ABONNEMENT_STEPS,
 };
+
+// App Store 3.1.1 · app native iOS : « Consulter son forfait », sans portail Stripe ni choix de forfait.
+if (isNative()) {
+  GERER_ABONNEMENT_MISSION.title = "Consulter son forfait";
+  GERER_ABONNEMENT_MISSION.doneBody = "Tu vois ton forfait actuel et ton usage du mois.";
+  for (const st of GERER_ABONNEMENT_STEPS) st.body = "Consulte ton forfait Akno.";
+}

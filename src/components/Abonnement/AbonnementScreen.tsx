@@ -10,6 +10,7 @@ import { PushPage } from "../StablePushPage";
 import "../TabBar/AccountPage.css";
 import "./AbonnementPlans.css";
 import { fmtDate, numberFormatter } from "../../lib/intlCache";
+import { isNative } from "../../lib/native";
 
 export const PLAN_NAME: Record<AknoPlan, string> = { lite: "Lite", standard: "Standard", pro: "Pro" };
 
@@ -65,6 +66,8 @@ function ActionRow({ label, detail, onClick, disabled }: { label: string; detail
 
 /** Ouvre le paiement Stripe d'un forfait (aucun essai gratuit). */
 export async function startCheckout(plan: "standard" | "pro", periode: PlanPeriode): Promise<{ url?: string; error?: string; portal?: boolean }> {
+  // App Store 3.1.1 · jamais de paiement Stripe depuis l'app native.
+  if (isNative()) return { error: "Paiement indisponible dans l'app." };
   const { data: { session } } = await supabase.auth.getSession();
   if (!session?.access_token) return { error: "Session expirée. Reconnecte-toi." };
   try {
@@ -136,6 +139,8 @@ export function AbonnementScreen() {
   }, []);
 
   const openPortal = useCallback(async () => {
+    // App Store 3.1.1 · jamais de portail Stripe depuis l'app native.
+    if (isNative()) return;
     setErr(null);
     setBusy(true);
     const r = await api("/api/account", { action: "billing_portal" });
@@ -181,7 +186,48 @@ export function AbonnementScreen() {
       </div>
     );
   }
+  // App Store 3.1.1 · app native iOS : forfait actuel et usage seulement, sans prix, sans choix de forfait,
+  // sans « Passer en … » ni « Gérer mon abonnement ». Le web garde l'écran complet.
+  if (isNative()) return <AbonnementNativeContent a={a} />;
   return <AbonnementContent a={a} annuel={annuel} setAnnuel={setAnnuel} busy={busy} err={err} onChoose={choose} onPortal={openPortal} />;
+}
+
+export function AbonnementNativeContent({ a }: { a: AccountStatus }) {
+  const b = a.billing;
+  const u = a.usage;
+  const plan = b?.plan ?? a.entitlements.aknoPlan ?? "lite";
+  const statut = b?.statut ?? (plan === "lite" ? "gratuit" : "actif");
+  const lite = plan === "lite";
+  const end = shortDate(b?.period_end ?? null);
+  return (
+    <div className="abo-page" style={{ display: "flex", flexDirection: "column", gap: 32 }}>
+      <div className="account-page__group">
+        <section className="account-page__card" aria-label="Forfait">
+          <InfoRow label="Forfait" detail={PLAN_NAME[plan]} />
+          <InfoRow label="Statut" detail={STATUT_LABEL[statut]} />
+          {!lite && end ? <InfoRow label={statut === "resiliation" ? "Fin de l'abonnement" : "Prochaine échéance"} detail={end} /> : null}
+        </section>
+        {statut === "impaye" ? (
+          <p className="account-page__footnote" role="alert" style={{ color: "#ff3b30" }}>
+            Ton dernier paiement a échoué.
+          </p>
+        ) : null}
+      </div>
+
+      <div className="account-page__group">
+        <section className="account-page__card" aria-label="Ce mois-ci">
+          <InfoRow label="Envois" detail={usageLabel(u?.envois ?? 0, b?.limits?.envois ?? (lite ? PLAN_LIMITS.lite.envoisParMois : null))} />
+          <InfoRow label="Chantiers actifs" detail={usageLabel(u?.chantiers_actifs ?? 0, b?.limits?.chantiers_actifs ?? (lite ? PLAN_LIMITS.lite.chantiersActifs : null))} />
+          {lite ? (
+            <InfoRow label="Réceptionniste IA" detail="Non incluse" />
+          ) : (
+            <InfoRow label="Minutes de réceptionniste" detail={String(u?.voice_minutes ?? 0) + " / " + String(b?.limits?.voice_minutes ?? a.entitlements.quotas.voice_minutes) + " min"} />
+          )}
+        </section>
+        <p className="account-page__footnote">Compteurs du mois en cours, remis à zéro le 1er.</p>
+      </div>
+    </div>
+  );
 }
 
 export function AbonnementContent({

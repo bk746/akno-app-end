@@ -1891,6 +1891,14 @@ export function OnboardingApp({
     });
   }, [runBackgroundSync, screen]);
 
+  // App Store 3.1.1 · app native iOS : pas d'écran de choix de forfait (prix, paiement Stripe).
+  // Dès que l'inscription arrive à l'étape forfait, elle se termine directement en Lite (gratuit).
+  useEffect(() => {
+    if (!isNative()) return;
+    if (phase !== "flow" || screen !== "forfaits" || forfaitsGate !== "open") return;
+    onConfirmForfaits("lite");
+  }, [phase, screen, forfaitsGate, onConfirmForfaits]);
+
   const onEditVerif = useCallback(() => {
     setError(null);
     navigateFlow(
@@ -2186,7 +2194,7 @@ export function OnboardingApp({
       }
 
       case "forfaits":
-        if (forfaitsGate !== "open") {
+        if (forfaitsGate !== "open" || isNative()) {
           return <div className="ob-checkout-wait" aria-busy="true" />;
         }
         return (

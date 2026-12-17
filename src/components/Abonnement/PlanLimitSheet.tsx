@@ -1,7 +1,13 @@
 import type { ReactNode } from "react";
 import { ModalSheet } from "../ModalSheet/ModalSheet";
 import { PrimaryButton } from "../ui/PrimaryButton";
+import { isNative } from "../../lib/native";
 import "./PlanLimitSheet.css";
+
+/** App Store 3.1.1 · app native iOS : aucun bouton ni texte qui pousse à changer de forfait.
+    Texte neutre selon la carte (réceptionniste ou limite du forfait Lite). Le web ne change pas. */
+export const NATIVE_RECEPTION_TEXT = "Réceptionniste IA incluse dans les forfaits Standard et Pro.";
+export const NATIVE_LIMIT_TEXT = "Limite de la formule Lite atteinte.";
 
 /**
  * AD-108 · Carte iOS unique pour toutes les limites de forfait Lite (chantier actif, envois, réceptionniste).
@@ -16,6 +22,7 @@ export function PlanLimitSheet({
   message,
   ctaLabel,
   onCta,
+  nativeMessage,
 }: {
   open: boolean;
   onClose: () => void;
@@ -27,7 +34,10 @@ export function PlanLimitSheet({
   ctaLabel: string;
   /** Action du bouton principal ; la carte se ferme ensuite. */
   onCta: () => void;
+  /** Texte affiché à la place du message dans l'app native (par défaut : limite Lite). */
+  nativeMessage?: string;
 }) {
+  const native = isNative();
   return (
     <ModalSheet open={open} onClose={onClose} title={headerTitle}>
       <div className="plan-limit-sheet">
@@ -35,7 +45,8 @@ export function PlanLimitSheet({
           {icon}
         </div>
         <h3 className="plan-limit-sheet__title">{title}</h3>
-        <p className="plan-limit-sheet__message">{message}</p>
+        <p className="plan-limit-sheet__message">{native ? nativeMessage ?? NATIVE_LIMIT_TEXT : message}</p>
+        {native ? null : (
         <PrimaryButton
           onClick={() => {
             onCta();
@@ -44,8 +55,9 @@ export function PlanLimitSheet({
         >
           {ctaLabel}
         </PrimaryButton>
+        )}
         <PrimaryButton variant="plain" className="plan-limit-sheet__later" onClick={onClose}>
-          Plus tard
+          {native ? "Fermer" : "Plus tard"}
         </PrimaryButton>
       </div>
     </ModalSheet>

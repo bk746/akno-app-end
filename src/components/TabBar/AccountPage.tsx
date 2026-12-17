@@ -12,6 +12,7 @@ import { AbonnementScreen, PLAN_NAME } from "../Abonnement/AbonnementScreen";
 import { ReceptionLockSheet } from "../Abonnement/ReceptionLock";
 import { isAdminEmail } from "../../lib/adminApi";
 import { isLitePlan } from "../../lib/receptionLock";
+import { isNative } from "../../lib/native";
 import { DeleteAccountScreen, exportMyData } from "./AccountDataScreens";
 import {
   applyFacturationSettings,
@@ -318,7 +319,7 @@ export function AccountPage(_props: AccountPageProps) {
                 />
               </section>
               <p className="account-page__footnote">
-                Forfait, usage du mois, paiement et factures Akno.
+                {isNative() ? "Forfait et usage du mois." : "Forfait, usage du mois, paiement et factures Akno."}
               </p>
             </div>
 

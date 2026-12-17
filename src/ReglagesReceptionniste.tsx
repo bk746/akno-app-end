@@ -107,6 +107,7 @@ function receptionVoiceSummaryLabel(voiceId: ReceptionVoiceId | string): string 
     ? "Masculine"
     : "Féminine";
 }
+import { isNative } from "./lib/native";
 import {
   CARD,
   FOOTNOTE,
@@ -1724,7 +1725,7 @@ function ReglagesHome({
           {isLite ? (
             <ReceptionSettingsNavRow
               label="Mon numéro Akno"
-              summary="Disponible avec Standard ou Pro"
+              summary={isNative() ? "Inclus dans les forfaits Standard et Pro" : "Disponible avec Standard ou Pro"}
               icon={<Phone size={17} strokeWidth={2.2} />}
               iconBg="#34c759"
               onPress={() => void openAknoForfaits()}

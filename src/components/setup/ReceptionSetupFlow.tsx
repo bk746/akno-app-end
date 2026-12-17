@@ -105,6 +105,7 @@ import {
 import { stopVoicePreview, useVoicePreview } from "./VoicePreviewButton";
 import { normalizePlanId, type PlanId } from "../../onboarding/plans";
 import { notifyPremiersPasStepDone } from "../onboarding/PremiersPas";
+import { isNative } from "../../lib/native";
 import "./ReceptionSetupFlow.css";
 
 const MESSAGE_MAX = 300;
@@ -1532,7 +1533,12 @@ export function ReceptionSetupFlow({
                     />
                   </ListGroup>
                   {isLite && !testMode ? (
-                    <PrimaryButton onClick={() => void openOffers()}>Voir les offres</PrimaryButton>
+                    // App Store 3.1.1 · app native iOS : pas de « Voir les offres », texte neutre.
+                    isNative() ? (
+                      <p className="reception-setup__done-note">Réceptionniste IA incluse dans les forfaits Standard et Pro.</p>
+                    ) : (
+                      <PrimaryButton onClick={() => void openOffers()}>Voir les offres</PrimaryButton>
+                    )
                   ) : !testMode && !shownAknoNumber ? (
                     <>
                       <PrimaryButton

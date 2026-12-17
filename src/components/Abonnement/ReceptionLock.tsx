@@ -1,5 +1,6 @@
 import { Lock } from "lucide-react";
-import { PlanLimitSheet } from "./PlanLimitSheet";
+import { NATIVE_RECEPTION_TEXT, PlanLimitSheet } from "./PlanLimitSheet";
+import { isNative } from "../../lib/native";
 import { openAbonnement } from "../../lib/accountApi";
 import "./ReceptionLock.css";
 
@@ -21,18 +22,20 @@ export function ReceptionLockSheet({
       message="La réceptionniste IA répond à tes appels 24h/24 et prend les messages à ta place. Passe en Standard (89 €/mois) ou en Pro pour l'activer."
       ctaLabel="Passer à Standard ou Pro"
       onCta={openAbonnement}
+      nativeMessage={NATIVE_RECEPTION_TEXT}
     />
   );
 }
 
 /** Voile grisé + cadenas sur toute la page Réception (forfait Lite). Un tap ouvre la carte de déblocage. */
 export function ReceptionLockedOverlay({ onOpen }: { onOpen: () => void }) {
+  const native = isNative();
   return (
     <div
       className="reception-lock-overlay"
       role="button"
       tabIndex={0}
-      aria-label="Réceptionniste IA verrouillée : voir les forfaits"
+      aria-label={native ? "Réceptionniste IA verrouillée" : "Réceptionniste IA verrouillée : voir les forfaits"}
       onClick={onOpen}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -48,7 +51,7 @@ export function ReceptionLockedOverlay({ onOpen }: { onOpen: () => void }) {
       <p className="reception-lock-overlay__subtitle">
         Disponible dès le forfait Standard
       </p>
-      <span className="reception-lock-overlay__cta">Débloquer</span>
+      {native ? null : <span className="reception-lock-overlay__cta">Débloquer</span>}
     </div>
   );
 }

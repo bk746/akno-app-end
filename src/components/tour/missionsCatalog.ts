@@ -1,4 +1,5 @@
 import type { TourPageId } from "./tourSteps";
+import { isNative } from "../../lib/native";
 
 export type MissionId =
   | "premier-devis"
@@ -158,6 +159,15 @@ export const MISSION_CATALOG: MissionCatalogEntry[] = [
     summary: "Forfait et portail de facturation Akno.",
   },
 ];
+
+// App Store 3.1.1 · app native iOS : mission « Consulter son forfait », sans portail ni facturation d'abonnement.
+if (isNative()) {
+  const m = MISSION_CATALOG.find((e) => e.id === "gerer-abonnement");
+  if (m) {
+    m.title = "Consulter son forfait";
+    m.summary = "Voir ton forfait et ton usage du mois.";
+  }
+}
 
 export const MISSIONS_BY_PAGE: Record<TourPageId, MissionCatalogEntry[]> = {
   reception: MISSION_CATALOG.filter((m) => m.page === "reception"),

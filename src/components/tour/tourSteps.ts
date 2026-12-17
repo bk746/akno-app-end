@@ -1,4 +1,5 @@
 import type { LucideIcon } from "lucide-react";
+import { isNative } from "../../lib/native";
 
 export type TourPageId =
   | "reception"
@@ -190,7 +191,9 @@ export const TOUR_STEPS_BY_PAGE: Record<TourPageId, TourStepDef[]> = {
     {
       target: { type: "account-row", label: "Abonnement" },
       title: "Abonnement",
-      body: "Gère ton forfait Akno et ta facturation d'abonnement. Par exemple, tu ouvres cette section quand tu veux passer au forfait supérieur avant une grosse saison de chantiers.",
+      body: isNative()
+        ? "Consulte ton forfait Akno et ton usage du mois. Par exemple, tu vérifies combien d'envois il te reste avant la fin du mois."
+        : "Gère ton forfait Akno et ta facturation d'abonnement. Par exemple, tu ouvres cette section quand tu veux passer au forfait supérieur avant une grosse saison de chantiers.",
     },
     {
       target: { type: "account-row", label: "Entreprise" },
