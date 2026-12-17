@@ -11,7 +11,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { billingEnabled } from "./plans.js"
 import { stripe } from "./stripe.js"
-import { notifyKeryan, twilioNumbers, type TwilioNumbers } from "./phoneProvision.js"
+import { notifyKeryan, sidForRelease, twilioNumbers, type TwilioNumbers } from "./phoneProvision.js"
 
 export const DELETE_WORD = "SUPPRIMER"
 export const BUCKETS = ["recordings", "conformite", "equipe", "logos", "chantiers", "agenda"] as const
@@ -60,10 +60,13 @@ async function releaseNumbers(admin: SupabaseClient, userId: string, log: Step[]
     if (!rows.length) return
     const twilio = deps.twilio === undefined ? twilioNumbers() : deps.twilio
     for (const r of rows) {
-      if (!r.twilio_sid) continue
       try {
-        if (!twilio) throw new Error("Twilio n'est pas configuré pour libérer le numéro.")
-        await twilio.release(r.twilio_sid)
+        // Numéro auto · twilio_sid vide (numéro attribué à la main) : on retrouve le SID chez Twilio par le numéro.
+        const sid = await sidForRelease(twilio, r)
+        if (sid) {
+          if (!twilio) throw new Error("Twilio n'est pas configuré pour libérer le numéro.")
+          await twilio.release(sid)
+        }
         log.push({ step: `twilio:${r.phone_number}`, ok: true })
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)

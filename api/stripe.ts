@@ -1,4 +1,6 @@
 import Stripe from "stripe"
+import { waitUntil } from "@vercel/functions"
+import { provisionAfterPayment } from "./_lib/phoneProvision.js"
 import { markPaidFromStripe } from "./_lib/chain.js"
 import { adminClient, appUrl, env } from "./_lib/mail.js"
 import {
@@ -32,6 +34,24 @@ import {
 } from "./_lib/admin.js"
 
 export const config = { api: { bodyParser: false } }
+
+/* ─── Numéro auto · attribution du numéro dès le paiement ─── */
+
+const artisanOfSync = (r: unknown) => String((r as { artisanId?: unknown } | null)?.artisanId || "")
+
+/** Attend l'attribution au plus maxMs (Twilio lent : on rend la main, la tâche quotidienne reprend). Ne lève jamais. */
+async function provisionNumberAfterPayment(artisanId: string, maxMs: number) {
+  if (!artisanId) return
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const task = (async () => {
+    try { await provisionAfterPayment(adminClient(), artisanId) }
+    catch (e) { console.error("[akno-provision] paiement", artisanId, e instanceof Error ? e.message : e) }
+  })()
+  // L'achat continue après la réponse si le délai est dépassé : waitUntil garde la fonction Vercel en vie.
+  try { waitUntil(task) } catch { /* hors Vercel */ }
+  await Promise.race([task, new Promise<void>(resolve => { timer = setTimeout(resolve, maxMs) })])
+  if (timer) clearTimeout(timer)
+}
 
 /* ─── Checkout (onboarding forfaits) ─── */
 
@@ -460,6 +480,8 @@ export async function handleStripeConfirm(
         await reportError(e, { route: "stripe-confirm", action: "sync" })
       }
     }
+    // Numéro auto · filet si le webhook n'est pas encore passé : idempotent (verrou + index unique).
+    await provisionNumberAfterPayment(session.userId, 20_000)
     const meta = (checkoutSession.metadata || {}) as Record<string, string>
     return { status: 200, body: { plan_statut: "actif", plan: meta.plan || null } }
   } catch {
@@ -532,6 +554,7 @@ export async function handleStripeWebhook(
         const session = obj as Stripe.Checkout.Session
         if (isOnboardingCheckoutSession(session)) {
           await onOnboardingCheckoutCompleted(session, event.id)
+          await provisionNumberAfterPayment(resolveOnboardingUserId(session), 8_000)
           return { status: 200, body: { ok: true, onboarding: true } }
         }
         const artisan = String(
@@ -562,6 +585,7 @@ export async function handleStripeWebhook(
         if (subId) {
           const res = await syncSubscription(subId, artisan)
           await ensureDefaultPaymentMethod(subId)
+          await provisionNumberAfterPayment(artisanOfSync(res) || artisan, 8_000)
           return { status: 200, body: { ok: true, ...res } }
         }
         return { status: 200, body: { ok: true } }
@@ -571,12 +595,19 @@ export async function handleStripeWebhook(
         if (isOnboardingMeta((sub.metadata || {}) as Record<string, string>)) {
           await onOnboardingSubscriptionUpdated(sub)
         }
+        const synced = await syncSubscription(sub.id)
+        // Numéro auto · abonnement devenu actif (paiement confirmé après coup, réabonnement) : idempotent.
+        if (sub.status === "active") await provisionNumberAfterPayment(artisanOfSync(synced), 8_000)
         return {
           status: 200,
-          body: { ok: true, ...(await syncSubscription(sub.id)) },
+          body: { ok: true, ...synced },
         }
       }
-      case "customer.subscription.created":
+      case "customer.subscription.created": {
+        const synced = await syncSubscription(String((obj as Stripe.Subscription).id))
+        if ((obj as Stripe.Subscription).status === "active") await provisionNumberAfterPayment(artisanOfSync(synced), 8_000)
+        return { status: 200, body: { ok: true, ...synced } }
+      }
       case "customer.subscription.trial_will_end":
         return {
           status: 200,
