@@ -48,7 +48,12 @@ const TABS: TabEntry[] = [
   { id: "compte", label: "Compte", accountAvatar: true },
 ];
 
-const LAST_TAB_INDEX = TABS.length - 1;
+/* Bulle Compte détachée (AD-121) : la barre ne contient plus que les 5 onglets de navigation, l'onglet
+   Compte devient une bulle ronde posée à droite de la barre (style iOS 26, comme la loupe d'Apple Musique). */
+const BAR_TABS: TabEntry[] = TABS.filter((t) => t.id !== "compte");
+const ACCOUNT_TAB: TabEntry = TABS.find((t) => t.id === "compte")!;
+const BAR_TAB_COUNT = BAR_TABS.length;
+const LAST_TAB_INDEX = BAR_TAB_COUNT - 1;
 
 export type TabBarProps = {
   active: TabId;
@@ -65,7 +70,7 @@ const PILL_GROW = 1;
    sur l'icône et le libellé même aux extrémités (Réception, Compte) sans sortir de la barre :
    marge = (pastille − onglet) / 2. */
 const trackInset = (track: number) =>
-  (track * (PILL_GROW - 1)) / (2 * TABS.length + 2 * (PILL_GROW - 1));
+  (track * (PILL_GROW - 1)) / (2 * BAR_TAB_COUNT + 2 * (PILL_GROW - 1));
 /* Appui (doigt posé) : la pastille grossit légèrement et s'éclaircit (verre), sans quitter la barre. */
 const PRESS_GROW = 0.08;
 const PRESS_SPRING = { stiffness: 520, damping: 36 };
@@ -198,7 +203,12 @@ export function TabBar({ active, onChange }: TabBarProps) {
      En dessous de 6 % la lentille est totalement invisible (aucun reste de liseré ni d'ombre au repos). */
   const lensVisible = (k: number) => Math.max(0, Math.min(1, (k - 0.06) / 0.5));
   const lensOpacity = useTransform(lensAmount, lensVisible);
-  const capsuleOpacity = useTransform(lensAmount, (k) => 1 - lensVisible(k));
+  /* Bulle Compte active : aucun des 5 onglets n'est actif, la pastille grise disparaît (fondu) au lieu de
+     rester posée sur le dernier onglet. */
+  const accountOn = useMotionValue(0);
+  const capsuleOpacity = useTransform([lensAmount, accountOn], ([k, a]) =>
+    (1 - lensVisible(k as number)) * (1 - (a as number)),
+  );
   const capsuleScale = useTransform(pressAmount, (p) => 1 + PRESS_GROW * p);
   const lensWidth = useTransform([lensAmount, velocity], ([k, v]) => {
     const stretch = 1 + Math.min(Math.abs(v as number) / 3000, 0.12);
@@ -281,7 +291,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
     const track = trackRef.current;
     if (!track) return;
     const inset = trackInset(track.clientWidth);
-    segmentRef.current = (track.clientWidth - 2 * inset) / TABS.length;
+    segmentRef.current = (track.clientWidth - 2 * inset) / BAR_TAB_COUNT;
     const g = { seg: segmentRef.current, track: track.clientWidth, inset };
     if (g.seg !== geomRef.current.seg || g.track !== geomRef.current.track) {
       geomRef.current = g;
@@ -294,16 +304,33 @@ export function TabBar({ active, onChange }: TabBarProps) {
     measureSegmentWidth();
     const onResize = () => {
       measureSegmentWidth();
-      goToX(targetX(indexOfTab(active)), reduceMotion === true);
+      if (active !== "compte") goToX(targetX(indexOfTab(active)), reduceMotion === true);
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, [active, goToX, measureSegmentWidth, reduceMotion, targetX]);
 
   useLayoutEffect(() => {
+    const on = visualActive === "compte";
+    if (reduceMotion) accountOn.jump(on ? 1 : 0);
+    else accountOn.set(on ? 1 : 0);
+  }, [visualActive, accountOn, reduceMotion]);
+  useLayoutEffect(() => {
     if (dragRef.current.dragging) return;
+    /* Compte actif : la pastille reste où elle est (masquée), elle ne glisse pas vers la bulle. */
+    if (active === "compte") return;
     goToX(targetX(indexOfTab(active)), reduceMotion === true);
   }, [active, goToX, reduceMotion, targetX]);
+
+  const selectAccount = () => {
+    setVisualActive("compte");
+    if (active !== "compte") {
+      onChange("compte");
+      void hapticTap("select");
+    } else {
+      void hapticTap("light");
+    }
+  };
 
   const selectIndex = (index: number, haptic = true) => {
     const clamped = Math.max(0, Math.min(LAST_TAB_INDEX, index));
@@ -349,7 +376,8 @@ export function TabBar({ active, onChange }: TabBarProps) {
       dragging: false,
       pointerId: e.pointerId,
       startX: e.clientX,
-      startOffset: idx * segmentRef.current,
+      /* Compte actif (idx = -1) : le glisser part de la position actuelle de la pastille. */
+      startOffset: idx < 0 ? x.get() : idx * segmentRef.current,
       pendingTab: (btn?.dataset.tabId as TabId | undefined) ?? null,
     };
     track.setPointerCapture(e.pointerId);
@@ -443,6 +471,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
     {receptionLocked && active === "reception" ? (
       <ReceptionLockedOverlay onOpen={() => setLockSheetOpen(true)} />
     ) : null}
+    <div className="tab-bar-dock">
     <nav ref={navRef} className="tab-bar" aria-label="Navigation principale">
       <div
         ref={trackRef}
@@ -465,7 +494,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
           {/* Appui : voile de verre clair qui apparaît tant que le doigt est posé. */}
           <motion.span className="tab-bar__capsule-glass" style={{ opacity: pressAmount }} />
         </motion.div>
-        {TABS.map((tab, index) => {
+        {BAR_TABS.map((tab, index) => {
           const isActive = tab.id === visualActive;
           const locked = tab.id === "reception" && receptionLocked;
           return (
@@ -510,6 +539,20 @@ export function TabBar({ active, onChange }: TabBarProps) {
         ) : null}
       </div>
     </nav>
+    {/* Bulle Compte détachée : même verre que la barre, parfaitement ronde, même hauteur. */}
+    <button
+      type="button"
+      data-tab-id="compte"
+      data-tour="compte"
+      className={`tab-bar__btn tab-bar__bubble${visualActive === "compte" ? " tab-bar__bubble--active tab-bar__btn--active" : ""}`}
+      aria-current={visualActive === "compte" ? "page" : undefined}
+      aria-label={ACCOUNT_TAB.label}
+      onClick={selectAccount}
+    >
+      <span className="tab-bar__bubble-pill" aria-hidden />
+      <span className="tab-bar__avatar" aria-hidden>{avatarInitials}</span>
+    </button>
+    </div>
     <ReceptionLockSheet
       open={lockSheetOpen && receptionLocked}
       onClose={() => setLockSheetOpen(false)}

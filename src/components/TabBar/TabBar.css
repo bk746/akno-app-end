@@ -35,12 +35,24 @@
   letter-spacing: -0.02em;
 }
 
-.tab-bar {
+/* AD-121 · bulle Compte détachée : la barre et la bulle sont posées ensemble dans ce conteneur fixe,
+   centré entre les mêmes marges latérales (20 px) qu'avant, espacées de 8 px. */
+.tab-bar-dock {
   position: fixed;
   left: 20px;
   right: 20px;
   bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) - 4px));
   z-index: 30000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.tab-bar {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
   pointer-events: auto;
   /* Icônes seules (sans libellé) : barre plus basse et compacte, icône centrée verticalement.
      Piste intérieure ≥ 45 pt : zone tactile toujours ≥ 44 pt (HIG). */
@@ -247,10 +259,22 @@
 /* AD-103 · app native : barre flottante à la hauteur iOS 26 (62 pt, capsule 54 pt) et posée au-dessus
    de l'indicateur d'accueil, même si la zone sûre du bas n'est pas encore connue au premier rendu.
    La PWA garde ses mesures validées. */
-html.native .tab-bar {
-  height: 58px;
-  border-radius: 29px;
+html.native .tab-bar-dock {
   bottom: max(12px, calc(env(safe-area-inset-bottom, 0px) - 4px));
+}
+
+html.native .tab-bar,
+html.native .tab-bar__bubble {
+  height: 58px;
+}
+
+html.native .tab-bar {
+  border-radius: 29px;
+}
+
+html.native .tab-bar__bubble {
+  width: 58px;
+  flex-basis: 58px;
 }
 
 html.native .tab-bar__capsule {
@@ -275,6 +299,74 @@ html.native .tab-bar__lens {
 
   .tab-bar__btn,
   .tab-bar__icon {
+    transition: none;
+  }
+}
+
+/* AD-121 · bulle Compte : même verre, même bordure et même ombre que la barre, diamètre = hauteur de la barre. */
+.tab-bar__bubble {
+  position: relative;
+  flex: 0 0 54px;
+  width: 54px;
+  height: 54px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  border: 0.5px solid rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.6);
+  -webkit-backdrop-filter: blur(30px) saturate(200%);
+  backdrop-filter: blur(30px) saturate(200%);
+  box-shadow:
+    0 4px 24px rgba(0, 0, 0, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  pointer-events: auto;
+  cursor: pointer;
+  color: #1c1c1e;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* État actif : même pastille grise que sous l'onglet actif, en rond, de la taille de la capsule (46 / 50 px). */
+.tab-bar__bubble-pill {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 46px;
+  height: 46px;
+  margin: -23px 0 0 -23px;
+  border-radius: 50%;
+  background: rgba(118, 118, 128, 0.12);
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+  pointer-events: none;
+}
+
+html.native .tab-bar__bubble-pill {
+  width: 50px;
+  height: 50px;
+  margin: -25px 0 0 -25px;
+}
+
+.tab-bar__bubble--active .tab-bar__bubble-pill {
+  opacity: 1;
+}
+
+.tab-bar__bubble .tab-bar__avatar {
+  position: relative;
+}
+
+.tab-bar__bubble:active {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-bar__bubble-pill {
     transition: none;
   }
 }
