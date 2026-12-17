@@ -41,6 +41,7 @@ const DOCS: Record<string, Doc> = {
         "4. Durée, paiement et résiliation",
         [
           "L'abonnement est mensuel ou annuel selon la formule choisie, sans engagement de durée minimale, renouvelé tacitement à chaque période. Il est payable d'avance par carte ou prélèvement via notre prestataire Stripe. Le Client peut résilier à tout moment depuis « Gérer mon abonnement » ; la résiliation prend effet à la fin de la période en cours, sans remboursement prorata.",
+          "Les abonnements souscrits depuis l'application iOS d'Akno sont payés via l'App Store d'Apple et facturés au compte de l'identifiant Apple du Client. Ils sont renouvelés automatiquement chaque mois, sauf résiliation au moins 24 h avant la fin de la période en cours, et se gèrent et se résilient dans les réglages de l'identifiant Apple. Les demandes de remboursement de ces abonnements sont traitées par Apple, selon ses conditions. Les abonnements souscrits sur le web restent payés par l'intermédiaire de Stripe et gérés depuis le web.",
           "En cas d'échec de paiement, l'accès peut être suspendu après relance. Toute somme impayée à l'échéance entraîne des pénalités au taux de trois fois le taux d'intérêt légal et une indemnité forfaitaire de 40 € pour frais de recouvrement (art. L441-10 du Code de commerce).",
         ],
       ],

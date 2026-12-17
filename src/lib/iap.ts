@@ -12,7 +12,7 @@ export type IapPlan = "standard" | "pro";
 
 /** Mentions obligatoires (App Store, abonnement à renouvellement automatique), affichées près des boutons d'achat. */
 export const IAP_DISCLOSURE =
-  "Abonnement à renouvellement automatique, payé avec ton compte Apple à la confirmation de l'achat. Il se renouvelle au même prix et pour la même durée (mois ou an), sauf résiliation au moins 24 h avant la fin de la période en cours, dans les réglages de ton compte Apple. Prix TTC.";
+  "Abonnement à renouvellement automatique, payé avec ton compte Apple à la confirmation de l'achat. Il est renouvelé automatiquement chaque mois au même prix, sauf résiliation au moins 24 h avant la fin de la période en cours, dans les réglages de ton compte Apple. Prix TTC.";
 
 /** Abonnement souscrit sur le web (Stripe) : rien à acheter ni à gérer dans l'app iPhone. */
 export const IAP_ELSEWHERE_TEXT = "Gérez votre abonnement sur la plateforme où vous l'avez souscrit.";
