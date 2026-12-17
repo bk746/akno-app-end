@@ -21,6 +21,7 @@ import {
   ReceptionLockSheet,
   ReceptionLockedOverlay,
 } from "../Abonnement/ReceptionLock";
+import { tabBadgeLabel, useTabBadges } from "./tabBadges";
 import { hapticTap } from "../ClientFiche/haptics";
 import "./TabBar.css";
 
@@ -159,6 +160,8 @@ export function TabBar({ active, onChange }: TabBarProps) {
     setInOnboarding((prev) => (prev === next ? prev : next));
   });
   const receptionLocked = accountLite && !inOnboarding;
+  // Pastilles rouges : appels à rappeler, nouveaux RDV / chantiers, devis signés non vus.
+  const badges = useTabBadges(active, receptionLocked);
   const [lockSheetOpen, setLockSheetOpen] = useState(false);
   /* AD-103 · couleur active posée dès le toucher (fondu court), sans attendre que l'onglet chargé à la
      demande soit prêt (startTransition garde l'ancien onglet actif jusque-là). */
@@ -445,6 +448,7 @@ export function TabBar({ active, onChange }: TabBarProps) {
 
   const renderTabContent = (tab: TabEntry, locked: boolean) => {
     const Icon = tab.Icon;
+    const badge = locked ? 0 : (badges[tab.id] ?? 0);
     return (
       <>
         <span className="tab-bar__icon" aria-hidden>
@@ -456,6 +460,14 @@ export function TabBar({ active, onChange }: TabBarProps) {
           {locked ? (
             <span className="tab-bar__lock" aria-hidden>
               <Lock size={8} strokeWidth={3} />
+            </span>
+          ) : null}
+          {badge > 0 ? (
+            <span
+              className={`tab-bar__badge${badge > 9 ? " tab-bar__badge--wide" : ""}`}
+              aria-hidden
+            >
+              {badge > 99 ? "99+" : badge}
             </span>
           ) : null}
         </span>
@@ -513,7 +525,11 @@ export function TabBar({ active, onChange }: TabBarProps) {
               }
               className={tabClass(tab, isActive, locked)}
               aria-current={isActive ? "page" : undefined}
-              aria-label={locked ? "Réception, verrouillée (forfait Standard ou Pro)" : tab.label}
+              aria-label={
+                locked
+                  ? "Réception, verrouillée (forfait Standard ou Pro)"
+                  : tabBadgeLabel(tab.id, tab.label, badges[tab.id] ?? 0)
+              }
             >
               <TabMagnifier
                 index={index}
