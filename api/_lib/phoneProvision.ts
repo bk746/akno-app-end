@@ -16,6 +16,8 @@ export type TwilioNumbers = {
   buy: (q: {
     phoneNumber: string
     voiceUrl: string
+    /** Repli si voiceUrl répond en erreur ou ne répond pas (TwiML de secours, sans relais IA). */
+    voiceFallbackUrl?: string
     statusCallback: string
     smsUrl: string
     smsStatusCallback: string
@@ -103,6 +105,7 @@ export function twilioNumbers(fetchFn: typeof fetch = fetch): TwilioNumbers | nu
         SmsStatusCallback: q.smsStatusCallback,
         FriendlyName: q.friendlyName.slice(0, 64),
       })
+      if (q.voiceFallbackUrl) { form.set("VoiceFallbackUrl", q.voiceFallbackUrl); form.set("VoiceFallbackMethod", "POST") }
       if (q.addressSid) form.set("AddressSid", q.addressSid)
       if (q.bundleSid) form.set("BundleSid", q.bundleSid)
       const r = await fetchFn(`${base}/IncomingPhoneNumbers.json`, { method: "POST", headers, body: form.toString() })
@@ -198,7 +201,7 @@ async function readLock(sb: SupabaseClient, artisanId: string): Promise<LockRow 
   return (data as LockRow | null) || null
 }
 
-async function pickAndBuy(twilio: TwilioNumbers, hooks: { voiceUrl: string; statusCallback: string; smsUrl: string; smsStatusCallback: string; addressSid?: string; bundleSid?: string; friendlyName: string }): Promise<TwilioBought> {
+async function pickAndBuy(twilio: TwilioNumbers, hooks: { voiceUrl: string; voiceFallbackUrl?: string; statusCallback: string; smsUrl: string; smsStatusCallback: string; addressSid?: string; bundleSid?: string; friendlyName: string }): Promise<TwilioBought> {
   const tries: { type: "Local" | "National"; sms: boolean }[] = [
     { type: "Local", sms: true },
     { type: "Local", sms: false },
@@ -275,6 +278,7 @@ export async function provisionArtisanNumber(sb: SupabaseClient, artisanId: stri
   try {
     const bought = await pickAndBuy(twilio, {
       voiceUrl: `${base}/api/twilio-voice`,
+      voiceFallbackUrl: `${base}/api/twilio-voice?event=fallback`,
       statusCallback: `${base}/api/twilio-voice?event=status`,
       smsUrl: `${base}/api/twilio?event=sms-in`,
       smsStatusCallback: `${base}/api/twilio?event=sms-status`,

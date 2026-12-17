@@ -3,7 +3,7 @@ import { verifyTwilioSignature, toE164 } from "./_lib/sms.js"
 import { can, loadEffectiveAknoPlan, loadEntitlements, voiceQuotaReached } from "./_lib/plans.js"
 import { monthKey, usage } from "./_lib/limits.js"
 import { reportError } from "./_lib/monitoring.js"
-import { artisanForNumber, bridgeStreamUrl, callerLabel, callerNumber, connectStreamTwiml, dialNumberTwiml, isWithinOpeningHours, sayHangup, signBridgeToken, voicemail } from "./_lib/twilioVoice.js"
+import { artisanForNumber, bridgeStreamUrl, callerLabel, callerNumber, connectStreamTwiml, dialNumberTwiml, fallbackTwiml, isWithinOpeningHours, sayHangup, signBridgeToken, technicalFallbackVerbs, voicemail } from "./_lib/twilioVoice.js"
 import { forwardLoopRisk } from "../src/lib/voice/forward.js"
 import {
   SILENT_CLIENT_CALL_SUMMARY,
@@ -83,8 +83,8 @@ async function incoming(p: Record<string, string>, base: string) {
   const callSid = p.CallSid || ""
   const exp = Math.floor(Date.now() / 1000) + 120
   const token = await signBridgeToken(secret, artisanId, callSid, exp)
-  return connectStreamTwiml(url, { artisan_id: artisanId, call_sid: callSid, from: p.From || "", exp: String(exp), token })
-    // Après la fin du flux (le relais raccroche), rien d'autre : l'appel se termine.
+  // Flux fermé par le relais (xAI coupé ou muet, relais injoignable) : message de secours + messagerie, jamais de silence.
+  return connectStreamTwiml(url, { artisan_id: artisanId, call_sid: callSid, from: p.From || "", exp: String(exp), token }, technicalFallbackVerbs(base))
 }
 
 async function patchSilentCallAfterEnd(
@@ -173,11 +173,15 @@ export async function POST(request: Request) {
   const event = url.searchParams.get("event") || "voice"
   const raw = await request.text()
   const params = Object.fromEntries(new URLSearchParams(raw))
+  // voice_fallback_url du numéro : webhook principal en panne. TwiML statique (ni base, ni relais, ni secret),
+  // renvoyé même si la signature ne se vérifie pas (panne de configuration) : il ne révèle aucune donnée.
+  if (event === "fallback") return twiml(fallbackTwiml(appUrl() || `${url.protocol}//${url.host}`))
   const signed = await verifyTwilioSignature(publicUrl(request), params, request.headers.get("x-twilio-signature") || "")
   if (!signed) return new Response("Signature invalide", { status: 403 })
   const base = appUrl() || `${url.protocol}//${url.host}`
   try {
-    if (event === "status") { await status(params); return new Response("", { status: 204 }) }
+    // 204 sans corps : new Response("", { status: 204 }) lève « Invalid response status code 204 » → 500 chez Twilio (alertes 15003).
+    if (event === "status") { await status(params); return new Response(null, { status: 204 }) }
     // update75 · retour du Dial vers le portable (IA coupée) : pas de relais IA, pour éviter une boucle.
     if (event === "dial-off") {
       if (params.DialCallStatus === "completed") {
@@ -201,6 +205,7 @@ export async function POST(request: Request) {
     return twiml(await incoming(params, base))
   } catch (e) {
     await reportError(e, { route: "twilio-voice", event })
-    return event === "status" ? new Response("", { status: 500 }) : twiml(sayHangup("Une erreur est survenue. Merci de rappeler dans quelques minutes. Au revoir."))
+    // Callback de statut : l'erreur part au monitoring, Twilio reçoit toujours 204.
+    return event === "status" ? new Response(null, { status: 204 }) : twiml(sayHangup("Une erreur est survenue. Merci de rappeler dans quelques minutes. Au revoir."))
   }
 }

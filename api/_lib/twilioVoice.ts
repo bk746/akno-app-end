@@ -44,10 +44,27 @@ export async function verifyBridgeToken(secret: string, artisanId: string, callS
   return timingSafeEqual(await signBridgeToken(secret, artisanId, callSid, exp), token)
 }
 
-/** TwiML qui relie l'appel au relais WebSocket (audio μ-law 8 kHz). */
-export function connectStreamTwiml(bridgeUrl: string, params: Record<string, string>) {
+/** Repli vocal (vouvoiement) quand la réceptionniste IA est coupée : l'appel est noté, message possible, puis fin. */
+export const STREAM_LOST_TEXT = "Nous rencontrons un souci technique. Votre appel a bien été noté et l'artisan vous rappelle au plus vite. Si vous le souhaitez, laissez-lui un message après le bip."
+/** Repli quand le webhook principal est en panne (voice_fallback_url) : rien n'est encore noté. */
+export const FALLBACK_TEXT = "Bonjour, nous rencontrons un souci technique. Laissez votre nom, votre numéro et l'objet de votre appel après le bip : l'artisan vous rappelle au plus vite."
+
+/** Message de secours + messagerie (/api/twilio?event=voicemail) + raccroché. Aucun appel au relais ni à la base. */
+export function technicalFallbackVerbs(base: string, text = STREAM_LOST_TEXT) {
+  return `${say(text)}<Record maxLength="120" playBeep="true" timeout="5" action="${escapeHtml(`${base}/api/twilio?event=voicemail`)}" />${say("Merci, au revoir.")}<Hangup/>`
+}
+
+/** TwiML de secours complet (route ?event=fallback, voice_fallback_url du numéro). */
+export function fallbackTwiml(base: string) {
+  return xml(technicalFallbackVerbs(base, FALLBACK_TEXT))
+}
+
+/** TwiML qui relie l'appel au relais WebSocket (audio μ-law 8 kHz).
+    « after » n'est joué que si le flux se ferme côté relais (xAI coupé ou muet, relais injoignable),
+    jamais quand l'appelant raccroche. */
+export function connectStreamTwiml(bridgeUrl: string, params: Record<string, string>, after = "") {
   const p = Object.entries(params).map(([k, v]) => `<Parameter name="${escapeHtml(k)}" value="${escapeHtml(v)}"/>`).join("")
-  return xml(`<Connect><Stream url="${escapeHtml(bridgeUrl)}">${p}</Stream></Connect>`)
+  return xml(`<Connect><Stream url="${escapeHtml(bridgeUrl)}">${p}</Stream></Connect>${after}`)
 }
 
 /** URL wss du relais : VOICE_BRIDGE_URL peut être https://… ou wss://… ; on vise /twilio. */
