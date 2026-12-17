@@ -8,6 +8,7 @@
     "build": "tsc && tsc -p tsconfig.api.json && vite build",
     "preview": "vite preview",
     "lint": "eslint .",
+    "test:sms-status": "esbuild scripts/test-sms-status.ts --bundle --platform=node --format=esm --packages=external --outfile=node_modules/.cache/akno-test-sms-status.mjs --log-level=warning && node node_modules/.cache/akno-test-sms-status.mjs",
     "test:twilio-voice": "esbuild scripts/test-twilio-voice.ts --bundle --platform=node --format=esm --packages=external --outfile=node_modules/.cache/akno-test-twilio-voice.mjs --log-level=warning && node node_modules/.cache/akno-test-twilio-voice.mjs",
     "cap:sync": "npm run build && npx cap sync",
     "cap:ios": "npm run build && npx cap sync ios && npx cap open ios"

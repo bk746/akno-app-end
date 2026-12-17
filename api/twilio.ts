@@ -122,7 +122,8 @@ export async function POST(request: Request) {
         if (error) console.error("[twilio] sms-status : mise à jour sms_log impossible", error.message)
         else if (count === 0) console.error("[twilio] sms-status : aucune ligne sms_log pour MessageSid", sid)
       }
-      return new Response("", { status: 204 })
+      // 204 sans corps : new Response("", { status: 204 }) lève « Invalid response status code 204 » → 500 chez Twilio (alertes 11200).
+      return new Response(null, { status: 204 })
     }
     if (event === "sms-in") {
       const body = String(params.Body || "").trim().toUpperCase()
@@ -137,6 +138,8 @@ export async function POST(request: Request) {
     return new Response("Événement inconnu", { status: 400 })
   } catch (e) {
     await reportError(e, { route: "twilio", event })
+    // Callback de statut SMS : l'erreur est signalée (monitoring), Twilio reçoit toujours 204.
+    if (event === "sms-status") return new Response(null, { status: 204 })
     return event.startsWith("voice") ? xml(say("Une erreur est survenue. Merci de rappeler plus tard.") + "<Hangup/>") : new Response("", { status: 500 })
   }
 }
