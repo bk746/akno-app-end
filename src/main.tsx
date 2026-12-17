@@ -33,6 +33,7 @@ import { startTabPreload } from "./lib/preloadTabs";
 import { LaunchSplash } from "./components/LaunchSplash/LaunchSplash";
 import { hideNativeSplash, installNative, isNative } from "./lib/native";
 import { installKeyboardTracking } from "./lib/keyboard";
+import { installIconBadge } from "./lib/iconBadge";
 
 // AD-9 · Capacitor : haptique, barre d'état, clavier, liens profonds (natif uniquement, rien sur le web).
 installNative();
@@ -163,6 +164,8 @@ void syncPushIfGranted();
 if (isAppPath()) installPushPromptOnFirstGesture();
 // AD-104 · app native iOS : notifications Apple (APNs), le push web n'existe pas dans la webview.
 if (isAppPath()) installNativePush();
+// AD-129 · app native : pastille de l'icône = total des pastilles de la barre d'onglets, 0 à la déconnexion.
+if (isAppPath()) installIconBadge();
 supabase.auth.onAuthStateChange((event) => {
   if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
     void syncPushIfGranted();

@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import * as webPushNs from "web-push"
 import { adminClient, env } from "./mail.js"
 import { apnsConfigured, loadApnsTokens, sendApns } from "./apns.js"
+import { loadEntitlements } from "./plans.js"
 
 type WebPush = {
   setVapidDetails: (subject: string, publicKey: string, privateKey: string) => void
@@ -78,14 +79,38 @@ function vapid() {
   return { publicKey, privateKey, subject }
 }
 
+/** AD-129 · Pastille de l'icône iPhone posée par une notification quand l'app est fermée.
+    Choix : le serveur ne connaît pas l'état « vu » des onglets (mémorisé dans le localStorage de chaque appareil,
+    AD-125). On ne compte donc que ce que la barre d'onglets compte à coup sûr côté serveur : les appels encore
+    « à rappeler » de Réception (même règle que tabBadges.ts : rappel_souhaite = true ou statut = a_rappeler, hors
+    notes rapides), et 0 si la Réception est verrouillée (forfait Lite). Les nouveaux RDV, chantiers et devis signés
+    ne sont pas comptés ici : ils peuvent déjà avoir été vus. L'app remet ensuite la pastille au total exact des
+    pastilles de la barre dès son ouverture ou son retour au premier plan (src/lib/iconBadge.ts).
+    Avant : devis « aval » + brouillons d'appel + appels a_rappeler + réponses client, sans lien avec la barre. */
 export async function artisanBadgeCount(sb: SupabaseClient, artisanId: string) {
-  const [aval, drafts, calls, replies] = await Promise.all([
-    sb.from("devis").select("id", { count: "exact", head: true }).eq("artisan_id", artisanId).eq("statut", "aval"),
-    sb.from("devis").select("id", { count: "exact", head: true }).eq("artisan_id", artisanId).eq("statut", "brouillon").not("call_id", "is", null),
-    sb.from("calls").select("id", { count: "exact", head: true }).eq("artisan_id", artisanId).eq("statut", "a_rappeler"),
-    sb.from("devis").select("id", { count: "exact", head: true }).eq("artisan_id", artisanId).not("reponse_client", "is", null).not("statut", "in", "(val,ref)"),
-  ])
-  return (aval.count || 0) + (drafts.count || 0) + (calls.count || 0) + (replies.count || 0)
+  if (await receptionLockedOnServer(sb, artisanId)) return 0
+  const { data, error } = await sb
+    .from("calls")
+    .select("statut, rappel_souhaite, source")
+    .eq("artisan_id", artisanId)
+    .or("rappel_souhaite.eq.true,statut.eq.a_rappeler")
+  if (error || !Array.isArray(data)) return 0
+  return (data as { statut: string | null; rappel_souhaite: boolean | null; source: string | null }[]).filter(
+    (r) =>
+      (r.source ?? "").toLowerCase() !== "note" &&
+      (r.rappel_souhaite === true || (r.statut ?? "").toLowerCase() === "a_rappeler"),
+  ).length
+}
+
+/** Même règle que isLitePlan (src/lib/receptionLock.ts) : paiement actif, pas de plan_override, forfait Lite.
+    En cas d'erreur de lecture, on ne verrouille pas (on compte les appels). */
+async function receptionLockedOnServer(sb: SupabaseClient, artisanId: string): Promise<boolean> {
+  try {
+    const e = await loadEntitlements(sb, artisanId)
+    return e.billingEnabled && !e.override && e.aknoPlan === "lite"
+  } catch {
+    return false
+  }
 }
 
 export type PushSendResult = { ok: boolean; sent: number; skipped?: boolean; muted?: boolean; error?: string }
@@ -107,7 +132,10 @@ export async function sendPushToArtisan(artisanId: string, payload: PushPayload,
 
   let badge = payload.badge
   if (badge == null) {
-    try { badge = (await artisanBadgeCount(sb, artisanId)) + extraBadge } catch { badge = extraBadge || undefined }
+    // AD-129 · extraBadge (ajouté par certains appels) n'est plus additionné : il comptait des éléments
+    // que la barre d'onglets ne compte pas (demande du site, devis refusé…).
+    void extraBadge
+    try { badge = await artisanBadgeCount(sb, artisanId) } catch { badge = 0 }
   }
 
   let webReady = !!keys && subs.length > 0

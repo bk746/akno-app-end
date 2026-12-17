@@ -4,6 +4,7 @@
    suivant sur le même iPhone héritait des données du précédent. */
 import { supabase } from "./supabase"
 import { unsubscribeDeviceOnSignOut } from "./push"
+import { clearIconBadge } from "./iconBadge"
 
 /** Clé (globale) du dernier compte connecté sur cet appareil. */
 export const LAST_UID_KEY = "akno-last-uid"
@@ -72,6 +73,7 @@ function lastUid() {
 export async function signOutAndCleanup(opts: { scope?: "local" | "global"; reload?: boolean } = {}) {
   const { data: { session } } = await supabase.auth.getSession()
   await unsubscribeDeviceOnSignOut(session?.access_token)
+  clearIconBadge() // AD-129 · pastille de l'icône à 0 à la déconnexion
   const { error } = await supabase.auth.signOut(opts.scope === "global" ? { scope: "global" } : undefined)
   if (error && opts.scope === "global") return { ok: false as const, error: error.message }
   purgeLocalAknoData()
@@ -87,6 +89,7 @@ export function installSessionCleanup(reload: () => void = () => window.location
     const uid = session?.user?.id || ""
     const prev = lastUid()
     if (uid && prev && prev !== uid) {
+      clearIconBadge() // AD-129 · autre compte : pastille de l'ancien compte effacée
       purgeLocalAknoData(uid)
       rememberUid(uid)
       reload()
@@ -96,6 +99,7 @@ export function installSessionCleanup(reload: () => void = () => window.location
   })
   const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
     if (event === "SIGNED_OUT") {
+      clearIconBadge() // AD-129
       void unsubscribeDeviceOnSignOut()
       const had = lastUid()
       purgeLocalAknoData()
@@ -107,6 +111,7 @@ export function installSessionCleanup(reload: () => void = () => window.location
     if (!uid) return
     const prev = lastUid()
     if (prev && prev !== uid) {
+      clearIconBadge() // AD-129
       purgeLocalAknoData(uid)
       rememberUid(uid)
       reload()

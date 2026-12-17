@@ -22,6 +22,7 @@
     "@capacitor/push-notifications": "^9.0.2",
     "@capacitor/splash-screen": "^9.0.2",
     "@capacitor/status-bar": "^9.0.2",
+    "@capawesome/capacitor-badge": "^9.0.0",
     "@capgo/capacitor-native-biometric": "^9.0.1",
     "@floating-ui/dom": "^1.8.0",
     "@supabase/supabase-js": "^2.120.0",

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { peekSessionUserId } from "../../lib/sessionUser";
 import type { TabId } from "./TabBar";
+import { TAB_BADGES_EVENT, type TabBadgesDetail } from "../../lib/iconBadge";
 
 /* Pastilles rouges de la barre d'onglets (style Messagerie iOS) :
    - Réception : appels encore « à rappeler » (même règle que la liste Réception : rappel_souhaite = true
@@ -10,6 +11,16 @@ import type { TabId } from "./TabBar";
      (RDV créés, chantiers créés, devis signés). L'horodatage « vu » est mémorisé par compte dans localStorage. */
 
 export type TabBadgeCounts = Partial<Record<TabId, number>>;
+
+/* AD-129 · total des pastilles affichées (Réception + Agenda + Chantier + Facturation), envoyé à la pastille
+   de l'icône de l'écran d'accueil (src/lib/iconBadge.ts). Aucun effet sur l'affichage de la barre. */
+function publishTabBadges(uid: string | null, counts: TabBadgeCounts) {
+  const total = uid
+    ? (counts.reception ?? 0) + (counts.agenda ?? 0) + (counts.chantier ?? 0) + (counts.devis ?? 0)
+    : 0;
+  const detail: TabBadgesDetail = { uid, total };
+  window.dispatchEvent(new CustomEvent<TabBadgesDetail>(TAB_BADGES_EVENT, { detail }));
+}
 
 type SeenTab = "agenda" | "chantier" | "devis";
 const SEEN_TABS: readonly SeenTab[] = ["agenda", "chantier", "devis"];
@@ -128,7 +139,10 @@ export function useTabBadges(active: TabId, receptionLocked: boolean): TabBadgeC
       try {
         const uid = peekSessionUserId();
         if (!uid) {
-          if (!disposed) setCounts({});
+          if (!disposed) {
+            setCounts({});
+            publishTabBadges(null, {});
+          }
           return;
         }
         const now = Date.now();
@@ -178,12 +192,16 @@ export function useTabBadges(active: TabId, receptionLocked: boolean): TabBadgeC
           devisCount = activeRef.current === "devis" ? 0 : n;
         }
 
-        setCounts((prev) => ({
-          reception: lockedRef.current ? 0 : (recall ?? prev.reception ?? 0),
-          agenda: activeRef.current === "agenda" ? 0 : (rdvs ?? prev.agenda ?? 0),
-          chantier: activeRef.current === "chantier" ? 0 : (chantiers ?? prev.chantier ?? 0),
-          devis: activeRef.current === "devis" ? 0 : (devisCount ?? prev.devis ?? 0),
-        }));
+        setCounts((prev) => {
+          const next: TabBadgeCounts = {
+            reception: lockedRef.current ? 0 : (recall ?? prev.reception ?? 0),
+            agenda: activeRef.current === "agenda" ? 0 : (rdvs ?? prev.agenda ?? 0),
+            chantier: activeRef.current === "chantier" ? 0 : (chantiers ?? prev.chantier ?? 0),
+            devis: activeRef.current === "devis" ? 0 : (devisCount ?? prev.devis ?? 0),
+          };
+          publishTabBadges(uid, next);
+          return next;
+        });
       } finally {
         running = false;
         if (again && !disposed) {
@@ -234,11 +252,14 @@ export function useTabBadges(active: TabId, receptionLocked: boolean): TabBadgeC
     if (uid && (SEEN_TABS as readonly string[]).includes(active)) {
       writeSeen(uid, active as SeenTab, Date.now());
     }
-    setCounts((prev) =>
-      (SEEN_TABS as readonly string[]).includes(active) && prev[active]
-        ? { ...prev, [active]: 0 }
-        : prev,
-    );
+    setCounts((prev) => {
+      const next =
+        (SEEN_TABS as readonly string[]).includes(active) && prev[active]
+          ? { ...prev, [active]: 0 }
+          : prev;
+      if (next !== prev) publishTabBadges(peekSessionUserId(), next);
+      return next;
+    });
     refreshRef.current();
   }, [active, receptionLocked]);
 
