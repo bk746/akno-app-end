@@ -426,6 +426,27 @@ const STYLES = `
   background: #f2f2f7;
 }
 
+/* Facturation · la feuille (.modal-sheet, overflow hidden mais défilable par script :
+   focus d'un champ, scrollIntoView du clavier natif) ne doit jamais défiler elle-même,
+   sinon la poignée et « Annuler / titre / Créer » remontent et sont coupés en haut. */
+.modal-sheet:has(.nouveau-doc),
+.modal-sheet:has(.nouveau-doc-subsheet) {
+  overflow: clip;
+}
+
+/* Sélecteur Clients (poussé dans Nouveau devis) : un seul blanc du haut de la feuille
+   (poignée comprise) jusqu'à la liste, comme dans Nouveau chantier. */
+.modal-sheet:has(.nouveau-doc .nouveau-doc__nav--push-clients) {
+  background: #fff;
+}
+.modal-sheet:has(.nouveau-doc .nouveau-doc__nav--push-clients)::after {
+  background: #fff;
+}
+.modal-sheet:has(.nouveau-doc .nouveau-doc__nav--push-clients) .modal-sheet-grabber,
+.modal-sheet:has(.nouveau-doc .nouveau-doc__nav--push-clients) .modal-sheet-header {
+  background: #fff !important;
+}
+
 .nouveau-doc__stack {
   position: relative;
   flex: 1;
@@ -4650,6 +4671,40 @@ export function NouveauDoc({
   const [remiseOpen, setRemiseOpen] = useState(false);
   const [acompteOpen, setAcompteOpen] = useState(false);
   const [pushScreen, setPushScreen] = useState<PushScreen | null>(null);
+
+  /* Facturation · la feuille et son contenu ne défilent jamais eux-mêmes (seul
+     .nouveau-doc__scroll défile) : on annule tout défilement parasite de .modal-sheet
+     (focus, scrollIntoView), qui faisait remonter et coupait l'en-tête. */
+  useEffect(() => {
+    const reset = (event: Event) => {
+      const el = event.currentTarget as HTMLElement;
+      if (el.scrollTop !== 0) el.scrollTop = 0;
+      if (el.scrollLeft !== 0) el.scrollLeft = 0;
+    };
+    const bound = new Set<HTMLElement>();
+    const bind = () => {
+      document
+        .querySelectorAll<HTMLElement>(
+          ".modal-sheet:has(.nouveau-doc), .modal-sheet:has(.nouveau-doc-subsheet)",
+        )
+        .forEach((sheet) => {
+          const content = sheet.querySelector<HTMLElement>(":scope > .modal-sheet-content");
+          for (const el of [sheet, content]) {
+            if (!el || bound.has(el)) continue;
+            bound.add(el);
+            el.addEventListener("scroll", reset, { passive: true });
+            if (el.scrollTop !== 0) el.scrollTop = 0;
+          }
+        });
+    };
+    bind();
+    const observer = new MutationObserver(bind);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      bound.forEach((el) => el.removeEventListener("scroll", reset));
+    };
+  }, []);
   const [successHud, setSuccessHud] = useState<{ title: string } | null>(null);
   const [devisCreateHud, setDevisCreateHud] = useState<{
     id: string;
