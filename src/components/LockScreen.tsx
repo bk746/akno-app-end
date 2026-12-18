@@ -1,11 +1,13 @@
-/* AD-51 · Écran de verrouillage réel (Face ID / code à 6 chiffres), monté dans main.tsx au-dessus de l'app.
-   Avant, l'interrupteur « Connexion avec Face ID » enregistrait une clé mais rien ne la demandait jamais. */
+/* AD-51 · Écran de verrouillage réel (Face ID / code à 4 ou 6 chiffres), monté dans main.tsx au-dessus de l'app.
+   Avant, l'interrupteur « Connexion avec Face ID » enregistrait une clé mais rien ne la demandait jamais.
+   AD-136 · Écran noir façon Apple (pastilles + pavé numérique intégré), choix 4 ou 6 chiffres. */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Lock } from "lucide-react";
+import { Delete, Lock, ScanFace } from "lucide-react";
 import {
   anyLockOnDevice,
   checkCode,
   clearLock,
+  getCodeLength,
   getLock,
   isMissingGestureError,
   lockConfigured,
@@ -14,15 +16,35 @@ import {
 } from "../lib/lock";
 import { supabase } from "../lib/supabase";
 import { signOutAndCleanup } from "../lib/sessionCleanup";
+import "./LockScreen.css";
+
+const KEYS: { d: string; l: string }[] = [
+  { d: "1", l: "" },
+  { d: "2", l: "ABC" },
+  { d: "3", l: "DEF" },
+  { d: "4", l: "GHI" },
+  { d: "5", l: "JKL" },
+  { d: "6", l: "MNO" },
+  { d: "7", l: "PQRS" },
+  { d: "8", l: "TUV" },
+  { d: "9", l: "WXYZ" },
+];
 
 export function LockScreen({ uid, onUnlock }: { uid: string; onUnlock: () => void }) {
   const rec = getLock(uid);
   const hasBio = !!rec?.cred;
   const hasCode = !!rec?.hash;
+  const codeLen = getCodeLength(uid);
   const [code, setCode] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [shake, setShake] = useState(0);
+  const [isError, setIsError] = useState(false);
   const autoTried = useRef(false);
+  const checking = useRef(false);
+  const codeRef = useRef("");
+  const busyRef = useRef(false);
+  busyRef.current = busy;
 
   const leave = useCallback(async () => {
     clearLock(uid);
@@ -39,9 +61,13 @@ export function LockScreen({ uid, onUnlock }: { uid: string; onUnlock: () => voi
           onUnlock();
           return;
         }
-        if (fromGesture) setMsg(hasCode ? "Face ID n'a pas abouti. Saisis ton code." : "Face ID n'a pas abouti. Réessaie.");
+        if (fromGesture) {
+          setIsError(false);
+          setMsg(hasCode ? "Face ID n'a pas abouti. Saisis ton code." : "Face ID n'a pas abouti. Réessaie.");
+        }
       } catch (err) {
         if (!isMissingGestureError(err, started, fromGesture)) {
+          setIsError(false);
           setMsg(hasCode ? "Face ID annulé. Saisis ton code." : "Face ID annulé. Réessaie.");
         }
       } finally {
@@ -57,12 +83,10 @@ export function LockScreen({ uid, onUnlock }: { uid: string; onUnlock: () => voi
     if (hasBio) void tryBio(false);
   }, [hasBio, tryBio]);
 
-  const onCode = useCallback(
-    (raw: string) => {
-      const next = raw.replace(/\D/g, "").slice(0, 6);
-      setCode(next);
-      setMsg(null);
-      if (next.length < 6) return;
+  const submit = useCallback(
+    (next: string) => {
+      if (checking.current) return;
+      checking.current = true;
       void (async () => {
         setBusy(true);
         const r = await checkCode(uid, next);
@@ -71,7 +95,11 @@ export function LockScreen({ uid, onUnlock }: { uid: string; onUnlock: () => voi
           onUnlock();
           return;
         }
+        codeRef.current = "";
         setCode("");
+        setShake((n) => n + 1);
+        setIsError(true);
+        checking.current = false;
         if (r === "locked") {
           setMsg("Trop d'essais. Reconnecte-toi avec ton e-mail et ton mot de passe.");
           window.setTimeout(() => void leave(), 1800);
@@ -83,101 +111,127 @@ export function LockScreen({ uid, onUnlock }: { uid: string; onUnlock: () => voi
     [leave, onUnlock, uid],
   );
 
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Akno est verrouillé"
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 2147482000,
-        background: "#f2f2f7",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "calc(env(safe-area-inset-top, 0px) + 24px) 32px calc(env(safe-area-inset-bottom, 0px) + 24px)",
-        boxSizing: "border-box",
-        textAlign: "center",
-      }}
-    >
-      <Lock size={40} strokeWidth={1.8} color="#000" aria-hidden />
-      <h1 style={{ margin: "16px 0 6px", fontSize: 22, lineHeight: "28px", fontWeight: 600, color: "#000" }}>
-        Akno est verrouillé
-      </h1>
-      <p style={{ margin: 0, fontSize: 15, lineHeight: "20px", color: "#8e8e93" }}>
-        {hasBio && hasCode ? "Utilise Face ID ou ton code." : hasBio ? "Utilise Face ID pour continuer." : "Saisis ton code à 6 chiffres."}
-      </p>
-      {hasCode ? (
-        <input
-          aria-label="Code à 6 chiffres"
-          type="password"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          autoComplete="off"
-          maxLength={6}
-          autoFocus={!hasBio}
-          value={code}
-          disabled={busy}
-          onChange={(e) => onCode(e.target.value)}
-          style={{
-            marginTop: 28,
-            width: 220,
-            height: 50,
-            borderRadius: 14,
-            border: "none",
-            background: "#fff",
-            fontSize: 28,
-            letterSpacing: 14,
-            textAlign: "center",
-            outline: "none",
-            color: "#000",
-          }}
-        />
-      ) : null}
-      {msg ? (
-        <p role="alert" style={{ margin: "12px 0 0", fontSize: 15, lineHeight: "20px", color: "#ff3b30" }}>
-          {msg}
+  const pushDigit = useCallback(
+    (d: string) => {
+      if (!hasCode || checking.current || busyRef.current) return;
+      const prev = codeRef.current;
+      if (prev.length >= codeLen) return;
+      const next = prev + d;
+      codeRef.current = next;
+      setCode(next);
+      setMsg(null);
+      setIsError(false);
+      setShake(0);
+      if (next.length === codeLen) submit(next);
+    },
+    [codeLen, hasCode, submit],
+  );
+
+  const popDigit = useCallback(() => {
+    if (checking.current) return;
+    const next = codeRef.current.slice(0, -1);
+    codeRef.current = next;
+    setCode(next);
+  }, []);
+
+  useEffect(() => {
+    if (!hasCode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (/^\d$/.test(e.key)) {
+        e.preventDefault();
+        pushDigit(e.key);
+      } else if (e.key === "Backspace") {
+        e.preventDefault();
+        popDigit();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [hasCode, popDigit, pushDigit]);
+
+  const forgot = (
+    <button type="button" className="akno-lock__forgot" onClick={() => void leave()}>
+      {hasCode ? "Code oublié ? Se déconnecter" : "Se déconnecter"}
+    </button>
+  );
+
+  if (!hasCode) {
+    return (
+      <div role="dialog" aria-modal="true" aria-label="Akno est verrouillé" className="akno-lock akno-lock--bio">
+        <ScanFace size={44} strokeWidth={1.5} color="#fff" className="akno-lock__bio-icon" aria-hidden />
+        <h1 className="akno-lock__title">Akno est verrouillé</h1>
+        <p className={`akno-lock__msg${isError ? " akno-lock__msg--error" : ""}`} role={msg ? "alert" : undefined}>
+          {msg ?? (hasBio ? "Utilise Face ID pour continuer." : "")}
         </p>
-      ) : null}
-      {hasBio ? (
+        {hasBio ? (
+          <button type="button" className="akno-lock__bio-btn" onClick={() => void tryBio(true)} disabled={busy}>
+            Utiliser Face ID
+          </button>
+        ) : null}
+        {forgot}
+      </div>
+    );
+  }
+
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Akno est verrouillé" className="akno-lock">
+      <div className="akno-lock__top">
+        <Lock size={20} strokeWidth={1.8} color="rgba(255,255,255,0.85)" className="akno-lock__lock" aria-hidden />
+        <h1 className="akno-lock__title">Saisis ton code</h1>
+        <div
+          key={shake}
+          className={`akno-lock__dots${codeLen === 6 ? " akno-lock__dots--six" : ""}${shake ? " akno-lock__dots--shake" : ""}`}
+          aria-label={`${code.length} chiffre${code.length > 1 ? "s" : ""} sur ${codeLen}`}
+          role="status"
+        >
+          {Array.from({ length: codeLen }, (_, i) => (
+            <span key={i} className={`akno-lock__dot${i < code.length ? " akno-lock__dot--on" : ""}`} aria-hidden />
+          ))}
+        </div>
+        <p className={`akno-lock__msg${isError ? " akno-lock__msg--error" : ""}`} role={msg ? "alert" : undefined}>
+          {msg ?? ""}
+        </p>
+      </div>
+
+      <div className="akno-lock__pad" role="group" aria-label="Pavé numérique">
+        {KEYS.map(({ d, l }) => (
+          <button key={d} type="button" className="akno-lock__key" onClick={() => pushDigit(d)} aria-label={d}>
+            <span className="akno-lock__digit">{d}</span>
+            <span className="akno-lock__letters" aria-hidden>
+              {l || "\u00a0"}
+            </span>
+          </button>
+        ))}
+        {hasBio ? (
+          <button
+            type="button"
+            className="akno-lock__fn"
+            onClick={() => void tryBio(true)}
+            disabled={busy}
+            aria-label="Utiliser Face ID"
+          >
+            <ScanFace size={28} strokeWidth={1.6} aria-hidden />
+          </button>
+        ) : (
+          <span className="akno-lock__spacer" aria-hidden />
+        )}
+        <button type="button" className="akno-lock__key" onClick={() => pushDigit("0")} aria-label="0">
+          <span className="akno-lock__digit akno-lock__digit--solo">0</span>
+        </button>
         <button
           type="button"
-          onClick={() => void tryBio(true)}
-          disabled={busy}
-          style={{
-            marginTop: 28,
-            minHeight: 50,
-            width: "100%",
-            maxWidth: 320,
-            border: "none",
-            borderRadius: 14,
-            background: "#007aff",
-            color: "#fff",
-            fontSize: 17,
-            fontWeight: 600,
-            cursor: "pointer",
-          }}
+          className={`akno-lock__fn${code.length > 0 ? "" : " akno-lock__fn--hidden"}`}
+          onClick={popDigit}
+          aria-label="Effacer"
+          aria-hidden={code.length === 0}
+          tabIndex={code.length > 0 ? 0 : -1}
         >
-          Utiliser Face ID
+          <Delete size={24} strokeWidth={1.6} aria-hidden />
         </button>
-      ) : null}
-      <button
-        type="button"
-        onClick={() => void leave()}
-        style={{
-          marginTop: 16,
-          minHeight: 44,
-          border: "none",
-          background: "transparent",
-          color: "#007aff",
-          fontSize: 15,
-          cursor: "pointer",
-        }}
-      >
-        {hasCode ? "Code oublié ? Se déconnecter" : "Se déconnecter"}
-      </button>
+      </div>
+
+      {forgot}
     </div>
   );
 }
@@ -240,7 +294,7 @@ export function LockGate({ children }: { children: ReactNode }) {
         uid ? (
           <LockScreen uid={uid} onUnlock={() => setLocked(false)} />
         ) : (
-          <div aria-hidden style={{ position: "fixed", inset: 0, zIndex: 2147482000, background: "#f2f2f7" }} />
+          <div aria-hidden style={{ position: "fixed", inset: 0, zIndex: 2147482000, background: "#000" }} />
         )
       ) : null}
     </>

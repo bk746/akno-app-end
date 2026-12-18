@@ -6,6 +6,7 @@ import {
   clearLock,
   disableBio,
   enableBio,
+  getCodeLength,
   getLock,
   hasLock,
   setCode,
@@ -14,23 +15,26 @@ import { signOutAndCleanup } from "../../lib/sessionCleanup";
 import { supabase } from "../../lib/supabase";
 import { passwordProblem } from "../PasswordRecovery";
 
-/** AD-51 · Code de verrouillage : exactement 6 chiffres, identiques deux fois. */
-export function lockCodeProblem(code: string, confirm: string): string | null {
-  if (!/^\d{6}$/.test(code)) return "Le code doit contenir 6 chiffres.";
+/** AD-51 · Code de verrouillage : exactement 4 ou 6 chiffres, identiques deux fois. */
+export function lockCodeProblem(code: string, confirm: string, len: 4 | 6 = 6): string | null {
+  if (!new RegExp(`^\\d{${len}}$`).test(code)) return `Le code doit contenir ${len} chiffres.`;
   if (code !== confirm) return "Les deux codes ne correspondent pas.";
   return null;
 }
 
 function SettingsRow({
   label,
+  detail,
   onClick,
 }: {
   label: string;
+  detail?: string;
   onClick?: () => void;
 }) {
   return (
     <button type="button" className="account-page__row" onClick={onClick}>
       <span className="account-page__row-label">{label}</span>
+      {detail ? <span className="account-page__row-detail">{detail}</span> : null}
       <ChevronRight
         className="account-page__chevron"
         size={14}
@@ -104,6 +108,32 @@ const passwordFieldRow: CSSProperties = {
   color: "#000",
 };
 
+const segmentTrack: CSSProperties = {
+  display: "flex",
+  gap: 2,
+  margin: "4px 16px 8px",
+  padding: 2,
+  borderRadius: 9,
+  background: "rgba(118, 118, 128, 0.12)",
+};
+
+const segmentItem = (active: boolean): CSSProperties => ({
+  flex: 1,
+  minHeight: 32,
+  margin: 0,
+  padding: "5px 8px",
+  border: "none",
+  borderRadius: 7,
+  background: active ? "#fff" : "transparent",
+  boxShadow: active ? "0 3px 8px rgba(0, 0, 0, 0.12), 0 3px 1px rgba(0, 0, 0, 0.04)" : "none",
+  color: "#000",
+  fontSize: 13,
+  fontWeight: active ? 600 : 400,
+  cursor: "pointer",
+  WebkitTapHighlightColor: "transparent",
+  transition: "background-color 180ms ease-out",
+});
+
 const passwordInput: CSSProperties = {
   flex: 1,
   minWidth: 0,
@@ -142,10 +172,13 @@ export function AccountSecurityScreen({
   const [code1, setCode1] = useState("");
   const [code2, setCode2] = useState("");
   const [codeBusy, setCodeBusy] = useState(false);
+  const [codeLen, setCodeLen] = useState<4 | 6>(() => getCodeLength(userId));
+  const [savedLen, setSavedLen] = useState<4 | 6>(() => getCodeLength(userId));
 
   const refreshBioState = useCallback(() => {
     setBioOn(!!getLock(userId)?.cred);
     setCodeOn(hasLock(userId));
+    setSavedLen(getCodeLength(userId));
   }, [userId]);
 
   const onCodeToggle = useCallback(
@@ -154,6 +187,7 @@ export function AccountSecurityScreen({
       if (next) {
         setCode1("");
         setCode2("");
+        setCodeLen(getCodeLength(userId));
         setCodeForm(true);
         return;
       }
@@ -167,7 +201,7 @@ export function AccountSecurityScreen({
   );
 
   const saveCode = useCallback(() => {
-    const problem = lockCodeProblem(code1, code2);
+    const problem = lockCodeProblem(code1, code2, codeLen);
     if (problem) {
       setMessageIsError(true);
       setMessage(problem);
@@ -188,7 +222,7 @@ export function AccountSecurityScreen({
         setMessage("Impossible d'enregistrer le code. Réessaie.");
       })
       .finally(() => setCodeBusy(false));
-  }, [code1, code2, refreshBioState, userId]);
+  }, [code1, code2, codeLen, refreshBioState, userId]);
 
   useEffect(() => {
     refreshBioState();
@@ -276,26 +310,47 @@ export function AccountSecurityScreen({
       <div className="account-page__group">
       <section className="account-page__card" aria-label="Verrouillage">
         <SwitchRow
-          label="Code à 6 chiffres"
+          label="Code de verrouillage"
           checked={codeOn || codeForm}
           onChange={onCodeToggle}
           disabled={codeBusy}
-          last={!codeForm && !bioCanUse}
+          last={!codeForm && !(codeOn && !codeForm) && !bioCanUse}
         />
         {codeForm ? (
           <>
+            <div style={segmentTrack} role="radiogroup" aria-label="Longueur du code">
+              {([4, 6] as const).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  role="radio"
+                  aria-checked={codeLen === n}
+                  style={segmentItem(codeLen === n)}
+                  disabled={codeBusy}
+                  onClick={() => {
+                    if (n === codeLen) return;
+                    setCodeLen(n);
+                    setCode1((v) => v.slice(0, n));
+                    setCode2((v) => v.slice(0, n));
+                    setMessage(null);
+                  }}
+                >
+                  {n} chiffres
+                </button>
+              ))}
+            </div>
             <div style={passwordFieldRow}>
               <span style={{ flex: 1, fontSize: 17 }}>Code</span>
               <input
                 type="password"
                 inputMode="numeric"
                 pattern="[0-9]*"
-                maxLength={6}
+                maxLength={codeLen}
                 autoComplete="off"
                 value={code1}
-                onChange={(e) => setCode1(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                onChange={(e) => setCode1(e.target.value.replace(/\D/g, "").slice(0, codeLen))}
                 style={passwordInput}
-                placeholder="6 chiffres"
+                placeholder={`${codeLen} chiffres`}
                 disabled={codeBusy}
               />
             </div>
@@ -305,10 +360,10 @@ export function AccountSecurityScreen({
                 type="password"
                 inputMode="numeric"
                 pattern="[0-9]*"
-                maxLength={6}
+                maxLength={codeLen}
                 autoComplete="off"
                 value={code2}
-                onChange={(e) => setCode2(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                onChange={(e) => setCode2(e.target.value.replace(/\D/g, "").slice(0, codeLen))}
                 style={passwordInput}
                 disabled={codeBusy}
               />
@@ -332,6 +387,19 @@ export function AccountSecurityScreen({
             </button>
           </>
         ) : null}
+        {codeOn && !codeForm ? (
+          <SettingsRow
+            label="Modifier le code"
+            detail={`${savedLen} chiffres`}
+            onClick={() => {
+              setMessage(null);
+              setCode1("");
+              setCode2("");
+              setCodeLen(savedLen);
+              setCodeForm(true);
+            }}
+          />
+        ) : null}
         {bioCanUse ? (
           <SwitchRow
             label="Face ID"
@@ -346,7 +414,7 @@ export function AccountSecurityScreen({
         {codeOn || bioOn
           ? "Akno se verrouille à l'ouverture et après 5 minutes en arrière-plan, sur cet appareil."
           : bioCanUse
-            ? "Choisis d'abord un code à 6 chiffres : il sert de secours si Face ID échoue."
+            ? "Choisis d'abord un code à 4 ou 6 chiffres : il sert de secours si Face ID échoue."
             : "Protège l'accès à Akno sur cet appareil."}
       </p>
 

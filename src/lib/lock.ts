@@ -1,6 +1,6 @@
 /* Verrouillage local de l'app (code à 6 chiffres + Face ID via WebAuthn plateforme).
    Porte locale, pas une authentification serveur : seul un hash PBKDF2 salé est stocké. */
-type Rec = { salt: string; hash: string; cred?: string; fails?: number }
+type Rec = { salt: string; hash: string; cred?: string; fails?: number; len?: 4 | 6 }
 const K = (uid: string) => `akno-lock:${uid}`
 const b64 = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b as ArrayBuffer)))
 const unb64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0))
@@ -19,7 +19,9 @@ async function derive(code: string, salt: Uint8Array) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveBits"])
   return b64(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: salt as BufferSource, iterations: 100_000 }, key, 256))
 }
-export async function setCode(uid: string, code: string) { const salt = crypto.getRandomValues(new Uint8Array(16)), prev = getLock(uid); save(uid, { salt: b64(salt), hash: await derive(code, salt), cred: prev?.cred, fails: 0 }) }
+export async function setCode(uid: string, code: string) { const salt = crypto.getRandomValues(new Uint8Array(16)), prev = getLock(uid); save(uid, { salt: b64(salt), hash: await derive(code, salt), cred: prev?.cred, fails: 0, len: code.length === 4 ? 4 : 6 }) }
+/** Longueur du code de verrouillage (4 ou 6). Anciens codes sans `len` : 6 chiffres. */
+export const getCodeLength = (uid: string): 4 | 6 => getLock(uid)?.len === 4 ? 4 : 6
 /** Renvoie "ok", "bad" ou "locked" (5 échecs). */
 export async function checkCode(uid: string, code: string): Promise<"ok" | "bad" | "locked"> {
   const r = getLock(uid); if (!r) return "ok"
