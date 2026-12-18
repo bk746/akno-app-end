@@ -2104,9 +2104,10 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
     const pendingId = pendingDevisCreateIdRef.current;
     if (pendingId) {
       pendingDevisCreateIdRef.current = null;
-      setEnteringDevisId(pendingId);
+      /* Après « Devis créé » : on atterrit directement sur la fiche du devis. */
       setSegment(0);
-      window.requestAnimationFrame(() => refreshLists());
+      refreshLists();
+      pushNavDevisFiche(pendingId);
     }
     const pendingFactureId = pendingFactureCreateIdRef.current;
     if (pendingFactureId) {
@@ -2116,7 +2117,7 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
       window.requestAnimationFrame(() => refreshLists());
     }
     closeNouveauDoc();
-  }, [closeNouveauDoc]);
+  }, [closeNouveauDoc, pushNavDevisFiche]);
 
   const handleDevisCreateWillClose = useCallback((devisId: string) => {
     pendingDevisCreateIdRef.current = devisId;
