@@ -86,6 +86,9 @@ export type ClientFicheDarkProps = {
   onOpenDevis: (id: string) => void;
   onOpenFacture: (id: string) => void;
   onOpenChantier: (id: string) => void;
+  /** AD-134 · bouton « Modifier » (barre du haut) et « Supprimer le client » (bas de la fiche). */
+  onEdit?: () => void;
+  onDelete?: () => void;
 };
 
 function Pill({ label, color }: { label: string; color: string }) {
@@ -417,6 +420,23 @@ export function ClientFicheDark(p: ClientFicheDarkProps) {
           </div>
         ) : null}
       </DBlk>
+      {p.onDelete ? (
+        <DBlk>
+          <motion.button
+            type="button"
+            whileTap={{ opacity: 0.55 }}
+            transition={PRESS_SPRING}
+            className="cfd-action cfd-action--danger cfd-row--first"
+            onClick={() => {
+              void hapticTap();
+              p.onDelete?.();
+            }}
+          >
+            Supprimer le client
+          </motion.button>
+        </DBlk>
+      ) : null}
+
       <p
         className={"cfd-help" + (p.proError ? " is-error" : "")}
         role={p.proError ? "alert" : undefined}
@@ -461,6 +481,7 @@ export function ClientFicheDark(p: ClientFicheDarkProps) {
         acts={acts}
         tab={tab}
         onTab={setTab}
+        onEdit={p.onEdit}
       >
         {tab === "hist" ? historique : details}
       </FicheShell>

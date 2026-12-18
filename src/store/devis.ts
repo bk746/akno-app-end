@@ -86,12 +86,36 @@ export async function refreshContactRowsFromSupabase(): Promise<
     return contactRowsCache;
   }
   const buckets: { id: string; name: string }[][] = [local];
+  let ficheRowsLite: FicheRowLite[] = [];
+  let meta = readClientsMeta();
 
-  const { data: fiches, error: fErr } = await supabase
+  const { data: fichesRaw, error: fErr } = await supabase
     .from("client_fiches")
-    .select("cle, nom, telephone, email, adresse, ville, siren, type_client")
+    .select("cle, nom, telephone, email, adresse, ville, siren, type_client, notes, created_at, updated_at")
     .eq("artisan_id", user.id);
+  /* AD-134 · la ligne technique (mémoire des clients supprimés / renommés) n'est pas un client. */
+  const metaRow = Array.isArray(fichesRaw)
+    ? fichesRaw.find((row) => String((row as Record<string, unknown>).cle ?? "") === CLIENTS_META_CLE)
+    : undefined;
+  if (!fErr && Array.isArray(fichesRaw)) {
+    if (metaRow) {
+      meta = parseClientsMeta((metaRow as Record<string, unknown>).notes);
+      writeClientsMetaLocal(meta);
+    }
+  }
+  const fiches = Array.isArray(fichesRaw)
+    ? fichesRaw.filter((row) => String((row as Record<string, unknown>).cle ?? "") !== CLIENTS_META_CLE)
+    : fichesRaw;
   if (!fErr && Array.isArray(fiches)) {
+    ficheRowsLite = fiches.map((row) => {
+      const r = row as Record<string, unknown>;
+      return {
+        cle: String(r.cle ?? "").trim(),
+        nom: String(r.nom ?? "").trim(),
+        created_at: (r.created_at as string | null) ?? null,
+        updated_at: (r.updated_at as string | null) ?? null,
+      };
+    });
     buckets.push(
       fiches
         .map((row) => {
@@ -107,6 +131,9 @@ export async function refreshContactRowsFromSupabase(): Promise<
       const r = row as Record<string, unknown>;
       const nom = String(r.nom ?? "").trim();
       if (!nom) continue;
+      const noteCle = String(r.cle ?? "").trim() || ficheKey(nom);
+      const dbNotes = typeof r.notes === "string" ? r.notes : "";
+      if (dbNotes.trim() && !getClientNotes(noteCle)) setClientNotes(noteCle, dbNotes);
       const cle = String(r.cle ?? "").trim();
       const id = cle || ficheKey(nom);
       const adresse = String(r.adresse ?? "").trim();
@@ -148,7 +175,21 @@ export async function refreshContactRowsFromSupabase(): Promise<
     );
   }
 
-  contactRowsCache = mergeContactRows(buckets);
+  /* AD-134 · clients renommés : les devis gardent l'ancien nom, rattaché au nom actuel. */
+  const known = mergeContactRows(buckets.slice(0, 2));
+  const devisIndex = buckets.length - 1;
+  const devisBucket = buckets[devisIndex]!;
+  if (devisIndex >= 1 && !dErr && Object.keys(meta.aliases).length > 0) {
+    buckets[devisIndex] = devisBucket.map((d) => {
+      const k = ficheKey(d.name);
+      const target = resolveAliasKey(k, meta);
+      if (target === k) return d;
+      const current = known.find((r) => ficheKey(r.name) === target);
+      return current ? { id: current.id, name: current.name } : d;
+    });
+  }
+
+  contactRowsCache = applyDeletedClients(mergeContactRows(buckets), ficheRowsLite, meta);
   return contactRowsCache;
 }
 
@@ -220,6 +261,9 @@ export function saveNewClientContact(draft: {
 }): DevisClientSnapshot {
   const name = `${draft.firstName} ${draft.lastName}`.trim();
   const id = `contact-${Date.now()}`;
+  /* AD-134 · un client supprimé puis recréé redevient visible. */
+  const revivedMeta = forgetDeletedClient(id, name);
+  if (revivedMeta) void saveClientsMetaToDb(revivedMeta);
   appendUserContactRow({ id, name });
   const parsed = parseFrenchAddress(draft.address);
   const snapshot: DevisClientSnapshot = {
@@ -241,8 +285,14 @@ export function saveNewClientContact(draft: {
 export function resolveContactIdByName(name: string): string | undefined {
   const needle = name.trim();
   if (!needle) return undefined;
-  const row = listAllContactRows().find((c) => c.name === needle);
-  return row?.id;
+  const rows = listAllContactRows();
+  const row = rows.find((c) => c.name === needle);
+  if (row) return row.id;
+  /* AD-134 · ancien nom d'un client renommé. */
+  const k = ficheKey(needle);
+  const target = resolveAliasKey(k);
+  if (target !== k) return rows.find((c) => ficheKey(c.name) === target)?.id;
+  return undefined;
 }
 
 export function getClientSnapshotByContactId(
@@ -463,7 +513,9 @@ export function listReceptionCallsForClient(
 }
 
 export function listAllContactRows(): { id: string; name: string }[] {
-  return contactRowsCache ?? readUserContactRows();
+  if (contactRowsCache) return contactRowsCache;
+  /* AD-134 · avant la réponse du compte, les clients supprimés restent masqués. */
+  return applyDeletedClients(readUserContactRows(), [], readClientsMeta());
 }
 
 export type DevisStatus =
@@ -2234,4 +2286,588 @@ if (typeof window !== "undefined") {
     if (event === "INITIAL_SESSION") return;
     setTimeout(() => void loadDevisFromSupabase(true), 0);
   });
+}
+/* ============================================================================
+   AD-134 · Suppression et modification d'un client (onglet Clients + fiche client).
+   Les clients affichés viennent de trois sources : contacts créés sur l'appareil
+   (localStorage « akno-user-contacts »), fiches client_fiches, et noms de clients
+   des devis. Un client supprimé qui a des devis réapparaîtrait donc au refresh :
+   la suppression est mémorisée dans une ligne technique de client_fiches
+   (cle « __akno_clients_meta__ », nom vide donc jamais affichée), avec la date de
+   suppression. Si une fiche client_fiches du même client est (re)créée après cette
+   date (nouvel appel, nouvelle réservation, client recréé), le client réapparaît.
+   Un renommage garde les anciens noms comme alias : les devis, factures et
+   chantiers déjà émis (nom d'origine conservé) restent rattachés au client.
+   ========================================================================== */
+
+export const CLIENTS_META_CLE = "__akno_clients_meta__";
+const CLIENTS_META_LOCAL_PREFIX = "akno.clients.meta.v1.";
+
+type DeletedClientMark = { at: number; keys: string[] };
+/** alias : ancien nom normalisé → nom normalisé actuel du client renommé. */
+type ClientsMeta = {
+  deleted: Record<string, DeletedClientMark>;
+  aliases: Record<string, string>;
+};
+
+let clientsMetaMem: { uid: string; meta: ClientsMeta } | null = null;
+
+function clientsMetaUid(): string {
+  return peekSessionUserId() ?? "";
+}
+
+function emptyClientsMeta(): ClientsMeta {
+  return { deleted: {}, aliases: {} };
+}
+
+function parseClientsMeta(raw: unknown): ClientsMeta {
+  const out = emptyClientsMeta();
+  let obj: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return out;
+    }
+  }
+  if (!obj || typeof obj !== "object") return out;
+  const o = obj as { deleted?: unknown; aliases?: unknown };
+  if (o.deleted && typeof o.deleted === "object") {
+    for (const [k, v] of Object.entries(o.deleted as Record<string, unknown>)) {
+      const m = v as { at?: unknown; keys?: unknown } | null;
+      if (!m || typeof m !== "object") continue;
+      const at = typeof m.at === "number" ? m.at : Date.parse(String(m.at ?? ""));
+      if (!Number.isFinite(at)) continue;
+      const keys = Array.isArray(m.keys)
+        ? m.keys.map((x) => String(x ?? "").trim()).filter(Boolean)
+        : [];
+      out.deleted[k] = { at, keys };
+    }
+  }
+  if (o.aliases && typeof o.aliases === "object") {
+    for (const [k, v] of Object.entries(o.aliases as Record<string, unknown>)) {
+      if (typeof v === "string" && v.trim()) out.aliases[k] = v.trim();
+    }
+  }
+  return out;
+}
+
+function readClientsMeta(): ClientsMeta {
+  const uid = clientsMetaUid();
+  if (clientsMetaMem && clientsMetaMem.uid === uid) return clientsMetaMem.meta;
+  let meta = emptyClientsMeta();
+  try {
+    const raw = localStorage.getItem(CLIENTS_META_LOCAL_PREFIX + uid);
+    if (raw) meta = parseClientsMeta(raw);
+  } catch {
+    /* ignore */
+  }
+  clientsMetaMem = { uid, meta };
+  return meta;
+}
+
+function writeClientsMetaLocal(meta: ClientsMeta): void {
+  const uid = clientsMetaUid();
+  clientsMetaMem = { uid, meta };
+  try {
+    localStorage.setItem(CLIENTS_META_LOCAL_PREFIX + uid, JSON.stringify(meta));
+  } catch {
+    /* ignore */
+  }
+}
+
+function cloneClientsMeta(meta: ClientsMeta): ClientsMeta {
+  return {
+    deleted: Object.fromEntries(
+      Object.entries(meta.deleted).map(([k, v]) => [k, { at: v.at, keys: [...v.keys] }]),
+    ),
+    aliases: { ...meta.aliases },
+  };
+}
+
+/** Suit la chaîne d'alias (renommages successifs) jusqu'au nom actuel. */
+function resolveAliasKey(key: string, meta: ClientsMeta = readClientsMeta()): string {
+  let cur = key;
+  for (let i = 0; i < 10; i++) {
+    const next = meta.aliases[cur];
+    if (!next || next === cur) break;
+    cur = next;
+  }
+  return cur;
+}
+
+/** Nom actuel d'un client éventuellement renommé (sinon le nom donné). */
+function currentNameForKey(key: string, rows: { id: string; name: string }[]): string | undefined {
+  const target = resolveAliasKey(key);
+  if (target === key) return undefined;
+  const row = rows.find((r) => ficheKey(r.name) === target);
+  return row?.name;
+}
+
+async function saveClientsMetaToDb(meta: ClientsMeta): Promise<boolean> {
+  const user = await getAuthUser();
+  if (!user) return false;
+  const { error } = await supabase.from("client_fiches").upsert(
+    {
+      artisan_id: user.id,
+      cle: CLIENTS_META_CLE,
+      nom: "",
+      notes: JSON.stringify(meta),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "artisan_id,cle" },
+  );
+  if (error) console.error("[clients] saveClientsMeta", error.message);
+  return !error;
+}
+
+type FicheRowLite = {
+  cle: string;
+  nom: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+function ficheStamp(row: FicheRowLite): number {
+  return Math.max(Date.parse(row.created_at ?? "") || 0, Date.parse(row.updated_at ?? "") || 0);
+}
+
+/** Toutes les clés (id + nom normalisé + alias) qui désignent ce client. */
+function clientIdentityKeys(contactId: string, name: string): string[] {
+  const meta = readClientsMeta();
+  const keys = new Set<string>();
+  const id = contactId.trim();
+  if (id) keys.add(id);
+  const nk = ficheKey(name);
+  if (nk) {
+    keys.add(nk);
+    const current = resolveAliasKey(nk, meta);
+    keys.add(current);
+    for (const [from, to] of Object.entries(meta.aliases)) {
+      if (resolveAliasKey(to, meta) === current || to === nk) keys.add(from);
+    }
+  }
+  for (const k of [...keys]) {
+    const a = resolveAliasKey(k, meta);
+    if (a) keys.add(a);
+  }
+  return [...keys].filter(Boolean);
+}
+
+function rowMatchesKeys(row: { id: string; name: string }, keys: Set<string>): boolean {
+  return keys.has(row.id) || keys.has(ficheKey(row.name));
+}
+
+/** Retire de la liste fusionnée les clients supprimés (sauf fiche recréée après la suppression). */
+function applyDeletedClients(
+  rows: { id: string; name: string }[],
+  fiches: FicheRowLite[],
+  meta: ClientsMeta,
+): { id: string; name: string }[] {
+  const marks = Object.values(meta.deleted);
+  if (marks.length === 0) return rows;
+  return rows.filter((row) => {
+    const rowKeys = new Set([row.id, ficheKey(row.name)]);
+    for (const mark of marks) {
+      if (!mark.keys.some((k) => rowKeys.has(k))) continue;
+      const revived = fiches.some((f) => {
+        const fk = [f.cle, ficheKey(f.nom)];
+        return (
+          fk.some((k) => mark.keys.includes(k) || rowKeys.has(k)) &&
+          ficheStamp(f) > mark.at + 1000
+        );
+      });
+      if (!revived) return false;
+    }
+    return true;
+  });
+}
+
+/** Un client recréé (bouton +) ou dont la fiche est réécrite redevient visible. */
+function forgetDeletedClient(contactId: string, name: string): ClientsMeta | null {
+  const meta = readClientsMeta();
+  const keys = new Set(clientIdentityKeys(contactId, name));
+  const next = cloneClientsMeta(meta);
+  let changed = false;
+  for (const [k, mark] of Object.entries(next.deleted)) {
+    if (mark.keys.some((x) => keys.has(x))) {
+      delete next.deleted[k];
+      changed = true;
+    }
+  }
+  if (!changed) return null;
+  writeClientsMetaLocal(next);
+  return next;
+}
+
+export type ClientMutationResult = { ok: true } | { ok: false; error: string };
+
+/**
+ * Supprime un client de la liste Clients : contacts de l'appareil, fiche client_fiches,
+ * profil et notes de l'appareil, et mémorise la suppression (compte + appareil) pour que
+ * ses devis / factures / appels ne le fassent pas réapparaître. Les devis, factures,
+ * chantiers, rendez-vous et appels du client sont conservés.
+ */
+export async function deleteClient(
+  contactId: string,
+  nameHint?: string,
+): Promise<ClientMutationResult> {
+  const id = contactId.trim();
+  const snap = getClientSnapshotByContactId(id);
+  const row =
+    listAllContactRows().find((c) => c.id === id) ??
+    readUserContactRows().find((c) => c.id === id);
+  const name = (snap?.name || row?.name || nameHint || "").trim();
+  if (!id && !name) return { ok: false, error: "Client introuvable." };
+
+  const prevLocalRows = readUserContactRows();
+  const prevProfiles = readStoredClientProfiles();
+  const prevCache = contactRowsCache;
+  const prevMeta = cloneClientsMeta(readClientsMeta());
+  const keys = clientIdentityKeys(id, name);
+  const keySet = new Set(keys);
+
+  /* 1. Appareil : retrait immédiat. */
+  const localIds = prevLocalRows.filter((r) => rowMatchesKeys(r, keySet)).map((r) => r.id);
+  try {
+    localStorage.setItem(
+      AKNO_USER_CONTACTS_KEY,
+      JSON.stringify(prevLocalRows.filter((r) => !rowMatchesKeys(r, keySet))),
+    );
+    const profiles = { ...prevProfiles };
+    for (const [pid, p] of Object.entries(profiles)) {
+      if (keySet.has(pid) || keySet.has(ficheKey(p?.name ?? ""))) delete profiles[pid];
+    }
+    writeStoredClientProfiles(profiles);
+  } catch {
+    /* ignore */
+  }
+  const nextMeta = cloneClientsMeta(prevMeta);
+  nextMeta.deleted[id || ficheKey(name)] = {
+    at: Date.now(),
+    keys: [...new Set([...keys, ...localIds])],
+  };
+  writeClientsMetaLocal(nextMeta);
+  if (contactRowsCache) {
+    contactRowsCache = contactRowsCache.filter((r) => !rowMatchesKeys(r, keySet));
+  }
+
+  const rollback = () => {
+    try {
+      localStorage.setItem(AKNO_USER_CONTACTS_KEY, JSON.stringify(prevLocalRows));
+      writeStoredClientProfiles(prevProfiles);
+    } catch {
+      /* ignore */
+    }
+    writeClientsMetaLocal(prevMeta);
+    contactRowsCache = prevCache;
+  };
+
+  /* 2. Compte : suppression réelle de la fiche + mémorisation. */
+  const user = await getAuthUser();
+  if (!user) {
+    rollback();
+    return { ok: false, error: "Connecte-toi pour supprimer ce client." };
+  }
+  try {
+    const { data: fiches, error: fErr } = await supabase
+      .from("client_fiches")
+      .select("cle, nom")
+      .eq("artisan_id", user.id);
+    if (fErr) throw new Error(fErr.message);
+    const toDelete = ((fiches ?? []) as { cle: string; nom: string }[])
+      .filter((f) => f.cle !== CLIENTS_META_CLE)
+      .filter((f) => keySet.has(f.cle) || keySet.has(ficheKey(f.nom)))
+      .map((f) => f.cle);
+    if (toDelete.length > 0) {
+      const { error: dErr } = await supabase
+        .from("client_fiches")
+        .delete()
+        .eq("artisan_id", user.id)
+        .in("cle", toDelete);
+      if (dErr) throw new Error(dErr.message);
+    }
+    /* Relit la mémoire du compte pour ne pas écraser une suppression faite ailleurs. */
+    const { data: metaRow } = await supabase
+      .from("client_fiches")
+      .select("notes")
+      .eq("artisan_id", user.id)
+      .eq("cle", CLIENTS_META_CLE)
+      .maybeSingle();
+    const remote = metaRow ? parseClientsMeta((metaRow as { notes?: string | null }).notes) : null;
+    const merged = remote ? cloneClientsMeta(remote) : cloneClientsMeta(nextMeta);
+    if (remote) {
+      for (const [k, v] of Object.entries(nextMeta.deleted)) merged.deleted[k] = v;
+      merged.aliases = { ...remote.aliases, ...nextMeta.aliases };
+    }
+    merged.deleted[id || ficheKey(name)] = {
+      at: Date.now(),
+      keys: [...new Set([...keys, ...localIds, ...toDelete])],
+    };
+    if (!(await saveClientsMetaToDb(merged))) throw new Error("meta");
+    writeClientsMetaLocal(merged);
+    return { ok: true };
+  } catch (err) {
+    console.error("[clients] deleteClient", err);
+    rollback();
+    return { ok: false, error: "Suppression impossible. Vérifie ta connexion et réessaie." };
+  }
+}
+
+export type ClientEditInput = {
+  name: string;
+  phone: string;
+  email: string;
+  address: string;
+  notes: string;
+  pro: boolean;
+  siren: string;
+};
+
+/** Coordonnées actuelles d'un client pour le formulaire « Modifier le client ». */
+export function getClientEditInitial(contactId: string): ClientEditInput & { contactId: string } {
+  const snap = getClientSnapshotByContactId(contactId);
+  const row = listAllContactRows().find((c) => c.id === contactId);
+  return {
+    contactId,
+    name: snap?.name ?? row?.name ?? "",
+    phone: snap?.phone ?? "",
+    email: snap?.email ?? "",
+    address: formatClientSnapshotAddress(snap),
+    notes: getClientNotes(contactId),
+    pro: snap?.pro === true,
+    siren: cleanSiren(snap?.siren),
+  };
+}
+
+/**
+ * Enregistre la modification d'un client : appareil (contacts, profil, notes) puis compte
+ * (client_fiches, et les appels du client pour que Réception affiche les mêmes coordonnées).
+ * Renvoie le nouvel identifiant si le renommage en a changé, sinon l'identifiant d'origine.
+ */
+export async function updateClient(
+  contactId: string,
+  input: ClientEditInput,
+): Promise<{ ok: true; contactId: string } | { ok: false; error: string }> {
+  const id = contactId.trim();
+  const name = input.name.replace(/\s+/g, " ").trim();
+  if (!name) return { ok: false, error: "Indique le nom du client." };
+  const email = input.email.trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: "Adresse e-mail invalide." };
+  }
+  const siren = cleanSiren(input.siren);
+  if (input.pro && siren.length > 0 && siren.length < 9) {
+    return { ok: false, error: "Le SIREN doit comporter 9 chiffres." };
+  }
+  const before = getClientEditInitial(id);
+  const oldName = before.name.trim();
+  const oldKey = ficheKey(oldName);
+  const newKey = ficheKey(name);
+  const phone = input.phone.trim();
+  const address = input.address.trim();
+  const notes = input.notes.trim();
+  const parsed = parseFrenchAddress(address);
+
+  const snapshot: DevisClientSnapshot = {
+    contactId: id,
+    name,
+    phone: phone || undefined,
+    email: email || undefined,
+    address: parsed.address ?? (address || undefined),
+    postalCode: parsed.postalCode,
+    city: parsed.city,
+    ...(input.pro ? { pro: true } : {}),
+    ...(input.pro && siren ? { siren } : {}),
+  };
+  registerUserClientProfile(snapshot);
+  setClientNotes(id, notes);
+
+  const renamed = Boolean(oldKey) && oldKey !== newKey;
+  const localRows = readUserContactRows();
+  let localChanged = false;
+  for (const r of localRows) {
+    if (r.id === id || (oldKey && ficheKey(r.name) === oldKey)) {
+      r.name = name;
+      localChanged = true;
+    }
+  }
+  if (localChanged) {
+    try {
+      localStorage.setItem(AKNO_USER_CONTACTS_KEY, JSON.stringify(localRows));
+    } catch {
+      /* ignore */
+    }
+  }
+  if (contactRowsCache) {
+    contactRowsCache = contactRowsCache
+      .map((r) =>
+        r.id === id || (oldKey && ficheKey(r.name) === oldKey) ? { ...r, name } : r,
+      )
+      .filter(
+        (r, i, all) =>
+          all.findIndex((x) => x.id === r.id || ficheKey(x.name) === ficheKey(r.name)) === i,
+      );
+  }
+
+  let metaChanged: ClientsMeta | null = null;
+  if (renamed) {
+    const meta = cloneClientsMeta(readClientsMeta());
+    /* Les anciens alias qui pointaient vers l'ancien nom suivent le nouveau. */
+    for (const [from, to] of Object.entries(meta.aliases)) {
+      if (to === oldKey) meta.aliases[from] = newKey;
+    }
+    meta.aliases[oldKey] = newKey;
+    delete meta.aliases[newKey];
+    writeClientsMetaLocal(meta);
+    metaChanged = meta;
+  }
+
+  const user = await getAuthUser();
+  if (!user) return { ok: true, contactId: id };
+
+  try {
+    const { data: fiches, error: fErr } = await supabase
+      .from("client_fiches")
+      .select("cle, nom, type_client")
+      .eq("artisan_id", user.id);
+    if (fErr) throw new Error(fErr.message);
+    const rows = ((fiches ?? []) as { cle: string; nom: string; type_client: string | null }[]).filter(
+      (f) => f.cle !== CLIENTS_META_CLE,
+    );
+    const mine = rows.filter(
+      (f) => f.cle === id || (oldKey && (f.cle === oldKey || ficheKey(f.nom) === oldKey)),
+    );
+    const typeClient = input.pro
+      ? "pro"
+      : mine.some((f) => f.type_client === "pro")
+        ? "particulier"
+        : (mine[0]?.type_client ?? null);
+    const payload = {
+      nom: name,
+      telephone: phone || null,
+      email: email ? email.toLowerCase() : null,
+      adresse: address || null,
+      ville: parsed.city?.trim() || null,
+      notes: notes || null,
+      type_client: typeClient,
+      siren: input.pro && siren ? siren : null,
+      updated_at: new Date().toISOString(),
+    };
+    if (mine.length > 0) {
+      const { error } = await supabase
+        .from("client_fiches")
+        .update(payload)
+        .eq("artisan_id", user.id)
+        .in("cle", mine.map((f) => f.cle));
+      if (error) throw new Error(error.message);
+    } else {
+      const { error } = await supabase.from("client_fiches").upsert(
+        { artisan_id: user.id, cle: id.startsWith("contact-") ? newKey : id || newKey, ...payload },
+        { onConflict: "artisan_id,cle" },
+      );
+      if (error) throw new Error(error.message);
+    }
+    if (metaChanged && !(await saveClientsMetaToDb(metaChanged))) throw new Error("meta");
+
+    /* Réception : les appels de ce client reprennent les mêmes coordonnées. */
+    if (oldName) {
+      const { data: calls } = await supabase
+        .from("calls")
+        .select("id, nom_client")
+        .eq("artisan_id", user.id)
+        .limit(1000);
+      const ids = ((calls ?? []) as { id: string; nom_client: string | null }[])
+        .filter((c) => ficheKey(c.nom_client ?? "") === oldKey)
+        .map((c) => c.id);
+      if (ids.length > 0) {
+        const { error } = await supabase
+          .from("calls")
+          .update({
+            nom_client: name,
+            telephone_client: phone || null,
+            email_client: email ? email.toLowerCase() : null,
+            adresse: address || null,
+          })
+          .eq("artisan_id", user.id)
+          .in("id", ids);
+        if (error) console.error("[clients] updateClient calls", error.message);
+      }
+    }
+    return { ok: true, contactId: id };
+  } catch (err) {
+    console.error("[clients] updateClient", err);
+    return {
+      ok: false,
+      error: "Modifications enregistrées sur cet appareil, mais pas encore dans ton compte. Réessaie.",
+    };
+  }
+}
+
+/**
+ * Fiche Réception : après « Modifier », reporte les coordonnées sur la fiche client
+ * (appareil + mémoire des renommages) pour que l'onglet Clients affiche la même chose.
+ */
+export async function syncClientFromCallEdit(
+  previousName: string,
+  edit: { name: string; phone: string; email: string; address: string; notes: string },
+): Promise<void> {
+  const oldName = previousName.trim();
+  const name = edit.name.replace(/\s+/g, " ").trim();
+  if (!name) return;
+  const oldKey = ficheKey(oldName);
+  const newKey = ficheKey(name);
+  const rows = listAllContactRows();
+  const match =
+    rows.find((r) => oldKey && ficheKey(r.name) === resolveAliasKey(oldKey)) ??
+    rows.find((r) => ficheKey(r.name) === newKey);
+  const contactId = match?.id ?? newKey;
+  const prev = readStoredClientProfiles()[contactId];
+  const parsed = parseFrenchAddress(edit.address.trim());
+  registerUserClientProfile({
+    ...(prev ?? { contactId, name }),
+    contactId,
+    name,
+    phone: edit.phone.trim() || undefined,
+    email: edit.email.trim() || undefined,
+    address: parsed.address ?? (edit.address.trim() || undefined),
+    postalCode: parsed.postalCode,
+    city: parsed.city ?? prev?.city,
+  });
+  if (edit.notes.trim() || getClientNotes(contactId)) setClientNotes(contactId, edit.notes.trim());
+  const localRows = readUserContactRows();
+  let changed = false;
+  for (const r of localRows) {
+    if (r.id === contactId || (oldKey && ficheKey(r.name) === oldKey)) {
+      r.name = name;
+      changed = true;
+    }
+  }
+  if (changed) {
+    try {
+      localStorage.setItem(AKNO_USER_CONTACTS_KEY, JSON.stringify(localRows));
+    } catch {
+      /* ignore */
+    }
+  }
+  contactRowsCache = null;
+  if (oldKey && oldKey !== newKey) {
+    const meta = cloneClientsMeta(readClientsMeta());
+    for (const [from, to] of Object.entries(meta.aliases)) {
+      if (to === oldKey) meta.aliases[from] = newKey;
+    }
+    meta.aliases[oldKey] = newKey;
+    delete meta.aliases[newKey];
+    writeClientsMetaLocal(meta);
+    await saveClientsMetaToDb(meta);
+  }
+  /* Notes de la fiche client en base. */
+  const user = await getAuthUser();
+  if (user) {
+    await supabase
+      .from("client_fiches")
+      .update({ notes: edit.notes.trim() || null })
+      .eq("artisan_id", user.id)
+      .eq("cle", newKey);
+  }
 }

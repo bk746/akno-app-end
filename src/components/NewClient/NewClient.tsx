@@ -143,6 +143,9 @@ export type NewClientProps = {
   /** Reçoit la fonction d'enregistrement (bouton de la barre du parent). */
   submitRef?: MutableRefObject<(() => void) | null>;
   onCanSaveChange?: (canSave: boolean) => void;
+  /** AD-134 · Modification d'un client existant : titre « Modifier le client » et champs préremplis. */
+  edit?: boolean;
+  initial?: Partial<NewClientDraft>;
 };
 
 function formatNewClientAddress(
@@ -159,34 +162,59 @@ function formatNewClientAddress(
   return cpCity;
 }
 
+/** Découpe « rue, CP ville » comme parseFrenchAddress du store. */
+function splitClientAddress(full: string): { street: string; postal: string; city: string } {
+  const t = full.trim();
+  const m = /^(.+?),\s*(\d{5})\s+(.+)$/.exec(t);
+  if (m) return { street: m[1]!.trim(), postal: m[2]!, city: m[3]!.trim() };
+  const m2 = /^(\d{5})\s+(.+)$/.exec(t);
+  if (m2) return { street: "", postal: m2[1]!, city: m2[2]!.trim() };
+  return { street: t, postal: "", city: "" };
+}
+
+/** Prénom / nom : civilité retirée ; un seul mot (société, syndic…) va dans « Nom ». */
+function splitClientName(full: string): { first: string; last: string } {
+  const parts = full
+    .trim()
+    .replace(/^(m\.|mme|mr|monsieur|madame)\s+/i, "")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length <= 1) return { first: "", last: parts[0] ?? "" };
+  return { first: parts[0]!, last: parts.slice(1).join(" ") };
+}
+
 export function NewClient({
   onClose,
   onSave,
   embedded = false,
   submitRef,
   onCanSaveChange,
+  edit = false,
+  initial,
 }: NewClientProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const firstRef = useRef<HTMLInputElement>(null);
   const saveLockRef = useRef(false);
   const [saveState, setSaveState] = useState<"idle" | "saved">("idle");
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  const [streetAddress, setStreetAddress] = useState("");
-  const [postalCode, setPostalCode] = useState("");
-  const [city, setCity] = useState("");
-  const [notes, setNotes] = useState("");
-  const [pro, setPro] = useState(false);
-  const [siren, setSiren] = useState("");
+  const initialName = splitClientName(`${initial?.firstName ?? ""} ${initial?.lastName ?? ""}`);
+  const initialAddress = splitClientAddress(initial?.address ?? "");
+  const [firstName, setFirstName] = useState(initialName.first);
+  const [lastName, setLastName] = useState(initialName.last);
+  const [phone, setPhone] = useState(initial?.phone ?? "");
+  const [email, setEmail] = useState(initial?.email ?? "");
+  const [streetAddress, setStreetAddress] = useState(initialAddress.street);
+  const [postalCode, setPostalCode] = useState(initialAddress.postal);
+  const [city, setCity] = useState(initialAddress.city);
+  const [notes, setNotes] = useState(initial?.notes ?? "");
+  const [pro, setPro] = useState(initial?.pro === true);
+  const [siren, setSiren] = useState(cleanSiren(initial?.siren));
   const keyboardHeight = useKeyboardHeight(rootRef);
 
   /* SIREN partiel (1 à 8 chiffres) : message clair et enregistrement bloqué ; vide = à compléter plus tard. */
   const sirenIncomplete = pro && siren.length > 0 && siren.length < 9;
 
   const canSave =
-    (embedded
+    (embedded || edit
       ? firstName.trim().length > 0 || lastName.trim().length > 0
       : firstName.trim().length > 0 && lastName.trim().length > 0) &&
     !sirenIncomplete;
@@ -266,7 +294,9 @@ export function NewClient({
       className={`new-client${keyboardHeight > 0 ? " new-client--keyboard" : ""}`}
       style={keyboardHeight > 0 ? { paddingBottom: keyboardHeight } : undefined}
     >
-      {embedded ? null : <h1 className="new-client__title">Nouveau client</h1>}
+      {embedded ? null : (
+        <h1 className="new-client__title">{edit ? "Modifier le client" : "Nouveau client"}</h1>
+      )}
 
       <div className="new-client__scroll">
         <div className="new-client__card">

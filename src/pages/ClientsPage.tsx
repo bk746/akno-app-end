@@ -9,8 +9,16 @@ import {
   useRef,
   useState,
 } from "react";
-import { ChevronRight, Plus, Search, Users, X } from "lucide-react";
-import { ClientFicheScreen } from "../components/Facturation/ClientFiche";
+import { ChevronRight, Pencil, Plus, Search, Trash2, Users, X } from "lucide-react";
+import {
+  CLIENT_DELETE_MESSAGE,
+  ClientFicheScreen,
+} from "../components/Facturation/ClientFiche";
+import {
+  LongPressMenuArea,
+  type LongPressMenuConfig,
+} from "../components/ui/IosContextMenu";
+import { showToast } from "../components/AppToast";
 import { NewClient, type NewClientDraft } from "../components/NewClient/NewClient";
 import { PushPage } from "../components/StablePushPage";
 import { hapticTap } from "../components/ClientFiche/haptics";
@@ -22,6 +30,9 @@ import {
   loadDevisFromSupabase,
   refreshContactRowsFromSupabase,
   saveNewClientContact,
+  deleteClient,
+  getClientEditInitial,
+  updateClient,
   subscribeDevisStore,
   type DevisClientSnapshot,
 } from "../store/devis";
@@ -92,7 +103,8 @@ const ClientRow = memo(function ClientRow({
   onOpen: (contact: ContactRowItem) => void;
 }) {
   return (
-    <li className="clients-page__item">
+    /* AD-134 · data-ctx-id : appui long → menu contextuel iOS (Modifier / Supprimer). */
+    <li className="clients-page__item" data-ctx-id={contact.id}>
       <button
         type="button"
         className="clients-page__row"
@@ -138,6 +150,11 @@ function ClientsPageContent() {
   const [collapsed, setCollapsed] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [newClientOpen, setNewClientOpen] = useState(false);
+  /* AD-134 · modification / suppression d'un client. */
+  const [selectedEdit, setSelectedEdit] = useState(false);
+  const [editContact, setEditContact] = useState<ContactRowItem | null>(null);
+  const [deleteContact, setDeleteContact] = useState<ContactRowItem | null>(null);
+  const deletingRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -264,6 +281,60 @@ function ClientsPageContent() {
     indexLetterRef.current = null;
   };
 
+  const reloadContacts = useCallback(() => {
+    setContacts(listAllContactRows());
+    setProfilesTick((t) => t + 1);
+    void refreshContactRowsFromSupabase().then((rows) => {
+      setContacts(rows);
+      setProfilesTick((t) => t + 1);
+    });
+  }, []);
+
+  const getClientMenu = useCallback(
+    (id: string): LongPressMenuConfig | null => {
+      const contact = contacts.find((c) => c.id === id);
+      if (!contact) return null;
+      return {
+        cardLabel: `Ouvrir la fiche de ${contact.name}`,
+        menuLabel: "Actions client",
+        cardBackground: "#ffffff",
+        onOpenCard: () => {
+          setSelectedEdit(false);
+          setSelectedId(contact.id);
+        },
+        items: [
+          {
+            key: "edit",
+            label: "Modifier",
+            icon: <Pencil size={20} strokeWidth={2} aria-hidden />,
+            onSelect: () => setEditContact(contact),
+          },
+          {
+            key: "delete",
+            label: "Supprimer",
+            destructive: true,
+            icon: <Trash2 size={20} strokeWidth={2} aria-hidden />,
+            onSelect: () => setDeleteContact(contact),
+          },
+        ],
+      };
+    },
+    [contacts],
+  );
+
+  const confirmDeleteContact = () => {
+    const target = deleteContact;
+    setDeleteContact(null);
+    if (!target || deletingRef.current) return;
+    deletingRef.current = true;
+    setContacts((prev) => prev.filter((c) => c.id !== target.id));
+    void deleteClient(target.id, target.name).then((res) => {
+      deletingRef.current = false;
+      if (!res.ok) showToast(res.error, "error");
+      reloadContacts();
+    });
+  };
+
   const countLabel =
     contacts.length === 1 ? "1 client" : contacts.length + " clients";
 
@@ -388,7 +459,7 @@ function ClientsPageContent() {
             </p>
           </div>
         ) : (
-          <>
+          <LongPressMenuArea getMenu={getClientMenu}>
             {sections.map(({ letter, items }) => (
               <section
                 key={letter}
@@ -412,7 +483,7 @@ function ClientsPageContent() {
             {!isSearching ? (
               <p className="clients-page__count">{countLabel}</p>
             ) : null}
-          </>
+          </LongPressMenuArea>
         )}
       </div>
 
@@ -438,17 +509,26 @@ function ClientsPageContent() {
         open={selectedId != null}
         onClose={() => {
           setSelectedId(null);
-          setProfilesTick((t) => t + 1);
+          setSelectedEdit(false);
+          reloadContacts();
         }}
         title=""
         transparentHeader
       >
         {selectedId ? (
           <ClientFicheScreen
+            key={selectedId + (selectedEdit ? "-edit" : "")}
             contactId={selectedId}
             listRevision={docsRevision}
             complet
             chantiersSource={chantiers}
+            startEditing={selectedEdit}
+            onClientChanged={reloadContacts}
+            onClientDeleted={() => {
+              setSelectedId(null);
+              setSelectedEdit(false);
+              reloadContacts();
+            }}
           />
         ) : null}
       </PushPage>
@@ -466,6 +546,116 @@ function ClientsPageContent() {
           />
         ) : null}
       </PushPage>
+      <PushPage
+        open={editContact != null}
+        onClose={() => {
+          setEditContact(null);
+          reloadContacts();
+        }}
+        title=""
+        transparentHeader
+      >
+        {editContact ? (
+          <NewClient
+            key={editContact.id}
+            edit
+            initial={(() => {
+              const init = getClientEditInitial(editContact.id);
+              return {
+                firstName: init.name || editContact.name,
+                lastName: "",
+                phone: init.phone,
+                email: init.email,
+                address: init.address,
+                notes: init.notes,
+                pro: init.pro,
+                siren: init.siren,
+              };
+            })()}
+            onClose={() => setEditContact(null)}
+            onSave={(draft: NewClientDraft) => {
+              const target = editContact;
+              void updateClient(target.id, {
+                name: `${draft.firstName} ${draft.lastName}`.trim(),
+                phone: draft.phone,
+                email: draft.email,
+                address: draft.address,
+                notes: draft.notes,
+                pro: draft.pro,
+                siren: draft.siren,
+              }).then((res) => {
+                if (!res.ok) showToast(res.error, "error");
+                reloadContacts();
+              });
+            }}
+          />
+        ) : null}
+      </PushPage>
+
+      {deleteContact ? (
+        <div
+          role="alertdialog"
+          aria-modal
+          aria-labelledby="clients-delete-title"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 30000,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+            background: "rgba(0, 0, 0, 0.4)",
+            boxSizing: "border-box",
+          }}
+          onClick={() => setDeleteContact(null)}
+        >
+          <div
+            style={{
+              width: "min(270px, 100%)",
+              borderRadius: 14,
+              background: "rgba(255, 255, 255, 0.96)",
+              overflow: "hidden",
+              textAlign: "center",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ padding: "20px 16px 16px" }}>
+              <p
+                id="clients-delete-title"
+                style={{ margin: "0 0 6px", fontSize: 17, fontWeight: 600, lineHeight: 1.25 }}
+              >
+                Supprimer ce client ?
+              </p>
+              <p style={{ margin: 0, fontSize: 13, lineHeight: 1.35, color: "rgba(60, 60, 67, 0.85)" }}>
+                {CLIENT_DELETE_MESSAGE}
+              </p>
+            </div>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                borderTop: "0.5px solid rgba(60, 60, 67, 0.16)",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setDeleteContact(null)}
+                style={{ margin: 0, padding: "12px 8px", border: "none", borderRight: "0.5px solid rgba(60, 60, 67, 0.16)", background: "transparent", font: "inherit", fontSize: 17, color: "#007aff", cursor: "pointer" }}
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteContact}
+                style={{ margin: 0, padding: "12px 8px", border: "none", background: "transparent", font: "inherit", fontSize: 17, fontWeight: 600, color: "#ff3b30", cursor: "pointer" }}
+              >
+                Supprimer
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

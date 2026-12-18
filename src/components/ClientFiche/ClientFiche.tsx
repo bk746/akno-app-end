@@ -1,5 +1,6 @@
 /* Fiche client / appel réception — contenu pour PushPage. */
 import { useCallback, useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import {
   CalendarDays,
   CreditCard,
@@ -18,7 +19,8 @@ import { formatPhonePairs } from "./phone"
 import { clientFromRow, emptyClientFiche } from "./demo"
 import type { ClientFicheModel, HistItem } from "./types"
 import { PushPage } from "../StablePushPage"
-import { ModalSheet } from "../ModalSheet/ModalSheet"
+import "../ModalSheet/ModalSheet.css"
+import { syncClientFromCallEdit } from "../../store/devis"
 import { DevisFiche } from "../Facturation/DevisFiche"
 import { FactureFiche } from "../Facturation/FactureFiche"
 import { NouveauDoc } from "../Facturation/NouveauDoc"
@@ -704,7 +706,7 @@ export function ClientFiche(props: ClientFicheProps) {
   const addr = c.address || ""
   const notes = c.notes || ""
   const hist = c.history || []
-  const noop = () => {}
+
 
   const wantsRecall =
     recallOverride ??
@@ -778,14 +780,31 @@ export function ClientFiche(props: ClientFicheProps) {
 
   const saveFiche = async (edit: CallFicheEdit) => {
     if (!resolvedCallId) return { ok: false as const, error: "Appel introuvable." }
+    const previousName = callDetail?.name ?? c.name ?? ""
     const res = await updateCallFiche(resolvedCallId, edit)
     if (!res.ok) return res
     if (res.detail) setCallDetail(res.detail)
+    /* AD-134 · mêmes coordonnées dans l'onglet Clients (fiche client + renommage). */
+    try {
+      await syncClientFromCallEdit(previousName, edit)
+    } catch {
+      /* l'appel est enregistré : la fiche client se resynchronisera au prochain chargement */
+    }
     setHistoryTick((t) => t + 1)
     return { ok: true as const }
   }
 
-  const onEditFiche = props.onEdit ?? (resolvedCallId && callDetail ? () => setEditOpen("fiche") : noop)
+  /* AD-134 · « Modifier » ouvre toujours l'éditeur (avant, rien ne se passait tant que l'appel
+     n'était pas chargé, et la feuille s'ouvrait DERRIÈRE la page poussée). */
+  const onEditFiche =
+    props.onEdit ??
+    (() => {
+      if (!resolvedCallId) {
+        showToast("Cet appel n'est pas encore chargé. Réessaie dans un instant.", "error")
+        return
+      }
+      setEditOpen("fiche")
+    })
 
   const acts: FAct[] = [
     {
@@ -1126,21 +1145,57 @@ export function ClientFiche(props: ClientFicheProps) {
           />
         ) : null}
       </PushPage>
-      <ModalSheet
-        open={editOpen != null}
-        onClose={() => setEditOpen(null)}
-        title=""
-        headerBackground="#F2F2F7"
-      >
-        {editOpen ? (
-          <CallFicheEditor
-            initial={ficheEditInitial}
-            focusNotes={editOpen === "notes"}
-            onSave={saveFiche}
-            onClose={() => setEditOpen(null)}
-          />
-        ) : null}
-      </ModalSheet>
+      {/* AD-134 · feuille d'édition au-dessus de PushPage (z-index 25000) : ModalSheet (20000)
+          s'ouvrait derrière la fiche, le bouton « Modifier » semblait ne rien faire. */}
+      {editOpen != null && typeof document !== "undefined"
+        ? createPortal(
+            <div className="cf-edit-sheet-portal">
+              <button
+                type="button"
+                className="modal-sheet-overlay cf-edit-sheet-overlay"
+                aria-label="Fermer"
+                onClick={() => setEditOpen(null)}
+              />
+              <div
+                className="modal-sheet cf-edit-sheet"
+                role="dialog"
+                aria-modal
+                aria-label="Modifier la fiche"
+                style={{ background: "#F2F2F7" }}
+              >
+                <div className="modal-sheet-grabber">
+                  <div className="modal-sheet-handle" />
+                </div>
+                <header className="modal-sheet-header">
+                  <button
+                    type="button"
+                    className="modal-sheet-close"
+                    aria-label="Fermer"
+                    onClick={() => setEditOpen(null)}
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" aria-hidden>
+                      <path
+                        d="M4 4L12 12M12 4L4 12"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  </button>
+                </header>
+                <div className="modal-sheet-content">
+                  <CallFicheEditor
+                    initial={ficheEditInitial}
+                    focusNotes={editOpen === "notes"}
+                    onSave={saveFiche}
+                    onClose={() => setEditOpen(null)}
+                  />
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
       <MapsChooser address={addr} open={mapsOpen} onClose={() => setMapsOpen(false)} />
     </>
   )

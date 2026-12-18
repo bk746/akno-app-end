@@ -269,3 +269,8 @@
   backdrop-filter: none;
 }
 
+
+/* AD-134 · « Supprimer le client » : action destructive rouge, même ligne que « Nouveau devis ». */
+.cfd-action.cfd-action--danger {
+  color: #ff453a;
+}

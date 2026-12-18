@@ -666,3 +666,34 @@
     opacity: 0.45;
   }
 }
+
+/* AD-134 · feuille « Modifier la fiche » au-dessus de la page poussée (PushPage : 25000). */
+.cf-edit-sheet-portal {
+  position: fixed;
+  inset: 0;
+  z-index: 30000;
+}
+
+.cf-edit-sheet-overlay {
+  opacity: 0.4;
+}
+
+.cf-edit-sheet {
+  transform: translate3d(0, 0, 0);
+  animation: cf-edit-sheet-in 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes cf-edit-sheet-in {
+  from {
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cf-edit-sheet {
+    animation: none;
+  }
+}

@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
 } from "react";
@@ -34,6 +35,9 @@ import {
 } from "../../store/chantiers";
 import {
   createBlankDevisForClient,
+  deleteClient,
+  getClientEditInitial,
+  updateClient,
   DEVIS_STATUS_COLOR,
   ficheKey,
   DEVIS_STATUS_LABEL,
@@ -74,6 +78,8 @@ import { FactureFiche } from "./FactureFiche";
 import { NouveauDoc } from "./NouveauDoc";
 import { ClientFicheDark } from "./ClientFicheDark";
 import { MapsChooser } from "../ClientFiche/MapsChooser";
+import { NewClient, type NewClientDraft } from "../NewClient/NewClient";
+import { showToast } from "../AppToast";
 
 const NAV_TOP = "calc(env(safe-area-inset-top, 0px) + 6px)";
 const VALUE_GRAY = "#8e8e93";
@@ -516,6 +522,10 @@ const DocRow = memo(function DocRow({
   );
 });
 
+/** AD-134 · message de confirmation commun (liste Clients + fiche client). */
+export const CLIENT_DELETE_MESSAGE =
+  "Le client sera retiré de ta liste. Ses devis, factures, chantiers, rendez-vous et appels sont conservés.";
+
 export type ClientFicheScreenProps = {
   contactId: string;
   /** Incrémenter pour recharger listes documents après création. */
@@ -527,6 +537,12 @@ export type ClientFicheScreenProps = {
   complet?: boolean;
   /** Chantiers à jour (fournis par la page qui monte ChantiersProvider) ; sinon lecture du cache appareil. */
   chantiersSource?: readonly Chantier[];
+  /** AD-134 · fiche complète : ouvre directement « Modifier le client » (action Modifier de l'appui long). */
+  startEditing?: boolean;
+  /** AD-134 · client supprimé depuis la fiche : la page referme la fiche et recharge la liste. */
+  onClientDeleted?: () => void;
+  /** AD-134 · client modifié depuis la fiche : la page recharge la liste. */
+  onClientChanged?: () => void;
 };
 
 export function ClientFicheScreen({
@@ -534,11 +550,19 @@ export function ClientFicheScreen({
   listRevision = 0,
   complet = false,
   chantiersSource,
+  startEditing = false,
+  onClientDeleted,
+  onClientChanged,
 }: ClientFicheScreenProps) {
-  const profile = useMemo(
-    () => getClientSnapshotByContactId(contactId),
-    [contactId],
-  );
+  /* AD-134 · modification et suppression du client (fiche complète de l'onglet Clients). */
+  const [editClientOpen, setEditClientOpen] = useState(() => complet && startEditing);
+  const [deleteClientOpen, setDeleteClientOpen] = useState(false);
+  const [clientRevision, setClientRevision] = useState(0);
+  const deletingClientRef = useRef(false);
+  const profile = useMemo(() => {
+    void clientRevision;
+    return getClientSnapshotByContactId(contactId);
+  }, [contactId, clientRevision]);
 
   const [notes, setNotes] = useState(() => getClientNotes(contactId));
   const [pro, setPro] = useState(() => profile?.pro === true);
@@ -941,7 +965,125 @@ export function ClientFicheScreen({
           onOpenDevis={(id) => setDevisFicheId(id)}
           onOpenFacture={(id) => setFactureFicheId(id)}
           onOpenChantier={(id) => setChantierId(id)}
+          onEdit={() => setEditClientOpen(true)}
+          onDelete={() => setDeleteClientOpen(true)}
         />
+        <PushPage
+          open={editClientOpen}
+          onClose={() => setEditClientOpen(false)}
+          title=""
+          transparentHeader
+        >
+          {editClientOpen ? (
+            <NewClient
+              edit
+              initial={(() => {
+                const init = getClientEditInitial(contactId);
+                return {
+                  firstName: init.name,
+                  lastName: "",
+                  phone: init.phone,
+                  email: init.email,
+                  address: init.address,
+                  notes: init.notes,
+                  pro: init.pro,
+                  siren: init.siren,
+                };
+              })()}
+              onClose={() => setEditClientOpen(false)}
+              onSave={(draft: NewClientDraft) => {
+                void updateClient(contactId, {
+                  name: `${draft.firstName} ${draft.lastName}`.trim(),
+                  phone: draft.phone,
+                  email: draft.email,
+                  address: draft.address,
+                  notes: draft.notes,
+                  pro: draft.pro,
+                  siren: draft.siren,
+                }).then((res) => {
+                  setClientRevision((t) => t + 1);
+                  setDocListTick((t) => t + 1);
+                  onClientChanged?.();
+                  if (!res.ok) showToast(res.error, "error");
+                });
+              }}
+            />
+          ) : null}
+        </PushPage>
+        {deleteClientOpen ? (
+          <div
+            role="alertdialog"
+            aria-modal
+            aria-labelledby="client-delete-title"
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 30000,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 16,
+              background: "rgba(0, 0, 0, 0.4)",
+              boxSizing: "border-box",
+            }}
+            onClick={() => setDeleteClientOpen(false)}
+          >
+            <div
+              style={{
+                width: "min(270px, 100%)",
+                borderRadius: 14,
+                background: "rgba(255, 255, 255, 0.96)",
+                overflow: "hidden",
+                textAlign: "center",
+                color: "#000",
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div style={{ padding: "20px 16px 16px" }}>
+                <p id="client-delete-title" style={{ margin: "0 0 6px", fontSize: 17, fontWeight: 600, lineHeight: 1.25 }}>
+                  Supprimer ce client ?
+                </p>
+                <p style={{ margin: 0, fontSize: 13, lineHeight: 1.35, color: "rgba(60, 60, 67, 0.85)" }}>
+                  {CLIENT_DELETE_MESSAGE}
+                </p>
+              </div>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  borderTop: "0.5px solid rgba(60, 60, 67, 0.16)",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setDeleteClientOpen(false)}
+                  style={{ margin: 0, padding: "12px 8px", border: "none", borderRight: "0.5px solid rgba(60, 60, 67, 0.16)", background: "transparent", font: "inherit", fontSize: 17, color: "#007aff", cursor: "pointer" }}
+                >
+                  Annuler
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (deletingClientRef.current) return;
+                    deletingClientRef.current = true;
+                    setDeleteClientOpen(false);
+                    void deleteClient(contactId, name).then((res) => {
+                      deletingClientRef.current = false;
+                      if (!res.ok) {
+                        showToast(res.error, "error");
+                        return;
+                      }
+                      onClientDeleted?.();
+                    });
+                  }}
+                  style={{ margin: 0, padding: "12px 8px", border: "none", background: "transparent", font: "inherit", fontSize: 17, fontWeight: 600, color: "#ff3b30", cursor: "pointer" }}
+                >
+                  Supprimer
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
         {overlays}
       </>
     );
