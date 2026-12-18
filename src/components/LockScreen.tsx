@@ -2,7 +2,7 @@
    Avant, l'interrupteur « Connexion avec Face ID » enregistrait une clé mais rien ne la demandait jamais.
    AD-136 · Écran noir façon Apple (pastilles + pavé numérique intégré), choix 4 ou 6 chiffres. */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Delete, Lock, ScanFace } from "lucide-react";
+import { Delete, Lock, LockOpen, ScanFace } from "lucide-react";
 import {
   anyLockOnDevice,
   checkCode,
@@ -40,11 +40,42 @@ export function LockScreen({ uid, onUnlock }: { uid: string; onUnlock: () => voi
   const [busy, setBusy] = useState(false);
   const [shake, setShake] = useState(0);
   const [isError, setIsError] = useState(false);
+  const [unlocked, setUnlocked] = useState(false);
+  const [exiting, setExiting] = useState(false);
+  const unlockingRef = useRef(false);
+  const timersRef = useRef<number[]>([]);
+  const onUnlockRef = useRef(onUnlock);
+  onUnlockRef.current = onUnlock;
   const autoTried = useRef(false);
   const checking = useRef(false);
   const codeRef = useRef("");
   const busyRef = useRef(false);
   busyRef.current = busy;
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((t) => window.clearTimeout(t));
+      timers.length = 0;
+    };
+  }, []);
+
+  /** AD-137 · Déverrouillage réussi : cadenas ouvert (110 ms) puis sortie fluide (280 ms), onUnlock() à 400 ms. */
+  const triggerUnlock = useCallback(() => {
+    if (unlockingRef.current) return;
+    unlockingRef.current = true;
+    setUnlocked(true);
+    setMsg(null);
+    const reduce =
+      typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) {
+      setExiting(true);
+      timersRef.current.push(window.setTimeout(() => onUnlockRef.current(), 160));
+      return;
+    }
+    timersRef.current.push(window.setTimeout(() => setExiting(true), 110));
+    timersRef.current.push(window.setTimeout(() => onUnlockRef.current(), 400));
+  }, []);
 
   const leave = useCallback(async () => {
     clearLock(uid);
@@ -58,7 +89,7 @@ export function LockScreen({ uid, onUnlock }: { uid: string; onUnlock: () => voi
       const started = performance.now();
       try {
         if (await unlockBio(uid)) {
-          onUnlock();
+          triggerUnlock();
           return;
         }
         if (fromGesture) {
@@ -74,7 +105,7 @@ export function LockScreen({ uid, onUnlock }: { uid: string; onUnlock: () => voi
         setBusy(false);
       }
     },
-    [busy, hasBio, hasCode, onUnlock, uid],
+    [busy, hasBio, hasCode, triggerUnlock, uid],
   );
 
   useEffect(() => {
@@ -92,7 +123,7 @@ export function LockScreen({ uid, onUnlock }: { uid: string; onUnlock: () => voi
         const r = await checkCode(uid, next);
         setBusy(false);
         if (r === "ok") {
-          onUnlock();
+          triggerUnlock();
           return;
         }
         codeRef.current = "";
@@ -108,12 +139,12 @@ export function LockScreen({ uid, onUnlock }: { uid: string; onUnlock: () => voi
         setMsg("Code incorrect.");
       })();
     },
-    [leave, onUnlock, uid],
+    [leave, triggerUnlock, uid],
   );
 
   const pushDigit = useCallback(
     (d: string) => {
-      if (!hasCode || checking.current || busyRef.current) return;
+      if (!hasCode || checking.current || busyRef.current || unlockingRef.current) return;
       const prev = codeRef.current;
       if (prev.length >= codeLen) return;
       const next = prev + d;
@@ -128,7 +159,7 @@ export function LockScreen({ uid, onUnlock }: { uid: string; onUnlock: () => voi
   );
 
   const popDigit = useCallback(() => {
-    if (checking.current) return;
+    if (checking.current || unlockingRef.current) return;
     const next = codeRef.current.slice(0, -1);
     codeRef.current = next;
     setCode(next);
@@ -158,14 +189,18 @@ export function LockScreen({ uid, onUnlock }: { uid: string; onUnlock: () => voi
 
   if (!hasCode) {
     return (
-      <div role="dialog" aria-modal="true" aria-label="Akno est verrouillé" className="akno-lock akno-lock--bio">
-        <ScanFace size={44} strokeWidth={1.5} color="#fff" className="akno-lock__bio-icon" aria-hidden />
+      <div role="dialog" aria-modal="true" aria-label="Akno est verrouillé" className={`akno-lock akno-lock--bio${exiting ? " akno-lock--exiting" : ""}`}>
+        {unlocked ? (
+          <LockOpen size={44} strokeWidth={1.5} color="#fff" className="akno-lock__bio-icon akno-lock__lock--open" aria-hidden />
+        ) : (
+          <ScanFace size={44} strokeWidth={1.5} color="#fff" className="akno-lock__bio-icon" aria-hidden />
+        )}
         <h1 className="akno-lock__title">Akno est verrouillé</h1>
         <p className={`akno-lock__msg${isError ? " akno-lock__msg--error" : ""}`} role={msg ? "alert" : undefined}>
           {msg ?? (hasBio ? "Utilise Face ID pour continuer." : "")}
         </p>
         {hasBio ? (
-          <button type="button" className="akno-lock__bio-btn" onClick={() => void tryBio(true)} disabled={busy}>
+          <button type="button" className="akno-lock__bio-btn" onClick={() => void tryBio(true)} disabled={busy || unlocked}>
             Utiliser Face ID
           </button>
         ) : null}
@@ -175,9 +210,19 @@ export function LockScreen({ uid, onUnlock }: { uid: string; onUnlock: () => voi
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Akno est verrouillé" className="akno-lock">
+    <div role="dialog" aria-modal="true" aria-label="Akno est verrouillé" className={`akno-lock${exiting ? " akno-lock--exiting" : ""}`}>
       <div className="akno-lock__top">
-        <Lock size={20} strokeWidth={1.8} color="rgba(255,255,255,0.85)" className="akno-lock__lock" aria-hidden />
+        {unlocked ? (
+          <LockOpen
+            size={20}
+            strokeWidth={1.8}
+            color="rgba(255,255,255,0.85)"
+            className="akno-lock__lock akno-lock__lock--open"
+            aria-hidden
+          />
+        ) : (
+          <Lock size={20} strokeWidth={1.8} color="rgba(255,255,255,0.85)" className="akno-lock__lock" aria-hidden />
+        )}
         <h1 className="akno-lock__title">Saisis ton code</h1>
         <div
           key={shake}
@@ -208,7 +253,7 @@ export function LockScreen({ uid, onUnlock }: { uid: string; onUnlock: () => voi
             type="button"
             className="akno-lock__fn"
             onClick={() => void tryBio(true)}
-            disabled={busy}
+            disabled={busy || unlocked}
             aria-label="Utiliser Face ID"
           >
             <ScanFace size={28} strokeWidth={1.6} aria-hidden />

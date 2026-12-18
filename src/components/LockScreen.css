@@ -18,6 +18,28 @@
   user-select: none;
   -webkit-tap-highlight-color: transparent;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
+
+/* AD-137 · Sortie fluide au déverrouillage (GPU : transform + opacity). */
+.akno-lock--exiting {
+  opacity: 0;
+  transform: translate3d(0, -28px, 0) scale(1.06);
+  pointer-events: none;
+  transition: opacity 280ms cubic-bezier(0.32, 0.72, 0, 1), transform 280ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.akno-lock__lock--open {
+  transform-origin: 50% 50%;
+  will-change: transform;
+  animation: lock-pop 180ms ease-out both;
+}
+
+@keyframes lock-pop {
+  0% { transform: scale(0.88); }
+  55% { transform: scale(1.16); }
+  100% { transform: scale(1); }
 }
 
 .akno-lock__top {
@@ -256,6 +278,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .akno-lock--exiting {
+    transform: none;
+    transition: opacity 150ms ease-out;
+  }
+  .akno-lock__lock--open { animation: none; }
   .akno-lock__dots--shake { animation: none; }
   .akno-lock__dot, .akno-lock__key, .akno-lock__fn { transition: none; }
 }
