@@ -67,8 +67,12 @@ function DestructiveRow({
 }
 
 function formatBioError(err: unknown): string {
-  if (err instanceof Error && err.message === "annulé") {
-    return "Opération annulée.";
+  if (err instanceof Error) {
+    const m = err.message;
+    if (m === "annulé") return "Face ID annulé.";
+    if (m === "FACE_ID_UNIMPLEMENTED") return "Le plugin Face ID n'est pas présent dans ce build Xcode. Relance npx cap sync ios puis Cmd+R.";
+    if (m === "FACE_ID_DENIED") return "Face ID est désactivé pour Akno. Active-le dans Réglages iPhone → Apps → Akno → Face ID.";
+    if (m.startsWith("FACE_ID_ERROR:")) return "Impossible d'activer Face ID (" + m.slice(14) + ").";
   }
   if (err instanceof DOMException) {
     if (err.name === "NotAllowedError") {

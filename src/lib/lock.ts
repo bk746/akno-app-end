@@ -34,12 +34,23 @@ const NATIVE_CRED = "native"
 const isNativeApp = () => typeof window !== "undefined" && !!(window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
 const nativeBio = async () =>
   (await import("@capgo/capacitor-native-biometric")).NativeBiometric
+const nbOpts = (reason: string) => ({ reason, title: "Akno", subtitle: reason, description: "", negativeButtonText: "Utiliser le code", useFallback: false, maxAttempts: 3 })
 async function nativeVerify(reason: string) {
-  const NB = await nativeBio()
-  try { await NB.verifyIdentity({ reason, title: "Akno", subtitle: reason, description: "", negativeButtonText: "Annuler", useFallback: true, maxAttempts: 3 }); return true } catch { return false }
+  try { const NB = await nativeBio(); await NB.verifyIdentity(nbOpts(reason)); return true } catch { return false }
+}
+/** Traduit l'erreur réelle du plugin natif en code lisible. */
+function nativeBioError(e: unknown): Error {
+  const o = (e && typeof e === "object" ? e : {}) as { code?: unknown; message?: unknown }
+  const code = String(o.code ?? "")
+  const msg = String(o.message ?? (e instanceof Error ? e.message : e ?? ""))
+  const m = (code + " " + msg).toLowerCase()
+  if (m.includes("unimplemented") || m.includes("not implemented") || m.includes("not registered") || m.includes("plugin is not")) return new Error("FACE_ID_UNIMPLEMENTED")
+  if (m.includes("cancel") || ["10", "16"].includes(code)) return new Error("annulé")
+  if (m.includes("not available") || m.includes("notavailable") || m.includes("denied") || m.includes("permission") || m.includes("not enrolled") || m.includes("notenrolled") || ["6", "7", "8"].includes(code)) return new Error("FACE_ID_DENIED")
+  return new Error("FACE_ID_ERROR:" + (msg || code || "inconnu"))
 }
 export const bioAvailable = async () => {
-  if (isNativeApp()) { try { return (await (await nativeBio()).isAvailable({ useFallback: false })).isAvailable } catch { return false } }
+  if (isNativeApp()) return true
   try { return !!window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable() } catch { return false }
 }
 
@@ -48,7 +59,7 @@ const rpId = () => location.hostname
 
 export async function enableBio(uid: string, email: string) {
   if (isNativeApp()) {
-    if (!await nativeVerify("Activer le déverrouillage d'Akno")) throw new Error("annulé")
+    try { const NB = await nativeBio(); await NB.verifyIdentity(nbOpts("Activer le déverrouillage d'Akno")) } catch (e) { throw nativeBioError(e) }
     const r = shellLock(uid)
     save(uid, { ...r, cred: NATIVE_CRED })
     return
