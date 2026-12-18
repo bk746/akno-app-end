@@ -132,10 +132,13 @@ import {
 type PickAnchor = { top: number; left: number; width: number };
 
 const RECEPTION_LINK_BTN: CSSProperties = {
-  display: "block",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
   width: "100%",
-  margin: "8px 0 0",
-  padding: "12px 16px",
+  minHeight: 48,
+  margin: 0,
+  padding: "0 16px",
   border: "none",
   background: "transparent",
   color: "#007aff",
@@ -191,6 +194,7 @@ function ReceptionSettingsNavRow({
   iconBg,
   onPress,
   last,
+  valueStyle,
 }: {
   label: string;
   summary: string;
@@ -198,6 +202,7 @@ function ReceptionSettingsNavRow({
   iconBg: string;
   onPress: () => void;
   last?: boolean;
+  valueStyle?: CSSProperties;
 }) {
   return (
     <button
@@ -213,7 +218,9 @@ function ReceptionSettingsNavRow({
         {icon}
       </span>
       <span className="reception-reglages__row-label">{label}</span>
-      <span className="reception-reglages__row-value">{summary}</span>
+      <span className="reception-reglages__row-value" style={valueStyle}>
+        {summary}
+      </span>
       <ChevronRight
         className="reception-reglages__row-chevron"
         size={18}
@@ -244,6 +251,7 @@ function ReceptionDetailRow({
   last?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const copiedTimer = useRef<number | null>(null);
   useEffect(
     () => () => {
@@ -257,23 +265,28 @@ function ReceptionDetailRow({
     if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
     copiedTimer.current = window.setTimeout(() => setCopied(false), 1800);
   };
-  const linkBtn: CSSProperties = {
+  /* Pilules iOS : « Copier » bleu léger, « C'est fait » neutre (vert une fois validé). */
+  const pill: CSSProperties = {
     flex: "none",
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 44,
-    minWidth: 44,
-    marginLeft: 8,
-    padding: 0,
+    minHeight: 32,
+    padding: "6px 12px",
     border: "none",
-    background: "transparent",
-    color: "#007aff",
-    fontSize: 17,
-    textDecoration: "none",
+    borderRadius: 999,
+    fontFamily: "inherit",
+    fontSize: 13,
+    fontWeight: 600,
+    lineHeight: 1,
     whiteSpace: "nowrap",
     cursor: "pointer",
+    WebkitTapHighlightColor: "transparent",
   };
+  const copyPill: CSSProperties = { ...pill, background: "rgba(0, 122, 255, 0.12)", color: "#007aff" };
+  const confirmPill: CSSProperties = confirmed
+    ? { ...pill, background: "rgba(52, 199, 89, 0.15)", color: "#248a3d" }
+    : { ...pill, background: "rgba(120, 120, 128, 0.12)", color: "#1c1c1e" };
   return (
     <div
       className="reception-reglages__row reception-reglages__pick-row--plain"
@@ -308,16 +321,25 @@ function ReceptionDetailRow({
           {detail}
         </span>
       </span>
-      {actionLabel && onAction ? (
-        <button type="button" onClick={handleAction} style={linkBtn} aria-live="polite">
-          {copied ? "Copié" : actionLabel}
-        </button>
-      ) : null}
-      {confirmLabel && onConfirm ? (
-        <button type="button" onClick={onConfirm} style={linkBtn}>
-          {confirmLabel}
-        </button>
-      ) : null}
+      <span style={{ flex: "none", display: "flex", alignItems: "center", gap: 8, marginLeft: 12 }}>
+        {actionLabel && onAction ? (
+          <button type="button" onClick={handleAction} style={copyPill} aria-live="polite">
+            {copied ? "Copié" : actionLabel}
+          </button>
+        ) : null}
+        {confirmLabel && onConfirm ? (
+          <button
+            type="button"
+            onClick={() => {
+              setConfirmed(true);
+              onConfirm();
+            }}
+            style={confirmPill}
+          >
+            {confirmLabel}
+          </button>
+        ) : null}
+      </span>
       {!last ? <span aria-hidden style={SEP} /> : null}
     </div>
   );
@@ -1720,7 +1742,7 @@ function ReglagesHome({
           En pause, l&apos;IA ne répond plus. Tes clients peuvent laisser un message vocal.
         </p>
 
-        <p style={SECTION_TITLE}>Mon numéro Akno</p>
+        <p style={{ ...SECTION_TITLE, marginTop: 24 }}>Mon numéro Akno</p>
         <section className="reception-reglages__card" style={CARD}>
           {isLite ? (
             <ReceptionSettingsNavRow
@@ -1749,8 +1771,16 @@ function ReglagesHome({
           ) : (
             <>
               <ReceptionSettingsNavRow
-                label="Mon numéro Akno"
+                label="Numéro Akno"
                 summary={formattedAkno}
+                valueStyle={{
+                  flex: "1 0 auto",
+                  whiteSpace: "nowrap",
+                  overflow: "visible",
+                  textOverflow: "clip",
+                  fontSize: 15,
+                  fontVariantNumeric: "tabular-nums",
+                }}
                 icon={<Phone size={17} strokeWidth={2.2} />}
                 iconBg="#34c759"
                 onPress={() => {}}

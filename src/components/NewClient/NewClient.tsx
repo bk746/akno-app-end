@@ -210,6 +210,11 @@ export function NewClient({
   const [siren, setSiren] = useState(cleanSiren(initial?.siren));
   const keyboardHeight = useKeyboardHeight(rootRef);
 
+  useEffect(() => {
+    const scroller = rootRef.current?.querySelector<HTMLElement>(".new-client__scroll");
+    if (scroller) scroller.scrollTop = 0;
+  }, []);
+
   /* SIREN partiel (1 à 8 chiffres) : message clair et enregistrement bloqué ; vide = à compléter plus tard. */
   const sirenIncomplete = pro && siren.length > 0 && siren.length < 9;
 
@@ -302,6 +307,11 @@ export function NewClient({
         <div className="new-client__card">
           <input
             ref={firstRef}
+            onFocus={(e) => {
+              /* Premier champ : la carte repart tout en haut, jamais coupée sous le titre. */
+              const scroller = e.currentTarget.closest<HTMLElement>(".new-client__scroll");
+              if (scroller) scroller.scrollTop = 0;
+            }}
             type="text"
             className="new-client__field"
             value={firstName}

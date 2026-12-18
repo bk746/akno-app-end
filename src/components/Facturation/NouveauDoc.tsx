@@ -5718,7 +5718,6 @@ export function NouveauDoc({
           <div className="nouveau-doc__card">
             {type === "devis" ? (
               <>
-                <div className="nouveau-doc__sep" />
                 <button
                   type="button"
                   className="nouveau-doc__row"
@@ -5816,7 +5815,6 @@ export function NouveauDoc({
               </>
             ) : (
               <>
-                <div className="nouveau-doc__sep" />
                 <button
                   type="button"
                   className="nouveau-doc__row"

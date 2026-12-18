@@ -33,7 +33,9 @@
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  padding: 0 16px;
+  /* Marge haute : la carte blanche ne se colle jamais au bord de la zone qui défile (coupe nette). */
+  padding: 8px 16px 0;
+  scroll-padding-top: 16px;
 }
 
 .new-client__scroll > * {

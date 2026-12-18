@@ -3038,7 +3038,23 @@ export function ChecklistSection({
   if (embedInFicheGroup) {
     return (
       <>
-        {total === 0 ? body : null}
+        {total === 0 ? (
+          <>
+            <div className="chantier-fiche__row chantier-fiche__row--static">
+              <span className="chantier-fiche__muted">Aucune tâche</span>
+            </div>
+            <button
+              type="button"
+              className="chantier-fiche__row chantier-fiche__row--action"
+              onClick={onSeedDefault}
+            >
+              <span className="chantier-fiche__action-label">
+                <Plus size={17} strokeWidth={2.2} aria-hidden />
+                Ajouter la checklist par défaut
+              </span>
+            </button>
+          </>
+        ) : null}
         {total > 0
           ? items.map((item, i) => (
               <ChecklistRow
