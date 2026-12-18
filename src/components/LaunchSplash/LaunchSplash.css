@@ -11,7 +11,8 @@
 .launch-splash {
   position: fixed;
   inset: 0;
-  z-index: 99999;
+  /* Au-dessus de l'écran de verrouillage (2147482000) : l'intro joue en premier, puis dévoile le verrou. */
+  z-index: 2147483000;
   background: #000;
   color: #fff;
   display: flex;

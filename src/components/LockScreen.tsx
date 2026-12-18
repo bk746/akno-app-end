@@ -17,6 +17,7 @@ import {
 import { supabase } from "../lib/supabase";
 import { signOutAndCleanup } from "../lib/sessionCleanup";
 import "./LockScreen.css";
+import { onLaunchIntroDone } from "../lib/launchIntro";
 
 const KEYS: { d: string; l: string }[] = [
   { d: "1", l: "" },
@@ -109,9 +110,13 @@ export function LockScreen({ uid, onUnlock }: { uid: string; onUnlock: () => voi
   );
 
   useEffect(() => {
-    if (autoTried.current) return;
-    autoTried.current = true;
-    if (hasBio) void tryBio(false);
+    if (autoTried.current || !hasBio) return;
+    // Face ID automatique seulement une fois l'intro logo terminée (immédiat au reverrouillage).
+    return onLaunchIntroDone(() => {
+      if (autoTried.current) return;
+      autoTried.current = true;
+      void tryBio(false);
+    });
   }, [hasBio, tryBio]);
 
   const submit = useCallback(

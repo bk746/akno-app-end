@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { runBootPreload } from "../../lib/preloadTabs";
 import { IntroBot } from "./IntroBot";
+import { markLaunchIntroDone } from "../../lib/launchIntro";
 import "./LaunchSplash.css";
 
 const MIN_MS = 1560;
@@ -129,11 +130,16 @@ export function LaunchSplash() {
 
   useEffect(() => {
     if (phase !== "out") return;
+    // Fin de l'intro : l'écran de verrouillage (déjà dessous, même fond noir) peut lancer Face ID.
+    markLaunchIntroDone();
     const t = window.setTimeout(() => setPhase("gone"), FADE_MS + 40);
     return () => window.clearTimeout(t);
   }, [phase]);
 
-  if (phase === "gone") return null;
+  if (phase === "gone") {
+    markLaunchIntroDone();
+    return null;
+  }
 
   return (
     <div
