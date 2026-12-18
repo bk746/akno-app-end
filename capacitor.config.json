@@ -4,10 +4,11 @@
   "webDir": "dist",
   "backgroundColor": "#000000",
   "server": {
-    "url": "https://akno-app-end.vercel.app",
+    "url": "https://app.akno.fr",
     "cleartext": false,
     "errorPath": "offline.html",
     "allowNavigation": [
+      "app.akno.fr",
       "akno-app-end.vercel.app",
       "mmakyjgjhtxkklewrpeu.supabase.co",
       "*.apple-mapkit.com",

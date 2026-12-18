@@ -8,6 +8,7 @@ import { consume, dayKey } from "./limits.js"
 import {
   artisanBookingRecapEmailHtml,
   artisanCallRecapEmailHtml,
+  appUrl,
   bookingWhenLabelParis,
   looksLikeEmail,
   sendResend,
@@ -16,7 +17,7 @@ import { loadEffectiveAknoPlan } from "./plans.js"
 import { smsCapable, smsConfigured, toE164 } from "./sms.js"
 
 /** Liens absolus de l'app (demandés tels quels dans les e-mails). */
-export const APP_BASE_URL = "https://akno-ai-app-v2.vercel.app"
+export const APP_BASE_URL = (): string => appUrl()
 
 type RecapTarget = { to: string; company: string }
 
@@ -107,7 +108,7 @@ export async function sendArtisanCallRecap(sb: SupabaseClient, artisanId: string
     rdvLabel,
     rappel: rappelAsked ? (creneau ? `Oui — ${creneau}` : "Oui") : null,
     urgent,
-    url: `${APP_BASE_URL}/reception`,
+    url: `${APP_BASE_URL()}/reception`,
   })
   const subject = `${urgent ? "Urgent · " : ""}${rdvLabel ? "RDV pris" : "Nouvel appel"} · ${client}`
   const r = await sendResend({ to: target.to, subject, html })
@@ -146,7 +147,7 @@ export async function sendArtisanBookingRecap(
     motif: str(input.motif),
     adresse: adresse || null,
     sourceLabel: input.sourceLabel,
-    url: `${APP_BASE_URL}/agenda`,
+    url: `${APP_BASE_URL()}/agenda`,
   })
   const r = await sendResend({ to: target.to, subject: `Nouveau rendez-vous · ${client} · ${whenLabel}`, html })
   if (!r.ok) console.error("[recap] e-mail artisan (RDV) non envoyé:", r.error, { artisanId, appointmentId: input.appointmentId || null })

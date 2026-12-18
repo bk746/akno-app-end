@@ -24,17 +24,18 @@ export function appUrl() {
   const explicit = (env("APP_URL") || "").trim().replace(/\/$/, "")
   if (explicit) return explicit
   const vercel = (env("VERCEL_URL") || "").trim().replace(/\/$/, "")
+  if (env("VERCEL_ENV") === "production") return "https://app.akno.fr"
   if (vercel) return vercel.startsWith("http") ? vercel : `https://${vercel}`
-  return ""
+  return "https://app.akno.fr"
 }
 
 export function resendFrom(company?: string | null) {
-  const raw = (env("RESEND_FROM") || "Akno <onboarding@resend.dev>").trim()
+  const raw = (env("RESEND_FROM") || "Akno <noreply@akno.fr>").trim()
   const name = (company || "").replace(/["<>\r\n]/g, "").trim().slice(0, 60)
   if (!name) return raw
   const m = raw.match(/<([^>]+)>/)
   const addr = m ? m[1] : raw
-  // « Plomberie Martin via Akno » <notifications@akno.ai> : le client reconnaît son artisan
+  // « Plomberie Martin via Akno » <notifications@akno.fr> : le client reconnaît son artisan
   return `"${name} via Akno" <${addr}>`
 }
 

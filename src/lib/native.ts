@@ -7,7 +7,7 @@ export const isNative = (): boolean => Capacitor.isNativePlatform();
 /** Origine de prod. L'app native charge le site en ligne (server.url) : les appels /api restent sur la même origine.
     Sert de repli si la page embarquée (dist) est affichée hors connexion. */
 const env = (import.meta.env || {}) as Record<string, string | undefined>;
-export const PROD_ORIGIN = (env.VITE_API_ORIGIN || "https://akno-app-end.vercel.app").trim().replace(/\/$/, "");
+export const PROD_ORIGIN = (env.VITE_API_ORIGIN || "https://app.akno.fr").trim().replace(/\/$/, "");
 
 /** Lien profond de retour OAuth (à déclarer dans Supabase > Auth > URL Configuration > Redirect URLs). */
 export const NATIVE_AUTH_CALLBACK = "com.akno.app://auth/callback";
