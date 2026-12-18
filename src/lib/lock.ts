@@ -31,12 +31,34 @@ export async function checkCode(uid: string, code: string): Promise<"ok" | "bad"
 /* update70 · App native (iOS / Android) : Face ID / empreinte via le plugin Capacitor natif (pas de WebAuthn dans la webview).
    Sur le web, WebAuthn plateforme reste inchangé. Marqueur stocké : cred = "native". */
 const NATIVE_CRED = "native"
-const isNativeApp = () => typeof window !== "undefined" && !!(window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
-const nativeBio = async () =>
-  (await import("@capgo/capacitor-native-biometric")).NativeBiometric
+type NBOpts = { reason?: string; title?: string; subtitle?: string; description?: string; negativeButtonText?: string; useFallback?: boolean; maxAttempts?: number }
+type NBPlugin = {
+  verifyIdentity: (o: NBOpts) => Promise<unknown>
+  isAvailable?: (o?: { useFallback?: boolean }) => Promise<{ isAvailable?: boolean; errorCode?: number }>
+}
+type CapGlobal = {
+  isNativePlatform?: () => boolean
+  isPluginAvailable?: (name: string) => boolean
+  Plugins?: { NativeBiometric?: Partial<NBPlugin> }
+}
+const getCap = (): CapGlobal | undefined => typeof window !== "undefined" ? (window as unknown as { Capacitor?: CapGlobal }).Capacitor : undefined
+const isNativeApp = () => !!getCap()?.isNativePlatform?.()
+const nativeBio = async (): Promise<NBPlugin> => {
+  const cap = getCap()
+  if (cap?.isPluginAvailable?.("NativeBiometric") === false) throw new Error("FACE_ID_UNIMPLEMENTED")
+  const direct = cap?.Plugins?.NativeBiometric
+  if (direct && typeof direct.verifyIdentity === "function") return direct as NBPlugin
+  return (await import("@capgo/capacitor-native-biometric")).NativeBiometric as unknown as NBPlugin
+}
+function withTimeout<T>(p: Promise<T>, ms: number, errCode: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(errCode)), ms)
+    p.then(v => { clearTimeout(t); resolve(v) }, e => { clearTimeout(t); reject(e) })
+  })
+}
 const nbOpts = (reason: string) => ({ reason, title: "Akno", subtitle: reason, description: "", negativeButtonText: "Utiliser le code", useFallback: false, maxAttempts: 3 })
 async function nativeVerify(reason: string) {
-  try { const NB = await nativeBio(); await NB.verifyIdentity(nbOpts(reason)); return true } catch { return false }
+  try { const NB = await nativeBio(); await withTimeout(NB.verifyIdentity(nbOpts(reason)), 15_000, "FACE_ID_TIMEOUT"); return true } catch { return false }
 }
 /** Traduit l'erreur réelle du plugin natif en code lisible. */
 function nativeBioError(e: unknown): Error {
@@ -59,7 +81,21 @@ const rpId = () => location.hostname
 
 export async function enableBio(uid: string, email: string) {
   if (isNativeApp()) {
-    try { const NB = await nativeBio(); await NB.verifyIdentity(nbOpts("Activer le déverrouillage d'Akno")) } catch (e) { throw nativeBioError(e) }
+    try {
+      const NB = await nativeBio()
+      if (typeof NB.isAvailable === "function") {
+        const res = await withTimeout(NB.isAvailable({ useFallback: false }), 4_000, "FACE_ID_TIMEOUT")
+        if (res && res.isAvailable === false) {
+          const ec = res.errorCode
+          if (ec !== undefined && [1, 3, 6, 7, 8].includes(Number(ec))) throw new Error("FACE_ID_DENIED")
+          throw new Error("FACE_ID_ERROR:isAvailable=false code=" + String(ec ?? "?"))
+        }
+      }
+      await withTimeout(NB.verifyIdentity(nbOpts("Activer le déverrouillage d'Akno")), 10_000, "FACE_ID_TIMEOUT")
+    } catch (e) {
+      if (e instanceof Error && (e.message === "FACE_ID_TIMEOUT" || e.message === "FACE_ID_UNIMPLEMENTED" || e.message === "FACE_ID_DENIED" || e.message.startsWith("FACE_ID_ERROR:"))) throw e
+      throw nativeBioError(e)
+    }
     const r = shellLock(uid)
     save(uid, { ...r, cred: NATIVE_CRED })
     return
