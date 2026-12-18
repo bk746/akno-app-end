@@ -6,7 +6,6 @@ export default defineConfig({
   plugins: [react(), svgr()],
   build: {
     rollupOptions: {
-      external: ["@capgo/capacitor-native-biometric"],
       output: {
         // AD-74 · gros vendors dans des fichiers stables : ils restent en cache d'un déploiement à l'autre.
         manualChunks(id) {
