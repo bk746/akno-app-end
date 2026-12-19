@@ -81,9 +81,8 @@ export function isPageConfigured(
 }
 
 /**
- * Agenda : carte setup visible seulement après la Réception… sauf si le forfait n'a pas de réceptionniste.
- * AD-53 · forfait Lite (sans réceptionniste IA) : jamais de « Configure ta réceptionniste »,
- * et l'Agenda ne reste plus bloqué à attendre une réceptionniste que l'artisan n'a pas.
+ * AD-53 · forfait Lite (sans réceptionniste IA) : jamais de « Configure ta réceptionniste ».
+ * Agenda : « Configure ton agenda » dès que l'agenda n'est pas configuré, sans attendre la réceptionniste.
  */
 export function shouldShowSetupGate(
   page: SetupPageId,
@@ -93,7 +92,6 @@ export function shouldShowSetupGate(
 ): boolean {
   if (preview) return true;
   if (page === "reception" && !receptionIncluded) return false;
-  if (page === "agenda" && receptionIncluded && !isReceptionConfigured(row)) return false;
   return !isPageConfigured(page, row);
 }
 
