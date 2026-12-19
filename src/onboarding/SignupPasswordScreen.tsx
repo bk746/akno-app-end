@@ -150,9 +150,15 @@ export const SignupPasswordScreen = memo(function SignupPasswordScreen({
           <div className="ob-pwd__field-wrap">
             <input
               ref={passwordRef}
+              id="ob-new-password"
+              name="new-password"
               className="ob-pwd__input onboarding__field"
               type={showPwd ? "text" : "password"}
               autoComplete="new-password"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              enterKeyHint="next"
               placeholder="Mot de passe"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -168,9 +174,15 @@ export const SignupPasswordScreen = memo(function SignupPasswordScreen({
           <div className="onboarding__sep" />
           <div className="ob-pwd__field-wrap">
             <input
+              id="ob-confirm-password"
+              name="confirm-password"
               className="ob-pwd__input onboarding__field"
               type={showConfirm ? "text" : "password"}
-              autoComplete="new-password"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              enterKeyHint="done"
               placeholder="Confirmer le mot de passe"
               value={passwordConfirm}
               onChange={(e) => setPasswordConfirm(e.target.value)}
