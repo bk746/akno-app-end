@@ -507,16 +507,44 @@
 }
 
 /* signup-password : lien « autre e-mail » sous Continuer (comme « J'ai déjà un compte »). */
+.onboarding__host--another-email .ob-screen:has(.ob-pwd) .ob-screen__form,
+.ob-screen:has(.ob-pwd) .ob-screen__form {
+  padding-bottom: 0;
+  overflow: hidden;
+}
+
+.ob-screen:has(.ob-pwd) .ob-screen__main {
+  padding-bottom: 16px;
+}
+
 .ob-screen:has(.ob-pwd) .ob-screen__footer.ob-screen__footer--stack {
   order: 2;
+  position: relative;
+  z-index: 2;
+  margin-top: 12px;
+  padding-top: 8px;
   padding-bottom: 0;
+  background: #000;
 }
 
 .ob-screen:has(.ob-pwd) .ob-another-email-mount {
   order: 3;
   flex: none;
-  margin-top: 16px;
+  margin-top: 14px;
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 16px);
+}
+
+.ob-keyboard-open .ob-screen:has(.ob-pwd) .ob-screen__title {
+  margin-top: 6px;
+}
+
+.ob-keyboard-open .ob-screen:has(.ob-pwd) .ob-screen__body {
+  margin-top: 16px;
+}
+
+.ob-keyboard-open .ob-screen:has(.ob-pwd) .ob-another-email-mount {
+  margin-top: 10px;
+  padding-bottom: 10px;
 }
 
 .ob-screen:has(.ob-pwd) .ob-another-email-mount .ob-use-another-email--in-scroll {

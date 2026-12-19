@@ -459,7 +459,7 @@
 .ob-pwd {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .ob-pwd__card {
@@ -468,23 +468,25 @@
 
 .ob-pwd__bar-track {
   width: 100%;
-  height: 3px;
-  border-radius: 1.5px;
-  background: rgba(120, 120, 128, 0.36);
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(120, 120, 128, 0.28);
   overflow: hidden;
 }
 
 .ob-pwd__bar-fill {
   width: 100%;
   height: 100%;
-  border-radius: 1.5px;
+  border-radius: 2px;
   transform: scaleX(0);
 }
 
 .ob-pwd__hint {
   margin: 0;
+  min-height: 18px;
   font-size: 13px;
   line-height: 1.35;
+  letter-spacing: -0.005em;
   color: #8e8e93;
   text-align: center;
   transition: color 0.25s ease-out;
