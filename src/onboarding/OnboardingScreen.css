@@ -42,6 +42,14 @@
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.ob-root .ob-scroll-region::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .onboarding__field,
@@ -228,6 +236,20 @@
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.ob-screen__main::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.ob-screen__title-wrap {
+  flex: none;
+  overflow: visible;
+  padding-top: 6px;
 }
 
 .ob-screen:not(.ob-screen--scroll) .ob-screen__form {
@@ -239,10 +261,10 @@
 }
 
 .ob-screen__title {
-  margin: 16px 0 0;
+  margin: 12px 0 0;
   font-size: 28px;
   font-weight: 700;
-  line-height: 1.15;
+  line-height: 1.22;
   letter-spacing: -0.02em;
   text-align: center;
   text-wrap: balance;
@@ -338,7 +360,16 @@
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: pan-y;
+  padding-top: 4px;
   padding-bottom: 32px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.ob-screen--scroll .ob-screen__scroll.ob-scroll-region::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .ob-screen__footer-dock {
@@ -504,6 +535,16 @@
   overscroll-behavior: contain;
   touch-action: pan-y;
   padding-bottom: 32px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.onboarding__host--another-email
+  .ob-screen:not(.ob-screen--scroll):not(.forfaits-screen)
+  .ob-screen__form::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* signup-password : lien « autre e-mail » sous Continuer (comme « J'ai déjà un compte »). */
@@ -514,15 +555,18 @@
 }
 
 .ob-screen:has(.ob-pwd) .ob-screen__main {
-  padding-bottom: 16px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-bottom: 8px;
 }
 
 .ob-screen:has(.ob-pwd) .ob-screen__footer.ob-screen__footer--stack {
   order: 2;
   position: relative;
   z-index: 2;
-  margin-top: 12px;
-  padding-top: 8px;
+  flex: none;
+  margin-top: 24px;
+  padding-top: 0;
   padding-bottom: 0;
   background: #000;
 }
@@ -530,7 +574,7 @@
 .ob-screen:has(.ob-pwd) .ob-another-email-mount {
   order: 3;
   flex: none;
-  margin-top: 14px;
+  margin-top: 18px;
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 16px);
 }
 

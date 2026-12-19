@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { OnboardingApp } from "./OnboardingApp";
+import { OnboardingApp, type OnboardingAppProps } from "./OnboardingApp";
 import { dismissKeyboardAndWait } from "./keyboardDismiss";
 import { installIosDocumentScrollLock } from "./iosDocumentScrollLock";
 import "./OnboardingLayout.css";
@@ -8,10 +8,15 @@ import "./EmailAuth.css";
 type EmailAuthProps = {
   onDone: () => void;
   onRevealWelcome?: () => void | Promise<void>;
+  initialScreen?: OnboardingAppProps["initialScreen"];
 };
 
 /** Parcours inscription e-mail (4 écrans) + connexion comptes existants. */
-export function EmailAuth({ onDone, onRevealWelcome }: EmailAuthProps) {
+export function EmailAuth({
+  onDone,
+  onRevealWelcome,
+  initialScreen = "signup-email",
+}: EmailAuthProps) {
   const [fadeOut, setFadeOut] = useState(false);
   const [welcomePanelExit, setWelcomePanelExit] = useState(false);
   const leavingRef = useRef(false);
@@ -88,6 +93,8 @@ export function EmailAuth({ onDone, onRevealWelcome }: EmailAuthProps) {
       }
     >
       <OnboardingApp
+        key={initialScreen}
+        initialScreen={initialScreen}
         onExit={() => void leaveToApp()}
         onLoginSuccess={onLoginSuccessFromOtp}
         onWelcomeBack={() => leaveToWelcome()}

@@ -39,6 +39,14 @@
   touch-action: pan-y;
   margin: 0;
   padding: 0 0 32px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.forfaits-screen .forfaits__list.ob-scroll-region::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .forfaits-screen .forfaits__scroll-error {
@@ -83,12 +91,15 @@
 
 .forfaits-screen--flush .forfaits__footer .forfaits__legal {
   margin: 8px 0 0;
-  padding: 0;
+  padding: 0 4px;
   font-size: 12px;
-  line-height: 16px;
+  line-height: 1.35;
   color: #8e8e93;
   text-align: center;
-  white-space: nowrap;
+  white-space: normal;
+  text-wrap: balance;
+  word-break: normal;
+  overflow-wrap: anywhere;
 }
 
 .forfaits__bot {

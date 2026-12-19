@@ -464,6 +464,13 @@
 
 .ob-pwd__card {
   margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.ob-pwd__card .onboarding__sep {
+  height: 0.5px;
+  margin: 0;
 }
 
 .ob-pwd__bar-track {
@@ -483,9 +490,9 @@
 
 .ob-pwd__hint {
   margin: 0;
-  min-height: 18px;
+  padding: 6px 8px 0;
   font-size: 13px;
-  line-height: 1.35;
+  line-height: 1.45;
   letter-spacing: -0.005em;
   color: #8e8e93;
   text-align: center;
@@ -500,6 +507,9 @@
   position: relative;
   display: flex;
   align-items: center;
+  min-height: 52px;
+  padding: 0 16px;
+  box-sizing: border-box;
 }
 
 .ob-pwd__input {

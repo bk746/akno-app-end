@@ -191,6 +191,33 @@
   background: #1c1c1e;
 }
 
+.welcome__signin {
+  margin: 20px 4px 0;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  text-align: center;
+  color: rgba(235, 235, 245, 0.6);
+}
+
+.welcome__signin-link {
+  margin: 0;
+  padding: 0;
+  border: none;
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  text-decoration: none;
+}
+
+.welcome__signin-link:active {
+  opacity: 0.72;
+}
+
 .welcome__legal {
   margin: 14px 4px 0;
   font-size: 12px;
@@ -369,11 +396,19 @@
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   padding:
     calc(env(safe-area-inset-top, 0px) + 56px)
     20px
     calc(20px + env(safe-area-inset-bottom, 0px) + var(--welcome-email-kb, 0px));
   box-sizing: border-box;
+}
+
+.welcome-email__scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .welcome-email__header {

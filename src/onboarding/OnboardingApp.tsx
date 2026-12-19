@@ -1266,12 +1266,11 @@ export function OnboardingApp({
       setError(null);
       setDirection(-1);
       void (async () => {
-        emailRef.current?.blur();
+        await dismissKeyboardAndWait();
         if (onWelcomeBack) {
           await onWelcomeBack();
           return;
         }
-        await dismissKeyboardAndWait();
         if (onExit) {
           onExit();
         } else {

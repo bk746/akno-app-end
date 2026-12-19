@@ -128,6 +128,9 @@ export function Welcome() {
   const reduceMotion = reduceMotionPref || reduceMotionFramer;
   const transition = motionTransitionStandard(reduceMotion);
   const [emailOpen, setEmailOpen] = useState(false);
+  const [emailInitialScreen, setEmailInitialScreen] = useState<
+    "signup-email" | "login"
+  >("signup-email");
   const [playEntryAnim] = useState(() => {
     try {
       return !sessionStorage.getItem(WELCOME_ENTERED_KEY);
@@ -295,13 +298,29 @@ export function Welcome() {
               <button
                 type="button"
                 className="welcome__btn welcome__btn--muted welcome__btn--email"
-                onClick={() => setEmailOpen(true)}
+                onClick={() => {
+                  setEmailInitialScreen("signup-email");
+                  setEmailOpen(true);
+                }}
               >
                 <span className="welcome__btn-content">
                   Continuer avec un e-mail
                 </span>
               </button>
             </div>
+            <p className="welcome__signin">
+              Déjà un compte ?{" "}
+              <button
+                type="button"
+                className="welcome__signin-link"
+                onClick={() => {
+                  setEmailInitialScreen("login");
+                  setEmailOpen(true);
+                }}
+              >
+                Se connecter
+              </button>
+            </p>
             <p className="welcome__legal">
               En continuant, tu acceptes les{" "}
               <button
@@ -330,6 +349,8 @@ export function Welcome() {
         onClose={() => setEmailOpen(false)}
       >
         <EmailAuth
+          key={emailInitialScreen}
+          initialScreen={emailInitialScreen}
           onDone={() => {
             setEmailOpen(false);
             setWelcomeLayerX(0);

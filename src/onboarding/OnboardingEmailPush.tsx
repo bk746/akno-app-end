@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { dismissKeyboard } from "./keyboardDismiss";
 
 type OnboardingEmailPushProps = {
   open: boolean;
@@ -46,7 +47,10 @@ export function OnboardingEmailPush({
           type="button"
           className="welcome-push__back"
           aria-label="Retour"
-          onClick={onClose}
+          onClick={() => {
+            dismissKeyboard();
+            onClose();
+          }}
         >
           <svg
             className="welcome-push__back-icon"
