@@ -18,6 +18,7 @@ import {
   motionAppearEntering,
   motionTransitionStandard,
 } from "../../lib/motion";
+import { applySetupFlowStatusBar, restoreTabStatusBar } from "./setupStatusBar";
 
 export type SetupFlowStep = { id: string; title: string; subtitle: string };
 
@@ -286,6 +287,11 @@ export function SetupFlowShell({
   useEffect(() => {
     if (step !== 0) hasLeftFirstStep.current = true;
   }, [step]);
+
+  useEffect(() => {
+    applySetupFlowStatusBar();
+    return () => restoreTabStatusBar();
+  }, []);
 
   useEffect(() => {
     screenRef.current?.scrollTo(0, 0);

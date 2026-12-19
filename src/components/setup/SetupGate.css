@@ -1,16 +1,16 @@
 .setup-gate {
-  position: absolute;
+  position: fixed;
   inset: 0;
   z-index: 20000;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   pointer-events: auto;
-  background: linear-gradient(180deg, #f7f8fa 0%, #f2f2f7 42%, #f2f2f7 100%);
+  background: #fff;
   color: #000;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
 }
 
 .setup-gate--reduce-motion {
@@ -20,13 +20,14 @@
 .setup-gate__scroll {
   flex: 1;
   min-height: 0;
-  overflow: auto;
-  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
+  justify-content: center;
   align-items: stretch;
-  padding: 28px 20px 16px;
+  padding: 0 28px;
   box-sizing: border-box;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .setup-gate__hero {
@@ -34,75 +35,53 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  margin-bottom: 28px;
 }
 
 .setup-gate__icon-badge {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 64px;
-  height: 64px;
-  margin-bottom: 20px;
-  border-radius: 18px;
-  background: rgba(0, 122, 255, 0.1);
+  width: 56px;
+  height: 56px;
+  margin-bottom: 18px;
+  border-radius: 16px;
+  background: rgba(0, 122, 255, 0.08);
   color: #007aff;
   flex-shrink: 0;
 }
 
 .setup-gate__icon {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
 }
 
 .setup-gate__title {
-  margin: 0 0 8px;
+  margin: 0;
   max-width: 320px;
   font-size: 28px;
   font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.025em;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
   color: #000;
+  text-wrap: balance;
 }
 
-.setup-gate__hook {
-  margin: 0;
-  max-width: 300px;
-  font-size: 15px;
-  font-weight: 400;
-  line-height: 1.35;
-  color: #6e6e73;
-}
-
-.setup-gate__group {
+.setup-gate__features {
   width: 100%;
-  margin: 0;
+  margin: 36px 0 0;
   padding: 0;
   list-style: none;
-  border-radius: 16px;
-  background: #fff;
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
   box-sizing: border-box;
 }
 
 .setup-gate__row {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding: 14px 16px;
+  gap: 14px;
   text-align: left;
-  position: relative;
-}
-
-.setup-gate__row:not(:last-child)::after {
-  content: "";
-  position: absolute;
-  left: 52px;
-  right: 0;
-  bottom: 0;
-  height: 0.5px;
-  background: rgba(60, 60, 67, 0.12);
-  pointer-events: none;
 }
 
 .setup-gate__row-icon {
@@ -110,15 +89,15 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   margin-top: 1px;
   color: #007aff;
 }
 
 .setup-gate__row-icon svg {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
 }
 
 .setup-gate__row-text {
@@ -126,20 +105,21 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .setup-gate__row-title {
-  font-size: 17px;
-  font-weight: 400;
+  font-size: 15px;
+  font-weight: 600;
   line-height: 1.25;
   color: #000;
 }
 
 .setup-gate__row-sub {
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 400;
   line-height: 1.3;
-  color: #8e8e93;
+  color: #6e6e73;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -147,21 +127,18 @@
 
 .setup-gate__bottom {
   flex-shrink: 0;
-  padding: 8px 20px 12px;
+  padding: 12px 28px max(8px, env(safe-area-inset-bottom, 0px));
   box-sizing: border-box;
-  background: rgba(242, 242, 247, 0.94);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  backdrop-filter: saturate(180%) blur(20px);
-  border-top: 0.5px solid rgba(60, 60, 67, 0.12);
+  background: #fff;
 }
 
 .setup-gate__cta {
   width: 100%;
-  height: 52px;
+  height: 54px;
   margin: 0;
-  padding: 0 16px;
+  padding: 0 20px;
   border: none;
-  border-radius: 14px;
+  border-radius: 9999px;
   background: #007aff;
   color: #fff;
   font: inherit;
@@ -171,10 +148,6 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.setup-gate__duration {
-  margin: 8px 0 0;
-  text-align: center;
-  font-size: 13px;
-  line-height: 1.25;
-  color: #8e8e93;
+.setup-gate__cta:active {
+  transform: scale(0.98);
 }

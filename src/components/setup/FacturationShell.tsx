@@ -21,6 +21,7 @@ import {
   setupSheetTransition,
   type SetupFlowStep,
 } from "./SetupFlowShell";
+import { applySetupFlowStatusBar, restoreTabStatusBar } from "./setupStatusBar";
 import { revealField } from "./facturationScroll";
 
 const GRAY = "#f2f2f7";
@@ -78,6 +79,11 @@ export function FacturationShell({
   useEffect(() => {
     if (step !== 0) hasLeftFirstStep.current = true;
   }, [step]);
+
+  useEffect(() => {
+    applySetupFlowStatusBar();
+    return () => restoreTabStatusBar();
+  }, []);
 
   /** Le document ne défile jamais (iOS le fait au focus) et le fond derrière le clavier reste gris clair. */
   useEffect(() => {

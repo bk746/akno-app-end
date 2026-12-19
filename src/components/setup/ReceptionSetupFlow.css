@@ -854,8 +854,11 @@
 }
 
 .reception-setup__footer .ui-primary-button {
+  height: 52px;
   min-height: 52px;
-  border-radius: 14px;
+  border-radius: 9999px;
+  font-size: 17px;
+  font-weight: 600;
 }
 
 /* AD-103 · clavier ouvert : le pied reste en place et le clavier glisse simplement par-dessus (puis le

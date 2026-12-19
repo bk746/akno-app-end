@@ -41,6 +41,11 @@ import {
   type ArtisanSetupRow,
   type SetupPageId,
 } from "./setupStatus";
+import {
+  applySetupFlowStatusBar,
+  applySetupGateStatusBar,
+  restoreTabStatusBar,
+} from "./setupStatusBar";
 import "./SetupGate.css";
 
 type SetupGateProps = {
@@ -94,8 +99,6 @@ type GateFeature = {
 type GateMeta = {
   Icon: LucideIcon;
   title: string;
-  hook: string;
-  durationHint: string;
   features: GateFeature[];
 };
 
@@ -106,8 +109,6 @@ const GATE_META: Record<
   reception: {
     Icon: Phone,
     title: "Configure ta réceptionniste",
-    hook: "Un accueil pro au téléphone, sans rien manquer.",
-    durationHint: "Environ 2 minutes",
     features: [
       {
         Icon: Mic,
@@ -129,8 +130,6 @@ const GATE_META: Record<
   agenda: {
     Icon: Calendar,
     title: "Configure ton agenda",
-    hook: "Des rendez-vous clairs pour toi et tes clients.",
-    durationHint: "Environ 2 minutes",
     features: [
       {
         Icon: Clock,
@@ -152,8 +151,6 @@ const GATE_META: Record<
   chantier: {
     Icon: HardHat,
     title: "Configure tes chantiers",
-    hook: "Ton métier et ta zone, visibles sur la carte.",
-    durationHint: "Environ 3 minutes",
     features: [
       {
         Icon: Wrench,
@@ -175,8 +172,6 @@ const GATE_META: Record<
   facturation: {
     Icon: FileText,
     title: "Configure ta facturation",
-    hook: "Devis conformes et relances sans y penser.",
-    durationHint: "Environ 5 minutes",
     features: [
       {
         Icon: Building2,
@@ -331,6 +326,19 @@ export function SetupGate({ page }: SetupGateProps) {
     if (resumeNumber) setFlowOpen(true);
   }, [resumeNumber]);
 
+  const showGate = preview || gateVisible || leaving;
+  const statusBarLight = showGate || flowOpen || flowMounted;
+  useEffect(() => {
+    if (!statusBarLight) {
+      restoreTabStatusBar();
+      return;
+    }
+    if (flowOpen || flowMounted) applySetupFlowStatusBar();
+    else applySetupGateStatusBar();
+  }, [statusBarLight, flowOpen, flowMounted]);
+
+  useEffect(() => () => restoreTabStatusBar(), []);
+
   if (
     page !== "reception" &&
     page !== "agenda" &&
@@ -345,7 +353,6 @@ export function SetupGate({ page }: SetupGateProps) {
     return null;
   }
 
-  const showGate = preview || gateVisible || leaving;
   if (!showGate && !flowOpen && !flowMounted) return null;
 
   const gateAnimVisible = showGate && !leaving;
@@ -359,7 +366,6 @@ export function SetupGate({ page }: SetupGateProps) {
           role="dialog"
           aria-modal="true"
           aria-labelledby="setup-gate-title"
-          aria-describedby="setup-gate-desc"
           initial={skipEntryRef.current ? false : { opacity: 0 }}
           animate={{ opacity: gateAnimVisible ? 1 : 0 }}
           transition={reduceMotion ? MOTION_FADE : { duration: 0.28, ease: [0.25, 0.1, 0.25, 1] }}
@@ -389,12 +395,9 @@ export function SetupGate({ page }: SetupGateProps) {
             <h2 id="setup-gate-title" className="setup-gate__title">
               {meta.title}
             </h2>
-            <p id="setup-gate-desc" className="setup-gate__hook">
-              {meta.hook}
-            </p>
           </motion.div>
           <motion.ul
-            className="setup-gate__group"
+            className="setup-gate__features"
             initial={
               skipEntryRef.current
                 ? false
@@ -418,7 +421,7 @@ export function SetupGate({ page }: SetupGateProps) {
             {meta.features.map(({ Icon: FeatureIcon, title, subtitle }) => (
               <li key={title} className="setup-gate__row">
                 <span className="setup-gate__row-icon" aria-hidden>
-                  <FeatureIcon strokeWidth={2} />
+                  <FeatureIcon strokeWidth={1.8} />
                 </span>
                 <span className="setup-gate__row-text">
                   <span className="setup-gate__row-title">{title}</span>
@@ -443,7 +446,6 @@ export function SetupGate({ page }: SetupGateProps) {
           >
             Commencer
           </motion.button>
-          <p className="setup-gate__duration">{meta.durationHint}</p>
         </motion.div>
         </motion.div>
       ) : null}
