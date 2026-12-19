@@ -5,13 +5,17 @@ import {
   useState,
   type MutableRefObject,
 } from "react";
+import { AnimatePresence } from "motion/react";
 import { hapticTap } from "../ClientFiche/haptics";
+import { EnvoiSuccessView } from "../EnvoiSuccessView";
 import { measureKeyboardHeight, pinWindowScroll } from "../../hooks/useKeyboardInset";
 import { ListRow } from "../ui/ListRow";
 import { cleanSiren, formatSiren } from "../../lib/clientPro";
 import "./NewClient.css";
 
 const SAVE_CONFIRM_MS = 350;
+/** Même durée que « Devis créé » (NouveauDoc). */
+const SAVE_CELEBRATION_MS = 1100;
 
 function prefersReducedMotion(): boolean {
   if (typeof window === "undefined") return false;
@@ -134,6 +138,8 @@ export type NewClientDraft = {
 export type NewClientProps = {
   onClose: () => void;
   onSave: (draft: NewClientDraft) => void;
+  /** Animation plein écran « Client enregistré » (page Clients). */
+  saveCelebration?: boolean;
   /**
    * Intégré dans une feuille avec barre de navigation : pas de grand titre ni
    * de bouton en bas (le parent affiche « Ajouter » en haut à droite), et pas
@@ -186,6 +192,7 @@ function splitClientName(full: string): { first: string; last: string } {
 export function NewClient({
   onClose,
   onSave,
+  saveCelebration = false,
   embedded = false,
   submitRef,
   onCanSaveChange,
@@ -196,6 +203,9 @@ export function NewClient({
   const firstRef = useRef<HTMLInputElement>(null);
   const saveLockRef = useRef(false);
   const [saveState, setSaveState] = useState<"idle" | "saved">("idle");
+  const [savedHud, setSavedHud] = useState<{ title: string; subtitle: string } | null>(
+    null,
+  );
   const initialName = splitClientName(`${initial?.firstName ?? ""} ${initial?.lastName ?? ""}`);
   const initialAddress = splitClientAddress(initial?.address ?? "");
   const [firstName, setFirstName] = useState(initialName.first);
@@ -241,7 +251,7 @@ export function NewClient({
   const handleSave = useCallback(() => {
     if (!canSave || saveLockRef.current || saveState === "saved") return;
     saveLockRef.current = true;
-    onSave({
+    const draft: NewClientDraft = {
       firstName: firstName.trim(),
       lastName: lastName.trim(),
       phone: phone.trim(),
@@ -250,10 +260,16 @@ export function NewClient({
       notes: notes.trim(),
       pro,
       siren: pro ? siren : "",
-    });
+    };
+    onSave(draft);
     setSaveState("saved");
     if (!prefersReducedMotion()) {
       void hapticTap("select");
+    }
+    if (saveCelebration && !embedded) {
+      const name = `${draft.firstName} ${draft.lastName}`.trim() || "Client";
+      setSavedHud({ title: "Client enregistré", subtitle: name });
+      return;
     }
     const delay = prefersReducedMotion() ? 0 : SAVE_CONFIRM_MS;
     window.setTimeout(() => {
@@ -271,10 +287,22 @@ export function NewClient({
     phone,
     postalCode,
     pro,
+    saveCelebration,
+    embedded,
     saveState,
     siren,
     streetAddress,
   ]);
+
+  useEffect(() => {
+    if (!savedHud) return;
+    const delay = prefersReducedMotion() ? 0 : SAVE_CELEBRATION_MS;
+    const timer = window.setTimeout(() => {
+      setSavedHud(null);
+      dismissAfterSave();
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [savedHud, dismissAfterSave]);
 
   if (submitRef) submitRef.current = handleSave;
 
@@ -299,6 +327,18 @@ export function NewClient({
       className={`new-client${keyboardHeight > 0 ? " new-client--keyboard" : ""}`}
       style={keyboardHeight > 0 ? { paddingBottom: keyboardHeight } : undefined}
     >
+      {savedHud ? (
+        <div className="new-client__save-hud" role="status" aria-live="polite">
+          <AnimatePresence>
+            <EnvoiSuccessView
+              key="client-saved"
+              kind="devis"
+              title={savedHud.title}
+              subtitle={savedHud.subtitle}
+            />
+          </AnimatePresence>
+        </div>
+      ) : null}
       {embedded ? null : (
         <h1 className="new-client__title">{edit ? "Modifier le client" : "Nouveau client"}</h1>
       )}

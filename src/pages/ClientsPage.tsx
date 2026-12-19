@@ -541,6 +541,7 @@ function ClientsPageContent() {
       >
         {newClientOpen ? (
           <NewClient
+            saveCelebration
             onClose={() => setNewClientOpen(false)}
             onSave={handleSaveNewClient}
           />

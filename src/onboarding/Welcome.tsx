@@ -3,6 +3,10 @@ import { motion, useReducedMotion } from "motion/react";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import { supabase } from "../lib/supabase";
 import { isNative, NATIVE_AUTH_CALLBACK, openOAuthNative } from "../lib/native";
+import {
+  appleNativeSignInAvailable,
+  signInWithAppleNative,
+} from "../lib/appleSignIn";
 import { OnboardingEmailPush } from "./OnboardingEmailPush";
 import {
   motionTransitionStandard,
@@ -184,8 +188,19 @@ export function Welcome() {
 
       setBusy(provider);
       try {
-        // AD-9 · app native : page Apple / Google dans le navigateur intégré, retour par com.akno.app://auth/callback
         if (isNative()) {
+          if (provider === "apple" && appleNativeSignInAvailable()) {
+            const authError = await signInWithAppleNative();
+            if (authError) {
+              const cancelled =
+                /cancel/i.test(authError.message) ||
+                authError.message === "The operation couldn’t be completed. (com.apple.AuthenticationServices.AuthorizationError error 1001.)";
+              if (!cancelled) showOAuthSoon(OAUTH_SOON_FALLBACK);
+            }
+            setBusy(null);
+            return;
+          }
+          // Google (ou repli) : navigateur intégré, retour par com.akno.app://auth/callback
           const { data, error } = await supabase.auth.signInWithOAuth({
             provider,
             options: { redirectTo: NATIVE_AUTH_CALLBACK, skipBrowserRedirect: true },

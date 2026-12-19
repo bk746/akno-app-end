@@ -71,6 +71,10 @@ import {
   useHoistedSheetTitle,
 } from "../components/Facturation/sheetTitle";
 import { RelancesList } from "../components/Facturation/RelancesList";
+import {
+  FacturationSheetSegmented,
+  useFacturationSegment,
+} from "../components/Facturation/FacturationSheetSegmented";
 import { RelanceFiche } from "../components/Facturation/RelanceFiche";
 import { FacturationReglages } from "../components/Facturation/FacturationReglages";
 import { PushPage } from "../components/StablePushPage";
@@ -978,21 +982,45 @@ const DevisHomeListRow = memo(function DevisHomeListRow({
   );
 });
 
+type DevisHomeSegmentId =
+  | "signes"
+  | "brouillons"
+  | "attente"
+  | "factures"
+  | "refuses";
+
+type DevisHomeSegment = {
+  id: DevisHomeSegmentId;
+  label: string;
+  items: DevisHomeListItem[];
+};
+
 const DevisHomeDocList = memo(function DevisHomeDocList({
-  sections,
+  segments,
   enteringDevisId,
   onOpenItem,
   onEnteringAnimationDone,
 }: {
-  sections: DocListSection[];
+  segments: DevisHomeSegment[];
   enteringDevisId: string | null;
   onOpenItem: (id: string) => void;
   onEnteringAnimationDone: () => void;
 }) {
   const reduceMotion = useReducedMotion() ?? false;
   const rootRef = useRef<HTMLDivElement>(null);
-  const visible = sections.filter((s) => s.items.length > 0);
-  const hoisted = useHoistedSheetTitle(visible[0]?.title ?? null);
+  const visible = segments.filter((s) => s.items.length > 0);
+  const sheetSegments = visible.map((s) => ({
+    id: s.id,
+    label: s.label,
+    count: s.items.length,
+  }));
+  const [active, setActive] = useFacturationSegment(sheetSegments);
+  const activeItems =
+    visible.find((s) => s.id === active)?.items ??
+    visible[0]?.items ??
+    [];
+
+  useHoistedSheetTitle("Devis");
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -1018,33 +1046,25 @@ const DevisHomeDocList = memo(function DevisHomeDocList({
         overscrollBehavior: "contain",
       }}
     >
+      <FacturationSheetSegmented
+        segments={sheetSegments}
+        value={active}
+        onChange={setActive}
+        ariaLabel="Filtrer les devis"
+      />
       <LayoutGroup>
-        {visible.map((section, index) => (
-          <section key={section.title}>
-            {index === 0 && hoisted ? null : (
-              <h3
-                style={{
-                  ...FACTURATION_SECTION_TITLE,
-                  marginTop: index === 0 ? 0 : FACTURATION_LIST_SECTION_GAP,
-                }}
-              >
-                {section.title}
-              </h3>
-            )}
-            <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
-              {(section.items as DevisHomeListItem[]).map((item) => (
-                <DevisHomeListRow
-                  key={item.id}
-                  item={item}
-                  entering={item.id === enteringDevisId}
-                  onOpen={onOpenItem}
-                  onEnteringDone={onEnteringAnimationDone}
-                  reduceMotion={reduceMotion}
-                />
-              ))}
-            </ul>
-          </section>
-        ))}
+        <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
+          {activeItems.map((item) => (
+            <DevisHomeListRow
+              key={item.id}
+              item={item}
+              entering={item.id === enteringDevisId}
+              onOpen={onOpenItem}
+              onEnteringDone={onEnteringAnimationDone}
+              reduceMotion={reduceMotion}
+            />
+          ))}
+        </ul>
       </LayoutGroup>
     </div>
   );
@@ -1063,12 +1083,10 @@ const FacturationDevisList = memo(function FacturationDevisList({
   onEnteringAnimationDone: () => void;
   onOpenDevis: (id: string) => void;
 }) {
-  const sections = useMemo((): DocListSection[] => {
+  const segments = useMemo((): DevisHomeSegment[] => {
     void listTick;
     void exitingDevisId;
     const all = getAllDevis();
-    // AD-95 · rangement par étape du parcours. Devis signés à facturer en tête, puis brouillons,
-    // en attente de signature, facturés, puis refusés/expirés (et tout autre statut, pour ne jamais perdre un devis).
     const signesAFacturer = sortDevisNewestFirst(
       all.filter((d) => d.status === "signe"),
     );
@@ -1078,7 +1096,6 @@ const FacturationDevisList = memo(function FacturationDevisList({
     const enAttente = sortDevisNewestFirst(
       all.filter((d) => d.status === "en_attente"),
     );
-    // « facture » = devis signé puis facturé : section à part, sous En attente.
     const factures = sortDevisNewestFirst(
       all.filter((d) => d.status === "facture"),
     );
@@ -1091,34 +1108,39 @@ const FacturationDevisList = memo(function FacturationDevisList({
           d.status !== "facture",
       ),
     );
-    const out: DocListSection[] = [];
+    const out: DevisHomeSegment[] = [];
     if (signesAFacturer.length > 0) {
       out.push({
-        title: `Signés · à facturer (${signesAFacturer.length})`,
+        id: "signes",
+        label: "Signés",
         items: signesAFacturer.map((d) => devisToListItem(d, exitingDevisId)),
       });
     }
     if (brouillons.length > 0) {
       out.push({
-        title: `Brouillons (${brouillons.length})`,
+        id: "brouillons",
+        label: "Brouillons",
         items: brouillons.map((d) => devisToListItem(d, exitingDevisId)),
       });
     }
     if (enAttente.length > 0) {
       out.push({
-        title: `En attente de signature (${enAttente.length})`,
+        id: "attente",
+        label: "En attente",
         items: enAttente.map((d) => devisToListItem(d, exitingDevisId)),
       });
     }
     if (factures.length > 0) {
       out.push({
-        title: `Facturés (${factures.length})`,
+        id: "factures",
+        label: "Facturés",
         items: factures.map((d) => devisToListItem(d, exitingDevisId)),
       });
     }
     if (refusesExpires.length > 0) {
       out.push({
-        title: "Refusés et expirés",
+        id: "refuses",
+        label: "Refusés",
         items: refusesExpires.map((d) => devisToListItem(d, exitingDevisId)),
       });
     }
@@ -1132,8 +1154,7 @@ const FacturationDevisList = memo(function FacturationDevisList({
     [onOpenDevis],
   );
 
-  const devisEmpty = sections.every((s) => s.items.length === 0);
-  // AD-56 · pas de « Aucun devis » pendant le tout premier chargement.
+  const devisEmpty = segments.every((s) => s.items.length === 0);
   const devisLoaded = isDevisRemoteLoaded();
   useHoistedSheetTitle(devisEmpty && devisLoaded ? "Devis" : null);
 
@@ -1143,7 +1164,7 @@ const FacturationDevisList = memo(function FacturationDevisList({
 
   return (
     <DevisHomeDocList
-      sections={sections}
+      segments={segments}
       enteringDevisId={enteringDevisId}
       onOpenItem={handleOpen}
       onEnteringAnimationDone={onEnteringAnimationDone}
@@ -1281,17 +1302,26 @@ const RecentFactureEnteringRow = memo(function RecentFactureEnteringRow({
   );
 });
 
+type FactureHomeSegmentId =
+  | "en_retard"
+  | "a_encaisser"
+  | "brouillons"
+  | "payees";
+
+type FactureHomeSegment = {
+  id: FactureHomeSegmentId;
+  label: string;
+  items: DocListItem[];
+};
+
 const FacturesHomeCombinedList = memo(function FacturesHomeCombinedList({
-  sections,
-  hasHiddenOnly,
+  segments,
   enteringFactureId,
   onOpenFacture,
   onSeeAll,
   onEnteringAnimationDone,
 }: {
-  sections: DocListSection[];
-  /** Aucune facture à afficher dans les sections (ex. seulement des annulées/avoirs) : le titre « Factures » est remonté. */
-  hasHiddenOnly: boolean;
+  segments: FactureHomeSegment[];
   enteringFactureId: string | null;
   onOpenFacture: (id: string) => void;
   onSeeAll: () => void;
@@ -1299,10 +1329,19 @@ const FacturesHomeCombinedList = memo(function FacturesHomeCombinedList({
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion() ?? false;
-  const visible = sections.filter((s) => s.items.length > 0);
-  const hoisted = useHoistedSheetTitle(
-    visible[0]?.title ?? (hasHiddenOnly ? "Factures" : null),
-  );
+  const visible = segments.filter((s) => s.items.length > 0);
+  const sheetSegments = visible.map((s) => ({
+    id: s.id,
+    label: s.label,
+    count: s.items.length,
+  }));
+  const [active, setActive] = useFacturationSegment(sheetSegments);
+  const activeItems =
+    visible.find((s) => s.id === active)?.items ??
+    visible[0]?.items ??
+    [];
+
+  useHoistedSheetTitle("Factures");
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -1328,56 +1367,39 @@ const FacturesHomeCombinedList = memo(function FacturesHomeCombinedList({
         overscrollBehavior: "contain",
       }}
     >
+      <FacturationSheetSegmented
+        segments={sheetSegments}
+        value={active}
+        onChange={setActive}
+        ariaLabel="Filtrer les factures"
+      />
       <LayoutGroup>
-        {visible.map((section, index) => (
-          <section key={section.title}>
-            {index === 0 && hoisted ? null : (
-              <h3
+        <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
+          {activeItems.map((item) =>
+            item.id === enteringFactureId ? (
+              <RecentFactureEnteringRow
+                key={item.id}
+                item={item}
+                onOpen={onOpenFacture}
+                onEnteringDone={onEnteringAnimationDone}
+                reduceMotion={reduceMotion}
+              />
+            ) : (
+              <li
+                key={item.id}
                 style={{
-                  ...FACTURATION_SECTION_TITLE,
-                  marginTop: index === 0 ? 0 : FACTURATION_LIST_SECTION_GAP,
+                  margin: 0,
+                  padding: 0,
+                  listStyle: "none",
+                  contain: "content",
                 }}
               >
-                {section.title}
-              </h3>
-            )}
-            <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
-              {section.items.map((item) =>
-                item.id === enteringFactureId ? (
-                  <RecentFactureEnteringRow
-                    key={item.id}
-                    item={item}
-                    onOpen={onOpenFacture}
-                    onEnteringDone={onEnteringAnimationDone}
-                    reduceMotion={reduceMotion}
-                  />
-                ) : (
-                  <li
-                    key={item.id}
-                    style={{
-                      margin: 0,
-                      padding: 0,
-                      listStyle: "none",
-                      contain: "content",
-                    }}
-                  >
-                    <FacturationFactureListRow
-                      item={item}
-                      onOpen={onOpenFacture}
-                    />
-                  </li>
-                ),
-              )}
-            </ul>
-          </section>
-        ))}
-        {/* AD-95 · accès discret à l'historique (factures annulées et avoirs inclus) */}
-        <div
-          style={{
-            padding: "4px 20px 0",
-            marginTop: visible.length > 0 ? 8 : 0,
-          }}
-        >
+                <FacturationFactureListRow item={item} onOpen={onOpenFacture} />
+              </li>
+            ),
+          )}
+        </ul>
+        <div style={{ padding: "4px 20px 0", marginTop: 8 }}>
           <button
             type="button"
             className="facturation-section-see-all"
@@ -1405,8 +1427,8 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
   onOpenFacture: (id: string) => void;
   onSeeAllHistorique: () => void;
 }) {
-  const { sections, hasAny } = useMemo((): {
-    sections: DocListSection[];
+  const { segments, hasAny } = useMemo((): {
+    segments: FactureHomeSegment[];
     hasAny: boolean;
   } => {
     void listTick;
@@ -1435,36 +1457,36 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
     const aEncaisser = sortFacturesNewestFirst(aEncaisserRaw);
     const brouillons = sortFacturesNewestFirst(brouillonsRaw);
     const payees = sortFacturesNewestFirst(payeesRaw);
-    const out: DocListSection[] = [];
+    const out: FactureHomeSegment[] = [];
     if (enRetard.length > 0) {
       out.push({
-        title: `En retard (${enRetard.length})`,
-        titleColor: FACTURE_SECTION_COLOR.en_retard,
+        id: "en_retard",
+        label: "En retard",
         items: enRetard.map(factureToListItem),
       });
     }
     if (aEncaisser.length > 0) {
       out.push({
-        title: "À encaisser",
-        titleColor: FACTURE_SECTION_COLOR.a_encaisser,
+        id: "a_encaisser",
+        label: "À encaisser",
         items: aEncaisser.map(factureToListItem),
       });
     }
     if (brouillons.length > 0) {
       out.push({
-        title: "Brouillons",
-        titleColor: "#8E8E93",
+        id: "brouillons",
+        label: "Brouillons",
         items: brouillons.map(factureToListItem),
       });
     }
     if (payees.length > 0) {
       out.push({
-        title: "Payées",
-        titleColor: FACTURE_SECTION_COLOR.payee,
+        id: "payees",
+        label: "Payées",
         items: payees.map(factureToListItem),
       });
     }
-    return { sections: out, hasAny: all.length > 0 };
+    return { segments: out, hasAny: all.length > 0 };
   }, [listTick]);
 
   const handleOpen = useCallback(
@@ -1487,8 +1509,7 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
   return (
     <div className="facturation-factures-composite">
       <FacturesHomeCombinedList
-        sections={sections}
-        hasHiddenOnly={sections.length === 0}
+        segments={segments}
         enteringFactureId={enteringFactureId}
         onOpenFacture={handleOpen}
         onSeeAll={onSeeAllHistorique}

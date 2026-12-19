@@ -1,5 +1,5 @@
 import { peekNextDocumentNumber } from "../../lib/numerotation";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DevisPaper } from "./DevisPaper";
 import {
   CO,
@@ -319,11 +319,17 @@ export function buildDDocFromProps(props: ApercuDocProps): DDoc {
 }
 
 export function ApercuDoc(props: ApercuDocProps) {
+  const [coReady, setCoReady] = useState(false);
+
   useEffect(() => {
-    syncCompanyFromSettings();
     let alive = true;
+    setCoReady(false);
+    syncCompanyFromSettings();
     void ensureDocumentCoFromArtisans().then(() => {
-      if (alive) window.dispatchEvent(new Event("akno-logo"));
+      if (!alive) return;
+      window.dispatchEvent(new Event("akno-logo"));
+      window.dispatchEvent(new Event("akno-co-sync"));
+      setCoReady(true);
     });
     return () => {
       alive = false;
@@ -374,21 +380,25 @@ export function ApercuDoc(props: ApercuDocProps) {
     return () => onRegisterShare(null);
   }, [onRegisterShare, sharePdf]);
 
+  const shellStyle = {
+    flex: 1,
+    minHeight: 0,
+    overflowY: "auto" as const,
+    WebkitOverflowScrolling: "touch" as const,
+    overscrollBehavior: "contain" as const,
+    touchAction: "pan-y" as const,
+    background: "#e8e8ed",
+    padding: "16px",
+    paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)",
+    boxSizing: "border-box" as const,
+  };
+
+  if (!coReady) {
+    return <div style={shellStyle} aria-busy="true" aria-label="Préparation de l'aperçu" />;
+  }
+
   return (
-    <div
-      style={{
-        flex: 1,
-        minHeight: 0,
-        overflowY: "auto",
-        WebkitOverflowScrolling: "touch",
-        overscrollBehavior: "contain",
-        touchAction: "pan-y",
-        background: "#e8e8ed",
-        padding: "16px",
-        paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 16px)",
-        boxSizing: "border-box",
-      }}
-    >
+    <div style={shellStyle}>
       <DevisPaper d={doc} />
     </div>
   );

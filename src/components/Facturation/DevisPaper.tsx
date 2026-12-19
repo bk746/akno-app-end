@@ -129,12 +129,16 @@ export function DevisPaper({ d, sig, forClient }: DevisPaperProps) {
   const inner = useRef<HTMLDivElement>(null);
   const [k, setK] = useState(0.45);
   const [h, setH] = useState(1123);
-  const [, setLogo] = useState(0);
+  const [, setCoVisual] = useState(0);
 
   useEffect(() => {
-    const f = () => setLogo((x) => x + 1);
+    const f = () => setCoVisual((x) => x + 1);
     addEventListener("akno-logo", f);
-    return () => removeEventListener("akno-logo", f);
+    addEventListener("akno-co-sync", f);
+    return () => {
+      removeEventListener("akno-logo", f);
+      removeEventListener("akno-co-sync", f);
+    };
   }, []);
 
   const [cl1, cl2] = contactLine();

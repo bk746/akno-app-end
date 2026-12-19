@@ -109,7 +109,7 @@
   padding:
     var(--clients-nav-h)
     0
-    calc(58px + max(8px, calc(env(safe-area-inset-bottom, 0px) - 4px)) + 32px);
+    calc(96px + env(safe-area-inset-bottom, 0px) + 16px);
 }
 
 .clients-page__title {
