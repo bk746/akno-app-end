@@ -73,6 +73,7 @@ function formatBioError(err: unknown): string {
     if (m === "FACE_ID_TIMEOUT") return "Face ID n'a pas répondu sur cet appareil. Ferme complètement Akno et réessaie.";
     if (m === "FACE_ID_UNIMPLEMENTED") return "Le plugin Face ID n'est pas présent dans ce build Xcode. Relance npx cap sync ios puis Cmd+R.";
     if (m === "FACE_ID_DENIED") return "Face ID est désactivé pour Akno. Active-le dans Réglages iPhone → Apps → Akno → Face ID.";
+    if (m === "CODE_REQUIRED") return "Définis d'abord un code à 4 ou 6 chiffres.";
     if (m.startsWith("FACE_ID_ERROR:")) return "Impossible d'activer Face ID (" + m.slice(14) + ").";
   }
   if (err instanceof DOMException) {
@@ -179,6 +180,7 @@ export function AccountSecurityScreen({
   const [codeBusy, setCodeBusy] = useState(false);
   const [codeLen, setCodeLen] = useState<4 | 6>(() => getCodeLength(userId));
   const [savedLen, setSavedLen] = useState<4 | 6>(() => getCodeLength(userId));
+  const [enableBioAfterCode, setEnableBioAfterCode] = useState(false);
 
   const refreshBioState = useCallback(() => {
     setBioOn(!!getLock(userId)?.cred);
@@ -190,6 +192,7 @@ export function AccountSecurityScreen({
     (next: boolean) => {
       setMessage(null);
       if (next) {
+        setEnableBioAfterCode(false);
         setCode1("");
         setCode2("");
         setCodeLen(getCodeLength(userId));
@@ -197,6 +200,7 @@ export function AccountSecurityScreen({
         return;
       }
       clearLock(userId);
+      setEnableBioAfterCode(false);
       setCodeForm(false);
       refreshBioState();
       setMessageIsError(false);
@@ -214,20 +218,37 @@ export function AccountSecurityScreen({
     }
     setCodeBusy(true);
     void setCode(userId, code1)
-      .then(() => {
+      .then(async () => {
         setCodeForm(false);
         setCode1("");
         setCode2("");
         refreshBioState();
         setMessageIsError(false);
-        setMessage("Code enregistré. Akno se verrouillera à l'ouverture et après 5 minutes en arrière-plan.");
+        if (enableBioAfterCode) {
+          setEnableBioAfterCode(false);
+          setMessage("Vérification Face ID…");
+          try {
+            await enableBio(userId, email);
+            setMessage("Code enregistré et Face ID activé.");
+          } catch (err) {
+            setMessageIsError(true);
+            setMessage(formatBioError(err));
+            refreshBioState();
+            return;
+          }
+        } else {
+          setMessage(
+            "Code enregistré. Akno se verrouillera à l'ouverture et après 5 minutes en arrière-plan.",
+          );
+        }
+        refreshBioState();
       })
       .catch(() => {
         setMessageIsError(true);
         setMessage("Impossible d'enregistrer le code. Réessaie.");
       })
       .finally(() => setCodeBusy(false));
-  }, [code1, code2, codeLen, refreshBioState, userId]);
+  }, [code1, code2, codeLen, email, enableBioAfterCode, refreshBioState, userId]);
 
   useEffect(() => {
     refreshBioState();
@@ -238,6 +259,16 @@ export function AccountSecurityScreen({
     async (next: boolean) => {
       if (bioBusy) return;
       setMessage(null);
+      if (next && !hasLock(userId)) {
+        setEnableBioAfterCode(true);
+        setCode1("");
+        setCode2("");
+        setCodeLen(6);
+        setCodeForm(true);
+        setMessageIsError(false);
+        setMessage("Choisis un code de secours, puis Face ID s'activera.");
+        return;
+      }
       setBioBusy(true);
       try {
         if (next) {
@@ -388,6 +419,7 @@ export function AccountSecurityScreen({
               type="button"
               className="account-page__row"
               onClick={() => {
+                setEnableBioAfterCode(false);
                 setCodeForm(false);
                 setCode1("");
                 setCode2("");
@@ -416,7 +448,7 @@ export function AccountSecurityScreen({
             label="Face ID"
             checked={bioOn}
             onChange={(v) => void onBioChange(v)}
-            disabled={bioBusy || (!codeOn && !bioOn)}
+            disabled={bioBusy}
             last
           />
         ) : null}

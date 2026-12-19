@@ -12,7 +12,7 @@ import {
 import { motion, useReducedMotion } from "motion/react";
 import { ScanFace } from "lucide-react";
 import { OnboardingScreen } from "./OnboardingScreen";
-import { bioAvailable, enableBio, setCode } from "../lib/lock";
+import { bioAvailable, enableBio, hasLock, setCode } from "../lib/lock";
 import { lockCodeProblem } from "../components/TabBar/AccountSecurityScreen";
 import "./OnboardingSecurity.css";
 
@@ -22,6 +22,7 @@ function formatBioHint(err: unknown): string {
     if (m === "annulé") return "Face ID annulé.";
     if (m === "FACE_ID_DENIED") return "Face ID indisponible. Essaie un code ou continue plus tard.";
     if (m === "FACE_ID_TIMEOUT") return "Face ID n'a pas répondu. Réessaie.";
+    if (m === "CODE_REQUIRED") return "Définis d'abord un code de secours.";
   }
   if (err instanceof DOMException && err.name === "NotAllowedError") {
     return "Autorisation refusée.";
@@ -174,20 +175,11 @@ export const OnboardingSecurityScreen = memo(function OnboardingSecurityScreen({
   const [pinBusy, setPinBusy] = useState(false);
   const [pinHint, setPinHint] = useState<string | null>(null);
   const [pinInvalid, setPinInvalid] = useState(0);
+  const [pinForFaceId, setPinForFaceId] = useState(false);
 
   useEffect(() => {
     void bioAvailable().then(setBioCanUse);
   }, []);
-
-  const onFaceId = useCallback(() => {
-    if (bioBusy) return;
-    setBioHint(null);
-    setBioBusy(true);
-    void enableBio(userId, userEmail)
-      .then(() => onDone())
-      .catch((err) => setBioHint(formatBioHint(err)))
-      .finally(() => setBioBusy(false));
-  }, [bioBusy, onDone, userEmail, userId]);
 
   const resetPin = useCallback(() => {
     setCode1("");
@@ -196,12 +188,34 @@ export const OnboardingSecurityScreen = memo(function OnboardingSecurityScreen({
     setPinHint(null);
   }, []);
 
+  const finishEnableFaceId = useCallback(() => {
+    setBioBusy(true);
+    return enableBio(userId, userEmail)
+      .then(() => onDone())
+      .catch((err) => setBioHint(formatBioHint(err)))
+      .finally(() => setBioBusy(false));
+  }, [onDone, userEmail, userId]);
+
+  const onFaceId = useCallback(() => {
+    if (bioBusy || pinBusy) return;
+    setBioHint(null);
+    if (!hasLock(userId)) {
+      setPinForFaceId(true);
+      resetPin();
+      setView("pin");
+      return;
+    }
+    void finishEnableFaceId();
+  }, [bioBusy, finishEnableFaceId, pinBusy, resetPin, userId]);
+
   const goPinChoice = useCallback(() => {
+    setPinForFaceId(false);
     resetPin();
     setView("pin");
   }, [resetPin]);
 
   const backToChoice = useCallback(() => {
+    setPinForFaceId(false);
     resetPin();
     setView("choice");
     setBioHint(null);
@@ -228,13 +242,31 @@ export const OnboardingSecurityScreen = memo(function OnboardingSecurityScreen({
     setPinBusy(true);
     setPinHint(null);
     void setCode(userId, code1)
-      .then(() => onDone())
+      .then(() => {
+        if (pinForFaceId) {
+          setPinForFaceId(false);
+          return finishEnableFaceId();
+        }
+        onDone();
+      })
       .catch(() => {
         setPinHint("Impossible d'enregistrer le code. Réessaie.");
         resetPin();
       })
       .finally(() => setPinBusy(false));
-  }, [code1, code2, codeLen, onDone, pinBusy, pinStep, resetPin, userId, view]);
+  }, [
+    code1,
+    code2,
+    codeLen,
+    finishEnableFaceId,
+    onDone,
+    pinBusy,
+    pinForFaceId,
+    pinStep,
+    resetPin,
+    userId,
+    view,
+  ]);
 
   if (view === "choice") {
     return (
@@ -298,10 +330,18 @@ export const OnboardingSecurityScreen = memo(function OnboardingSecurityScreen({
   return (
     <OnboardingScreen
       direction={direction}
-      title={pinStep === "enter" ? "Choisis ton code" : "Confirme ton code"}
+      title={
+        pinForFaceId && pinStep === "enter"
+          ? "Choisis un code de secours"
+          : pinStep === "enter"
+            ? "Choisis ton code"
+            : "Confirme ton code"
+      }
       subtitle={
         pinStep === "enter"
-          ? `${codeLen} chiffres pour verrouiller Akno à l'ouverture.`
+          ? pinForFaceId
+            ? `${codeLen} chiffres pour déverrouiller Akno si Face ID échoue.`
+            : `${codeLen} chiffres pour verrouiller Akno à l'ouverture.`
           : "Saisis à nouveau le même code."
       }
       scrollBody

@@ -80,6 +80,7 @@ export const bioAvailable = async () => {
 const rpId = () => location.hostname
 
 export async function enableBio(uid: string, email: string) {
+  if (!hasLock(uid)) throw new Error("CODE_REQUIRED")
   if (isNativeApp()) {
     try {
       const NB = await nativeBio()

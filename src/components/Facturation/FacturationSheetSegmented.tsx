@@ -73,10 +73,10 @@ export function FacturationSheetSegmented<T extends string>({
             onChange(s.id);
           }}
         >
-          {s.label}
-          {s.count > 0 ? (
-            <span className="facturation-sheet-seg__count">{s.count}</span>
-          ) : null}
+          <span className="facturation-sheet-seg__label">{s.label}</span>
+          <span className="facturation-sheet-seg__count" aria-hidden>
+            {s.count}
+          </span>
         </button>
       ))}
     </div>

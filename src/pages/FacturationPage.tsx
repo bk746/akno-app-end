@@ -75,6 +75,7 @@ import {
   FacturationSheetSegmented,
   useFacturationSegment,
 } from "../components/Facturation/FacturationSheetSegmented";
+import { FacturationSegmentEmpty } from "../components/Facturation/FacturationSegmentEmpty";
 import { RelanceFiche } from "../components/Facturation/RelanceFiche";
 import { FacturationReglages } from "../components/Facturation/FacturationReglages";
 import { PushPage } from "../components/StablePushPage";
@@ -982,12 +983,13 @@ const DevisHomeListRow = memo(function DevisHomeListRow({
   );
 });
 
-type DevisHomeSegmentId =
-  | "signes"
-  | "brouillons"
-  | "attente"
-  | "factures"
-  | "refuses";
+type DevisHomeSegmentId = "attente" | "signes" | "brouillons";
+
+const DEVIS_SEGMENT_ORDER: DevisHomeSegmentId[] = [
+  "attente",
+  "signes",
+  "brouillons",
+];
 
 type DevisHomeSegment = {
   id: DevisHomeSegmentId;
@@ -1008,17 +1010,14 @@ const DevisHomeDocList = memo(function DevisHomeDocList({
 }) {
   const reduceMotion = useReducedMotion() ?? false;
   const rootRef = useRef<HTMLDivElement>(null);
-  const visible = segments.filter((s) => s.items.length > 0);
-  const sheetSegments = visible.map((s) => ({
+  const sheetSegments = segments.map((s) => ({
     id: s.id,
     label: s.label,
     count: s.items.length,
   }));
   const [active, setActive] = useFacturationSegment(sheetSegments);
-  const activeItems =
-    visible.find((s) => s.id === active)?.items ??
-    visible[0]?.items ??
-    [];
+  const activeItems = segments.find((s) => s.id === active)?.items ?? [];
+  const activeLabel = segments.find((s) => s.id === active)?.label ?? "élément";
 
   useHoistedSheetTitle("Devis");
 
@@ -1053,18 +1052,22 @@ const DevisHomeDocList = memo(function DevisHomeDocList({
         ariaLabel="Filtrer les devis"
       />
       <LayoutGroup>
-        <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
-          {activeItems.map((item) => (
-            <DevisHomeListRow
-              key={item.id}
-              item={item}
-              entering={item.id === enteringDevisId}
-              onOpen={onOpenItem}
-              onEnteringDone={onEnteringAnimationDone}
-              reduceMotion={reduceMotion}
-            />
-          ))}
-        </ul>
+        {activeItems.length === 0 ? (
+          <FacturationSegmentEmpty label={`Aucun devis ${activeLabel.toLowerCase()}.`} />
+        ) : (
+          <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
+            {activeItems.map((item) => (
+              <DevisHomeListRow
+                key={item.id}
+                item={item}
+                entering={item.id === enteringDevisId}
+                onOpen={onOpenItem}
+                onEnteringDone={onEnteringAnimationDone}
+                reduceMotion={reduceMotion}
+              />
+            ))}
+          </ul>
+        )}
       </LayoutGroup>
     </div>
   );
@@ -1083,68 +1086,43 @@ const FacturationDevisList = memo(function FacturationDevisList({
   onEnteringAnimationDone: () => void;
   onOpenDevis: (id: string) => void;
 }) {
-  const segments = useMemo((): DevisHomeSegment[] => {
+  const { segments, totalCount } = useMemo((): {
+    segments: DevisHomeSegment[];
+    totalCount: number;
+  } => {
     void listTick;
     void exitingDevisId;
     const all = getAllDevis();
-    const signesAFacturer = sortDevisNewestFirst(
-      all.filter((d) => d.status === "signe"),
-    );
-    const brouillons = sortDevisNewestFirst(
-      all.filter((d) => d.status === "brouillon"),
-    );
     const enAttente = sortDevisNewestFirst(
       all.filter((d) => d.status === "en_attente"),
     );
-    const factures = sortDevisNewestFirst(
-      all.filter((d) => d.status === "facture"),
+    const signes = sortDevisNewestFirst(
+      all.filter((d) => d.status === "signe" || d.status === "facture"),
     );
-    const refusesExpires = sortDevisNewestFirst(
+    const brouillons = sortDevisNewestFirst(
       all.filter(
         (d) =>
-          d.status !== "brouillon" &&
-          d.status !== "en_attente" &&
-          d.status !== "signe" &&
-          d.status !== "facture",
+          d.status === "brouillon" ||
+          d.status === "refuse" ||
+          d.status === "expire",
       ),
     );
-    const out: DevisHomeSegment[] = [];
-    if (signesAFacturer.length > 0) {
-      out.push({
-        id: "signes",
-        label: "Signés",
-        items: signesAFacturer.map((d) => devisToListItem(d, exitingDevisId)),
-      });
-    }
-    if (brouillons.length > 0) {
-      out.push({
-        id: "brouillons",
-        label: "Brouillons",
-        items: brouillons.map((d) => devisToListItem(d, exitingDevisId)),
-      });
-    }
-    if (enAttente.length > 0) {
-      out.push({
-        id: "attente",
-        label: "En attente",
-        items: enAttente.map((d) => devisToListItem(d, exitingDevisId)),
-      });
-    }
-    if (factures.length > 0) {
-      out.push({
-        id: "factures",
-        label: "Facturés",
-        items: factures.map((d) => devisToListItem(d, exitingDevisId)),
-      });
-    }
-    if (refusesExpires.length > 0) {
-      out.push({
-        id: "refuses",
-        label: "Refusés",
-        items: refusesExpires.map((d) => devisToListItem(d, exitingDevisId)),
-      });
-    }
-    return out;
+  const byId: Record<DevisHomeSegmentId, DevisHomeListItem[]> = {
+      attente: enAttente.map((d) => devisToListItem(d, exitingDevisId)),
+      signes: signes.map((d) => devisToListItem(d, exitingDevisId)),
+      brouillons: brouillons.map((d) => devisToListItem(d, exitingDevisId)),
+    };
+    const segmentsOut: DevisHomeSegment[] = DEVIS_SEGMENT_ORDER.map((id) => ({
+      id,
+      label:
+        id === "attente"
+          ? "En attente"
+          : id === "signes"
+            ? "Signés"
+            : "Brouillons",
+      items: byId[id],
+    }));
+    return { segments: segmentsOut, totalCount: all.length };
   }, [listTick, exitingDevisId]);
 
   const handleOpen = useCallback(
@@ -1154,7 +1132,7 @@ const FacturationDevisList = memo(function FacturationDevisList({
     [onOpenDevis],
   );
 
-  const devisEmpty = segments.every((s) => s.items.length === 0);
+  const devisEmpty = totalCount === 0;
   const devisLoaded = isDevisRemoteLoaded();
   useHoistedSheetTitle(devisEmpty && devisLoaded ? "Devis" : null);
 
@@ -1302,11 +1280,13 @@ const RecentFactureEnteringRow = memo(function RecentFactureEnteringRow({
   );
 });
 
-type FactureHomeSegmentId =
-  | "en_retard"
-  | "a_encaisser"
-  | "brouillons"
-  | "payees";
+type FactureHomeSegmentId = "a_encaisser" | "brouillons" | "payees";
+
+const FACTURE_SEGMENT_ORDER: FactureHomeSegmentId[] = [
+  "a_encaisser",
+  "brouillons",
+  "payees",
+];
 
 type FactureHomeSegment = {
   id: FactureHomeSegmentId;
@@ -1329,17 +1309,14 @@ const FacturesHomeCombinedList = memo(function FacturesHomeCombinedList({
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion() ?? false;
-  const visible = segments.filter((s) => s.items.length > 0);
-  const sheetSegments = visible.map((s) => ({
+  const sheetSegments = segments.map((s) => ({
     id: s.id,
     label: s.label,
     count: s.items.length,
   }));
   const [active, setActive] = useFacturationSegment(sheetSegments);
-  const activeItems =
-    visible.find((s) => s.id === active)?.items ??
-    visible[0]?.items ??
-    [];
+  const activeItems = segments.find((s) => s.id === active)?.items ?? [];
+  const activeLabel = segments.find((s) => s.id === active)?.label ?? "élément";
 
   useHoistedSheetTitle("Factures");
 
@@ -1374,31 +1351,40 @@ const FacturesHomeCombinedList = memo(function FacturesHomeCombinedList({
         ariaLabel="Filtrer les factures"
       />
       <LayoutGroup>
-        <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
-          {activeItems.map((item) =>
-            item.id === enteringFactureId ? (
-              <RecentFactureEnteringRow
-                key={item.id}
-                item={item}
-                onOpen={onOpenFacture}
-                onEnteringDone={onEnteringAnimationDone}
-                reduceMotion={reduceMotion}
-              />
-            ) : (
-              <li
-                key={item.id}
-                style={{
-                  margin: 0,
-                  padding: 0,
-                  listStyle: "none",
-                  contain: "content",
-                }}
-              >
-                <FacturationFactureListRow item={item} onOpen={onOpenFacture} />
-              </li>
-            ),
-          )}
-        </ul>
+        {activeItems.length === 0 ? (
+          <FacturationSegmentEmpty
+            label={`Aucune facture ${activeLabel === "À encaisser" ? "à encaisser" : activeLabel.toLowerCase()}.`}
+          />
+        ) : (
+          <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
+            {activeItems.map((item) =>
+              item.id === enteringFactureId ? (
+                <RecentFactureEnteringRow
+                  key={item.id}
+                  item={item}
+                  onOpen={onOpenFacture}
+                  onEnteringDone={onEnteringAnimationDone}
+                  reduceMotion={reduceMotion}
+                />
+              ) : (
+                <li
+                  key={item.id}
+                  style={{
+                    margin: 0,
+                    padding: 0,
+                    listStyle: "none",
+                    contain: "content",
+                  }}
+                >
+                  <FacturationFactureListRow
+                    item={item}
+                    onOpen={onOpenFacture}
+                  />
+                </li>
+              ),
+            )}
+          </ul>
+        )}
         <div style={{ padding: "4px 20px 0", marginTop: 8 }}>
           <button
             type="button"
@@ -1457,35 +1443,25 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
     const aEncaisser = sortFacturesNewestFirst(aEncaisserRaw);
     const brouillons = sortFacturesNewestFirst(brouillonsRaw);
     const payees = sortFacturesNewestFirst(payeesRaw);
-    const out: FactureHomeSegment[] = [];
-    if (enRetard.length > 0) {
-      out.push({
-        id: "en_retard",
-        label: "En retard",
-        items: enRetard.map(factureToListItem),
-      });
-    }
-    if (aEncaisser.length > 0) {
-      out.push({
-        id: "a_encaisser",
-        label: "À encaisser",
-        items: aEncaisser.map(factureToListItem),
-      });
-    }
-    if (brouillons.length > 0) {
-      out.push({
-        id: "brouillons",
-        label: "Brouillons",
-        items: brouillons.map(factureToListItem),
-      });
-    }
-    if (payees.length > 0) {
-      out.push({
-        id: "payees",
-        label: "Payées",
-        items: payees.map(factureToListItem),
-      });
-    }
+    const aEncaisserMerged = [
+      ...enRetard.map(factureToListItem),
+      ...aEncaisser.map(factureToListItem),
+    ];
+    const byId: Record<FactureHomeSegmentId, DocListItem[]> = {
+      a_encaisser: aEncaisserMerged,
+      brouillons: brouillons.map(factureToListItem),
+      payees: payees.map(factureToListItem),
+    };
+    const out: FactureHomeSegment[] = FACTURE_SEGMENT_ORDER.map((id) => ({
+      id,
+      label:
+        id === "a_encaisser"
+          ? "À encaisser"
+          : id === "brouillons"
+            ? "Brouillons"
+            : "Payées",
+      items: byId[id],
+    }));
     return { segments: out, hasAny: all.length > 0 };
   }, [listTick]);
 
