@@ -1,0 +1,88 @@
+.ob-security__icon {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0 4px;
+  color: rgba(235, 235, 245, 0.85);
+}
+
+.ob-security__hint {
+  margin: 12px 0 0;
+  font-size: 15px;
+  line-height: 1.35;
+  color: #8e8e93;
+  text-align: center;
+}
+
+.ob-security__hint--error {
+  color: #ff453a;
+}
+
+.ob-security__code-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 52px;
+  margin: 16px 0 0;
+  padding: 0 20px;
+  border: none;
+  border-radius: 26px;
+  background: #2c2c2e;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  font-family: inherit;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.ob-security__code-btn:active {
+  background: #3a3a3c;
+}
+
+.ob-security-seg {
+  display: flex;
+  gap: 2px;
+  margin: 0 0 20px;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgba(118, 118, 128, 0.24);
+}
+
+.ob-security-seg__item {
+  flex: 1;
+  min-height: 32px;
+  margin: 0;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(235, 235, 245, 0.6);
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+  font-family: inherit;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 180ms ease-out, color 180ms ease-out;
+}
+
+.ob-security-seg__item--on {
+  background: #636366;
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.25);
+}
+
+.onboarding__otp-row--pin4 {
+  max-width: 220px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.onboarding__otp-row--pin4 .onboarding__otp-cell {
+  flex: 1;
+  min-width: 0;
+}

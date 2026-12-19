@@ -91,7 +91,8 @@ export type FlowScreenId =
   | "questionnaire"
   | "entreprise"
   | "verif"
-  | "forfaits";
+  | "forfaits"
+  | "security";
 
 export function bootFlowScreen(
   resumePending: boolean,
@@ -110,9 +111,9 @@ export function bootFlowScreen(
 
 const ONBOARDING_PRE_SIGNUP_STEPS = 4;
 
-/** Nombre d’étapes affichées dans la barre (e-mail → forfaits). */
+/** Nombre d’étapes affichées dans la barre (e-mail → sécurité). */
 export const ONBOARDING_FLOW_SCREEN_TOTAL =
-  ONBOARDING_PRE_SIGNUP_STEPS + ONBOARDING_PROGRESS_TOTAL + 1;
+  ONBOARDING_PRE_SIGNUP_STEPS + ONBOARDING_PROGRESS_TOTAL + 2;
 
 export function progressIndexForFlowScreen(
   screen: FlowScreenId | string,
@@ -137,6 +138,8 @@ export function progressIndexForFlowScreen(
       return pre + QUESTIONNAIRE_STEP_COUNT + 1;
     case "forfaits":
       return pre + QUESTIONNAIRE_STEP_COUNT + 2;
+    case "security":
+      return pre + QUESTIONNAIRE_STEP_COUNT + 3;
     default:
       return 0;
   }

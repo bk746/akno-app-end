@@ -73,14 +73,17 @@ import { isValidSiret } from "./siretUtils";
 import { VerifEntrepriseScreen } from "./VerifEntreprise";
 import ReceptionBot from "../components/BotHeader/ReceptionBot";
 import { ForfaitsScreen } from "./Forfaits";
+import { OnboardingSecurityScreen } from "./OnboardingSecurityScreen";
 import type { PlanId, PlanPeriode } from "./plans";
 import { normalizePlanId, planStatutFor } from "./plans";
+import { lockConfigured } from "../lib/lock";
 import "./OnboardingLayout.css";
 import "./OnboardingScreen.css";
 import "./Questionnaire.css";
 import "./Entreprise.css";
 import "./VerifEntreprise.css";
 import "./Forfaits.css";
+import "./OnboardingSecurity.css";
 
 type ScreenId =
   | "signup-email"
@@ -91,7 +94,8 @@ type ScreenId =
   | "questionnaire"
   | "entreprise"
   | "verif"
-  | "forfaits";
+  | "forfaits"
+  | "security";
 
 const USE_ANOTHER_EMAIL_SCREENS: ScreenId[] = ["signup-password"];
 
@@ -354,7 +358,7 @@ function blurActiveField() {
 
 function screenHasTextField(id: ScreenId, qIndex: number): boolean {
   if (id === "questionnaire") return qIndex === 0;
-  if (id === "verif" || id === "forfaits") return false;
+  if (id === "verif" || id === "forfaits" || id === "security") return false;
   return (
     id === "signup-email" ||
     id === "signup-phone" ||
@@ -524,6 +528,8 @@ export function OnboardingApp({
   const finishedRef = useRef(false);
   const finishPromiseRef = useRef<Promise<boolean> | null>(null);
   const forfaitConfirmRef = useRef(false);
+  /** Écran affiché après le forfait si la fin d'inscription échoue (sécurité ou forfaits). */
+  const afterForfaitFlowRef = useRef<ScreenId>("forfaits");
   const pendingFinishRef = useRef<{
     taille_entreprise: string;
     pertes_temps: string[];
@@ -1139,11 +1145,34 @@ export function OnboardingApp({
     };
   }, []);
 
+  const beginWelcomeFinish = useCallback(() => {
+    revealAppUnderlayRef.current?.();
+    setPhase("welcome");
+    finishPromiseRef.current = runBackgroundSync(async () => {
+      const { error: metaErr } = await supabase.auth.updateUser({
+        data: { onboarding_step: "bienvenue" },
+      });
+      if (metaErr) throw metaErr;
+      await finishToWelcomeCore();
+    });
+  }, [finishToWelcomeCore, runBackgroundSync]);
+
+  const goToSecurityOrWelcome = useCallback(async () => {
+    await dismissKeyboardAndWait();
+    const userId = await getUserId();
+    if (userId && lockConfigured(userId)) {
+      afterForfaitFlowRef.current = "forfaits";
+      beginWelcomeFinish();
+      return;
+    }
+    afterForfaitFlowRef.current = "security";
+    navigateFlowNoField(() => go("security", 1));
+  }, [beginWelcomeFinish, getUserId, go, navigateFlowNoField]);
+
   const enterWelcomeAfterPayment = useCallback(() => {
     if (welcomeStartedRef.current) return;
     welcomeStartedRef.current = true;
     setError(null);
-    revealAppUnderlayRef.current?.();
     void (async () => {
       const statut = await fetchPlanStatutAfterRefresh();
       if (statut !== "actif") {
@@ -1153,18 +1182,10 @@ export function OnboardingApp({
       }
       clearStoredCheckoutSessionId();
       await ensurePendingFinish();
-      await dismissKeyboardAndWait();
       setCheckoutWait(null);
-      setPhase("welcome");
-      finishPromiseRef.current = runBackgroundSync(async () => {
-        const { error: metaErr } = await supabase.auth.updateUser({
-          data: { onboarding_step: "bienvenue" },
-        });
-        if (metaErr) throw metaErr;
-        await finishToWelcomeCore();
-      });
+      await goToSecurityOrWelcome();
     })();
-  }, [ensurePendingFinish, finishToWelcomeCore, runBackgroundSync]);
+  }, [ensurePendingFinish, goToSecurityOrWelcome]);
 
   useEffect(() => {
     if (forfaitsGate !== "finish" && forfaitsGate !== "confirm") return;
@@ -1257,6 +1278,13 @@ export function OnboardingApp({
           await supabase.auth.signOut();
         }
       })();
+      return;
+    }
+    if (screen === "security") {
+      setError(null);
+      welcomeStartedRef.current = false;
+      forfaitConfirmRef.current = false;
+      navigateBackTo("forfaits");
       return;
     }
     if (screen === "forfaits") {
@@ -1860,27 +1888,26 @@ export function OnboardingApp({
       forfaitConfirmRef.current = true;
       setError(null);
       setForfaitsCancelHint(null);
-      // AD-103 · l'app est montée SOUS l'écran « Bienvenue » (comme après un paiement) : à la fin, ce dernier
-      // s'efface en fondu sur l'app déjà affichée, au lieu de couper au noir puis de tout faire apparaître d'un coup.
-      revealAppUnderlayRef.current?.();
       void (async () => {
-        await dismissKeyboardAndWait();
-        setPhase("welcome");
-        finishPromiseRef.current = runBackgroundSync(async () => {
+        runBackgroundSync(async () => {
           const { error: metaErr } = await supabase.auth.updateUser({
             data: {
               plan: planId,
               plan_statut: planStatutFor(planId),
-              onboarding_step: "bienvenue",
             },
           });
           if (metaErr) throw metaErr;
-          await finishToWelcomeCore();
         });
+        await goToSecurityOrWelcome();
       })();
     },
-    [finishToWelcomeCore, runBackgroundSync],
+    [goToSecurityOrWelcome, runBackgroundSync],
   );
+
+  const onSecurityDone = useCallback(() => {
+    welcomeStartedRef.current = true;
+    beginWelcomeFinish();
+  }, [beginWelcomeFinish]);
 
   useEffect(() => {
     if (screen !== "forfaits") return;
@@ -2195,6 +2222,29 @@ export function OnboardingApp({
         );
       }
 
+      case "security": {
+        const uid = session?.user.id;
+        if (!uid) {
+          return (
+            <div className="ob-checkout-wait" aria-busy="true" role="status">
+              <motion.div
+                className="onboarding__spinner ob-checkout-wait__spinner"
+                aria-label="Chargement"
+              />
+            </div>
+          );
+        }
+        return (
+          <OnboardingSecurityScreen
+            direction={direction}
+            userId={uid}
+            userEmail={email.trim() || session?.user.email || ""}
+            preventSubmitBlur={preventSubmitBlur}
+            onDone={onSecurityDone}
+          />
+        );
+      }
+
       case "forfaits":
         if (forfaitsGate !== "open" || (isNative() && !iapAvailable())) {
           return <div className="ob-checkout-wait" aria-busy="true" />;
@@ -2276,7 +2326,7 @@ export function OnboardingApp({
         welcomeStartedRef.current = false;
         setPhase("flow");
         setDirection(-1);
-        setScreen("forfaits");
+        setScreen(afterForfaitFlowRef.current);
         return;
       }
       completingRef.current = true;
