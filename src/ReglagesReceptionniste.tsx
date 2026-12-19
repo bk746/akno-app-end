@@ -24,6 +24,7 @@ import {
   PhoneForwarded,
   Phone,
   ShieldAlert,
+  Sparkles,
   Voicemail,
 } from "lucide-react";
 import "./ReglagesReceptionniste.css";
@@ -74,6 +75,14 @@ import {
 } from "./lib/voice/receptionist";
 import { formatPhonePairs } from "./components/ClientFiche/phone";
 import { normalizePlanId, type PlanId } from "./onboarding/plans";
+import {
+  metierLabelFromRaw,
+  requestReceptionConsignes,
+  tradeIdFromMetierRaw,
+} from "./lib/receptionScriptGenerate";
+import {
+  tradeProfile,
+} from "./components/setup/tradeProfiles";
 
 /* AD-97 · Réglages à jour pour les sous-écrans : ils étaient figés à l'ouverture (élément poussé),
    donc deux interrupteurs de suite s'écrasaient et l'affichage ne suivait pas. */
@@ -476,6 +485,145 @@ function ReglagesValuePickMenu({
       </motion.div>
     </AnimatePresence>,
     document.body,
+  );
+}
+
+function ReglagesConsignesScreen({
+  initial,
+  metierLabel,
+  receptionConfig,
+  settings,
+  onCommit,
+}: {
+  initial: string;
+  metierLabel: string;
+  receptionConfig: ReceptionConfig;
+  settings: ReceptionnisteSettings;
+  onCommit: (v: string) => void | Promise<void>;
+}) {
+  const nav = useReglagesNav();
+  const { scrollRef } = useReglagesScroll();
+  const [value, setValue] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  const { leave, markSaved, sheet } = useLeaveSave({
+    value,
+    baseline: initial,
+    save: () => void onCommit(value),
+  });
+
+  const tradeBtnLabel = metierLabel.trim()
+    ? `Générer pour ${metierLabel.trim()}`
+    : "Générer le script parfait pour mon métier";
+
+  const runGenerate = () => {
+    if (busy) return;
+    void (async () => {
+      setBusy(true);
+      setError(null);
+      setHint(null);
+      const tradeId = tradeIdFromMetierRaw(metierLabel);
+      const profile = tradeId ? tradeProfile(tradeId) : null;
+      const interditsMerged =
+        receptionConfig.interdits.trim() || settings.script.neJamaisDire.trim();
+      const tonParts = [
+        profile?.ton ?? "",
+        `Voix ${receptionVoiceSummaryLabel(settings.voix.voiceId).toLowerCase()}`,
+        settings.script.messageAccueil.trim()
+          ? `Accueil : « ${settings.script.messageAccueil.trim().slice(0, 220)} »`
+          : "",
+        receptionConfig.disponibilites.trim()
+          ? `Disponibilités : ${receptionConfig.disponibilites.trim()}`
+          : "",
+        `Mode : ${RECEPTION_MODE_LABEL[settings.statut.mode]}`,
+        `Urgences : ${RECEPTION_URGENCE_LABEL[settings.script.urgence]}`,
+        settings.script.peutPrendreRdv ? "Peut proposer un créneau." : "",
+        settings.script.peutPrendreMessage ? "Peut prendre un message." : "",
+      ].filter(Boolean);
+      const res = await requestReceptionConsignes({
+        metier: metierLabel,
+        fiche: profile ?? undefined,
+        presentation: receptionConfig.presentation,
+        services: receptionConfig.services.map((item) => item.nom),
+        zone: receptionConfig.zone,
+        questions: settings.script.questions,
+        urgences: receptionConfig.urgences,
+        interdits: interditsMerged,
+        faq: receptionConfig.faq,
+        prononciations: receptionConfig.prononciations,
+        ton: tonParts.join(". "),
+        messageAccueil: settings.script.messageAccueil,
+        voix: receptionVoiceSummaryLabel(settings.voix.voiceId),
+      });
+      setBusy(false);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setValue(res.consignes);
+      setHint("Script généré pour ton métier. Relis-le puis enregistre.");
+    })();
+  };
+
+  return (
+    <>
+      <div className="reception-reglages" style={SHELL}>
+        <ReglagesPushNav
+          title="Script de la réceptionniste"
+          onBack={leave}
+          onOk={() => {
+            void onCommit(value);
+            markSaved();
+            nav.pop();
+          }}
+        />
+        <div
+          ref={scrollRef}
+          className="reception-reglages__scroll"
+          style={{ ...SCROLL, paddingTop: 8 }}
+        >
+          <button
+            type="button"
+            className="reception-reglages__ai-generate"
+            disabled={busy}
+            onClick={runGenerate}
+          >
+            <Sparkles size={18} strokeWidth={2} aria-hidden />
+            <span>{busy ? "Génération en cours…" : tradeBtnLabel}</span>
+          </button>
+          {!metierLabel.trim() && !busy ? (
+            <p style={{ ...FOOTNOTE, marginTop: 8 }}>
+              Aucun métier enregistré : un script BTP général sera proposé. Tu peux le compléter
+              dans ton profil entreprise.
+            </p>
+          ) : null}
+          {hint ? (
+            <p className="reception-reglages__ai-hint" aria-live="polite">
+              {hint}
+            </p>
+          ) : null}
+          {error ? (
+            <p className="reception-reglages__ai-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <section className="reception-reglages__card" style={{ ...CARD, marginTop: 12 }}>
+            <textarea
+              className="reception-reglages__consignes-input"
+              value={value}
+              maxLength={LIMITS.consignes}
+              aria-label="Script de la réceptionniste"
+              onChange={(event) => setValue(event.target.value.slice(0, LIMITS.consignes))}
+            />
+          </section>
+          <p style={FOOTNOTE}>
+            Consignes lues par l&apos;IA au téléphone. Vouvoiement obligatoire pour le client.
+          </p>
+        </div>
+      </div>
+      {sheet}
+    </>
   );
 }
 
@@ -1582,6 +1730,7 @@ function ReglagesHome({
   receptionConfig,
   aknoNumber,
   aknoPending,
+  metierLabel,
   onReceptionConfigPatch,
 }: {
   settings: ReceptionnisteSettings;
@@ -1589,6 +1738,7 @@ function ReglagesHome({
   receptionConfig: ReceptionConfig;
   aknoNumber: string;
   aknoPending: boolean;
+  metierLabel: string;
   onReceptionConfigPatch: (part: Partial<ReceptionConfig>) => void | Promise<void>;
 }) {
   const nav = useReglagesNav();
@@ -1926,6 +2076,26 @@ function ReglagesHome({
             }
           />
           <ReceptionSettingsNavRow
+            label="Script de la réceptionniste"
+            summary={textFilledSummary(receptionConfig.consignes)}
+            icon={<Sparkles size={17} strokeWidth={2.2} />}
+            iconBg="#007aff"
+            onPress={() =>
+              open(
+                "consignes",
+                <ReglagesConsignesScreen
+                  initial={receptionConfig.consignes}
+                  metierLabel={metierLabel}
+                  receptionConfig={receptionConfig}
+                  settings={settings}
+                  onCommit={(consignes) =>
+                    void onReceptionConfigPatch({ consignes })
+                  }
+                />,
+              )
+            }
+          />
+          <ReceptionSettingsNavRow
             label="Ce qu'elle peut faire"
             summary={CapacitesSummary(settings.script)}
             icon={<ListChecks size={17} strokeWidth={2.2} />}
@@ -2170,6 +2340,26 @@ export function ReglagesReceptionniste() {
   settingsRef.current = settings;
   const aknoNumber = account?.integrations.twilio_number || "";
   const aknoPending = !!account?.integrations.twilio_number_pending;
+  const [metierLabel, setMetierLabel] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void supabase.auth.getSession().then(async ({ data: { session } }) => {
+      const id = session?.user?.id;
+      if (!id || !active) return;
+      const { data } = await supabase
+        .from("artisans")
+        .select("entreprise_metier")
+        .eq("id", id)
+        .maybeSingle();
+      if (!active) return;
+      const raw = (data as { entreprise_metier?: string | null } | null)?.entreprise_metier ?? "";
+      setMetierLabel(metierLabelFromRaw(raw));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -2240,6 +2430,7 @@ export function ReglagesReceptionniste() {
           receptionConfig={loaded?.config ?? emptyConfig()}
           aknoNumber={aknoNumber}
           aknoPending={aknoPending}
+          metierLabel={metierLabel}
           onReceptionConfigPatch={patchReceptionConfig}
         />
       </ReglagesInternalNavHost>

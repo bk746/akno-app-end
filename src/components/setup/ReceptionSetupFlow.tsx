@@ -24,11 +24,13 @@ import { supabase } from "../../lib/supabase";
 import { forwardSteps, type ForwardOperator } from "../../lib/voice/forward";
 import {
   LIMITS,
+  metierActivite,
   suggestedDefaults,
   type Faq,
   type ReceptionConfig,
   type Service,
 } from "../../lib/voice/receptionist";
+import { requestReceptionConsignes } from "../../lib/receptionScriptGenerate";
 import {
   cloneReceptionnisteSettings,
   type ReceptionMode,
@@ -298,13 +300,14 @@ const STEPS: { id: StepId; title: string; subtitle: string }[] = [
   },
 ];
 
-function greeting(entreprise: string, prenom: string) {
+function greeting(entreprise: string, prenom: string, metier?: string) {
   const company = entreprise.trim() || "nous";
   const who = prenom.trim() || "L'artisan";
-  return `Bonjour, vous êtes bien chez ${company}. ${who} est sur un chantier, je prends votre message.`.slice(
-    0,
-    MESSAGE_MAX,
-  );
+  const act = metierActivite(metier);
+  const intro = act
+    ? `Bonjour, vous êtes bien chez ${company}, spécialiste en ${act}.`
+    : `Bonjour, vous êtes bien chez ${company}.`;
+  return `${intro} ${who} est sur un chantier, je prends votre message.`.slice(0, MESSAGE_MAX);
 }
 
 type ReceptionSetupFlowProps = {
@@ -369,6 +372,11 @@ export function ReceptionSetupFlow({
   const [questionDraftIndex, setQuestionDraftIndex] = useState<number | null>(null);
   const [faqDraftIndex, setFaqDraftIndex] = useState<number | null>(null);
   const [pronDraftIndex, setPronDraftIndex] = useState<number | null>(null);
+  const [entrepriseNom, setEntrepriseNom] = useState("");
+  const [artisanPrenom, setArtisanPrenom] = useState("");
+  const [scriptGenBusy, setScriptGenBusy] = useState(false);
+  const [scriptGenHint, setScriptGenHint] = useState<string | null>(null);
+  const [scriptGenError, setScriptGenError] = useState<string | null>(null);
   const serviceDraftRef = useRef<HTMLTextAreaElement>(null);
   const questionDraftRef = useRef<HTMLTextAreaElement>(null);
   const faqDraftRef = useRef<HTMLTextAreaElement>(null);
@@ -441,12 +449,16 @@ export function ReceptionSetupFlow({
         bookingOn = typeof row?.booking_on === "boolean" ? row.booking_on : null;
       }
       if (loadGen !== setupLoadGenRef.current) return;
+      setEntrepriseNom(entreprise);
+      setArtisanPrenom(prenom);
       const loaded = await loadReception();
       if (loadGen !== setupLoadGenRef.current) return;
       const hints = suggestedDefaults({ company: entreprise, metier });
       const settings = loaded ? settingsFromReception(loaded) : null;
       const savedMessage = loaded?.messageAccueil.trim() ?? "";
-      setMessage((savedMessage || greeting(entreprise, prenom)).slice(0, MESSAGE_MAX));
+      setMessage(
+        (savedMessage || greeting(entreprise, prenom, metier)).slice(0, MESSAGE_MAX),
+      );
       setPresentation(
         (loaded?.config.presentation.trim() || hints.presentation).slice(0, LIMITS.presentation),
       );
@@ -976,7 +988,7 @@ export function ReceptionSetupFlow({
     void persistEntrepriseMetier(profile.label);
   };
 
-  const fetchGeneratedConsignes = async (): Promise<string | null> => {
+  const buildConsignesPayload = (messageAccueil: string) => {
     const voiceMeta = VOICE_OPTIONS.find((option) => option.id === voiceId);
     const questionList = questions
       .filter((item) => item.on && item.text.trim())
@@ -1013,66 +1025,84 @@ export function ReceptionSetupFlow({
     const tonParts = [
       profile?.ton ?? "",
       voiceMeta ? `Voix ${voiceMeta.label.toLowerCase()} (${voiceMeta.description})` : "",
-      message.trim() ? `Accueil : « ${message.trim().slice(0, 220)} »` : "",
+      messageAccueil.trim() ? `Accueil : « ${messageAccueil.trim().slice(0, 220)} »` : "",
       setupBrief,
     ].filter(Boolean);
-    const faqForApi = faq
-      .map((item) => ({
-        q: item.q.trim().slice(0, LIMITS.q),
-        r: item.r.trim().slice(0, LIMITS.r),
-      }))
-      .filter((item) => item.q && item.r)
-      .slice(0, LIMITS.faq);
-    const pronsForApi = prons
-      .map((item) => ({
-        mot: item.mot.trim().slice(0, LIMITS.mot),
-        dit: item.dit.trim().slice(0, LIMITS.dit),
-      }))
-      .filter(
-        (item) =>
-          item.mot.length >= 2 &&
-          item.dit.length > 0 &&
-          item.mot.toLowerCase() !== item.dit.toLowerCase(),
-      )
-      .slice(0, LIMITS.prononciations);
-    const urgencesText = urgences.trim().slice(0, LIMITS.urgences);
-    const interditsText = interdits.trim().slice(0, LIMITS.interdits);
-    const interditsForFiche = [
-      ...new Set([
-        ...(interditsText ? [interditsText] : []),
-        ...(profile?.interdits ?? []),
-      ]),
-    ];
-    const res = await api("/api/devis", {
-      action: "generate",
-      mode: "reception_consignes",
+    return {
       metier: metierLabel,
-      fiche:
-        profile || urgencesText || interditsForFiche.length
-          ? {
-              services: profile?.services ?? serviceList,
-              questions: profile?.questions ?? questionList,
-              urgences: urgencesText || profile?.urgences || "",
-              interdits: interditsForFiche,
-              ton: [profile?.ton ?? "", setupBrief].filter(Boolean).join(" "),
-            }
-          : undefined,
+      fiche: profile
+        ? {
+            services: profile.services,
+            questions: profile.questions,
+            urgences: profile.urgences,
+            interdits: profile.interdits,
+            ton: [profile.ton, setupBrief].filter(Boolean).join(" "),
+          }
+        : undefined,
       presentation: presentation.trim(),
       services: serviceList,
       zone: zone.trim(),
       questions: questionList,
-      urgences: urgencesText,
-      interdits: interditsText,
-      faq: faqForApi,
-      prononciations: pronsForApi,
+      urgences: urgences.trim(),
+      interdits: interdits.trim(),
+      faq,
+      prononciations: prons
+        .map((item) => ({
+          mot: item.mot.trim(),
+          dit: item.dit.trim(),
+        }))
+        .filter((item) => item.mot && item.dit),
       ton: tonParts.join(". "),
-      message_accueil: message.trim(),
+      messageAccueil: messageAccueil.trim(),
       voix: voiceMeta?.label ?? "",
-    });
-    if (!res.ok || typeof res.consignes !== "string") {
-      return null;
+    };
+  };
+
+  const fetchGeneratedConsignes = async (
+    messageAccueilOverride?: string,
+  ): Promise<string | null> => {
+    const res = await requestReceptionConsignes(
+      buildConsignesPayload(messageAccueilOverride ?? message),
+    );
+    if (!res.ok) return null;
+    return res.consignes;
+  };
+
+  const fillTradeGapsFromProfile = (id: TradeId) => {
+    const profile = tradeProfile(id);
+    setServices((prev) =>
+      prev.some((item) => item.trim()) ? prev : profile.services.slice(0, LIMITS.services),
+    );
+    setQuestions((prev) =>
+      prev.some((item) => item.text.trim())
+        ? prev
+        : profile.questions.map((text) => ({ text, on: true })),
+    );
+    setUrgences((prev) => (prev.trim() ? prev : profile.urgences.slice(0, LIMITS.urgences)));
+    setInterdits((prev) =>
+      prev.trim() ? prev : profile.interdits.join(" ").slice(0, LIMITS.interdits),
+    );
+  };
+
+  const generatePerfectScript = async () => {
+    if (scriptGenBusy) return;
+    setupHapticLight();
+    setScriptGenBusy(true);
+    setScriptGenError(null);
+    setScriptGenHint(null);
+    const metierForGreeting =
+      (tradeId ? tradeProfile(tradeId).label : null) ?? savedMetierLabel ?? "";
+    if (tradeId) fillTradeGapsFromProfile(tradeId);
+    const nextMessage = greeting(entrepriseNom, artisanPrenom, metierForGreeting);
+    setMessage(nextMessage);
+    const res = await requestReceptionConsignes(buildConsignesPayload(nextMessage));
+    setScriptGenBusy(false);
+    if (!res.ok) {
+      setScriptGenError(res.error);
+      return;
     }
-    return res.consignes.slice(0, LIMITS.consignes);
+    setConsignes(res.consignes);
+    setScriptGenHint("Script généré pour ton métier. Tu peux modifier librement.");
   };
 
   const iconFor = (id: StepId) => {
@@ -1219,6 +1249,40 @@ export function ReceptionSetupFlow({
                     error={fieldErrors.message}
                     onChange={setMessage}
                   />
+                  <div className="reception-setup__script">
+                    <button
+                      type="button"
+                      className="reception-setup__ai reception-setup__ai--secondary"
+                      disabled={scriptGenBusy}
+                      onClick={() => void generatePerfectScript()}
+                    >
+                      <Sparkles size={18} strokeWidth={2} aria-hidden />
+                      {metierValueLabel
+                        ? `Générer pour ${metierValueLabel}`
+                        : "Générer le script parfait pour mon métier"}
+                    </button>
+                    {scriptGenBusy ? (
+                      <p className="reception-setup__script-preview" aria-live="polite">
+                        Génération en cours…
+                      </p>
+                    ) : null}
+                    {!scriptGenBusy && scriptGenHint ? (
+                      <p className="reception-setup__script-preview" aria-live="polite">
+                        {scriptGenHint}
+                      </p>
+                    ) : null}
+                    {!scriptGenBusy && scriptGenError ? (
+                      <p className="reception-setup__script-error" role="alert">
+                        {scriptGenError}
+                      </p>
+                    ) : null}
+                    {!metierValueLabel && !scriptGenBusy ? (
+                      <p className="reception-setup__script-preview">
+                        Tu pourras préciser ton métier à l&apos;étape suivante. Sans métier, un
+                        script BTP général est proposé.
+                      </p>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
               {current.id === "entreprise" ? (

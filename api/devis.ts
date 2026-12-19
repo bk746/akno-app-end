@@ -294,12 +294,14 @@ async function draftFromXai(input: {
   return { error: lastError, status: 502 as const }
 }
 
-const RECEPTION_CONSIGNES_SYSTEM = `Tu rédiges un script de réceptionniste téléphonique en français, destiné à une IA qui décroche pour un artisan.
-Vouvoie toujours le client.
-Adapte le script au métier indiqué : comment se présenter, quelles questions poser et dans quel ordre, comment reconnaître une urgence et quoi faire, ce qu'il ne faut jamais promettre (prix, délais).
+const RECEPTION_CONSIGNES_SYSTEM = `Tu rédiges un script de réceptionniste téléphonique en français, destiné à une IA qui décroche pour un artisan du BTP.
+Vouvoie toujours le client (« vous »), jamais de tutoiement dans les phrases à dire au client.
+Adapte le script au métier : accueil professionnel, ordre des questions terrain (adresse, nature du problème, accessibilité, urgence), comment repérer une urgence réelle et quoi faire (sécurité gaz/eau/élec si pertinent), prise de message ou proposition de rappel, transfert si indiqué.
+Mentionne le message d'accueil fourni s'il existe : l'IA doit le dire tel quel en décrochant.
+Concret, naturel, sans jargon marketing ; phrases courtes ; ton rassurant d'artisan de confiance.
 Le texte s'adresse à l'IA, à l'impératif, sans markdown, sans titre, sans guillemets.
 1200 caractères maximum.
-N'invente pas de prestations absentes de la fiche métier ou de la saisie de l'artisan.`
+N'invente pas de prestations, prix, délais ou garanties absents de la fiche métier ou de la saisie de l'artisan.`
 
 function clipConsignes(text: string): string {
   return text.replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, " ").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 1200)
