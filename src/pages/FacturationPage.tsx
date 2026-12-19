@@ -66,10 +66,7 @@ import {
   type DocListItem,
   type DocListSection,
 } from "../components/Facturation/DocList";
-import {
-  SheetTitleProvider,
-  useHoistedSheetTitle,
-} from "../components/Facturation/sheetTitle";
+import "../components/Facturation/FacturationSheetList.css";
 import { RelancesList } from "../components/Facturation/RelancesList";
 import {
   FacturationSheetSegmented,
@@ -98,6 +95,8 @@ import {
   getDevisDetail,
   isDevisRemoteLoaded,
   isDevisUnread,
+  markDevisSeen,
+  seedMarkDevisSeen,
   subscribeDevisStore,
   type Devis,
 } from "../store/devis";
@@ -114,6 +113,9 @@ import {
   getFactureCurrency,
   getAllFactures,
   getFactureDetail,
+  isFactureUnread,
+  markFactureSeen,
+  seedMarkFactureSeen,
   subscribeUserFactures,
   type Facture,
   type FactureStatus,
@@ -124,7 +126,12 @@ import {
   fetchRelancesForArtisan,
   peekRelancesCache,
   getRelanceDetail,
+  isRelanceUnread,
+  markRelanceSeen,
+  seedMarkRelanceSeen,
 } from "../store/relances";
+import { seedFacturationUnreadBaselineIfNeeded } from "../lib/facturationUnread";
+import { FacturationNouveauPill } from "../components/Facturation/FacturationNouveauPill";
 import {
   cloneFacturationSettings,
   loadRelancesSettingsFromArtisans,
@@ -612,7 +619,7 @@ function sortDevisNewestFirst(items: readonly Devis[]): Devis[] {
   );
 }
 
-type DevisHomeListItem = DocListItem & { showUnreadDot: boolean };
+type DevisHomeListItem = DocListItem;
 
 function devisToListItem(
   devis: Devis,
@@ -633,8 +640,19 @@ function devisToListItem(
     subtitle: devis.subject,
     rightText: devis.dateShort,
     ariaLabel: `${devis.clientName}, ${amount}, ${statusLabel}`,
-    showUnreadDot: isDevisUnread(devis.id),
+    showNouveau: isDevisUnread(devis.id),
   };
+}
+
+function sheetSegmentsFrom<T extends string>(
+  segments: readonly { id: T; label: string; items: readonly DocListItem[] }[],
+) {
+  return segments.map((s) => ({
+    id: s.id,
+    label: s.label,
+    count: s.items.length,
+    newCount: s.items.filter((i) => i.showNouveau).length,
+  }));
 }
 
 /** Le 1er titre est dans l'en-tête de la feuille (comme « Récents » sur Réception) : la liste démarre sous l'en-tête. */
@@ -746,9 +764,11 @@ const FacturationFactureListRow = memo(function FacturationFactureListRow({
             >
               {item.name}
             </span>
+            <FacturationNouveauPill visible={!!item.showNouveau} />
             <span
               style={{
                 flexShrink: 0,
+                marginLeft: "auto",
                 color: "#000",
                 fontSize: 17,
                 fontWeight: 600,
@@ -858,17 +878,6 @@ const DevisHomeListRow = memo(function DevisHomeListRow({
         aria-label={item.ariaLabel}
         onClick={() => onOpen(item.id)}
       >
-        <motion.span
-          className="facturation-devis-unread-dot"
-          aria-label="Nouveau"
-          initial={false}
-          animate={{
-            opacity: item.showUnreadDot ? 1 : 0,
-            width: item.showUnreadDot ? 10 : 0,
-          }}
-          transition={reduceMotion ? MOTION_FADE : { duration: 0.22 }}
-          style={{ flexShrink: 0, overflow: "hidden", display: "block" }}
-        />
         <span
           style={{
             display: "flex",
@@ -919,9 +928,11 @@ const DevisHomeListRow = memo(function DevisHomeListRow({
             >
               {item.name}
             </span>
+            <FacturationNouveauPill visible={!!item.showNouveau} />
             <span
               style={{
                 flexShrink: 0,
+                marginLeft: "auto",
                 color: "#000",
                 fontSize: 17,
                 fontWeight: 600,
@@ -971,11 +982,7 @@ const DevisHomeListRow = memo(function DevisHomeListRow({
           </span>
         </span>
         <span
-          className={
-            item.showUnreadDot
-              ? "facturation-devis-row__sep facturation-devis-row__sep--unread"
-              : "facturation-devis-row__sep"
-          }
+          className="facturation-devis-row__sep"
           aria-hidden
         />
       </button>
@@ -1010,16 +1017,10 @@ const DevisHomeDocList = memo(function DevisHomeDocList({
 }) {
   const reduceMotion = useReducedMotion() ?? false;
   const rootRef = useRef<HTMLDivElement>(null);
-  const sheetSegments = segments.map((s) => ({
-    id: s.id,
-    label: s.label,
-    count: s.items.length,
-  }));
+  const sheetSegments = sheetSegmentsFrom(segments);
   const [active, setActive] = useFacturationSegment(sheetSegments);
   const activeItems = segments.find((s) => s.id === active)?.items ?? [];
   const activeLabel = segments.find((s) => s.id === active)?.label ?? "élément";
-
-  useHoistedSheetTitle("Devis");
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -1035,15 +1036,7 @@ const DevisHomeDocList = memo(function DevisHomeDocList({
   return (
     <div
       ref={rootRef}
-      className="doc-list-root facturation-doc-list"
-      style={{
-        margin: 0,
-        paddingTop: DEVIS_LIST_TOP_PAD,
-        paddingBottom: FACTURATION_LIST_BOTTOM_PAD,
-        background: "#fff",
-        overflow: "visible",
-        overscrollBehavior: "contain",
-      }}
+      className="doc-list-root facturation-doc-list facturation-sheet-tab-list"
     >
       <FacturationSheetSegmented
         segments={sheetSegments}
@@ -1134,7 +1127,6 @@ const FacturationDevisList = memo(function FacturationDevisList({
 
   const devisEmpty = totalCount === 0;
   const devisLoaded = isDevisRemoteLoaded();
-  useHoistedSheetTitle(devisEmpty && devisLoaded ? "Devis" : null);
 
   if (devisEmpty) {
     return devisLoaded ? <FacturationSheetEmpty segment={0} /> : null;
@@ -1246,6 +1238,7 @@ function factureToListItem(facture: Facture): DocListItem {
     rightText: right.text,
     rightAccentColor: right.accentColor,
     ariaLabel: `${facture.clientName}, ${amount}, ${subtitle}`,
+    showNouveau: isFactureUnread(facture.id),
   };
 }
 
@@ -1309,16 +1302,10 @@ const FacturesHomeCombinedList = memo(function FacturesHomeCombinedList({
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion() ?? false;
-  const sheetSegments = segments.map((s) => ({
-    id: s.id,
-    label: s.label,
-    count: s.items.length,
-  }));
+  const sheetSegments = sheetSegmentsFrom(segments);
   const [active, setActive] = useFacturationSegment(sheetSegments);
   const activeItems = segments.find((s) => s.id === active)?.items ?? [];
   const activeLabel = segments.find((s) => s.id === active)?.label ?? "élément";
-
-  useHoistedSheetTitle("Factures");
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -1334,15 +1321,7 @@ const FacturesHomeCombinedList = memo(function FacturesHomeCombinedList({
   return (
     <div
       ref={rootRef}
-      className="doc-list-root facturation-doc-list"
-      style={{
-        margin: 0,
-        paddingTop: DEVIS_LIST_TOP_PAD,
-        paddingBottom: FACTURATION_LIST_BOTTOM_PAD,
-        background: "#fff",
-        overflow: "visible",
-        overscrollBehavior: "contain",
-      }}
+      className="doc-list-root facturation-doc-list facturation-sheet-tab-list"
     >
       <FacturationSheetSegmented
         segments={sheetSegments}
@@ -1476,22 +1455,19 @@ const FacturationFacturesList = memo(function FacturationFacturesList({
 
   // AD-56 · pas de « Aucune facture » pendant le tout premier chargement.
   const facturesLoaded = isFacturesRemoteLoaded(peekSessionUserId());
-  useHoistedSheetTitle(isListEmpty && facturesLoaded ? "Factures" : null);
 
   if (isListEmpty) {
     return facturesLoaded ? <FacturationSheetEmpty segment={1} /> : null;
   }
 
   return (
-    <div className="facturation-factures-composite">
-      <FacturesHomeCombinedList
-        segments={segments}
-        enteringFactureId={enteringFactureId}
-        onOpenFacture={handleOpen}
-        onSeeAll={onSeeAllHistorique}
-        onEnteringAnimationDone={onEnteringAnimationDone}
-      />
-    </div>
+    <FacturesHomeCombinedList
+      segments={segments}
+      enteringFactureId={enteringFactureId}
+      onOpenFacture={handleOpen}
+      onSeeAll={onSeeAllHistorique}
+      onEnteringAnimationDone={onEnteringAnimationDone}
+    />
   );
 });
 
@@ -1937,6 +1913,31 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   }, [listTick]);
 
   useEffect(() => {
+    const uid = peekSessionUserId();
+    if (
+      uid &&
+      isDevisRemoteLoaded() &&
+      isFacturesRemoteLoaded(uid) &&
+      peekRelancesCache(uid) !== null
+    ) {
+      const seeded = seedFacturationUnreadBaselineIfNeeded(
+        uid,
+        () => ({
+          devisIds: getAllDevis().map((d) => d.id),
+          factureIds: getAllFactures().map((f) => f.id),
+          relanceIds: (peekRelancesCache(uid) ?? []).map((r) => r.id),
+        }),
+        {
+          markDevisSeenQuiet: seedMarkDevisSeen,
+          markFactureSeenQuiet: seedMarkFactureSeen,
+          markRelanceSeenQuiet: seedMarkRelanceSeen,
+        },
+      );
+      if (seeded) refreshLists();
+    }
+  }, [listTick]);
+
+  useEffect(() => {
     void ensureFacturesLoaded().then(() => refreshLists());
     const unsubDevis = subscribeDevisStore(() => refreshLists());
     const unsubFactures = subscribeUserFactures(() => refreshLists());
@@ -2022,8 +2023,8 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
    * Titre de l'en-tête de la feuille = titre du 1er bloc de la liste, au même endroit que « Récents »
    * sur Réception. Espace insécable tant que la liste n'a pas publié son titre (hauteur d'en-tête stable).
    */
-  const [hoistedSheetTitle, setHoistedSheetTitle] = useState<string | null>(null);
-  const sheetTitle = hoistedSheetTitle ?? "\u00a0";
+  const FACTURATION_SHEET_TITLES = ["Devis", "Factures", "Relances"] as const;
+  const sheetTitle = FACTURATION_SHEET_TITLES[segment] ?? "Facturation";
 
   const popNav = useCallback(() => {
     setNavStack((stack) => (stack.length > 0 ? stack.slice(0, -1) : stack));
@@ -2047,8 +2048,20 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
     });
   }, []);
 
-  const openDevisFiche = pushNavDevisFiche;
-  const openFactureFiche = pushNavFactureFiche;
+  const openDevisFiche = useCallback(
+    (id: string) => {
+      if (markDevisSeen(id)) refreshLists();
+      pushNavDevisFiche(id);
+    },
+    [pushNavDevisFiche, refreshLists],
+  );
+  const openFactureFiche = useCallback(
+    (id: string) => {
+      if (markFactureSeen(id)) refreshLists();
+      pushNavFactureFiche(id);
+    },
+    [pushNavFactureFiche, refreshLists],
+  );
 
   const setHistoriqueSegmentInStack = useCallback(
     (segment: "devis" | "factures") => {
@@ -2083,9 +2096,10 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
   }, [navStack]);
 
   const openRelanceFiche = useCallback((id: string) => {
+    if (markRelanceSeen(id)) refreshLists();
     setRelanceFicheId(id);
     setRelanceFicheOpen(true);
-  }, []);
+  }, [refreshLists]);
 
   const closeRelanceFiche = useCallback(() => {
     setRelanceFicheOpen(false);
@@ -2565,7 +2579,6 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
           />
           <SegmentedSwipe active={segment} onChange={setSegment} />
           <AppleSheet title={sheetTitle} headerRef={headerRef}>
-            <SheetTitleProvider value={setHoistedSheetTitle}>
             <div className="facturation-sheet-list">
               <LongPressMenuArea getMenu={getDocMenu}>
               {segment === 0 ? (
@@ -2592,7 +2605,6 @@ export function FacturationPage({ headerRef }: FacturationPageProps) {
               )}
               </LongPressMenuArea>
             </div>
-            </SheetTitleProvider>
           </AppleSheet>
         </FacturationCardErrorBoundary>
       </div>

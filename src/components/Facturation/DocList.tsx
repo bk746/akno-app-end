@@ -12,6 +12,7 @@ export type DocListItem = {
   rightText: string;
   rightAccentColor?: string;
   ariaLabel: string;
+  showNouveau?: boolean;
 };
 
 export type DocListSection = {

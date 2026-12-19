@@ -2,6 +2,8 @@ import { formatFactureAmountTtc, getFactureCurrency } from "./factures";
 import { getDevisCurrency } from "./devis";
 import type { DocCurrency } from "../lib/currency";
 import { getAuthUser, supabase } from "../lib/supabase";
+import { isCreatedAfterUnreadBaseline } from "../lib/facturationUnread";
+import { peekSessionUserId } from "../lib/sessionUser";
 import { fmtDate } from "../lib/intlCache";
 
 export type RelanceBucket = "aujourdhui" | "programmee" | "envoyee";
@@ -30,6 +32,8 @@ export type Relance = {
   canal?: string;
   /** « À valider » pour une relance d'impayé préparée. */
   dateLabel?: string;
+  /** ISO — indicateur « Nouveau » (création / planification). */
+  createdAt?: string;
 };
 
 export type RelanceHistoryEntry = {
@@ -87,6 +91,74 @@ export const NEW_RELANCE_DRAFT_ID = "new";
 let relanceCache: (Relance & RelanceInternal)[] = [];
 /** AD-56 · compte pour lequel relanceCache reflète un chargement complet. */
 let relancesPrimedUid = "";
+
+const RELANCE_SEEN_STORAGE_PREFIX = "akno.relance.seen.v1:";
+
+function relanceSeenAccountUid(): string {
+  return relancesPrimedUid || peekSessionUserId();
+}
+
+function readRelanceSeenLocal(): Record<string, string> {
+  const uid = relanceSeenAccountUid();
+  if (!uid) return {};
+  try {
+    const raw = globalThis.localStorage?.getItem(RELANCE_SEEN_STORAGE_PREFIX + uid);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [id, seenAt] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof seenAt === "string") out[id] = seenAt;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function relanceSeenLocal(id: string): string | undefined {
+  return readRelanceSeenLocal()[id];
+}
+
+function saveRelanceSeenLocal(id: string, seenAt: string): void {
+  const uid = relanceSeenAccountUid();
+  if (!uid) return;
+  try {
+    const map = readRelanceSeenLocal();
+    map[id] = seenAt;
+    globalThis.localStorage?.setItem(
+      RELANCE_SEEN_STORAGE_PREFIX + uid,
+      JSON.stringify(map),
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+const RELANCE_SEEN_AT = new Map<string, string>();
+
+export function isRelanceUnread(id: string): boolean {
+  if (id === NEW_RELANCE_DRAFT_ID) return false;
+  const base = getRelanceById(id);
+  if (!base?.createdAt || RELANCE_SEEN_AT.get(id) || relanceSeenLocal(id)) return false;
+  return isCreatedAfterUnreadBaseline(base.createdAt);
+}
+
+export function markRelanceSeen(id: string): boolean {
+  if (id === NEW_RELANCE_DRAFT_ID) return false;
+  if (RELANCE_SEEN_AT.has(id) || relanceSeenLocal(id)) return false;
+  const seenAt = new Date().toISOString();
+  RELANCE_SEEN_AT.set(id, seenAt);
+  saveRelanceSeenLocal(id, seenAt);
+  return true;
+}
+
+export function seedMarkRelanceSeen(id: string): void {
+  if (RELANCE_SEEN_AT.has(id) || relanceSeenLocal(id)) return;
+  const seenAt = new Date().toISOString();
+  RELANCE_SEEN_AT.set(id, seenAt);
+  saveRelanceSeenLocal(id, seenAt);
+}
 
 /** AD-56 · relances déjà chargées pour ce compte (sans brouillon), lecture synchrone ; null = jamais chargées. */
 export function peekRelancesCache(userId: string): Relance[] | null {
@@ -377,6 +449,10 @@ export async function fetchRelancesForArtisan(): Promise<Relance[]> {
         factureId: row.facture_id,
         canal: row.canal ?? undefined,
         dateLabel: row.date_label ?? undefined,
+        createdAt:
+          row.sent_at ||
+          row.scheduled_for ||
+          new Date().toISOString(),
         scheduledTs: Date.parse(row.scheduled_for || "") || 0,
         sentTs: Date.parse(row.sent_at || "") || 0,
       };

@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { hapticTap } from "../ClientFiche/haptics";
 import "./FacturationSheetSegmented.css";
+import "./FacturationSheetList.css";
 
 export type FacturationSheetSegment<T extends string> = {
   id: T;
   label: string;
   count: number;
+  newCount?: number;
 };
 
 export function useFacturationSegment<T extends string>(
@@ -64,7 +66,7 @@ export function FacturationSheetSegmented<T extends string>({
           role="tab"
           aria-selected={s.id === value}
           className={
-            "facturation-sheet-seg__btn" +
+            "facturation-sheet-seg__btn facturation-sheet-seg__btn--nowrap" +
             (s.id === value ? " facturation-sheet-seg__btn--on" : "")
           }
           onClick={() => {
@@ -77,6 +79,11 @@ export function FacturationSheetSegmented<T extends string>({
           <span className="facturation-sheet-seg__count" aria-hidden>
             {s.count}
           </span>
+          {(s.newCount ?? 0) > 0 ? (
+            <span className="facturation-sheet-seg__new-badge" aria-label="Nouveaux">
+              {s.newCount}
+            </span>
+          ) : null}
         </button>
       ))}
     </div>

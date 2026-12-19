@@ -26,7 +26,9 @@ import {
   recordDevisFactureCreated,
   syncDevisFactureLinks,
 } from "./devis";
+import { isCreatedAfterUnreadBaseline } from "../lib/facturationUnread";
 import { fmtDate, fmtTime } from "../lib/intlCache";
+import { peekSessionUserId } from "../lib/sessionUser";
 import {
   DEFAULT_DOC_CURRENCY,
   formatCurrencyTotals,
@@ -243,7 +245,49 @@ function parseFactureIssuedAtMs(issuedAt: string): number {
   return Number.isNaN(date.getTime()) ? 0 : date.getTime();
 }
 
-const FACTURE_NEW_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const FACTURE_SEEN_STORAGE_PREFIX = "akno.facture.seen.v1:";
+let factureSeenUid = "";
+
+function factureSeenAccountUid(): string {
+  return factureSeenUid || peekSessionUserId();
+}
+
+function readFactureSeenLocal(): Record<string, string> {
+  const uid = factureSeenAccountUid();
+  if (!uid) return {};
+  try {
+    const raw = globalThis.localStorage?.getItem(FACTURE_SEEN_STORAGE_PREFIX + uid);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [id, seenAt] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof seenAt === "string") out[id] = seenAt;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function factureSeenLocal(id: string): string | undefined {
+  return readFactureSeenLocal()[id];
+}
+
+function saveFactureSeenLocal(id: string, seenAt: string): void {
+  const uid = factureSeenAccountUid();
+  if (!uid) return;
+  try {
+    const map = readFactureSeenLocal();
+    map[id] = seenAt;
+    globalThis.localStorage?.setItem(
+      FACTURE_SEEN_STORAGE_PREFIX + uid,
+      JSON.stringify(map),
+    );
+  } catch {
+    /* ignore */
+  }
+}
 
 type FactureRuntimePatch = {
   seenAt?: string;
@@ -328,12 +372,10 @@ export function getRecentFacturesAndAvoirs(limit = 5): readonly Facture[] {
     .slice(0, limit);
 }
 
-export function isFactureUnread(id: string, nowMs = Date.now()): boolean {
+export function isFactureUnread(id: string): boolean {
   const detail = getFactureDetail(id);
-  if (!detail?.createdAt || detail.seenAt) return false;
-  const created = Date.parse(detail.createdAt);
-  if (Number.isNaN(created)) return false;
-  return nowMs - created < FACTURE_NEW_MAX_AGE_MS;
+  if (!detail?.createdAt || detail.seenAt || factureSeenLocal(id)) return false;
+  return isCreatedAfterUnreadBaseline(detail.createdAt);
 }
 
 /** Marque la facture comme vue à la première ouverture de fiche. */
@@ -345,7 +387,18 @@ export function markFactureSeen(id: string): boolean {
   if (USER_FACTURE_EXTRA[id]) {
     USER_FACTURE_EXTRA[id] = { ...USER_FACTURE_EXTRA[id]!, seenAt };
   }
+  saveFactureSeenLocal(id, seenAt);
   return true;
+}
+
+export function seedMarkFactureSeen(id: string): void {
+  if (factureSeenLocal(id) || getFactureDetail(id)?.seenAt) return;
+  const seenAt = new Date().toISOString();
+  FACTURE_RUNTIME[id] = { ...(FACTURE_RUNTIME[id] ?? {}), seenAt };
+  if (USER_FACTURE_EXTRA[id]) {
+    USER_FACTURE_EXTRA[id] = { ...USER_FACTURE_EXTRA[id]!, seenAt };
+  }
+  saveFactureSeenLocal(id, seenAt);
 }
 
 export function formatFactureAmountTtc(amount: number, currency?: string | null): string {
@@ -1277,6 +1330,7 @@ function applyDbRowToLocal(row: FactureDbRow): void {
     statusHeader,
     issuedAt: issued ? formatFactureDateLong(issued) : formatFactureDateLong(new Date()),
     createdAt: row.created_at ?? new Date().toISOString(),
+    seenAt: factureSeenLocal(id),
     dueAt: dueIso ? formatDueFromIso(dueIso) : "—",
     paidAt,
     chantierName: typeof akno.chantierName === "string" ? akno.chantierName : null,
@@ -1392,6 +1446,7 @@ async function loadFacturesFromSupabase(): Promise<void> {
     notifyFactureStore();
     return;
   }
+  factureSeenUid = uid;
   USER_FACTURES.length = 0;
   for (const key of Object.keys(USER_FACTURE_EXTRA)) {
     delete USER_FACTURE_EXTRA[key];

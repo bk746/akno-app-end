@@ -8,6 +8,7 @@ import {
 import { cleanTravauxInfo, type DevisTravauxInfo } from "../lib/conformite";
 import { getAuthUser, supabase } from "../lib/supabase";
 import { showToast } from "../components/AppToast";
+import { isCreatedAfterUnreadBaseline } from "../lib/facturationUnread";
 import { peekSessionUserId } from "../lib/sessionUser";
 import { fmtDate, fmtTime } from "../lib/intlCache";
 import {
@@ -963,12 +964,10 @@ export function getDevisDetail(id: string): DevisDetail | undefined {
   };
 }
 
-export function isDevisUnread(id: string, nowMs = Date.now()): boolean {
+export function isDevisUnread(id: string): boolean {
   const detail = getDevisDetail(id);
-  if (!detail?.createdAt || detail.seenAt) return false;
-  const created = Date.parse(detail.createdAt);
-  if (Number.isNaN(created)) return false;
-  return nowMs - created < DEVIS_NEW_MAX_AGE_MS;
+  if (!detail?.createdAt || detail.seenAt || seenLocal(id)) return false;
+  return isCreatedAfterUnreadBaseline(detail.createdAt);
 }
 
 /** Marque le devis comme vu à la première ouverture de fiche. */
@@ -982,6 +981,17 @@ export function markDevisSeen(id: string): boolean {
   }
   saveDevisSeenLocal(id, seenAt);
   return true;
+}
+
+/** Premier passage Facturation : marquer l'existant sans condition. */
+export function seedMarkDevisSeen(id: string): void {
+  if (seenLocal(id) || getDevisDetail(id)?.seenAt) return;
+  const seenAt = new Date().toISOString();
+  DEVIS_RUNTIME[id] = { ...(DEVIS_RUNTIME[id] ?? {}), seenAt };
+  if (USER_DEVIS_EXTRA[id]) {
+    USER_DEVIS_EXTRA[id] = { ...USER_DEVIS_EXTRA[id]!, seenAt };
+  }
+  saveDevisSeenLocal(id, seenAt);
 }
 
 export function signDevisOnSite(

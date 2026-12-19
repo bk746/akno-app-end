@@ -6,6 +6,7 @@ import {
   formatRelanceAmount,
   relanceCurrency,
   getRelanceDetail,
+  markRelanceSeen,
   type RelanceDetail,
 } from "../../store/relances";
 import { postManualRelance, postPauseRelance } from "../../lib/relancesApi";
@@ -439,6 +440,10 @@ export function RelanceFiche({ relanceId, onChanged }: RelanceFicheProps) {
   const toastTimer = useRef<number | null>(null);
   const [stopped, setStopped] = useState(false);
   const lastRelance = useRef<RelanceDetail | undefined>(undefined);
+
+  useEffect(() => {
+    if (markRelanceSeen(relanceId)) onChanged?.();
+  }, [onChanged, relanceId]);
 
   const live = getRelanceDetail(relanceId);
   if (live) lastRelance.current = live;

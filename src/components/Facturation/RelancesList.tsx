@@ -6,17 +6,19 @@ import {
   formatRelanceAmount,
   relanceCurrency,
   relanceSubtitle,
+  isRelanceUnread,
   type Relance,
 } from "../../store/relances";
 import { type DocListItem } from "./DocList";
-import { useHoistedSheetTitle } from "./sheetTitle";
 import { FacturationSheetEmpty } from "./FacturationSheetEmpty";
 import {
   FacturationSheetSegmented,
   useFacturationSegment,
 } from "./FacturationSheetSegmented";
 import { FacturationSegmentEmpty } from "./FacturationSegmentEmpty";
+import { FacturationNouveauPill } from "./FacturationNouveauPill";
 import { peekSessionUserId } from "../../lib/sessionUser";
+import "./FacturationSheetList.css";
 
 type RelanceSegmentId = "actives" | "envoyees";
 
@@ -28,8 +30,16 @@ type RelanceSegment = {
 
 const RELANCE_SEGMENT_ORDER: RelanceSegmentId[] = ["actives", "envoyees"];
 
-const LIST_BOTTOM_PAD =
-  "calc(env(safe-area-inset-bottom, 0px) + 120px)";
+function sheetSegmentsFrom<T extends string>(
+  segments: readonly { id: T; label: string; items: readonly DocListItem[] }[],
+) {
+  return segments.map((s) => ({
+    id: s.id,
+    label: s.label,
+    count: s.items.length,
+    newCount: s.items.filter((i) => i.showNouveau).length,
+  }));
+}
 
 function relanceToListItem(relance: Relance): DocListItem {
   const amount = formatRelanceAmount(relance.amountTtc, relanceCurrency(relance));
@@ -45,6 +55,7 @@ function relanceToListItem(relance: Relance): DocListItem {
     rightText: relance.rightLine,
     rightAccentColor: relance.rightAccentBlue ? "#007AFF" : undefined,
     ariaLabel: `${relance.clientName}, ${amount}, ${subtitle}`,
+    showNouveau: isRelanceUnread(relance.id),
   };
 }
 
@@ -103,22 +114,36 @@ function RelanceListRow({
           <span
             style={{
               display: "flex",
+              alignItems: "center",
+              gap: 8,
               justifyContent: "space-between",
-              gap: 12,
             }}
           >
             <span
               style={{
-                fontSize: 17,
-                fontWeight: 600,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                minWidth: 0,
+                flex: 1,
               }}
             >
-              {item.name}
+              <span
+                style={{
+                  fontSize: 17,
+                  fontWeight: 600,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {item.name}
+              </span>
+              <FacturationNouveauPill visible={!!item.showNouveau} />
             </span>
-            <span style={{ fontSize: 17, fontWeight: 600 }}>{item.amount}</span>
+            <span style={{ fontSize: 17, fontWeight: 600, flexShrink: 0 }}>
+              {item.amount}
+            </span>
           </span>
           <span
             style={{
@@ -191,16 +216,10 @@ export function RelancesList({ onOpenRelance, listTick = 0 }: RelancesListProps)
     }));
   }, [relances]);
 
-  const sheetSegments = segments.map((s) => ({
-    id: s.id,
-    label: s.label,
-    count: s.items.length,
-  }));
+  const sheetSegments = sheetSegmentsFrom(segments);
   const [active, setActive] = useFacturationSegment(sheetSegments);
   const activeItems = segments.find((s) => s.id === active)?.items ?? [];
   const activeLabel = segments.find((s) => s.id === active)?.label ?? "élément";
-
-  useHoistedSheetTitle(loading && relances.length === 0 ? null : "Relances");
 
   if (!loading && relances.length === 0) {
     return <FacturationSheetEmpty segment={2} />;
@@ -211,14 +230,7 @@ export function RelancesList({ onOpenRelance, listTick = 0 }: RelancesListProps)
   }
 
   return (
-    <div
-      className="doc-list-root facturation-doc-list"
-      style={{
-        margin: 0,
-        paddingBottom: LIST_BOTTOM_PAD,
-        background: "#fff",
-      }}
-    >
+    <div className="doc-list-root facturation-doc-list facturation-sheet-tab-list">
       <FacturationSheetSegmented
         segments={sheetSegments}
         value={active}

@@ -1,0 +1,51 @@
+/* Alignement vertical commun Devis / Factures / Relances (comme Chantiers). */
+.facturation-sheet-tab-list {
+  margin: 0;
+  padding: 0;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 120px);
+  background: #fff;
+  overflow: visible;
+  overscroll-behavior: contain;
+}
+
+.facturation-nouveau-pill {
+  flex: none;
+  align-self: center;
+  padding: 2px 8px;
+  border-radius: 100px;
+  background: rgba(0, 122, 255, 0.14);
+  color: #007aff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.facturation-sheet-seg__btn--nowrap {
+  white-space: nowrap;
+}
+
+.facturation-sheet-seg__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.facturation-sheet-seg__new-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
