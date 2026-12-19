@@ -1,6 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
-import { Calendar, FileText, HardHat, Phone } from "lucide-react";
+import {
+  Bell,
+  Building2,
+  Calendar,
+  CalendarClock,
+  Clock,
+  FileCheck,
+  FileText,
+  HardHat,
+  Map,
+  MapPin,
+  Mic,
+  Phone,
+  PhoneForwarded,
+  Send,
+  Wrench,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { MOTION_FADE, MOTION_SPRING_SOFT, motionTransitionSoft } from "../../lib/motion";
 import { peekStoredSession } from "../../lib/sessionUser";
@@ -68,29 +85,115 @@ function initialGateState(page: SetupPageId, account: Parameters<typeof receptio
   };
 }
 
+type GateFeature = {
+  Icon: LucideIcon;
+  title: string;
+  subtitle: string;
+};
+
+type GateMeta = {
+  Icon: LucideIcon;
+  title: string;
+  hook: string;
+  durationHint: string;
+  features: GateFeature[];
+};
+
 const GATE_META: Record<
   Extract<SetupPageId, "reception" | "agenda" | "chantier" | "facturation">,
-  { Icon: typeof Phone; title: string; body: string }
+  GateMeta
 > = {
   reception: {
     Icon: Phone,
     title: "Configure ta réceptionniste",
-    body: "Choisis sa voix, son message d'accueil et ses horaires. 2 minutes.",
+    hook: "Un accueil pro au téléphone, sans rien manquer.",
+    durationHint: "Environ 2 minutes",
+    features: [
+      {
+        Icon: Mic,
+        title: "Voix & accueil",
+        subtitle: "Ton, message et première impression",
+      },
+      {
+        Icon: Clock,
+        title: "Horaires d'ouverture",
+        subtitle: "Quand elle répond à ta place",
+      },
+      {
+        Icon: PhoneForwarded,
+        title: "Transfert & résumé d'appels",
+        subtitle: "Renvoi et compte-rendu après chaque appel",
+      },
+    ],
   },
   agenda: {
     Icon: Calendar,
     title: "Configure ton agenda",
-    body: "Tes horaires, tes rendez-vous et les rappels clients. 2 minutes.",
-  },
-  facturation: {
-    Icon: FileText,
-    title: "Configure ta facturation",
-    body: "Ton entreprise, tes devis conformes et tes relances. 5 minutes.",
+    hook: "Des rendez-vous clairs pour toi et tes clients.",
+    durationHint: "Environ 2 minutes",
+    features: [
+      {
+        Icon: Clock,
+        title: "Horaires de travail",
+        subtitle: "Jours et plages où tu es disponible",
+      },
+      {
+        Icon: CalendarClock,
+        title: "Durée des rendez-vous",
+        subtitle: "Créneaux et temps de trajet",
+      },
+      {
+        Icon: Bell,
+        title: "Rappels clients automatiques",
+        subtitle: "SMS la veille du rendez-vous",
+      },
+    ],
   },
   chantier: {
     Icon: HardHat,
     title: "Configure tes chantiers",
-    body: "Ton métier et ta zone sur la carte. 3 minutes.",
+    hook: "Ton métier et ta zone, visibles sur la carte.",
+    durationHint: "Environ 3 minutes",
+    features: [
+      {
+        Icon: Wrench,
+        title: "Ton métier BTP",
+        subtitle: "Suggestions adaptées à ton corps de métier",
+      },
+      {
+        Icon: MapPin,
+        title: "Zone d'intervention",
+        subtitle: "Dépôt et rayon autour de toi",
+      },
+      {
+        Icon: Map,
+        title: "Carte de tes chantiers",
+        subtitle: "Tes chantiers regroupés au même endroit",
+      },
+    ],
+  },
+  facturation: {
+    Icon: FileText,
+    title: "Configure ta facturation",
+    hook: "Devis conformes et relances sans y penser.",
+    durationHint: "Environ 5 minutes",
+    features: [
+      {
+        Icon: Building2,
+        title: "Infos légales & logo",
+        subtitle: "Identité de ton entreprise sur tes documents",
+      },
+      {
+        Icon: FileCheck,
+        title: "Modèle de devis conforme",
+        subtitle: "Mentions obligatoires déjà en place",
+      },
+      {
+        Icon: Send,
+        title: "Relances automatiques",
+        subtitle: "Suivi des devis et factures envoyés",
+      },
+    ],
   },
 };
 
@@ -261,41 +364,87 @@ export function SetupGate({ page }: SetupGateProps) {
           animate={{ opacity: gateAnimVisible ? 1 : 0 }}
           transition={reduceMotion ? MOTION_FADE : { duration: 0.28, ease: [0.25, 0.1, 0.25, 1] }}
         >
+        <div className="setup-gate__scroll">
           <motion.div
-            className="setup-gate__card"
+            className="setup-gate__hero"
             initial={
               skipEntryRef.current
                 ? false
                 : reduceMotion
                   ? { opacity: 0 }
-                  : { opacity: 0, scale: 0.96 }
+                  : { opacity: 0, y: 8 }
             }
             animate={
-              reduceMotion || !gateAnimVisible
-                ? { opacity: gateAnimVisible ? 1 : 0 }
-                : { opacity: 1, scale: 1 }
+              gateAnimVisible
+                ? reduceMotion
+                  ? { opacity: 1 }
+                  : { opacity: 1, y: 0 }
+                : { opacity: 0 }
             }
             transition={reduceMotion ? MOTION_FADE : MOTION_SPRING_SOFT}
           >
-            <div className="setup-gate__icon-wrap" aria-hidden>
-              <Icon className="setup-gate__icon" strokeWidth={1.75} />
+            <div className="setup-gate__icon-badge" aria-hidden>
+              <Icon className="setup-gate__icon" strokeWidth={1.85} />
             </div>
             <h2 id="setup-gate-title" className="setup-gate__title">
               {meta.title}
             </h2>
-            <p id="setup-gate-desc" className="setup-gate__body">
-              {meta.body}
+            <p id="setup-gate-desc" className="setup-gate__hook">
+              {meta.hook}
             </p>
-            <motion.button
-              type="button"
-              className="setup-gate__cta"
-              whileTap={reduceMotion ? undefined : { scale: 0.97 }}
-              transition={motionTransitionSoft(reduceMotion)}
-              onClick={() => setFlowOpen(true)}
-            >
-              Commencer
-            </motion.button>
           </motion.div>
+          <motion.ul
+            className="setup-gate__group"
+            initial={
+              skipEntryRef.current
+                ? false
+                : reduceMotion
+                  ? { opacity: 0 }
+                  : { opacity: 0, y: 10 }
+            }
+            animate={
+              gateAnimVisible
+                ? reduceMotion
+                  ? { opacity: 1 }
+                  : { opacity: 1, y: 0 }
+                : { opacity: 0 }
+            }
+            transition={
+              reduceMotion
+                ? MOTION_FADE
+                : { ...motionTransitionSoft(reduceMotion), delay: skipEntryRef.current ? 0 : 0.04 }
+            }
+          >
+            {meta.features.map(({ Icon: FeatureIcon, title, subtitle }) => (
+              <li key={title} className="setup-gate__row">
+                <span className="setup-gate__row-icon" aria-hidden>
+                  <FeatureIcon strokeWidth={2} />
+                </span>
+                <span className="setup-gate__row-text">
+                  <span className="setup-gate__row-title">{title}</span>
+                  <span className="setup-gate__row-sub">{subtitle}</span>
+                </span>
+              </li>
+            ))}
+          </motion.ul>
+        </div>
+        <motion.div
+          className="setup-gate__bottom"
+          initial={skipEntryRef.current ? false : { opacity: 0 }}
+          animate={{ opacity: gateAnimVisible ? 1 : 0 }}
+          transition={reduceMotion ? MOTION_FADE : { duration: 0.28, ease: [0.25, 0.1, 0.25, 1] }}
+        >
+          <motion.button
+            type="button"
+            className="setup-gate__cta"
+            whileTap={reduceMotion ? undefined : { scale: 0.98 }}
+            transition={motionTransitionSoft(reduceMotion)}
+            onClick={() => setFlowOpen(true)}
+          >
+            Commencer
+          </motion.button>
+          <p className="setup-gate__duration">{meta.durationHint}</p>
+        </motion.div>
         </motion.div>
       ) : null}
       {/* AD-103 · la configuration se referme en glissant vers le bas (plus de disparition d'un coup). */}

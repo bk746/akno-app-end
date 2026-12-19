@@ -141,7 +141,7 @@ export function SetupCollapse({
               ? { duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }
               : { type: "spring", stiffness: 400, damping: 40 }
           }
-          style={{ overflow: "hidden", width: "min(100%, 360px)" }}
+          style={{ overflow: "hidden", width: "100%" }}
         >
           {children}
         </motion.div>

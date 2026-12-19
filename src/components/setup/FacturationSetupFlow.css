@@ -25,6 +25,10 @@
   width: 100%;
 }
 
+.facturation-setup__root .ui-list-group {
+  border-radius: 16px;
+}
+
 /* Lignes de saisie : retraits 16 pt et séparateur inset comme les ListRow. */
 .facturation-setup__row {
   position: relative;
@@ -113,7 +117,7 @@
 .facturation-setup__root .facturation-setup__top {
   position: relative;
   z-index: 3;
-  background: #f2f2f7;
+  background: rgba(242, 242, 247, 0.98);
   touch-action: none;
 }
 
@@ -137,7 +141,10 @@
 .facturation-setup__root .facturation-setup__footer {
   position: relative;
   z-index: 2;
-  background: #f2f2f7;
+  background: rgba(242, 242, 247, 0.94);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-top: 0.5px solid rgba(60, 60, 67, 0.12);
   touch-action: none;
   transition: opacity 0.18s ease;
 }

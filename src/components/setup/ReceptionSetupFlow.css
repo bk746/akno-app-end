@@ -58,6 +58,7 @@
   min-height: 44px;
   padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
   box-sizing: border-box;
+  background: #f2f2f7;
 }
 
 .reception-setup__back {
@@ -117,9 +118,9 @@
 }
 
 .reception-setup__progress-track {
-  height: 4px;
+  height: 3px;
   border-radius: 2px;
-  background: rgba(60, 60, 67, 0.16);
+  background: rgba(0, 0, 0, 0.08);
   overflow: hidden;
 }
 
@@ -129,8 +130,16 @@
   background: #007aff;
 }
 
+.reception-setup .ui-list-group {
+  border-radius: 16px;
+}
+
+.reception-setup .ui-list-group-wrap {
+  width: 100%;
+}
+
 .reception-setup__list {
-  width: min(100%, 360px);
+  width: 100%;
   margin-top: 16px;
   display: flex;
   flex-direction: column;
@@ -196,10 +205,10 @@
 }
 
 .reception-setup__faq {
-  width: min(100%, 360px);
+  width: 100%;
   margin-top: 16px;
   padding: 12px;
-  border-radius: 14px;
+  border-radius: 16px;
   background: #fff;
   display: flex;
   flex-direction: column;
@@ -223,18 +232,18 @@
   position: absolute;
   inset: 0;
   box-sizing: border-box;
-  padding: 12px 24px 8px;
+  padding: 8px 20px 8px;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   justify-content: flex-start;
-  text-align: center;
+  text-align: left;
   overflow: auto;
   background: #f2f2f7;
   will-change: transform;
   /* AD-103 · ombre portée à gauche, fixe (seul le transform s'anime) : visible sur l'écran qui arrive
      par-dessus l'écran qui recule, hors champ le reste du temps. */
-  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.12);
+  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.1);
 }
 
 /* AD-103 · voile de l'écran qui recule : AU-DESSUS du contenu (avant : z-index 0, sous le contenu, donc
@@ -255,20 +264,34 @@
   position: relative;
   z-index: 1;
   width: 100%;
-  margin: 24px 0 auto;
+  max-width: 100%;
+  margin: 20px 0 auto;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
 }
 
 .reception-setup.reception-setup--done-step .reception-setup__screen {
   justify-content: center;
   overflow: hidden;
+  text-align: center;
+  align-items: center;
 }
 
 .reception-setup.reception-setup--done-step .reception-setup__screen-stack {
   margin: 0;
   flex: 0 1 auto;
+  align-items: center;
+}
+
+.reception-setup.reception-setup--done-step .reception-setup__screen-hero {
+  justify-content: center;
+}
+
+.reception-setup.reception-setup--done-step .reception-setup__title,
+.reception-setup.reception-setup--done-step .reception-setup__subtitle,
+.reception-setup.reception-setup--done-step .reception-setup__done-note {
+  text-align: center;
 }
 
 .reception-setup__save-banner {
@@ -300,14 +323,15 @@
 
 .reception-setup__screen-hero {
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
+  margin-bottom: 4px;
 }
 
 .reception-setup__screen-body {
   width: 100%;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
 }
 
 .reception-setup__icon {
@@ -318,16 +342,17 @@
 }
 
 .reception-setup__title {
-  margin: 0 0 4px;
+  margin: 0 0 6px;
   font-size: 28px;
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 34px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  color: #000;
 }
 
 .reception-setup__subtitle {
-  margin: 0;
-  max-width: 340px;
+  margin: 0 0 4px;
+  max-width: none;
   font-size: 15px;
   line-height: 1.35;
   color: #6e6e73;
@@ -356,20 +381,36 @@
 }
 
 .reception-setup__features {
-  width: min(100%, 360px);
-  margin: 28px 0 0;
+  width: 100%;
+  margin: 24px 0 0;
   padding: 0;
   list-style: none;
   text-align: left;
+  border-radius: 16px;
+  background: #fff;
+  overflow: hidden;
 }
 
 .reception-setup__feature {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 44px;
+  min-height: 48px;
+  padding: 12px 16px;
   font-size: 17px;
-  color: #1c1c1e;
+  color: #000;
+  position: relative;
+}
+
+.reception-setup__feature:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 50px;
+  right: 0;
+  bottom: 0;
+  height: 0.5px;
+  background: rgba(60, 60, 67, 0.12);
+  pointer-events: none;
 }
 
 .reception-setup__feature svg {
@@ -380,11 +421,11 @@
 }
 
 .reception-setup__voices {
-  width: min(100%, 360px);
+  width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 28px;
+  gap: 10px;
+  margin-top: 24px;
 }
 
 .reception-setup__voice {
@@ -396,11 +437,13 @@
   margin: 0;
   padding: 12px 12px 12px 16px;
   border-radius: 16px;
-  border: 2px solid transparent;
+  border: 1.5px solid transparent;
   background: #fff;
   text-align: left;
   box-sizing: border-box;
-  transition: border-color 150ms ease;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease;
 }
 
 .reception-setup--reduce .reception-setup__voice {
@@ -488,6 +531,7 @@
 
 .reception-setup__voice--on {
   border-color: #007aff;
+  background: rgba(0, 122, 255, 0.06);
 }
 
 .reception-setup__script {
@@ -801,8 +845,17 @@
 
 .reception-setup__footer {
   flex-shrink: 0;
-  padding: 12px 20px calc(16px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 20px max(16px, env(safe-area-inset-bottom, 0px));
   box-sizing: border-box;
+  background: rgba(242, 242, 247, 0.94);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-top: 0.5px solid rgba(60, 60, 67, 0.12);
+}
+
+.reception-setup__footer .ui-primary-button {
+  min-height: 52px;
+  border-radius: 14px;
 }
 
 /* AD-103 · clavier ouvert : le pied reste en place et le clavier glisse simplement par-dessus (puis le
