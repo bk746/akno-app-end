@@ -268,7 +268,7 @@
   margin: 20px 0 auto;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
+  align-items: center;
 }
 
 .reception-setup.reception-setup--done-step .reception-setup__screen {
@@ -323,47 +323,58 @@
 
 .reception-setup__screen-hero {
   display: flex;
-  justify-content: flex-start;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
   margin-bottom: 4px;
 }
 
 .reception-setup__screen-body {
+  align-self: stretch;
   width: 100%;
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  text-align: left;
 }
 
 .reception-setup__icon {
   width: 44px;
   height: 44px;
   color: #007aff;
-  margin-bottom: 8px;
+  margin: 0 auto 8px;
 }
 
 .reception-setup__title {
-  margin: 0 0 6px;
+  margin: 0 auto 6px;
+  max-width: 320px;
   font-size: 28px;
   font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.15;
   color: #000;
+  text-align: center;
+  text-wrap: balance;
 }
 
 .reception-setup__subtitle {
-  margin: 0 0 4px;
-  max-width: none;
+  margin: 0 auto 4px;
+  max-width: 320px;
   font-size: 15px;
   line-height: 1.35;
   color: #6e6e73;
+  text-align: center;
+  text-wrap: balance;
 }
 
 .reception-setup__done-note {
-  margin: 8px 0 0;
-  max-width: 340px;
+  margin: 8px auto 0;
+  max-width: 320px;
   font-size: 15px;
   line-height: 1.35;
   color: #6e6e73;
+  text-align: center;
+  text-wrap: balance;
 }
 
 .reception-setup__field-error {
