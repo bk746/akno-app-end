@@ -158,6 +158,32 @@
   gap: 20px;
 }
 
+.reception-setup__list--how {
+  margin-top: 20px;
+}
+
+.reception-setup__list--how .ui-list-row {
+  align-items: flex-start;
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+
+.reception-setup__how-title {
+  display: block;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #1c1c1e;
+}
+
+.reception-setup__how-desc {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #636366;
+}
+
 .reception-setup__guide-block {
   display: flex;
   flex-direction: column;

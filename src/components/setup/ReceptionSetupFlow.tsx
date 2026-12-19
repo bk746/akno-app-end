@@ -13,8 +13,10 @@ import {
   ListChecks,
   MessageSquare,
   Phone,
+  PhoneForwarded,
   ShieldAlert,
   Sparkles,
+  Timer,
 } from "lucide-react";
 import { loadServerPlan, api, openAbonnement, reloadAccount, useAccount } from "../../lib/accountApi";
 import { useReducedMotion } from "motion/react";
@@ -134,8 +136,30 @@ type StepId =
   | "horaires"
   | "appels"
   | "urgence"
+  | "fonctionnement"
   | "activation"
   | "done";
+
+const HOW_OPTIONS = [
+  {
+    icon: Phone,
+    title: "Ton numéro Akno dédié",
+    description:
+      "Tu communiques ton numéro Akno sur ton site, Google ou tes cartes de visite : la réceptionniste décroche immédiatement à chaque appel.",
+  },
+  {
+    icon: PhoneForwarded,
+    title: "Branchement direct depuis ton numéro",
+    description:
+      "Tes clients appellent ton numéro habituel et ton opérateur transfère tous les appels directement vers la réceptionniste.",
+  },
+  {
+    icon: Timer,
+    title: "Bascule automatique après 15 secondes",
+    description:
+      "Tu gardes ton numéro habituel : ton téléphone sonne d'abord, et si tu ne décroches pas sous 15 secondes, la réceptionniste prend le relais.",
+  },
+] as const;
 
 type FieldErrorKey =
   | "voice"
@@ -256,6 +280,11 @@ const STEPS: { id: StepId; title: string; subtitle: string }[] = [
     id: "urgence",
     title: "En cas d'urgence",
     subtitle: "Ce qu'elle fait, et ce qui compte comme une urgence.",
+  },
+  {
+    id: "fonctionnement",
+    title: "Comment ça marche",
+    subtitle: "Trois façons de brancher ta réceptionniste, selon ta préférence.",
   },
   {
     id: "activation",
@@ -1054,6 +1083,7 @@ export function ReceptionSetupFlow({
     if (id === "horaires") return <Clock {...common} />;
     if (id === "appels") return <CalendarClock {...common} />;
     if (id === "urgence") return <ShieldAlert {...common} />;
+    if (id === "fonctionnement") return <ListChecks {...common} />;
     if (id === "activation") return <Phone {...common} />;
     return null;
   };
@@ -1499,6 +1529,24 @@ export function ReceptionSetupFlow({
                     max={LIMITS.urgences}
                     onChange={setUrgences}
                   />
+                </div>
+              ) : null}
+              {current.id === "fonctionnement" ? (
+                <div className="reception-setup__list reception-setup__list--how">
+                  <ListGroup>
+                    {HOW_OPTIONS.map((option) => {
+                      const Icon = option.icon;
+                      return (
+                        <ListRow
+                          key={option.title}
+                          icon={<Icon size={22} strokeWidth={1.6} aria-hidden />}
+                        >
+                          <span className="reception-setup__how-title">{option.title}</span>
+                          <span className="reception-setup__how-desc">{option.description}</span>
+                        </ListRow>
+                      );
+                    })}
+                  </ListGroup>
                 </div>
               ) : null}
               {current.id === "activation" ? (
