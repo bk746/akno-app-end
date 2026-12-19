@@ -109,6 +109,9 @@ export const PLANS: PlanDefinition[] = [
     features: [
       { text: "Tout Standard" },
       { text: "Réceptionniste IA (1 000 min/mois)" },
+      { text: "Site vitrine inclus" },
+      { text: "Fiche Google Business incluse" },
+      { text: "Données analytiques du site web" },
     ],
     ctaLabel: "Choisir Pro",
   },

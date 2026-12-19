@@ -14,9 +14,9 @@ const SUBS =
 
 const OFFRES_PRIX = [
   "Lite — 0 € par mois : accès à l'ensemble de l'application, hors réceptionniste IA ; 10 envois par mois (devis, factures, relances) ; 1 chantier actif.",
-  "Standard — 89 € HT par mois ou 854,40 € HT par an : réceptionniste IA (300 minutes d'appel par mois) ; envois illimités ; SMS et relances automatiques.",
-  "Pro — 149 € HT par mois ou 1 430,40 € HT par an : réceptionniste IA (1 000 minutes d'appel par mois) ; envois illimités ; SMS et relances automatiques.",
-  "La TVA au taux en vigueur s'ajoute. Les quotas d'usage (minutes d'appel, SMS, etc.) sont indiqués dans l'application, rubrique Abonnement.",
+  "Standard — 89 € par mois ou 854,40 € par an : réceptionniste IA (300 minutes d'appel par mois) ; envois illimités ; SMS et relances automatiques.",
+  "Pro — 149 € par mois ou 1 430,40 € par an : réceptionniste IA (1 000 minutes d'appel par mois) ; envois illimités ; SMS et relances automatiques ; site vitrine inclus, fiche Google Business incluse et données analytiques du site web.",
+  "TVA non applicable, article 293 B du CGI. Les quotas d'usage (minutes d'appel, SMS, etc.) sont indiqués dans l'application, rubrique Abonnement.",
   "Les prix peuvent évoluer ; le Client est prévenu au moins 30 jours avant l'application d'un nouveau prix et peut résilier avant cette date.",
 ];
 

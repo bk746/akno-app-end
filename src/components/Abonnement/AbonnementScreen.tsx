@@ -108,7 +108,13 @@ const PLAN_CARDS: { id: AknoPlan; features: string[] }[] = [
   },
   {
     id: "pro",
-    features: ["Tout Standard", "Réceptionniste IA · 1 000 min"],
+    features: [
+      "Tout Standard",
+      "Réceptionniste IA · 1 000 min",
+      "Site vitrine inclus",
+      "Fiche Google Business incluse",
+      "Données analytiques du site web",
+    ],
   },
 ];
 
