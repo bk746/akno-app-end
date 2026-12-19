@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type Ref } from "react";
+import { Trash2 } from "lucide-react";
 import "./EditableListRow.css";
 
 export type EditableField = {
@@ -94,6 +95,8 @@ type EditableListRowProps = {
   onDelete: () => void;
   deleteAriaLabel: string;
   faq?: boolean;
+  /** Icône poubelle visible à droite (1 tap), en plus du swipe iOS. */
+  inlineDelete?: boolean;
 };
 
 export function EditableListRow({
@@ -102,6 +105,7 @@ export function EditableListRow({
   onDelete,
   deleteAriaLabel,
   faq,
+  inlineDelete = false,
 }: EditableListRowProps) {
   const [focused, setFocused] = useState(false);
   const [offset, setOffset] = useState(0);
@@ -172,7 +176,7 @@ export function EditableListRow({
         </button>
       </div>
       <div
-        className={`ui-editable-list-row${stacked ? " ui-editable-list-row--stacked" : ""}${faq ? " ui-editable-list-row--faq" : ""}`}
+        className={`ui-editable-list-row${stacked ? " ui-editable-list-row--stacked" : ""}${faq ? " ui-editable-list-row--faq" : ""}${inlineDelete ? " ui-editable-list-row--inline-delete" : ""}`}
         style={{
           transform: offset > 0 ? `translate3d(-${offset}px, 0, 0)` : undefined,
         }}
@@ -202,6 +206,20 @@ export function EditableListRow({
             onClick={clearFields}
           >
             ×
+          </button>
+        ) : null}
+        {inlineDelete ? (
+          <button
+            type="button"
+            className="ui-editable-list-row__inline-delete"
+            aria-label={deleteAriaLabel}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              setOffset(0);
+              onDelete();
+            }}
+          >
+            <Trash2 size={17} strokeWidth={1.75} aria-hidden />
           </button>
         ) : null}
       </div>

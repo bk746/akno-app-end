@@ -19,6 +19,7 @@
 .reception-setup .reception-setup__voice-hit,
 .reception-setup .reception-setup__add,
 .reception-setup .reception-setup__remove,
+.reception-setup .ui-editable-list-row__inline-delete,
 .reception-setup .reception-setup__skip,
 .reception-setup .reception-setup__cta,
 .reception-setup .reception-setup__save-banner-retry,
@@ -136,6 +137,40 @@
 
 .reception-setup .ui-list-group-wrap {
   width: 100%;
+}
+
+.reception-setup .ui-editable-list-row--inline-delete {
+  padding-right: 4px;
+}
+
+.reception-setup .ui-editable-list-row__inline-delete {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: #8e8e93;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  align-self: center;
+}
+
+.reception-setup .ui-editable-list-row__inline-delete:active {
+  color: #ff3b30;
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .reception-setup .ui-editable-list-row__inline-delete:hover {
+    color: #ff3b30;
+  }
 }
 
 .reception-setup__list {

@@ -1321,7 +1321,8 @@ export function ReceptionSetupFlow({
                         <EditableListRow
                           key={`service-${serviceIndex}`}
                           fieldKey={`s${serviceIndex}`}
-                          deleteAriaLabel={`Supprimer la prestation ${serviceIndex + 1}`}
+                          inlineDelete
+                          deleteAriaLabel="Supprimer la prestation"
                           onDelete={() =>
                             setServices((prev) =>
                               prev.filter((_, itemIndex) => itemIndex !== serviceIndex),
